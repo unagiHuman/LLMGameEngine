@@ -30,6 +30,7 @@ internal static partial class ShaderGlslSyntax
     internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null)
     {
         internal int? OutputLocation { get; init; }
+        internal bool Flat { get; init; }
     }
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
     internal sealed record Structure(Token Identifier, (Token Type, Token Identifier)[] Fields);
@@ -265,17 +266,19 @@ internal static partial class ShaderGlslSyntax
                     layout=Next();Expect("(");Expect("location");Expect("=");var index=Number();Expect(")");
                     if (int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int location)) locationIndex = location;
                 }
+                bool flat = false;
                 if(varyingContract)
                 {
-                    if(Current.Text is "flat" or "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
-                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"The Forward varying interface supports smooth perspective interpolation only.");
-                    if(Current.Text=="smooth")
+                    if(Current.Text is "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
+                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"The Forward varying interface supports smooth and flat interpolation.");
+                    if(Current.Text is "smooth" or "flat")
                     {
-                        var smooth=Next();
-                        if(Current.Text!="varying")throw Error("SHADER_GLSL_VARYING_QUALIFIER",smooth,"Use smooth varying with the Forward GLSL interface.");
+                        var interpolation=Next();
+                        flat = interpolation.Text == "flat";
+                        if(Current.Text!="varying")throw Error("SHADER_GLSL_VARYING_QUALIFIER",interpolation,"Use smooth varying or flat varying with the Forward GLSL interface.");
                     }
                     if(Current.Text=="varying"&&layout is {} location)
-                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",location,"Forward assigns varying locations. Use smooth varying without a location.");
+                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",location,"Forward assigns varying locations. Declare the varying without a location.");
                 }
                 if(Current.Text=="const")
                 {
@@ -294,7 +297,7 @@ internal static partial class ShaderGlslSyntax
                         var id=Identifier();
                         if (q.Text == "out" && layout is not null && locationIndex is null)
                             throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=n) with consecutive integer values starting at zero.");
-                        declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null });
+                        declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null, Flat = flat });
                     } while(Take(","));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();

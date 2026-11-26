@@ -117,15 +117,14 @@
     {
       "category": "Material",
       "name": "MeshBasicMaterial",
-      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
-      "difference": "反射ゼロの base と線形 emission で unlit を近似。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = g.Constant(new Vector4(.4f,.1f,0,1));\nvar program = g.BuildSurface(\"unlit\", GlslOutputs.Material(g, rgba));",
+      "engine": "ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface",
+      "difference": "不透明の unlit。ベースマップ・線形色と材質別の fog を指定できる。環境マップと透過はプリセットの範囲外。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = ForwardUnlitMaterials.Basic(\"matte\", new(.45f,.3f,.15f), fog: new(new(.15f,.22f,.33f), Near: 4, Far: 25));",
       "refs": [
-        "T:Engine.Rendering.ShaderMaterialSurface",
-        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor"
+        "T:Engine.Rendering.Vulkan.ForwardUnlitMaterials",
+        "M:Engine.Rendering.MaterialShaderAuthoring.UnlitSurface(System.String)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false
     },
     {
       "category": "Light and shadow",
@@ -534,6 +533,33 @@
     {
       "category": "Background and fog",
       "name": "Fog / FogExp2",
+      "engine": "ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog",
+      "difference": "Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar fog = new ForwardDepthFogSettings(new(.15f,.24f,.35f), ForwardDepthFogMode.ExponentialSquared, Density: .045f);\n_ = ForwardMaterialFog.Standard(\"fogged\", fog);\n_ = ForwardMaterialFog.Standard(\"clear\", null);",
+      "refs": [
+        "T:Engine.Rendering.ForwardDepthFogSettings",
+        "T:Engine.Rendering.Vulkan.ForwardMaterialFog",
+        "T:Engine.Rendering.GlslMaterialFog"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
+    },
+    {
+      "category": "Background and fog",
+      "name": "Depth fog post effect",
+      "engine": "ForwardDepthFog.Add / SkeletonPostSettings.DepthFog",
+      "difference": "Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { DepthFog = new(new(.15f,.24f,.35f), Near: 8, Far: 40) };",
+      "refs": [
+        "T:Engine.Rendering.ForwardDepthFogSettings",
+        "T:Engine.Rendering.Vulkan.ForwardDepthFog",
+        "P:Engine.Rendering.Vulkan.SkeletonPostSettings.DepthFog"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Background and fog",
+      "name": "Volumetric fog",
       "engine": "VolumeFogAuthoring.Build",
       "difference": "volume medium と距離を指定。実行例 examples/outdoor-sky-fog。",
       "example": "using Engine.Rendering.Vulkan;\nvar fog = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input) =>\n    VolumeFogAuthoring.Build(c, v, input, \"fog\", new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = .012f }).Output;",
@@ -728,12 +754,15 @@
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
       "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning",
-      "difference": "CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。既定で標準 glTF PBR を描き、登録時の materialFactory または SetMaterial で各骨格付きインスタンスの材質を変更できる。",
-      "example": "using Engine.Assets;\nusing Engine.Gameplay.Scene;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true);\n// Import with options; register GltfAnimatedInstance; Crossfade, Advance and Apply.",
+      "difference": "CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。ApplyAnimations は最大8個の通常 action を受け取る。ApplyAnimationLayers は関節 ID のマスクと、参照時刻との差分を足す加算レイヤーを受け取る。GPU skinning は未対応。",
+      "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
         "T:Engine.Assets.GltfAnimatedInstance",
-        "T:Engine.Rendering.CpuSkinning"
+        "T:Engine.Rendering.CpuSkinning",
+        "P:Engine.Assets.GltfImportOptions.SkinDeviceBudget",
+        "T:Engine.Assets.GltfAnimationAction",
+        "T:Engine.Assets.GltfAnimationLayer"
       ],
       "noEquivalent": false,
       "examplePath": "examples/gltf-pbr-maps/README.md",
@@ -742,7 +771,14 @@
         "Skeleton",
         "crossFadeTo",
         "GltfAnimatedInstance",
-        "SetMaterial"
+        "SetMaterial",
+        "JOINTS_1",
+        "WEIGHTS_1",
+        "ApplyAnimations",
+        "ApplyAnimationLayers",
+        "AdditiveAnimationBlendMode",
+        "bone mask",
+        "GPU skinning"
       ]
     },
     {
@@ -801,12 +837,13 @@
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
       "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128 まで。任意 point 配列の GL_POINTS 描画とは異なる。",
-      "example": "using Engine.Rendering.Vulkan;\nvar billboard = new GpuBillboardParticleOptions();\nbillboard.Validate();\n// See the game example for the atlas, clock, compute geometry and transparent material.",
+      "difference": "GPU 生成のカメラ向き四角形。単体 billboard は既定上限 128、明示 DeviceBudget では bitonic ソートを使い emitter の範囲内で拡張できる。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar defaults = new GpuBillboardParticleOptions();\nvar billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };\nvar mesh = GpuBillboardParticleAuthoring.CreateMesh(\"smoke\", billboard);\n// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
         "T:Engine.Rendering.Vulkan.GpuBillboardParticleAuthoring",
-        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions"
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
+        "P:Engine.Rendering.Vulkan.GpuBillboardParticleOptions.DeviceBudget"
       ],
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#particles"
@@ -815,7 +852,7 @@
       "category": "Texture and geometry",
       "name": "Line / LineBasicMaterial (ribbon)",
       "engine": "RenderLineDefinition.CreateMesh / Material",
-      "difference": "CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。色勾配・端・角を選べる。",
+      "difference": "CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。既定 1,024 点。大きな mesh には RenderLineOptions.DeviceBudget と DeviceBudget のシーンが必要。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar line = new RenderLineDefinition([new(0,0,0), new(1,1,0)], new() { Width = .1f });\nvar mesh = line.CreateMesh(\"line\", ForwardCamera.Game);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderLineDefinition",
@@ -1166,14 +1203,13 @@
       "plannedGroup": "G10"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Light and shadow",
       "name": "PointLight.shadow / SpotLight.shadow",
-      "engine": "無し",
-      "difference": "点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
+      "engine": "ForwardLightShadow",
+      "difference": "Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。配列で最大4灯。",
+      "example": "using Engine.Rendering;\n_ = new ForwardLightShadow(MapSize: 1024, NormalBias: .02f, Radius: 2);",
+      "refs": ["T:Engine.Rendering.ForwardLightShadow"],
+      "noEquivalent": false,
       "searchTerms": [
         "PointLight castShadow",
         "SpotLight castShadow",
@@ -1182,7 +1218,57 @@
         "PointLight.castShadow",
         "SpotLight.castShadow"
       ],
-      "examplePath": "examples/moving-forward-shadow/README.md"
+      "examplePath": "examples/forward-scene-lights/README.md"
+    },
+    {
+      "category": "Light and shadow",
+      "name": "PCFShadowMap / PCFSoftShadowMap",
+      "engine": "ForwardLightShadow.Filter",
+      "difference": "Windows Forward の平行・点・spot。5点の円盤と受光面深度の双線形比較を使う。r187 と同様に PCFSoft は PCF の別名。半径は0〜8 texel。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar projection = Matrix4x4.CreateLookAt(new(0,6,0), Vector3.Zero, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(12,12,.2f,20);\n_ = new ForwardLightShadow(NormalBias: .02f, Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf, DirectionalProjection = projection };",
+      "refs": ["P:Engine.Rendering.ForwardLightShadow.Filter", "T:Engine.Rendering.ForwardLocalShadowFilter"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
+    },
+    {
+      "category": "Unavailable: lighting and material",
+      "name": "VSMShadowMap",
+      "engine": "無し",
+      "difference": "Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。深度のモーメントと blurSamples のパスは未対応。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
+    },
+    {
+      "category": "Unavailable: lighting and material",
+      "name": "PCSS",
+      "engine": "無し",
+      "difference": "遮蔽物までの距離に応じて半影を変える blocker search は未対応。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
+    },
+    {
+      "category": "Light and shadow",
+      "name": "SpotLight.map / spot cookie",
+      "engine": "ForwardSceneLighting.SpotCookies",
+      "difference": "影と同じ spot 投影で RGBA8 画像の線形 RGB を照度に乗算する。影なしでも使用可能。Windows Forward。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nusing System.Collections.Generic;\nvar spot = RenderLight.Spot(\"window\", new(0,4,2), -Vector3.UnitY, Vector3.One, 45, 20, .3f, .6f);\nvar map = new Texture2DAsset(2,1,[255,210,170,255,0,0,0,255], filter: TextureFilter.Linear);\n_ = new ForwardSceneLighting(new RenderLighting([spot]), null, null, null, new Dictionary<string,Texture2DAsset> { [\"window\"] = map });",
+      "refs": ["P:Engine.Rendering.ForwardSceneLighting.SpotCookies"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
+    },
+    {
+      "category": "Material",
+      "name": "flatShading / MeshMatcapMaterial / MeshNormalMaterial / MeshDepthMaterial",
+      "engine": "GlslInputs.FlatMaterial / ForwardUnlitMaterials.Matcap / ForwardUnlitMaterials.Normal / ForwardUnlitMaterials.Depth",
+      "difference": "Windows Forward。面法線はワールド位置の偏微分。Normal はビュー法線、Depth は BasicDepthPacking の階調、Matcap はビュー基準の円板を使う。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = ForwardUnlitMaterials.Normal(\"faceted\", flatShading: true);\n_ = ForwardUnlitMaterials.Depth(\"depth\");\n_ = ForwardUnlitMaterials.Matcap(\"clay\", new(.5f,.22f,.14f));",
+      "refs": ["T:Engine.Rendering.GlslInputs", "T:Engine.Rendering.Vulkan.ForwardUnlitMaterials"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
     },
     {
       "category": "Unavailable: lighting and material",
@@ -1205,15 +1291,14 @@
       "examplePath": "examples/glsl-translucent-water/README.md"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Material",
       "name": "MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial",
-      "engine": "無し",
-      "difference": "組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G3",
-      "examplePath": "examples/threejs-discoverability/README.md#environment"
+      "engine": "ForwardClassicMaterials.Lambert / Phong / Toon",
+      "difference": "Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar ramp = new Texture2DAsset(3,1,[40,0,0,255,138,0,0,255,255,0,0,255], TextureColorSpace.Data);\n_ = ForwardClassicMaterials.Toon(\"toon\", new(.6f,.24f,.1f), ramp);\n_ = ForwardClassicMaterials.Lambert(\"lambert\", new(.6f,.24f,.1f));\n_ = ForwardClassicMaterials.Phong(\"phong\", new(.6f,.24f,.1f), new(.4f), shininess: 36);",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardClassicMaterials"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
     },
     {
       "category": "Shader",
@@ -1350,36 +1435,51 @@
       "examplePath": "examples/primitive-surfaces/README.md"
     },
     {
-      "category": "Unavailable: geometry",
-      "name": "Line / LineSegments / LineLoop (GL_LINES)",
-      "engine": "無し",
-      "difference": "専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。",
-      "example": "",
+      "category": "Texture and geometry",
+      "name": "Line2 / LineSegments / LineLoop",
+      "engine": "RenderLineDefinition.CreatePixelMesh",
+      "difference": "指定 viewport の pixel 幅で三角形を生成。disconnected は点の組を描き、Loop は点列を閉じる。継ぎ目は独立した butt 端。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar line = new RenderLineDefinition([new(-1,0,0), new(1,0,0)]);\n_ = line.CreatePixelMesh(\"line\", ForwardCamera.Game, 1920, 1080, widthPixels: 3);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderLineDefinition"
       ],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "noEquivalent": false,
       "searchTerms": [
-        "Line2",
         "LineMaterial"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#line"
     },
     {
-      "category": "Unavailable: geometry",
+      "category": "Texture and geometry",
+      "name": "LineDashedMaterial / dashSize / gapSize",
+      "engine": "RenderLineOptions.Dash",
+      "difference": "世界距離で描く破線。加算または premultiplied の ribbon 材質で使用。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = new RenderLineOptions { Dash = new(.8f,.3f) };",
+      "refs": ["P:Engine.Rendering.Vulkan.RenderLineOptions.Dash", "T:Engine.Rendering.Vulkan.RenderLineDash"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Texture and geometry",
       "name": "Sprite / SpriteMaterial",
-      "engine": "無し",
-      "difference": "単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "engine": "ForwardGeometry.Sprite",
+      "difference": "指定 camera を向く一枚の quad。回転と sizeAttenuation を指定し、カメラ移動時は作者が mesh を再生成する。材質は既存の unlit を指定。",
+      "example": "using Engine.Rendering;\n_ = ForwardGeometry.Sprite(\"sign\", ForwardCamera.Game, new(0,1,0), new(2,1), rotationRadians: .2f);",
+      "refs": ["T:Engine.Rendering.ForwardGeometry"],
+      "noEquivalent": false,
       "searchTerms": [
         "THREE.Sprite",
         "billboard"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#particles"
+    },
+    {
+      "category": "Environment and post",
+      "name": "SSR / SSRPass",
+      "engine": "ForwardScreenSpaceReflection.Add / SkeletonPostSettings.ScreenSpaceReflection",
+      "difference": "色・深度・法線・粗さから同じ視点で反射を探索し、HDR に加算。ReflectionOnly は反射の寄与だけ出す。Windows Forward。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { ScreenSpaceReflection = new() };",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardScreenSpaceReflection", "P:Engine.Rendering.Vulkan.SkeletonPostSettings.ScreenSpaceReflection"],
+      "noEquivalent": false
     },
     {
       "category": "Draw state",
@@ -1408,17 +1508,25 @@
       "examplePath": "examples/forward-raster-state/README.md"
     },
     {
-      "category": "Unavailable: draw state",
+      "category": "Draw state",
       "name": "wireframe / WireframeGeometry",
-      "engine": "無し",
-      "difference": "組み込みの wireframe 描画は無し。代替は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G6",
+      "engine": "ForwardRasterState.Wireframe",
+      "difference": "Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { Wireframe = true };",
+      "refs": ["P:Engine.Rendering.ForwardRasterState.Wireframe"],
+      "noEquivalent": false,
       "searchTerms": [
         "wireframeLinewidth"
       ]
+    },
+    {
+      "category": "Shader",
+      "name": "flat varying",
+      "engine": "ShaderGlslVarying.Flat",
+      "difference": "Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\n_ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex(\"flat varying float value; void main() { value = uv.x; }\", 0f));",
+      "refs": ["P:Engine.Rendering.ShaderGlslVarying.Flat"],
+      "noEquivalent": false
     },
     {
       "category": "Shader",

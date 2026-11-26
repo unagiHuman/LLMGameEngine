@@ -118,12 +118,19 @@ public sealed partial class RenderSceneDocument
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            if (scene.Lighting?.SpotCookies.Count > 0)
+                Reject(coverage.CanonicalTarget == "webgpu" ? "TARGET_WEBGPU_SPOT_COOKIE_UNSUPPORTED" : "TARGET_FORWARD_SPOT_COOKIE",
+                    "Projected spot cookies require Windows Forward.", "scene:spotCookies", "Windows Forward", target);
             if (scene.Lighting?.LocalShadows.Count > 0)
-                Reject("TARGET_FORWARD_LOCAL_SHADOWS", "Point and spot shadow arrays require Windows Forward.", "scene:localShadows", "Windows Forward", target);
+                Reject(coverage.CanonicalTarget == "webgpu" && scene.Lighting.LocalShadows.Values.Any(shadow => shadow.Filter != ForwardLocalShadowFilter.Legacy)
+                    ? "TARGET_WEBGPU_LOCAL_SHADOW_FILTER_UNSUPPORTED" : "TARGET_FORWARD_LOCAL_SHADOWS",
+                    "Forward light shadow arrays require Windows Forward.", "scene:localShadows", "Windows Forward", target);
             foreach (var instance in scene.Instances.Where(instance => !instance.ReceiveShadow))
                 Reject("TARGET_FORWARD_RECEIVE_SHADOW", $"Instance '{instance.SourceEntityId}' opts out of shadow receiving.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.RasterState != default))
-                Reject("TARGET_MATERIAL_RASTER_STATE_FORWARD", $"Material '{material.Id}' uses explicit raster settings.", "material:" + material.Id, "Windows Forward", target);
+                Reject(material.RasterState.Wireframe && coverage.CanonicalTarget == "webgpu"
+                    ? "TARGET_WEBGPU_WIREFRAME_UNSUPPORTED" : "TARGET_MATERIAL_RASTER_STATE_FORWARD",
+                    $"Material '{material.Id}' uses explicit raster settings.", "material:" + material.Id, "Windows Forward", target);
             foreach (var instance in scene.Instances.Where(instance => instance.RenderOrder != 0))
                 Reject("TARGET_INSTANCE_RENDER_ORDER_FORWARD", $"Instance '{instance.SourceEntityId}' uses an explicit render order.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
         }

@@ -63,17 +63,17 @@ public sealed partial class GltfSceneAsset
         }
     }
 
-    internal static ForwardMesh SkinMesh(GltfPrimitiveAsset primitive, GltfSkinAsset skin, SceneGraph pose)
+    internal ForwardMesh SkinMesh(GltfPrimitiveAsset primitive, GltfSkinAsset skin, SceneGraph pose)
     {
         var mesh = primitive.Mesh;
         var transforms = skin.Joints.Select(j => pose.Get(j).WorldTransform).ToArray();
         if (mesh.Tangents is not { } tangents)
         {
-            CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices);
+            CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices, default, default, skinDeviceBudget);
             return mesh;
         }
         var posedTangents = new Vector4[tangents.Length];
-        CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices, tangents, posedTangents);
+        CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices, tangents, posedTangents, skinDeviceBudget);
         return mesh with { Tangents = posedTangents };
     }
 }

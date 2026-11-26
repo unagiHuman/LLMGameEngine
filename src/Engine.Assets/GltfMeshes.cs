@@ -22,7 +22,9 @@ internal sealed partial class GltfReader
                 if (primitive.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any()) Fail("GLTF_PRIMITIVE_EXTENSION", path);
                 var attributes = primitive.GetProperty("attributes");
                 foreach (var attribute in attributes.EnumerateObject())
-                    if (attribute.Name is not ("POSITION" or "NORMAL" or "TEXCOORD_0" or "TANGENT" or "COLOR_0") && !(includeAnimation && attribute.Name is "JOINTS_0" or "WEIGHTS_0"))
+                    if (attribute.Name is not ("POSITION" or "NORMAL" or "TEXCOORD_0" or "TANGENT" or "COLOR_0") &&
+                        !(includeAnimation && (attribute.Name is "JOINTS_0" or "WEIGHTS_0" ||
+                            skinBudget is not null && attribute.Name is "JOINTS_1" or "WEIGHTS_1")))
                         Fail("GLTF_ATTRIBUTE_UNSUPPORTED", path + ".attributes." + attribute.Name);
                 var position = Accessor(attributes.GetProperty("POSITION").GetInt32(), 3);
                 if (position.ComponentType != 5126 || position.Normalized) Fail("GLTF_POSITION_TYPE", path);
@@ -42,9 +44,11 @@ internal sealed partial class GltfReader
                 var vertices = new ForwardVertex[position.Count];
                 AccessorValues? joints = includeAnimation ? Attribute(attributes, "JOINTS_0", 4, position.Count) : null;
                 AccessorValues? weights = includeAnimation ? Attribute(attributes, "WEIGHTS_0", 4, position.Count) : null;
-                if ((joints is null) != (weights is null)) Fail("GLTF_SKIN_ATTRIBUTES", path);
-                if (joints is not null && (joints.Normalized || joints.ComponentType is not (5121 or 5123))) Fail("GLTF_JOINT_TYPE", path);
-                if (weights is not null && !(weights.ComponentType == 5126 && !weights.Normalized || weights.ComponentType is 5121 or 5123 && weights.Normalized)) Fail("GLTF_WEIGHT_TYPE", path);
+                AccessorValues? joints1 = includeAnimation && skinBudget is not null ? Attribute(attributes, "JOINTS_1", 4, position.Count) : null;
+                AccessorValues? weights1 = includeAnimation && skinBudget is not null ? Attribute(attributes, "WEIGHTS_1", 4, position.Count) : null;
+                ValidateSkinAttributes(joints, weights, path);
+                ValidateSkinAttributes(joints1, weights1, path);
+                if (joints1 is not null && joints is null) Fail("GLTF_SKIN_ATTRIBUTES", path, "JOINTS_1 and WEIGHTS_1 require the first influence set.");
                 for (int i = 0; i < vertices.Length; i++)
                 {
                     Vector3 point = new((float)position.Values[i * 3], (float)position.Values[i * 3 + 1], (float)position.Values[i * 3 + 2]);
@@ -66,10 +70,21 @@ internal sealed partial class GltfReader
                     (float)tangents.Values[i * 4], (float)tangents.Values[i * 4 + 1], (float)tangents.Values[i * 4 + 2], (float)tangents.Values[i * 4 + 3])).ToArray();
                 Vector4[] colorData = colors is null ? [] : Enumerable.Range(0, colors.Count).Select(i => new Vector4(
                     (float)colors.Values[i * colorComponents], (float)colors.Values[i * colorComponents + 1], (float)colors.Values[i * colorComponents + 2], colorComponents == 4 ? (float)colors.Values[i * 4 + 3] : 1)).ToArray();
+                if (joints is not null)
+                {
+                    int count = normals is null ? triangles.Length : vertices.Length;
+                    SkinBudget(count * (64L + 8 * CpuSkinning.MaximumInfluences) + (tangents is null ? 0 : count * 32L), path);
+                }
                 SkinVertex[] skin = joints is null ? [] : Enumerable.Range(0, position.Count).Select(i =>
                 {
                     var ji = joints.Values.AsSpan(i * 4, 4).ToArray().Select(v => checked((int)v)).ToArray();
-                    var we = weights!.Values.AsSpan(i * 4, 4).ToArray(); double sum = we.Sum();
+                    var we = weights!.Values.AsSpan(i * 4, 4).ToArray();
+                    if (joints1 is not null)
+                    {
+                        ji = [.. ji, .. joints1.Values.AsSpan(i * 4, 4).ToArray().Select(v => checked((int)v))];
+                        we = [.. we, .. weights1!.Values.AsSpan(i * 4, 4)];
+                    }
+                    double sum = we.Sum();
                     if (we.Any(v => v < 0 || v > 1) || sum <= 0 || Math.Abs(sum - 1) > .001 || ji.Where((_, at) => we[at] > 0).Distinct().Count() != we.Count(v => v > 0)) Fail("GLTF_SKIN_WEIGHTS", path);
                     return new SkinVertex(vertices[i].Position, vertices[i].Normal, vertices[i].Uv, ji, we.Select(v => (float)(v / sum)).ToArray());
                 }).ToArray();
@@ -126,6 +141,14 @@ internal sealed partial class GltfReader
             result[m] = indices.ToArray();
         }
         return (primitives.ToArray(), result);
+    }
+
+    private static void ValidateSkinAttributes(AccessorValues? joints, AccessorValues? weights, string path)
+    {
+        if ((joints is null) != (weights is null)) Fail("GLTF_SKIN_ATTRIBUTES", path);
+        if (joints is not null && (joints.Normalized || joints.ComponentType is not (5121 or 5123))) Fail("GLTF_JOINT_TYPE", path);
+        if (weights is not null && !(weights.ComponentType == 5126 && !weights.Normalized || weights.ComponentType is 5121 or 5123 && weights.Normalized))
+            Fail("GLTF_WEIGHT_TYPE", path);
     }
     private AccessorValues? Attribute(JsonElement attributes, string name, int components, int expected)
     {

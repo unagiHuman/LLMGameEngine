@@ -249,12 +249,25 @@ public static partial class RenderSceneDocumentJson
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
+        if (lighting.SpotCookies.Count > 0)
+        {
+            writer.WriteStartArray("spotCookies");
+            foreach (var (id, texture) in lighting.SpotCookies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", id);
+                Texture(writer, "texture", texture);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
     private static ForwardSceneLighting ReadForwardLighting(JsonElement value, RenderBudgetPolicy? budget, IReadOnlyDictionary<string, ForwardLightShadow>? shadows)
     {
-        Fields(value, ["direct", "hemisphere", "falloff"]);
+        bool hasCookies = value.TryGetProperty("spotCookies", out _);
+        Fields(value, hasCookies ? ["direct", "hemisphere", "falloff", "spotCookies"] : ["direct", "hemisphere", "falloff"]);
         var direct = RenderLighting.ParseJson(value.GetProperty("direct").GetRawText(), budget);
         RenderHemisphereLight? hemisphere = null;
         JsonElement hemisphereValue = value.GetProperty("hemisphere");
@@ -271,7 +284,14 @@ public static partial class RenderSceneDocumentJson
             falloff.Add(Text(entry, "id"), new(Number(entry, "distance"), Number(entry, "decay"),
                 entry.GetProperty("penumbra").ValueKind == JsonValueKind.Null ? null : Number(entry, "penumbra")));
         }
-        return new(direct, hemisphere, falloff, shadows);
+        var cookies = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
+        if (hasCookies)
+            foreach (var entry in Array(value, "spotCookies", 1, direct.Count))
+            {
+                Fields(entry, ["id", "texture"]);
+                cookies.Add(Text(entry, "id"), ReadTexture(entry.GetProperty("texture"), budget));
+            }
+        return new(direct, hemisphere, falloff, shadows, cookies);
     }
 
     private static void WriteForwardLightShadows(Utf8JsonWriter writer, ForwardSceneLighting? lighting)
@@ -288,6 +308,8 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteNumber("radius", shadow.Radius);
                 writer.WriteNumber("near", shadow.Near);
                 writer.WriteNumber("far", shadow.Far);
+                if (shadow.Filter != ForwardLocalShadowFilter.Legacy) writer.WriteString("filter", shadow.Filter.ToString());
+                if (shadow.DirectionalProjection is { } projection) Numbers(writer, "directionalProjection", Matrix(projection));
                 writer.WriteEndObject();
             }
         writer.WriteEndArray();
@@ -298,9 +320,18 @@ public static partial class RenderSceneDocumentJson
         var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
         foreach (var shadow in Array(root, "localShadows", 0, ForwardSceneLighting.MaximumLocalShadows))
         {
-            Fields(shadow, "id", "mapSize", "bias", "normalBias", "radius", "near", "far");
+            string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
+            bool filtered = shadow.TryGetProperty("filter", out _);
+            bool directional = shadow.TryGetProperty("directionalProjection", out _);
+            if (filtered) fields = [.. fields, "filter"];
+            if (directional) fields = [.. fields, "directionalProjection"];
+            Fields(shadow, fields);
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
-                Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far")));
+                Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
+            {
+                Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
+                DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null
+            });
         }
         return shadows;
     }
@@ -308,7 +339,9 @@ public static partial class RenderSceneDocumentJson
     private static ForwardRasterState ReadRasterState(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Null) return default;
-        Fields(value, "side", "shadowSide", "depthTest", "depthWrite", "depthCompare", "polygonOffset", "forceSinglePass");
+        string[] fields = ["side", "shadowSide", "depthTest", "depthWrite", "depthCompare", "polygonOffset", "forceSinglePass"];
+        bool hasWireframe = value.TryGetProperty("wireframe", out var wireframe);
+        Fields(value, hasWireframe ? [.. fields, "wireframe"] : fields);
         var polygonOffset = value.GetProperty("polygonOffset");
         if (polygonOffset.ValueKind != JsonValueKind.Null) Fields(polygonOffset, "factor", "units");
         bool? Flag(string name) => value.GetProperty(name).ValueKind == JsonValueKind.Null ? null : value.GetProperty(name).GetBoolean();
@@ -319,7 +352,8 @@ public static partial class RenderSceneDocumentJson
             DepthTest = Flag("depthTest"), DepthWrite = Flag("depthWrite"),
             DepthCompare = EnumValue<ForwardDepthCompare>(value, "depthCompare"),
             PolygonOffset = polygonOffset.ValueKind == JsonValueKind.Null ? null : new(Number(polygonOffset, "factor"), Number(polygonOffset, "units")),
-            ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean()
+            ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean(),
+            Wireframe = hasWireframe && wireframe.GetBoolean()
         };
     }
 
@@ -341,6 +375,7 @@ public static partial class RenderSceneDocumentJson
         }
         else writer.WriteNull("polygonOffset");
         writer.WriteBoolean("forceSinglePass", state.ForceSinglePass);
+        if (state.Wireframe) writer.WriteBoolean("wireframe", true);
         writer.WriteEndObject();
     }
 

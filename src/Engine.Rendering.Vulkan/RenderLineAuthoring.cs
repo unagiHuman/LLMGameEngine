@@ -38,7 +38,13 @@ public sealed record RenderLineOptions
     public float EmissionScale { get; init; } = 1;
     /// <summary>Normalized width at each edge used by the optional unlit Material. Zero makes a hard edge.</summary>
     public float EdgeFeather { get; init; } = .08f;
+    /// <summary>Opt into DeviceBudget scene mesh capacity. The scene must declare a compatible budget.</summary>
+    public RenderBudgetPolicy? DeviceBudget { get; init; }
+    /// <summary>Optional dash and gap lengths in world metres for the additive and premultiplied materials.</summary>
+    public RenderLineDash? Dash { get; init; }
 }
+
+public readonly record struct RenderLineDash(float DashSize, float GapSize);
 
 /// <summary>Immutable, arbitrary point-sequence line authoring through the existing 32-byte indexed Mesh ABI.
 /// Positions are world positions; use an identity World instance for world width. WithTransform explicitly
@@ -71,15 +77,17 @@ public sealed class RenderLineDefinition
     public RenderLineDefinition(IEnumerable<Vector3> positions, RenderLineOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(positions);
+        options ??= new();
         var copy = new List<Vector3>();
         foreach (var point in positions)
         {
-            if (copy.Count == MaximumPoints) throw new RenderContractException("LINE_POINT_CAPACITY");
+            if (options.DeviceBudget is null && copy.Count == MaximumPoints)
+                throw new RenderContractException("LINE_POINT_CAPACITY", $"Default lines support at most {MaximumPoints} points. Use an explicit DeviceBudget to raise the limit.");
+            options.DeviceBudget?.ValidateInput((copy.Count + 1L) * 32);
             ValidatePoint(point); copy.Add(point);
         }
         if (copy.Count < 2) throw new RenderContractException("LINE_POINT_COUNT");
         this.positions = copy.ToArray(); positionView = Array.AsReadOnly(this.positions);
-        options ??= new();
         (widthKeys, colorKeys) = ValidateOptions(options);
         Options = options with { WidthCurve = Array.AsReadOnly(widthKeys), ColorGradient = Array.AsReadOnly(colorKeys), Normal = Unit(options.Normal, Vector3.UnitZ) };
         var filtered = new List<Vector3> { this.positions[0] };
@@ -183,6 +191,7 @@ public sealed class RenderLineDefinition
                 incoming[i] = new(point - sideBefore * half, point + sideBefore * half, normalBefore, u);
                 outgoing[i] = new(point - sideAfter * half, point + sideAfter * half, normalAfter, u);
                 JoinBridge(vertices, indices, incoming[i], outgoing[i]);
+                CheckMeshBudget(vertices.Count, indices.Count);
                 continue;
             }
             int outside = turn > 0 ? -1 : 1;
@@ -193,6 +202,7 @@ public sealed class RenderLineDefinition
             Vector3 joinNormal = Unit(normalBefore + normalAfter, facing);
             bool round = Options.Corner == RenderLineCorner.Round;
             JoinFan(vertices, indices, point, inner, sideBefore * outside, sideAfter * outside, half, u, outside < 0 ? 0 : 1, joinNormal, round);
+            CheckMeshBudget(vertices.Count, indices.Count);
         }
         for (int i = 0; i < segments; i++)
         {
@@ -200,6 +210,7 @@ public sealed class RenderLineDefinition
             NodeEdge first = outgoing[i], last = incoming[next];
             if (closed && next == 0) last = last with { U = UvLength };
             Quad(vertices, indices, first, last);
+            CheckMeshBudget(vertices.Count, indices.Count);
         }
         if (!closed && Options.Cap == RenderLineCap.Round)
         {
@@ -209,12 +220,78 @@ public sealed class RenderLineDefinition
         return Mesh(meshId, vertices, indices);
     }
 
+    /// <summary>Extrude butt-ended segments by their exact screen-space width for the supplied camera and render extent.</summary>
+    public ForwardMesh CreatePixelMesh(string meshId, ForwardCamera camera, int renderWidth, int renderHeight,
+        float widthPixels = 1, bool disconnected = false)
+    {
+        if (string.IsNullOrWhiteSpace(meshId) || meshId.Length > 128) throw new RenderContractException("LINE_MESH_ID");
+        ArgumentNullException.ThrowIfNull(camera);
+        camera.Validate();
+        if (renderWidth < 1 || renderHeight < 1 || !float.IsFinite(widthPixels) || widthPixels <= 0 ||
+            !Matrix4x4.Invert(camera.ViewProjection, out var inverse))
+            throw new RenderContractException("LINE_PIXEL_SETTINGS");
+        if (disconnected && (Options.Loop || positions.Length % 2 != 0 || Options.Dash is not null))
+            throw new RenderContractException("LINE_SEGMENTS_OPTIONS", "Disconnected pixel lines require pairs, with Loop and Dash disabled.");
+
+        var vertices = new List<ForwardVertex>();
+        var indices = new List<uint>();
+        var screen = new Vector2(renderWidth, renderHeight);
+        var normal = Vector3.Normalize(camera.ViewDirection);
+        var points = disconnected ? positions : polyline;
+        int count = disconnected ? points.Length / 2 : closed ? points.Length : points.Length - 1;
+        for (int i = 0; i < count; i++)
+        {
+            int first = disconnected ? 2 * i : i;
+            int last = (first + 1) % points.Length;
+            var a = Vector4.Transform(new Vector4(points[first], 1), camera.ViewProjection);
+            var b = Vector4.Transform(new Vector4(points[last], 1), camera.ViewProjection);
+            float u = disconnected ? 0 : UvAt(distances[first]);
+            float v = disconnected ? 1 : closed && last == 0 ? UvLength : UvAt(distances[last]);
+            if (a.Z < 0 && b.Z < 0) continue;
+            if (a.Z < 0)
+            {
+                float mix = a.Z / (a.Z - b.Z);
+                a = Vector4.Lerp(a, b, mix);
+                u += (v - u) * mix;
+            }
+            else if (b.Z < 0)
+            {
+                float mix = b.Z / (b.Z - a.Z);
+                b = Vector4.Lerp(b, a, mix);
+                v += (u - v) * mix;
+            }
+            if (a.W <= 1e-6f || b.W <= 1e-6f) continue;
+            var direction = (new Vector2(b.X, b.Y) / b.W - new Vector2(a.X, a.Y) / a.W) * screen;
+            if (direction.LengthSquared() <= 1e-12f) continue;
+            var edge = Vector2.Normalize(new(-direction.Y, direction.X)) * widthPixels / screen;
+            Vector3 Offset(Vector4 clip, Vector2 delta)
+            {
+                clip.X += delta.X * clip.W;
+                clip.Y += delta.Y * clip.W;
+                var point = Vector4.Transform(clip, inverse);
+                return new Vector3(point.X, point.Y, point.Z) / point.W;
+            }
+            Quad(vertices, indices, new(Offset(a, -edge), Offset(a, edge), normal, u),
+                new(Offset(b, -edge), Offset(b, edge), normal, v));
+            CheckMeshBudget(vertices.Count, indices.Count);
+        }
+        if (vertices.Count == 0)
+            Quad(vertices, indices, new(positions[0], positions[0], normal, 0), new(positions[0], positions[0], normal, 1));
+        return Mesh(meshId, vertices, indices, enforceWorldBounds: false);
+    }
+
     /// <summary>Optional gradient/edge-feather unlit Surface. Additive folds opacity once into emission;
     /// Premultiplied leaves emission unmultiplied and uses the existing backend alpha contract. Opaque ignores
     /// alpha/feather. Structural gradient/appearance changes require Cook; positions and total UV length do not.</summary>
     public RenderShaderDefinition Material(string entry = "lineSurface", ForwardMaterialBlend blend = ForwardMaterialBlend.Additive)
+        => Material(entry, blend, null);
+
+    /// <summary>Opt the line's own fragments into scene-linear depth fog.</summary>
+    public RenderShaderDefinition Material(string entry, ForwardMaterialBlend blend, ForwardDepthFogSettings? fog)
     {
         if (!Enum.IsDefined(blend)) throw new RenderContractException("LINE_MATERIAL_BLEND");
+        if (Options.Dash is not null && blend is not (ForwardMaterialBlend.Additive or ForwardMaterialBlend.Premultiplied))
+            throw new RenderContractException("LINE_DASH_BLEND_UNSUPPORTED", "Dash coverage requires Additive or Premultiplied blending.");
         var builder = new RenderShaderBuilder(RenderShaderKind.Material); var graph = builder.Graph;
         var uv = graph.Input<ShaderFloat2>("uv"); var length = builder.Uniform(UvLengthUniform, UvLength > 0 ? UvLength : 1);
         string value = "saturate(uv.x/max(uvLength,1e-20))";
@@ -228,18 +305,51 @@ public sealed class RenderLineDefinition
             [new("uv", ShaderValueType.Float2), new("uvLength", ShaderValueType.Float)], expression);
         var color = graph.Call<ShaderFloat4>("lineGradient", Source, ShaderValue.From(uv), ShaderValue.From(length.Expression));
         string edge = Options.EdgeFeather == 0 ? "1.0" : "smoothstep(0.0," + Number(Options.EdgeFeather) + ",saturate(min(uv.y,1.0-uv.y)))";
+        if (Options.Dash is { } dash)
+        {
+            var world = builder.Uniform("lineWorldLengthPerUv", WorldLengthPerUv);
+            Native(graph, "lineDashCoverage", ShaderValueType.Float, ShaderSemantic.None,
+                [new("uv", ShaderValueType.Float2), new("worldLengthPerUv", ShaderValueType.Float)],
+                "frac((uv.x*worldLengthPerUv)/" + Number(dash.DashSize + dash.GapSize) + ")<" +
+                Number(dash.DashSize / (dash.DashSize + dash.GapSize)) + "?1.0:0.0");
+            var dashCoverage = graph.Call<ShaderFloat>("lineDashCoverage", Source, ShaderValue.From(uv), ShaderValue.From(world.Expression));
+            Native(graph, "lineCoverage", ShaderValueType.Float, ShaderSemantic.None,
+                [new("uv", ShaderValueType.Float2), new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("dash", ShaderValueType.Float)],
+                "color.w*" + edge + "*dash");
+            var coverageValue = graph.Call<ShaderFloat>("lineCoverage", Source, ShaderValue.From(uv), ShaderValue.From(color), ShaderValue.From(dashCoverage));
+            return BuildMaterial(builder, entry, blend, color, coverageValue, fog);
+        }
         Native(graph, "lineCoverage", ShaderValueType.Float, ShaderSemantic.None,
             [new("uv", ShaderValueType.Float2), new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor)], blend == ForwardMaterialBlend.Opaque ? "1.0" : "color.w*" + edge);
         var coverage = graph.Call<ShaderFloat>("lineCoverage", Source, ShaderValue.From(uv), ShaderValue.From(color));
-        Native(graph, "lineEmission", ShaderValueType.Float3, ShaderSemantic.LinearColor,
-            [new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("coverage", ShaderValueType.Float)],
-            "color.rgb*" + Number(Options.EmissionScale) + (blend == ForwardMaterialBlend.Additive ? "*coverage" : ""));
-        var emission = graph.Call<ShaderFloat3>("lineEmission", Source, ShaderValue.From(color), ShaderValue.From(coverage));
+        return BuildMaterial(builder, entry, blend, color, coverage, fog);
+    }
+
+    private RenderShaderDefinition BuildMaterial(RenderShaderBuilder builder, string entry, ForwardMaterialBlend blend,
+        ShaderExpr<ShaderFloat4> color, ShaderExpr<ShaderFloat> coverage, ForwardDepthFogSettings? fog)
+    {
+        var graph = builder.Graph;
+        ShaderExpr<ShaderFloat3> emission;
+        if (fog is null)
+        {
+            Native(graph, "lineEmission", ShaderValueType.Float3, ShaderSemantic.LinearColor,
+                [new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("coverage", ShaderValueType.Float)],
+                "color.rgb*" + Number(Options.EmissionScale) + (blend == ForwardMaterialBlend.Additive ? "*coverage" : ""));
+            emission = graph.Call<ShaderFloat3>("lineEmission", Source, ShaderValue.From(color), ShaderValue.From(coverage));
+        }
+        else
+        {
+            var radiance = graph.Scale(graph.Rgb(color), graph.Constant(Options.EmissionScale));
+            emission = MaterialFragmentFog.Apply(graph, radiance, fog);
+            if (blend == ForwardMaterialBlend.Additive) emission = graph.Scale(emission, coverage);
+        }
         var surface = new ShaderMaterialSurface(graph.Compose(graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor), blend == ForwardMaterialBlend.Premultiplied ? coverage : graph.Constant(1f)),
             graph.Constant(0f), graph.Constant(1f), emission, graph.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
         { LightingRadiance = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
         return blend == ForwardMaterialBlend.Premultiplied ? builder.BuildPremultipliedSurface(entry, surface) : builder.BuildSurface(entry, surface);
     }
+
+    private float WorldLengthPerUv => Options.TextureMode == RenderLineTextureMode.Tile ? Options.TileLength : Length;
 
     /// <summary>Use an already cooked line Surface after a point/length update, without rebuilding its IR.
     /// Other Uniform/resource bindings are retained. Use WithOptions appearance changes with a new Material candidate.</summary>
@@ -257,7 +367,9 @@ public sealed class RenderLineDefinition
         var values = binding.Uniforms.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);
         if (!values.TryGetValue(UvLengthUniform, out var old) || old.Length != 1 || !float.IsFinite(old[0]) || old[0] <= 0)
             throw new RenderContractException("LINE_MATERIAL_UV_LENGTH");
-        values[UvLengthUniform] = [UvLength > 0 ? UvLength : 1]; return binding.WithUniforms(values);
+        values[UvLengthUniform] = [UvLength > 0 ? UvLength : 1];
+        if (values.ContainsKey("lineWorldLengthPerUv")) values["lineWorldLengthPerUv"] = [WorldLengthPerUv];
+        return binding.WithUniforms(values);
     }
 
     private readonly record struct NodeEdge(Vector3 Minus, Vector3 Plus, Vector3 Normal, float U);
@@ -297,19 +409,26 @@ public sealed class RenderLineDefinition
             if (i > 0) indices.AddRange([at, at + (uint)i, at + (uint)i + 1]);
         }
     }
-    private ForwardMesh Mesh(string id, List<ForwardVertex> vertices, List<uint> indices)
+    private ForwardMesh Mesh(string id, List<ForwardVertex> vertices, List<uint> indices, bool enforceWorldBounds = true)
     {
-        if (vertices.Count is <3 or >65536 || indices.Count is <3 or >196608) throw new RenderContractException("LINE_MESH_CAPACITY");
+        if (vertices.Count < 3 || indices.Count < 3 ||
+            Options.DeviceBudget is null && (vertices.Count > 65536 || indices.Count > 196608))
+            throw new RenderContractException("LINE_MESH_CAPACITY");
+        CheckMeshBudget(vertices.Count, indices.Count);
         var ownedVertices = vertices.ToArray(); var ownedIndices = indices.ToArray();
-        foreach (var vertex in ownedVertices)
-            if (vertex.Position.X < Bounds.Minimum.X || vertex.Position.Y < Bounds.Minimum.Y || vertex.Position.Z < Bounds.Minimum.Z
-                || vertex.Position.X > Bounds.Maximum.X || vertex.Position.Y > Bounds.Maximum.Y || vertex.Position.Z > Bounds.Maximum.Z)
-                throw new RenderContractException("LINE_MESH_BOUNDS");
+        if (enforceWorldBounds)
+            foreach (var vertex in ownedVertices)
+                if (vertex.Position.X < Bounds.Minimum.X || vertex.Position.Y < Bounds.Minimum.Y || vertex.Position.Z < Bounds.Minimum.Z
+                    || vertex.Position.X > Bounds.Maximum.X || vertex.Position.Y > Bounds.Maximum.Y || vertex.Position.Z > Bounds.Maximum.Z)
+                    throw new RenderContractException("LINE_MESH_BOUNDS");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(MemoryMarshal.AsBytes(ownedVertices.AsSpan())); hash.AppendData(MemoryMarshal.AsBytes(ownedIndices.AsSpan()));
         var mesh = new ForwardMesh(id, ownedVertices, ownedIndices, Convert.ToHexStringLower(hash.GetHashAndReset()), "RenderLineDefinition.CreateMesh");
-        mesh.Validate(); return mesh;
+        mesh.Validate(Options.DeviceBudget); return mesh;
     }
+
+    private void CheckMeshBudget(int vertices, int indices)
+        => Options.DeviceBudget?.ValidateInput(positions.Length * 32L + vertices * 32L + indices * 4L);
     private Vector3 Facing(Vector3 point, ForwardCamera? camera)
         => Options.Alignment == RenderLineAlignment.FixedNormal ? Options.Normal
             : camera!.Orthographic ? Unit(camera.ViewDirection, Vector3.UnitZ) : Unit(camera.Eye - point, Unit(camera.ViewDirection, Vector3.UnitZ));
@@ -338,6 +457,8 @@ public sealed class RenderLineDefinition
     private static (RenderLineWidthKey[], RenderLineColorKey[]) ValidateOptions(RenderLineOptions o)
     {
         static bool Range(float x, float a, float b) => float.IsFinite(x) && x >= a && x <= b;
+        if (o.Dash is { } dash && (!Range(dash.DashSize, .0001f, 1000000) || !Range(dash.GapSize, 0, 1000000)))
+            throw new RenderContractException("LINE_DASH_SIZE", "Dash size must be positive and gap size nonnegative in world metres.");
         if (!Enum.IsDefined(o.Alignment) || !Enum.IsDefined(o.TextureMode) || !Enum.IsDefined(o.Corner) || !Enum.IsDefined(o.Cap)
             || !Range(o.Width, 0, 100) || !RenderMath.Finite(o.Normal) || Magnitude(o.Normal) < 1e-12
             || !Range(o.TileLength, .0001f, 1000000) || !Range(o.MiterLimit, 1, 16) || o.CornerSegments is <1 or >16 || o.CapSegments is <1 or >16

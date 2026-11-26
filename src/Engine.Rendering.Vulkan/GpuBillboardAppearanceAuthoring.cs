@@ -97,6 +97,12 @@ public static class GpuBillboardAppearanceAuthoring
     public static RenderShaderDefinition Material(Texture2DAsset atlas, GpuBillboardParticleOptions geometry,
         GpuBillboardAppearanceOptions appearance, RenderStorageBuffer centers, RenderStorageBuffer sortedSlots,
         RenderStorageBuffer? previousShape = null, RenderStorageBuffer? correspondence = null)
+        => Material(atlas, geometry, appearance, centers, sortedSlots, previousShape, correspondence, null);
+
+    /// <summary>Opt shaped billboard radiance into fog before opacity is applied.</summary>
+    public static RenderShaderDefinition Material(Texture2DAsset atlas, GpuBillboardParticleOptions geometry,
+        GpuBillboardAppearanceOptions appearance, RenderStorageBuffer centers, RenderStorageBuffer sortedSlots,
+        RenderStorageBuffer? previousShape, RenderStorageBuffer? correspondence, ForwardDepthFogSettings? fog)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(appearance);
@@ -170,6 +176,7 @@ public static class GpuBillboardAppearanceAuthoring
         var color = graph.Call<ShaderFloat3>("appearanceRadiance", Source, ShaderValue.From(first), ShaderValue.From(second),
             ShaderValue.From(data), ShaderValue.From(layout), ShaderValue.From(lifeRadiance));
         var normal = graph.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal);
+        if (fog is not null) color = MaterialFragmentFog.Apply(graph, color, fog);
         var surface = new ShaderMaterialSurface(graph.Compose(color, alpha), graph.Constant(0f), graph.Constant(1f), color, normal)
         { LightingRadiance = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
         if (!geometry.TemporalAppearance) return builder.BuildPremultipliedSurface("billboardLifeAppearance", surface);

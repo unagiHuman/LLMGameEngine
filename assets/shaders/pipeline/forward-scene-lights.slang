@@ -40,6 +40,38 @@ float forwardDistanceAttenuation(float distanceToLight, float cutoffDistance, fl
     return attenuation;
 }
 
+float3 forwardCookieTexel(uint start, int2 pixel, int2 extent, bool srgb)
+{
+    int2 at = clamp(pixel, int2(0), extent - 1);
+    uint index = uint(at.y * extent.x + at.x);
+    uint packed = asuint(forwardLightData[start + (index >> 2)][index & 3]);
+    float3 rgb = float3(packed & 255, (packed >> 8) & 255, (packed >> 16) & 255) / 255;
+    return srgb ? decodeSrgb(rgb) : rgb;
+}
+
+float3 forwardSpotCookie(uint offset, float3 world)
+{
+    float4 p = float4(world, 1);
+    float4 clip = float4(dot(p, forwardLightData[offset + 1]), dot(p, forwardLightData[offset + 2]),
+        dot(p, forwardLightData[offset + 3]), dot(p, forwardLightData[offset + 4]));
+    if (clip.w <= 0) return 1;
+    float3 projected = clip.xyz / clip.w;
+    if (any(abs(projected.xy) >= 1) || projected.z <= 0 || projected.z >= 1) return 1;
+    float4 settings = forwardLightData[offset];
+    int2 extent = int2(settings.xy);
+    float2 pixel = (projected.xy * .5 + .5) * float2(extent);
+    bool srgb = settings.w != 0;
+    uint texels = offset + 5;
+    if (settings.z == 0) return forwardCookieTexel(texels, int2(pixel), extent, srgb);
+    float2 position = pixel - .5;
+    int2 low = int2(floor(position));
+    float2 weight = frac(position);
+    return lerp(
+        lerp(forwardCookieTexel(texels, low, extent, srgb), forwardCookieTexel(texels, low + int2(1, 0), extent, srgb), weight.x),
+        lerp(forwardCookieTexel(texels, low + int2(0, 1), extent, srgb), forwardCookieTexel(texels, low + 1, extent, srgb), weight.x),
+        weight.y);
+}
+
 float3 forwardSceneLightContribution(float3 base, float metalness, float roughness,
     float3 normal, float3 view, float3 world, float occlusion)
 {
@@ -48,6 +80,12 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float3 baseReflectance = lerp(float3(.04), base, metalness);
     float nv = saturate(dot(normal, view));
     float3 gradient = max(abs(ddx(normal)), abs(ddy(normal)));
+#ifdef ENGINE_FORWARD_LOCAL_SHADOWS
+    // Evaluate derivatives before branching on the light or the pixel's attenuation.
+    float3 receiverPlane = normalizedOr(cross(ddx(world), ddy(world)), normal);
+    // On meshes with explicit face normals, use the equivalent stable plane for shallow light angles.
+    if (abs(dot(receiverPlane, normal)) > .9999999) receiverPlane = normal;
+#endif
     roughness = min(1, roughness + max(gradient.x, max(gradient.y, gradient.z)));
     float2 dfg = forwardLightDfgSample(roughness, nv);
     float energy = max(dfg.x + dfg.y, 1e-5);
@@ -104,9 +142,12 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         float visibility = .5 / max(gv + gl, 1e-6);
 #ifdef ENGINE_FORWARD_LOCAL_SHADOWS
         uint shadow = uint(forwardLightData[offset + 3].z);
-        if (shadow != 0) attenuation *= forwardLocalShadow(shadow, source.xyz, world, normal, source.w == 1);
+        if (shadow != 0) attenuation *= forwardLocalShadow(shadow, source.xyz, world, normal, receiverPlane, uint(source.w));
 #endif
-        reflected += radiance.rgb * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
+        float3 lightColor = radiance.rgb;
+        uint cookie = uint(forwardLightData[offset + 3].w);
+        if (cookie != 0) lightColor *= forwardSpotCookie(cookie, world);
+        reflected += lightColor * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
             + fresnel * compensation * (distribution * visibility));
     }
     return reflected;

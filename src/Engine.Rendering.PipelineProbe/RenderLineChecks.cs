@@ -37,6 +37,16 @@ internal static partial class Program
             var build = job.Build(c => { c.Material("lineSurface", material); return c.Forward("scene", "world", "view").Color; },
                 RenderLineProfile(), RenderLineFacts());
             Check("line-public-cook", build.Succeeded, string.Join(';', build.Diagnostics.Select(d => d.Code + ":" + d.Message)));
+            var dashed = line.WithOptions(line.Options with { Dash = new(.15f, .1f) }).Material();
+            var dashBuild = job.Build(c => { c.Material("lineSurface", dashed); return c.Forward("scene", "world", "view").Color; },
+                RenderLineProfile(), RenderLineFacts());
+            Check("line-dash-public-cook", dashBuild.Succeeded, string.Join(';', dashBuild.Diagnostics.Select(d => d.Code + ":" + d.Message)));
+            var atlas = new Texture2DAsset(1, 1, [255, 255, 255, 128], TextureColorSpace.Data);
+            var additive = GpuBillboardParticleAuthoring.SpriteMaterial(atlas, Vector3.One, ForwardMaterialBlend.Additive);
+            var additiveBuild = job.Build(c => { c.Material("additiveSprite", additive); return c.Forward("scene", "world", "view").Color; },
+                RenderLineProfile(), RenderLineFacts());
+            Check("billboard-additive-public-cook", additiveBuild.Succeeded,
+                string.Join(';', additiveBuild.Diagnostics.Select(d => d.Code + ":" + d.Message)));
             string json = ColorPipelineJson.Write(build.RequirePlan()); File.WriteAllText(Path.Combine(output, "line-plan.json"), json);
             var restored = ColorPipelineJson.Load(Path.Combine(output, "line-plan.json"));
             Check("line-existing-plan-roundtrip", ColorPipelineJson.Write(restored) == json
@@ -86,6 +96,21 @@ internal static partial class Program
         var options = new RenderLineOptions { Alignment = RenderLineAlignment.FixedNormal, Width = .16f,
             WidthCurve = widths, ColorGradient = colors };
         var line = new RenderLineDefinition(points, options); var original = line.CreateMesh("line");
+        var pixels = line.CreatePixelMesh("pixels", ForwardCamera.Patch, 1920, 1080, widthPixels: 3);
+        Check("line-pixel-width", Math.Abs((pixels.Vertices[0].Position.Y - pixels.Vertices[1].Position.Y) * 540 + 3) < .0001,
+            "A three pixel line has the requested screen width at 1080p.");
+        var pairs = new RenderLineDefinition([new(-1, 0, .25f), new(-.5f, 0, .25f), new(.5f, 0, .25f), new(1, 0, .25f)]);
+        Check("line-independent-segments", pairs.CreatePixelMesh("pairs", ForwardCamera.Patch, 1920, 1080, disconnected: true).Indices.Length == 12,
+            "Two pairs produce two quads, with no connection.");
+        var manyPoints = Enumerable.Range(0, 100_000).Select(i => new Vector3(i * .0001f, 0, .25f));
+        var budget = new RenderBudgetPolicy(inputBytes: 32L * 1024 * 1024);
+        var large = new RenderLineDefinition(manyPoints, options with { DeviceBudget = budget }).CreateMesh("large");
+        Check("line-budgeted-100000", large.Vertices.Length == 399_996 && large.Indices.Length == 599_994,
+            "The budgeted 100,000-point ribbon passes mesh validation.");
+        var sprite = ForwardGeometry.Sprite("sprite", ForwardCamera.Patch, new(0, 0, .25f), new(1, 2), MathF.PI / 2);
+        Check("sprite-camera-rotation", Math.Abs(sprite.Vertices[1].Position.X - sprite.Vertices[0].Position.X) < 1e-6f &&
+            Math.Abs(Vector3.Distance(sprite.Vertices[1].Position, sprite.Vertices[0].Position) - 1) < 1e-6f,
+            "Rotating a camera-facing sprite preserves size and turns its horizontal edge.");
         points[0] = new(99); widths[0] = new(0, 10); colors[0] = new(0, new(9));
         var exported = line.Positions; if (exported is Vector3[] array) array[0] = new(999);
         var exportedOptions = line.Options;

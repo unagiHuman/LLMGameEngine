@@ -5,6 +5,46 @@ using System.Text.Json.Nodes;
 internal static class Fixtures
 {
     internal static byte[] Json(JsonNode value) => Encoding.UTF8.GetBytes(value.ToJsonString());
+
+    internal static JsonObject BudgetedModel()
+    {
+        var model = Model(inverse: false);
+        var nodes = model["nodes"]!.AsArray();
+        var children = nodes[0]!["children"]!.AsArray();
+        var skin = model["skins"]![0]!["joints"]!.AsArray();
+        for (int i = 3; i <= 33; i++)
+        {
+            nodes.Add((JsonNode)(i == 33 ? new JsonObject { ["translation"] = new JsonArray(8, 0, 0) } : new JsonObject()));
+            children.Add((JsonNode)i);
+            skin.Add((JsonNode)i);
+        }
+
+        const string prefix = "data:application/octet-stream;base64,";
+        var buffer = model["buffers"]![0]!;
+        using var bytes = new MemoryStream();
+        bytes.Write(Convert.FromBase64String(buffer["uri"]!.GetValue<string>()[prefix.Length..]));
+        var views = model["bufferViews"]!.AsArray();
+        var accessors = model["accessors"]!.AsArray();
+        var attributes = model["meshes"]![0]!["primitives"]![0]!["attributes"]!;
+        void Append(string name, byte[] data, int componentType)
+        {
+            int offset = (int)bytes.Length;
+            bytes.Write(data);
+            attributes[name] = accessors.Count;
+            accessors.Add((JsonNode)new JsonObject { ["bufferView"] = views.Count, ["componentType"] = componentType, ["count"] = 3, ["type"] = "VEC4" });
+            views.Add((JsonNode)new JsonObject { ["buffer"] = 0, ["byteOffset"] = offset, ["byteLength"] = data.Length });
+        }
+        Append("JOINTS_0", [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3], 5121);
+        Append("JOINTS_1", [4, 5, 6, 32, 4, 5, 6, 32, 4, 5, 6, 32], 5121);
+        var weights = Enumerable.Repeat(.125f, 12).ToArray();
+        var packed = new byte[weights.Length * sizeof(float)];
+        Buffer.BlockCopy(weights, 0, packed, 0, packed.Length);
+        Append("WEIGHTS_0", packed, 5126);
+        Append("WEIGHTS_1", packed, 5126);
+        buffer["uri"] = prefix + Convert.ToBase64String(bytes.ToArray());
+        buffer["byteLength"] = bytes.Length;
+        return model;
+    }
     internal static JsonObject Model(string interpolation = "LINEAR", string path = "rotation", bool integer = false, bool single = false, bool inverse = true)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream); var views = new JsonArray(); var accessors = new JsonArray();

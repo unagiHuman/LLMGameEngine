@@ -36,6 +36,7 @@ public sealed partial class ShaderGlslCompiler
     internal bool ForceUnrollForTest { get; set; }
     public int RuntimeLoopIterationLimit { get; set; } = ShaderGlslControl.DefaultIterations;
     internal bool UseLitVertexColors { get; set; }
+    internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
     public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
     {
@@ -188,7 +189,8 @@ public sealed partial class ShaderGlslCompiler
                 source:passScene.Identifier.Span,actual:passScene.Identifier.Text);
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
-        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
+        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
+        { LitNormal = LitNormal };
         try
         {
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
@@ -828,6 +830,8 @@ public sealed partial class ShaderGlslCompiler
             {throw new ShaderBuildException(error.Diagnostic with{Source=current,Hint=error.Diagnostic.Hint??"Discard this candidate; inspect the GLSL operation and existing graph budgets."});}
         }
 
+        internal ShaderExpr<ShaderFloat3>? LitNormal { get; init; }
+
         private static bool IsLitField(string name) => name is "materialBaseColor" or "materialOpacity" or
             "materialMetallic" or "materialRoughness" or "materialEmission" or "materialWorldNormal";
 
@@ -853,7 +857,7 @@ public sealed partial class ShaderGlslCompiler
             Field("materialRoughness", "float", () => new("float", math.Scalar(1, at)));
             Field("materialEmission", "vec3", () => Zero("vec3", at));
             Field("materialWorldNormal", "vec3", () => new("vec3",
-                ShaderGlslArithmetic.From(graph.ReuseInput<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal, at))));
+                ShaderGlslArithmetic.From(LitNormal ?? graph.ReuseInput<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal, at))));
         }
 
         private ShaderMaterialSurface ReadLitFields(ShaderSourceSpan at)

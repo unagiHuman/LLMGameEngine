@@ -10,6 +10,9 @@ namespace Engine.Rendering.Vulkan;
 public sealed record GpuBillboardParticleOptions
 {
     public const int MaximumSortedCapacity=128;
+    /// <summary>Opt into the GPU sort network above the default capacity. Composition also requires DeviceBudget.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RenderBudgetPolicy? DeviceBudget { get; init; }
     public GpuParticleEmitterOptions Emitter {get;init;}=new(){Capacity=64,Rate=12,LifetimeSeconds=6,Radius=.6f,
         Origin=new(0,.15f,0),OriginMinimum=new(-2,0,-2),OriginMaximum=new(2,3,2),
         Velocity=new(0,.4f,0),VelocitySpread=new(.2f,.1f,.2f),Gravity=Vector3.Zero};
@@ -44,11 +47,12 @@ public sealed record GpuBillboardParticleOptions
     public void Validate()
     {
         if(Emitter is null)throw new RenderContractException("GPU_BILLBOARD_OPTIONS");Emitter.Validate();
-        if(Emitter.Capacity>MaximumSortedCapacity||AtlasColumns is <1 or >8||AtlasRows is <1 or >8
+        if(Emitter.Capacity>MaximumSortedCapacity&&DeviceBudget is null||AtlasColumns is <1 or >8||AtlasRows is <1 or >8
             ||!float.IsFinite(InitialSizeFraction)||InitialSizeFraction is <.01f or >1
             ||!float.IsFinite(FadeInFraction)||FadeInFraction is <.001f or >.25f
             ||!float.IsFinite(FadeOutFraction)||FadeOutFraction is <.001f or >.5f)
             throw new RenderContractException("GPU_BILLBOARD_OPTIONS");
+        if (Emitter.Capacity > MaximumSortedCapacity) DeviceBudget!.ValidateInput(Emitter.Capacity * (4 * 32L + 6 * 4L));
         if(TemporalAppearance&&(!InterpolatedAppearance||!Emitter.PackStateHistory))throw new RenderContractException("GPU_BILLBOARD_TEMPORAL_OPTIONS");
         Shape?.Validate();if(Shape is not null&&!InterpolatedAppearance)throw new RenderContractException("GPU_BILLBOARD_SHAPE_APPEARANCE_REQUIRED");
         if(Emitter.BirthPath is{} path&&Shape?.CurlFlow is not null)
@@ -79,9 +83,9 @@ public sealed class GpuBillboardParticleComposition
     public RenderShaderDefinition WithFrame(GpuParticleEmitterFrame frame)=>Emitter.WithFrame(frame);
 }
 
-/// <summary>Public Compute/Buffer composition. Sort is stable O(N²) ranking, bounded to 128 slots.
+/// <summary>Public Compute/Buffer composition. Sort uses ranking up to 128 slots and an explicit DeviceBudget bitonic network above that.
 /// Camera basis and depth are runtime-owned View inputs, including Camera roll.</summary>
-public static class GpuBillboardParticleAuthoring
+public static partial class GpuBillboardParticleAuthoring
 {
     private static readonly ShaderSourceSpan Source=new("<GpuBillboardParticleAuthoring>");
     private static ShaderNativeParameter P(string name,ShaderValueType type,ShaderSemantic semantic=ShaderSemantic.None)=>new(name,type,semantic);
@@ -127,7 +131,14 @@ public static class GpuBillboardParticleAuthoring
     public static GpuBillboardParticleComposition BuildEmitter(RenderAuthoringComposer composer,string id,string meshId,
         GpuBillboardParticleOptions options,GpuParticleEmitterFrame initialFrame)
     {
+        ArgumentNullException.ThrowIfNull(composer);
         options.Validate();RenderStorageBuffer? centers=null,keys=null,ranks=null,slots=null,previousShape=null,correspondence=null;
+        bool useBitonic = options.Emitter.Capacity > GpuBillboardParticleOptions.MaximumSortedCapacity;
+        if (useBitonic)
+        {
+            var budget = composer.Resources.SceneScaleBudget ?? throw new RenderContractException("GPU_BILLBOARD_DEVICE_BUDGET_REQUIRED");
+            budget.ValidateInput(options.Emitter.Capacity * (4 * 32L + 6 * 4L));
+        }
         var emitter=GpuParticleEmitterAuthoring.BuildEmitterWithGeometry(composer,id,meshId,options.Emitter,initialFrame,(c,state)=>
         {
             var e=state.Options.StateExtent;var r=c.Resources;
@@ -196,24 +207,28 @@ public static class GpuBillboardParticleAuthoring
                 c.ComputePair(id+"-previous",b.BuildComputePair("spritePrevious",new("shape",shape),new("correspondence",valid)),new("shape",previousShape),new("correspondence",correspondence));
             }
 
-            b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("keys",keys,TextureFilter.Nearest);
-            Native(g,"spriteOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
-            var ownTexel=g.Call<ShaderFloat2>("spriteOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(e.Width,e.Height))));
-            var own=g.LoadBufferTexel(sampled,ownTexel);var rank=g.Constant(0f);
-            Native(g,"spriteBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],
-                "other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
-            for(int i=0;i<state.Options.Capacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("spriteBefore",Source,ShaderValue.From(own),
-                ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width))))));
-            Native(g,"spriteRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
-            c.Compute(id+"-rank",ranks,b.Build("spriteRank",g.Call<ShaderFloat4>("spriteRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
+            if (useBitonic) BuildBitonicSort(c, id, keys, ranks, slots);
+            else
+            {
+                b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("keys",keys,TextureFilter.Nearest);
+                Native(g,"spriteOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
+                var ownTexel=g.Call<ShaderFloat2>("spriteOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(e.Width,e.Height))));
+                var own=g.LoadBufferTexel(sampled,ownTexel);var rank=g.Constant(0f);
+                Native(g,"spriteBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],
+                    "other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
+                for(int i=0;i<state.Options.Capacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("spriteBefore",Source,ShaderValue.From(own),
+                    ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width))))));
+                Native(g,"spriteRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
+                c.Compute(id+"-rank",ranks,b.Build("spriteRank",g.Call<ShaderFloat4>("spriteRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
 
-            b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("ranks",ranks,TextureFilter.Nearest);
-            var wanted=Element(g,uv,e);var selected=g.Constant(new Vector4(-1,0,0,0));
-            Native(g,"spriteInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],
-                "rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
-            for(int i=0;i<state.Options.Capacity;i++)selected=g.Call<ShaderFloat4>("spriteInvert",Source,ShaderValue.From(wanted),
-                ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width)))),ShaderValue.From(selected));
-            c.Compute(id+"-order",slots,b.Build("spriteOrder",selected));
+                b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("ranks",ranks,TextureFilter.Nearest);
+                var wanted=Element(g,uv,e);var selected=g.Constant(new Vector4(-1,0,0,0));
+                Native(g,"spriteInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],
+                    "rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
+                for(int i=0;i<state.Options.Capacity;i++)selected=g.Call<ShaderFloat4>("spriteInvert",Source,ShaderValue.From(wanted),
+                    ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width)))),ShaderValue.From(selected));
+                c.Compute(id+"-order",slots,b.Build("spriteOrder",selected));
+            }
 
             var vertices=r.StorageBuffer(id+"-vertices",state.Options.VertexExtent,RenderBufferUsage.All|RenderBufferUsage.VertexRead);
             b=new(RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");var element=Element(g,uv,state.Options.VertexExtent);
@@ -266,17 +281,41 @@ public static class GpuBillboardParticleAuthoring
     }
     /// <summary>Unlit tint and sampled coverage. RGB is unassociated here; the explicit material ABI premultiplies once.</summary>
     public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas,Vector3 tint,float opacity=.35f,float softDeviceDepth=.002f)
+        => SpriteMaterial(atlas, tint, ForwardMaterialBlend.Premultiplied, opacity, softDeviceDepth);
+
+    /// <summary>Build the basic billboard surface for the matching premultiplied or additive Forward draw.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, ForwardMaterialBlend blend,
+        float opacity = .35f, float softDeviceDepth = .002f)
+        => SpriteMaterial(atlas, tint, blend, opacity, softDeviceDepth, null);
+
+    /// <summary>Opt a basic billboard into fog at its own fragment depth, before opacity is applied.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, ForwardMaterialBlend blend,
+        float opacity, float softDeviceDepth, ForwardDepthFogSettings? fog)
     {
+        if (blend is not (ForwardMaterialBlend.Premultiplied or ForwardMaterialBlend.Additive))
+            throw new RenderContractException("GPU_SPRITE_BLEND_UNSUPPORTED");
         if(atlas is null||atlas.ColorSpace!=TextureColorSpace.Data||!GpuParticleEmitterOptions.Finite(tint)
             ||tint.X is <0 or >1||tint.Y is <0 or >1||tint.Z is <0 or >1||!float.IsFinite(opacity)||opacity is <0 or >1
             ||!float.IsFinite(softDeviceDepth)||softDeviceDepth is <.000001f or >1)throw new RenderContractException("GPU_SPRITE_MATERIAL");
         var b=new RenderShaderBuilder(RenderShaderKind.Material);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");
         var sample=g.Sample(b.Texture("spriteAtlas",atlas),uv,g.Constant(0f));
+        if (blend == ForwardMaterialBlend.Additive)
+        {
+            var coverage = g.Scale(g.Component(sample, 3), g.Constant(opacity));
+            var tintLinear = g.Constant(tint, ShaderSemantic.LinearColor);
+            if (fog is not null) tintLinear = MaterialFragmentFog.Apply(g, tintLinear, fog);
+            var zero = g.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
+            return b.BuildSurface("spriteAdditiveSurface", new(g.Compose(zero, g.Constant(1f)), g.Constant(0f),
+                g.Constant(1f), g.Scale(tintLinear, coverage), g.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
+            { LightingRadiance = zero });
+        }
         Native(g,"spriteCoverage",ShaderValueType.Float,[P("sample",ShaderValueType.Float4),P("opacity",ShaderValueType.Float),P("opaqueDepth",ShaderValueType.Float),P("fragmentDepth",ShaderValueType.Float),P("softness",ShaderValueType.Float)],
             "saturate(sample.w)*opacity*saturate((opaqueDepth-fragmentDepth)/softness)",stage:ShaderStage.Fragment);
         var alpha=g.Call<ShaderFloat>("spriteCoverage",Source,ShaderValue.From(sample),ShaderValue.From(g.Constant(opacity)),
             ShaderValue.From(b.MaterialOpaqueDeviceDepth()),ShaderValue.From(b.MaterialFragmentDeviceDepth()),ShaderValue.From(g.Constant(softDeviceDepth)));
-        var color=g.Constant(tint,ShaderSemantic.LinearColor);var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
+        var color=g.Constant(tint,ShaderSemantic.LinearColor);
+        if (fog is not null) color = MaterialFragmentFog.Apply(g, color, fog);
+        var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
         return b.BuildPremultipliedSurface("spriteSurface",new(g.Compose(color,alpha),g.Constant(0f),g.Constant(1f),g.Constant(Vector3.Zero,ShaderSemantic.LinearColor),normal){LightingRadiance=color});
     }
     /// <summary>Same-owner field-backed continuous appearance. Two atlas frames are sampled within half-texel tile borders.
@@ -285,6 +324,12 @@ public static class GpuBillboardParticleAuthoring
     public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas,Vector3 tint,GpuBillboardParticleOptions options,
         RenderStorageBuffer centers,RenderStorageBuffer sortedSlots,float opacity=.35f,float softDistanceMetres=.15f,
         RenderStorageBuffer? previousShape=null,RenderStorageBuffer? correspondence=null)
+        => SpriteMaterial(atlas, tint, options, centers, sortedSlots, opacity, softDistanceMetres, previousShape, correspondence, null);
+
+    /// <summary>Opt interpolated billboard radiance into fog before opacity is applied.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, GpuBillboardParticleOptions options,
+        RenderStorageBuffer centers, RenderStorageBuffer sortedSlots, float opacity, float softDistanceMetres,
+        RenderStorageBuffer? previousShape, RenderStorageBuffer? correspondence, ForwardDepthFogSettings? fog)
     {
         options.Validate();
         if(options.Shape is not null)throw new RenderContractException("GPU_SPRITE_SHAPE_MATERIAL_REQUIRED");
@@ -322,6 +367,7 @@ public static class GpuBillboardParticleAuthoring
         Native(g,"spriteInterpolatedTint",ShaderValueType.Float3,[P("first",ShaderValueType.Float4),P("second",ShaderValueType.Float4),P("data",ShaderValueType.Float4),P("atlas",ShaderValueType.Float4),P("tint",ShaderValueType.Float3,ShaderSemantic.LinearColor)],
             "lerp(first.rgb,second.rgb,frac(saturate(data.w)*(atlas.x*atlas.y-1.0)))*tint",ShaderSemantic.LinearColor,ShaderStage.Fragment);
         var color=g.Call<ShaderFloat3>("spriteInterpolatedTint",Source,ShaderValue.From(firstFrame),ShaderValue.From(secondFrame),ShaderValue.From(data),ShaderValue.From(layout),ShaderValue.From(g.Constant(tint,ShaderSemantic.LinearColor)));
+        if (fog is not null) color = MaterialFragmentFog.Apply(g, color, fog);
         var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
         var surface=new ShaderMaterialSurface(g.Compose(color,alpha),g.Constant(0f),g.Constant(1f),g.Constant(Vector3.Zero,ShaderSemantic.LinearColor),normal){LightingRadiance=color};
         if(!options.TemporalAppearance)return b.BuildPremultipliedSurface("spriteInterpolatedSurface",surface);

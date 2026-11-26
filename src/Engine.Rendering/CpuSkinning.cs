@@ -8,6 +8,10 @@ public sealed record SkinKey(float Time,Matrix4x4[] Pose);
 public sealed record SkinClip(float Duration,bool Loop,SkinKey[] Keys);
 public static class CpuSkinning
 {
+    public const int DefaultMaximumJoints = 32;
+    public const int BudgetedMaximumJoints = 256;
+    public const int MaximumInfluences = 8;
+
     /// <summary>Affine LBS with the inverse transpose of each vertex's complete blended matrix. Publishes only a complete finite candidate.</summary>
     public static void Apply(ReadOnlySpan<SkinVertex> vertices, ReadOnlySpan<Matrix4x4> inverseBind,
         ReadOnlySpan<Matrix4x4> pose, Span<ForwardVertex> destination)
@@ -17,11 +21,22 @@ public static class CpuSkinning
     public static void Apply(ReadOnlySpan<SkinVertex> vertices, ReadOnlySpan<Matrix4x4> inverseBind,
         ReadOnlySpan<Matrix4x4> pose, Span<ForwardVertex> destination,
         ReadOnlySpan<Vector4> tangents, Span<Vector4> destinationTangents)
+        => Apply(vertices, inverseBind, pose, destination, tangents, destinationTangents, null);
+
+    /// <summary>Allow an explicit input budget for eight influences and a larger CPU joint palette.</summary>
+    public static void Apply(ReadOnlySpan<SkinVertex> vertices, ReadOnlySpan<Matrix4x4> inverseBind,
+        ReadOnlySpan<Matrix4x4> pose, Span<ForwardVertex> destination,
+        ReadOnlySpan<Vector4> tangents, Span<Vector4> destinationTangents, RenderBudgetPolicy? deviceBudget)
     {
-        if (inverseBind.Length is <1 or >32 || pose.Length != inverseBind.Length || destination.Length != vertices.Length) throw new RenderContractException("SKIN_SHAPE");
+        int jointLimit = deviceBudget is null ? DefaultMaximumJoints : BudgetedMaximumJoints;
+        if (inverseBind.Length < 1 || inverseBind.Length > jointLimit || pose.Length != inverseBind.Length || destination.Length != vertices.Length)
+            throw new RenderContractException("SKIN_SHAPE", $"Requires 1..{jointLimit} joints and matching pose and destination lengths.");
         if (tangents.Length != destinationTangents.Length || !tangents.IsEmpty && tangents.Length != vertices.Length)
             throw new RenderContractException("SKIN_TANGENT_SHAPE");
-        Span<Matrix4x4> transforms = stackalloc Matrix4x4[pose.Length];
+        int influenceLimit = deviceBudget is null ? 4 : MaximumInfluences;
+        deviceBudget?.ValidateInput(pose.Length * 192L + vertices.Length * (64L + influenceLimit * 8L) + tangents.Length * 32L);
+        Span<Matrix4x4> transforms = pose.Length <= DefaultMaximumJoints
+            ? stackalloc Matrix4x4[pose.Length] : new Matrix4x4[pose.Length];
         for (int i = 0; i < pose.Length; i++)
         {
             if (!RenderMath.Finite(pose[i]) || !RenderMath.Finite(inverseBind[i])) throw new RenderContractException("SKIN_NONFINITE");
@@ -33,9 +48,12 @@ public static class CpuSkinning
         for (int i = 0; i < vertices.Length; i++)
         {
             var vertex = vertices[i];
-            if (vertex is null || vertex.Joints is not { Length: 4 } || vertex.Weights is not { Length: 4 } || !RenderMath.Finite(vertex.Position) || !RenderMath.Finite(vertex.Normal) || !float.IsFinite(vertex.Uv.X) || !float.IsFinite(vertex.Uv.Y)) throw new RenderContractException("SKIN_NONFINITE");
+            if (vertex is null || vertex.Joints is null || vertex.Weights is null ||
+                vertex.Joints.Length != vertex.Weights.Length || (vertex.Joints.Length != 4 && vertex.Joints.Length != influenceLimit) ||
+                !RenderMath.Finite(vertex.Position) || !RenderMath.Finite(vertex.Normal) || !float.IsFinite(vertex.Uv.X) || !float.IsFinite(vertex.Uv.Y))
+                throw new RenderContractException("SKIN_NONFINITE");
             Matrix4x4 matrix = default; float sum = 0;
-            for (int j = 0; j < 4; j++)
+            for (int j = 0; j < vertex.Joints.Length; j++)
             {
                 float weight = vertex.Weights[j]; int joint = vertex.Joints[j];
                 if (!float.IsFinite(weight) || weight < 0 || weight > 1) throw new RenderContractException("SKIN_INVALID_WEIGHT");

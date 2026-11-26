@@ -165,6 +165,21 @@ internal static partial class Program
         if(args.Length==3&&args[0]=="glsl-vertex-compat-probe")return GlslVertexCompatProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-render-target-a3-probe")return GlslRenderTargetA3Probe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-named-materials-probe")return GlslNamedMaterialsProbe(args[1],args[2],args[3]);
+        if(args.Length==4&&args[0]=="forward-material-presets")
+        {
+            try { return ForwardMaterialPresetsProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==4&&args[0]=="forward-material-showcase")
+        {
+            try { return ForwardMaterialShowcaseProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==4&&args[0]=="forward-fog-surfaces")
+        {
+            try { return ForwardFogSurfacesProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if(args.Length==4&&args[0]=="glsl-post-view-probe")return GlslPostViewProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-render-target-probe")return GlslRenderTargetProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-data-texture-probe")return GlslDataTextureProbe(args[1],args[2],args[3]);
@@ -179,6 +194,26 @@ internal static partial class Program
         if(args.Length==4&&args[0]=="glsl-translucent-a1-compat")return GlslTranslucentCompatibility(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="glsl-translucent-a1-old-reader")return GlslTranslucentOldReader(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-vertex-a2-probe")return GlslVertexA2Probe(args[1],args[2],args[3]);
+        if(args.Length==3&&args[0]=="forward-shadow-filters-probe")
+        {
+            try { return ForwardShadowFiltersProbe(args[1], args[2]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==3&&args[0]=="forward-indoor-shadows")
+        {
+            try { return ForwardIndoorShadowsProbe(args[1], args[2]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==4&&args[0]=="forward-cookie-materials")
+        {
+            try { return ForwardCookieMaterialsProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==4&&args[0]=="forward-reflection-probe")
+        {
+            try { return ForwardReflectionProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if(args.Length==3&&args[0]=="glsl-vertex-a2-old-reader")return GlslVertexA2OldReader(args[1],args[2]);
         if(args.Length>0&&args[0]=="color-output-gpu-probe")return ColorOutputGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="color-output-legacy-gpu-probe")return ColorOutputLegacyGpuRun(args[1..]);

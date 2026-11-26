@@ -1,3 +1,5 @@
+2026-11-26：[Three.js G9 再開 1](plans/engine-threejs-common-gaps-progress.md#再開-1)。材質単位の霧と七つの材質、PCF の画質改善、平行光 PCF・spot cookie。比較と検証は専用報告を参照。
+
 2026-11-26：[既知の失敗 6 件](artifacts/known-failures/report.md)。色出力・Gravity Gate・開発テクスチャの期待値、歩行ランチャー、Deferred CLI と GPU 検査、glTF 作例の診断照合を修正。検証・統合・公開の結果は専用報告を参照。
 
 2026-11-26：[Three.js G5 の GLSL 対応範囲](plans/engine-threejs-glsl-range-progress.md)。区切り1の型付き整数・ビット演算、組み込み、プリプロセッサと関数引数を追加。比較画像、検証・統合・SDK 公開は専用報告を参照。
@@ -93,7 +95,7 @@ Unityのプロフェッショナル
 
 - Three.js G8：Windows Forward の骨組み・Composer に後処理を追加。実GPU撮影、Three.js比較、互換性検査とSDK反映の記録は[専用報告](artifacts/threejs-postfx/report.md)を参照。
 
-- 描画 API：[Three.js G6](plans/engine-threejs-render-state-progress.md)。面・深度・描画順、複数光、点光源／spot の影、Windows Forward の選択式 MSAA を追加。既定の両面影と FXAA を維持。実 GPU 比較・回帰・配布 SDK の結果は[専用報告](artifacts/threejs-render-state/report.md)。
+- 描画 API：[G9 進捗](plans/engine-threejs-common-gaps-progress.md)。奥行き霧、wireframe、局所光 PCF、CPU 骨格、線・Sprite・SSR を限定実装。検証と残件は[専用報告](artifacts/threejs-common-gaps/report.md)。
 
 - GLSL レンダリング資源の段 c は、両ランタイムで公式 GPU 回帰と段 2a・2b・2c のプローブ、3 作例の画像を確認。[進捗](plans/engine-glsl-render-target-c-progress.md)と共通 root の作業報告を参照。
 - GLSL入口：型付きGraph変換、GPU数値・5例の1080p画像、標準Post入力、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。[進捗](plans/engine-glsl-entry-progress.md)。

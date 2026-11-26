@@ -3,8 +3,128 @@ using Engine.Gameplay;
 
 namespace Engine.Assets;
 
+public readonly record struct GltfAnimationAction(int ClipIndex, double Seconds, float Weight);
+
+/// <summary>Optional joint mask and additive reference time for a weighted glTF action.</summary>
+public sealed record GltfAnimationLayer(GltfAnimationAction Action, IReadOnlySet<string>? JointMask = null,
+    double? AdditiveReferenceSeconds = null);
+
 public sealed partial class GltfSceneAsset
 {
+    public const int MaximumWeightedActions = 8;
+
+    /// <summary>Blend normal actions per track. Rest values supply any weight below one.</summary>
+    public SceneGraph BlendWeightedAnimations(ReadOnlySpan<GltfAnimationAction> actions)
+        => BlendAnimationLayersCore(actions, default);
+
+    /// <summary>Blend normal actions, then apply weighted deltas from additive layers in declaration order.</summary>
+    public SceneGraph BlendAnimationLayers(ReadOnlySpan<GltfAnimationLayer> layers)
+    {
+        if (layers.Length > MaximumWeightedActions)
+            throw new AssetImportException("GLTF_ANIMATION_ACTION_CAPACITY", "layers");
+        var joints = new HashSet<string>(Skins.SelectMany(skin => skin.Joints), StringComparer.Ordinal);
+        Span<GltfAnimationAction> actions = stackalloc GltfAnimationAction[layers.Length];
+        for (int i = 0; i < layers.Length; i++)
+        {
+            var layer = layers[i] ?? throw new AssetImportException("GLTF_ANIMATION_LAYER", "layers");
+            if (layer.JointMask is { } mask && mask.Any(node => !joints.Contains(node)))
+                throw new AssetImportException("GLTF_ANIMATION_JOINT_MASK", "layers", "Mask entries must name joints in the asset.");
+            if (layer.AdditiveReferenceSeconds is { } seconds && !double.IsFinite(seconds))
+                throw new AssetImportException("GLTF_ANIMATION_ADDITIVE_REFERENCE", "layers");
+            actions[i] = layer.Action;
+        }
+        return BlendAnimationLayersCore(actions, layers);
+    }
+
+    private SceneGraph BlendAnimationLayersCore(ReadOnlySpan<GltfAnimationAction> actions, ReadOnlySpan<GltfAnimationLayer> layers)
+    {
+        if (actions.Length > MaximumWeightedActions)
+            throw new AssetImportException("GLTF_ANIMATION_ACTION_CAPACITY", "actions", $"At most {MaximumWeightedActions} actions can contribute to a pose.");
+        var tracks = new Dictionary<(string Node, GltfAnimationPath Path), (GltfAnimationTrack Track, Vector4 Value, float Weight)>();
+        for (int i = 0; i < actions.Length; i++)
+        {
+            var action = actions[i];
+            if (action.ClipIndex < 0 || action.ClipIndex >= Animations.Count || !double.IsFinite(action.Seconds) ||
+                !float.IsFinite(action.Weight) || action.Weight < 0 || action.Weight > 1)
+                throw new AssetImportException("GLTF_ANIMATION_ACTION", "clip/time/weight");
+            var layer = layers.IsEmpty ? null : layers[i];
+            if (action.Weight == 0 || layer?.AdditiveReferenceSeconds is not null) continue;
+            foreach (var track in Animations[action.ClipIndex].Tracks)
+            {
+                if (layer?.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                var key = (track.NodeId, track.Path);
+                var value = track.Sample(action.Seconds);
+                if (tracks.TryGetValue(key, out var prior))
+                {
+                    float total = prior.Weight + action.Weight;
+                    value = Interpolate(track.Path, prior.Value, value, action.Weight / total);
+                    tracks[key] = (track, value, total);
+                }
+                else tracks.Add(key, (track, value, action.Weight));
+            }
+        }
+        var blended = new Dictionary<string, LocalTrs>(StringComparer.Ordinal);
+        foreach (var ((node, path), (track, value, weight)) in tracks)
+        {
+            if (!blended.TryGetValue(node, out var trs)) trs = new(track.Translation, track.Rotation, track.Scale);
+            var rest = path switch
+            {
+                GltfAnimationPath.Translation => new Vector4(track.Translation, 0),
+                GltfAnimationPath.Rotation => new Vector4(track.Rotation.X, track.Rotation.Y, track.Rotation.Z, track.Rotation.W),
+                _ => new Vector4(track.Scale, 0)
+            };
+            var result = weight < 1 ? Interpolate(path, value, rest, 1 - weight) : value;
+            blended[node] = SetComponent(trs, path, result);
+        }
+        foreach (var layer in layers)
+        {
+            var action = layer.Action;
+            if (action.Weight == 0 || layer.AdditiveReferenceSeconds is not { } reference) continue;
+            foreach (var track in Animations[action.ClipIndex].Tracks)
+            {
+                if (layer.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                if (!blended.TryGetValue(track.NodeId, out var trs)) trs = new(track.Translation, track.Rotation, track.Scale);
+                var sample = track.Sample(action.Seconds);
+                var baseline = track.Sample(reference);
+                if (track.Path == GltfAnimationPath.Rotation)
+                {
+                    var delta = Quaternion.Conjugate(new(baseline.X, baseline.Y, baseline.Z, baseline.W)) * new Quaternion(sample.X, sample.Y, sample.Z, sample.W);
+                    trs = trs with { Rotation = Quaternion.Normalize(trs.Rotation * Quaternion.Slerp(Quaternion.Identity, delta, action.Weight)) };
+                }
+                else
+                {
+                    var delta = new Vector3(sample.X - baseline.X, sample.Y - baseline.Y, sample.Z - baseline.Z) * action.Weight;
+                    trs = track.Path == GltfAnimationPath.Translation
+                        ? trs with { Translation = trs.Translation + delta }
+                        : trs with { Scale = trs.Scale + delta };
+                }
+                blended[track.NodeId] = trs;
+            }
+        }
+        var hierarchy = CreateHierarchy();
+        if (blended.Count == 0) return hierarchy;
+        var pose = new SceneGraph();
+        pose.AddNodes(hierarchy.Nodes.Select(node => new SceneNodeDefinition(node.Id, node.ParentId,
+            blended.TryGetValue(node.Id, out var value) ? SceneTransform.Trs(value.Translation, value.Rotation, value.Scale) : node.LocalTransform,
+            node.Name, node.Components.ToArray())));
+        return pose;
+
+        static LocalTrs SetComponent(LocalTrs trs, GltfAnimationPath path, Vector4 value) => path switch
+        {
+            GltfAnimationPath.Translation => trs with { Translation = new(value.X, value.Y, value.Z) },
+            GltfAnimationPath.Rotation => trs with { Rotation = new(value.X, value.Y, value.Z, value.W) },
+            _ => trs with { Scale = new(value.X, value.Y, value.Z) }
+        };
+
+        static Vector4 Interpolate(GltfAnimationPath path, Vector4 first, Vector4 second, float weight)
+        {
+            if (path != GltfAnimationPath.Rotation) return Vector4.Lerp(first, second, weight);
+            var rotation = Quaternion.Normalize(Quaternion.Slerp(new(first.X, first.Y, first.Z, first.W),
+                new(second.X, second.Y, second.Z, second.W), weight));
+            return new(rotation.X, rotation.Y, rotation.Z, rotation.W);
+        }
+    }
+
     /// <summary>Blend authored local TRS, using rest components for channels absent from either clip.</summary>
     public SceneGraph BlendAnimations(int firstClip, double firstSeconds, int secondClip, double secondSeconds, float weight)
     {

@@ -241,7 +241,8 @@ public static class RenderTargetSupport
             }
             if (request.Passes.Any(pass => pass.Program?.EntryPoint is
                 "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
-                "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve"))
+                "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve" or "sceneDepthFog" or
+                "forwardScreenSpaceReflection"))
             {
                 executable = false; shaderCompatible = false;
                 Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED", "This Forward post effect is available on Windows Vulkan.",
@@ -257,6 +258,18 @@ public static class RenderTargetSupport
             {
                 executable = false; shaderCompatible = false;
                 Diagnostic("TARGET_WEBGPU_GLSL_FRAG_DEPTH", "WebGPU authored GLSL depth is unsupported.", "target", "Windows Vulkan Forward", "WebGPU", "Select a Windows Forward plan or do not write gl_FragDepth.");
+            }
+            if (authoringPlan?.InspectMaterialPrograms().Any(material => MaterialShaderAuthoring.ReadsForwardGeometry(material.Fragment)) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_MATERIAL_FORWARD_GEOMETRY", "Material flat normals and material view depth require Windows Forward.",
+                    "target", "Windows Vulkan Forward", "WebGPU");
+            }
+            if (authoringPlan?.InspectMaterialPrograms().Any(material => MaterialShaderAuthoring.ClassicLightingModel(material.Fragment) is not null) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_CLASSIC_MATERIAL_UNSUPPORTED", "Classic Lambert, Phong and Toon materials require Windows HDR Forward.",
+                    "target", "Windows HDR Forward", "WebGPU");
             }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslRuntimeControl == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslRuntimeControl || material.Vertex.UsesGlslRuntimeControl) == true)

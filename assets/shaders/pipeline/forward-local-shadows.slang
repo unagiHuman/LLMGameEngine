@@ -26,25 +26,139 @@ float3 pointShadowDirection(uint face, float2 xy)
     }
 }
 
-float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal, bool point)
+float2 forwardShadowDiskTap(int index, float radius)
+{
+    // Every receiver uses the same disk so bilinear weights vary continuously across texels.
+    float angle = index * 2.39996323;
+    return float2(cos(angle), sin(angle)) * (sqrt((index + .5) / 5.0) * radius);
+}
+
+float forwardShadowPlaneDepth(float3 ray, float3 plane, float planeDistance, float3 planes,
+    float distanceBias, float deviceBias, float slopePerTexel)
+{
+    // The face ray has unit axial depth. Intersect it with the plane through the biased receiver
+    // before converting to the device depth written by the shadow pass.
+    float facing = dot(plane, ray);
+    float axialDepth = abs(facing) > 1e-6 ? planeDistance / facing : -1;
+    if (axialDepth <= 0) return 0;
+    axialDepth = max(axialDepth + distanceBias, planes.x);
+    // Depth interpolation uses subpixel-quantized raster coordinates. Allow half of
+    // a 1/16-texel subpixel at the receiver's projected slope, plus float rounding.
+    float tolerance = 2e-6 + slopePerTexel / 32;
+    return (planes.y - planes.z / axialDepth) / (planes.y - planes.x) + deviceBias - tolerance;
+}
+
+float forwardPerspectiveDepthSlope(float3 planes, float3 plane, float planeDistance, float3 right, float3 down, int size)
+{
+    float facing = abs(dot(plane, right)) + abs(dot(plane, down));
+    return 2 * planes.z * facing / max((planes.y - planes.x) * abs(planeDistance) * size, 1e-8);
+}
+
+float forwardSpotShadowAt(int2 pixel, uint layer, int size, float3 planes,
+    float3 plane, float planeDistance, float3 right, float3 down, float3 forward, float bias, float slope)
+{
+    int2 mapped = clamp(pixel, int2(0), int2(size - 1));
+    float2 ndc = (float2(mapped) + .5) * (2.0 / size) - 1;
+    float3 ray = forward + ndc.x * right + ndc.y * down;
+    float corrected = forwardShadowPlaneDepth(ray, plane, planeDistance, planes, 0, bias, slope);
+    float depth = forwardShadowDepth.Load(int4(mapped, layer, 0));
+    return corrected <= depth ? 1 : 0;
+}
+
+float forwardPointShadowAt(int2 pixel, uint face, uint layer, int size,
+    float3 planes, float3 plane, float planeDistance, float bias)
+{
+    float2 uv = (float2(pixel) + .5) * (2.0 / size) - 1;
+    float3 adjacent = pointShadowFace(pointShadowDirection(face, uv));
+    int2 mapped = clamp(int2((adjacent.xy * .5 + .5) * size), int2(0), int2(size - 1));
+    uint sampleFace = uint(adjacent.z);
+    float depth = forwardShadowDepth.Load(int4(mapped, layer + sampleFace, 0));
+    if (depth >= 1) return 1;
+    float2 texel = (float2(mapped) + .5) * (2.0 / size) - 1;
+    float3 ray = pointShadowDirection(sampleFace, texel);
+    float rayLength = length(ray);
+    float3 forward = pointShadowDirection(sampleFace, 0);
+    float3 right = pointShadowDirection(sampleFace, float2(1, 0)) - forward;
+    float3 down = pointShadowDirection(sampleFace, float2(0, 1)) - forward;
+    float slope = forwardPerspectiveDepthSlope(planes, plane, planeDistance, right, down, size);
+    float corrected = forwardShadowPlaneDepth(ray, plane, planeDistance, planes, bias / rayLength, 0, slope);
+    return corrected <= depth ? 1 : 0;
+}
+
+float forwardLocalShadowPcf(float2 center, uint face, uint layer, int size, float radius,
+    float3 planes, bool point, float3 plane, float planeDistance,
+    float3 right, float3 down, float3 forward, float bias)
+{
+    float visibility = 0;
+    float slope = point ? 0 : forwardPerspectiveDepthSlope(planes, plane, planeDistance, right, down, size);
+    for (int index = 0; index < 5; index++)
+    {
+        float2 coordinate = center + forwardShadowDiskTap(index, radius) - .5;
+        int2 basePixel = int2(floor(coordinate));
+        float2 weight = frac(coordinate);
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+            {
+                int2 pixel = basePixel + int2(x, y);
+                float comparison = point ? forwardPointShadowAt(pixel, face, layer, size, planes, plane, planeDistance, bias)
+                    : forwardSpotShadowAt(pixel, layer, size, planes, plane, planeDistance, right, down, forward, bias, slope);
+                visibility += comparison * (x == 0 ? 1 - weight.x : weight.x) * (y == 0 ? 1 - weight.y : weight.y);
+            }
+    }
+    return saturate(visibility * .2);
+}
+
+float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float radius, float bias, float2 slope)
+{
+    float2 center = (projected.xy * .5 + .5) * size;
+    float tolerance = 2e-6 + (abs(slope.x) + abs(slope.y)) / 32;
+    float visibility = 0;
+    for (int index = 0; index < 5; index++)
+    {
+        float2 coordinate = center + forwardShadowDiskTap(index, radius) - .5;
+        int2 basePixel = int2(floor(coordinate));
+        float2 weight = frac(coordinate);
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+            {
+                int2 pixel = basePixel + int2(x, y);
+                float comparison = 1;
+                if (all(pixel >= 0) && all(pixel < size))
+                {
+                    float depth = forwardShadowDepth.Load(int4(pixel, layer, 0));
+                    float receiver = projected.z + dot(float2(pixel) + .5 - center, slope) + bias - tolerance;
+                    comparison = receiver <= depth ? 1 : 0;
+                }
+                visibility += comparison * (x == 0 ? 1 - weight.x : weight.x) * (y == 0 ? 1 - weight.y : weight.y);
+            }
+    }
+    return saturate(visibility * .2);
+}
+
+float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal, float3 plane, uint lightType)
 {
     uint offset = (index - 1) * 6;
     float4 clipPlanes = forwardShadowData[offset];
     float4 settings = forwardShadowData[offset + 1];
     float3 receiver = world + normal * settings.y;
-    int size = int(settings.w);
+    float planeDistance = dot(plane, receiver - source);
+    bool diskPcf = settings.w < 0;
+    int size = int(abs(settings.w));
     uint firstLayer = uint(clipPlanes.w);
     float near = clipPlanes.x;
     float far = clipPlanes.y;
     float radius = settings.z;
     float samples = 0;
-    if (point)
+    if (lightType == 1)
     {
         float3 direction = receiver - source;
         float distanceToLight = length(direction);
         float faceDepth = max(abs(direction.x), max(abs(direction.y), abs(direction.z)));
         if (faceDepth < near || distanceToLight > far) return 1;
         float3 face = pointShadowFace(direction);
+        if (diskPcf)
+            return forwardLocalShadowPcf((face.xy * .5 + .5) * size, uint(face.z), firstLayer, size, radius,
+                clipPlanes.xyz, true, plane, planeDistance, 0, 0, 0, settings.x * (far - near));
         for (int y = -1; y <= 1; y++)
             for (int x = -1; x <= 1; x++)
             {
@@ -65,7 +179,27 @@ float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal,
         if (clip.w <= 0) return 1;
         float3 projected = clip.xyz / clip.w;
         if (any(abs(projected.xy) > 1) || projected.z < 0 || projected.z > 1) return 1;
+        if (lightType == 0)
+        {
+            float3 right = forwardShadowData[offset + 2].xyz;
+            float3 down = forwardShadowData[offset + 3].xyz;
+            float3 toDepth = forwardShadowData[offset + 4].xyz;
+            float facing = dot(plane, toDepth);
+            float2 slope = 0;
+            if (abs(facing) > 1e-7)
+                slope = -float2(dot(plane, right) / dot(right, right), dot(plane, down) / dot(down, down))
+                    * (2 * dot(toDepth, toDepth) / (size * facing));
+            return forwardDirectionalShadowPcf(projected, firstLayer, size, radius, settings.x, slope);
+        }
         float2 center = (projected.xy * .5 + .5) * size;
+        if (diskPcf)
+        {
+            float3 right = forwardShadowData[offset + 2].xyz;
+            float3 down = forwardShadowData[offset + 3].xyz;
+            float3 forward = forwardShadowData[offset + 5].xyz;
+            return forwardLocalShadowPcf(center, 0, firstLayer, size, radius, clipPlanes.xyz, false,
+                plane, planeDistance, right / dot(right, right), down / dot(down, down), forward, settings.x);
+        }
         for (int y = -1; y <= 1; y++)
             for (int x = -1; x <= 1; x++)
             {

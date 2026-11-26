@@ -11,6 +11,30 @@ void Near(Vector3 actual,Vector3 expected,string name)=>Check(Vector3.Distance(a
 void Reject(Action action,string code){try{action();throw new Exception("Expected "+code);}catch(AssetImportException e)when(e.Code==code){Check(true,code);}catch(GameException e)when(e.Code==code){Check(true,code);}catch(RenderContractException e)when(e.Code==code){Check(true,code);}}
 GltfSceneAsset Import(JsonNode json)=>GltfSceneImporter.Import(Fixtures.Json(json),options:new(IncludeSkinsAndAnimations:true));
 var model=Fixtures.Model();var asset=Import(model);
+var expanded = Fixtures.BudgetedModel();
+File.WriteAllBytes(Path.Combine(output, "budgeted-skin.gltf"), Fixtures.Json(expanded));
+Reject(() => Import(expanded), "GLTF_ATTRIBUTE_UNSUPPORTED");
+var expandedOptions = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };
+var expandedAsset = GltfSceneImporter.Import(Fixtures.Json(expanded), options: expandedOptions);
+Check(expandedAsset.Skins[0].Joints.Count == 33 && expandedAsset.Primitives[0].SkinVertices[0].Weights.Length == 8, "budgeted 33-joint palette and eight influences imported");
+Reject(() => GltfSceneImporter.Import(Fixtures.Json(expanded), options: expandedOptions with { SkinDeviceBudget = new(inputBytes: 256) }), "DEVICE_BUDGET_INPUT");
+var skinBuilder = new RenderSceneBuilder().AddCamera("main", ForwardCamera.Game);
+using (var expandedActor = GltfAnimatedInstance.Register(expandedAsset, skinBuilder, "expanded"))
+{
+    string skinHash = GameFormat.Hash("{}");
+    var skinFrame = skinBuilder.BuildFrame(new("extended", skinHash, "{}", skinHash, skinHash, 0, 1, 1), "main", shadowEnabled: false);
+    Near(skinFrame.ToForwardFrameInput().Scene.Meshes[0].Vertices[0].Position, new(1, .125f, 0), "second set contributes to deformed position");
+}
+var blended = asset.BlendWeightedAnimations([new(0, 0, 1), new(0, 1, 1), new(0, 2, 1)]);
+Near(Vector3.TransformNormal(Vector3.UnitX, blended.Get("node/1").LocalTransform), new(MathF.Sqrt(.5f), MathF.Sqrt(.5f), 0), "three weighted actions produce 45 degree rotation");
+Reject(() => asset.BlendWeightedAnimations(new GltfAnimationAction[9]), "GLTF_ANIMATION_ACTION_CAPACITY");
+var maskedLayer = new GltfAnimationLayer(new(0, 2, 1), new HashSet<string> { "node/0" });
+Check(asset.BlendAnimationLayers([maskedLayer]).ToJson() == asset.CreateHierarchy().ToJson(), "joint mask excludes the animated joint");
+var additiveLayer = new GltfAnimationLayer(new(0, 2, .5f), new HashSet<string> { "node/1" }, 0);
+var additivePose = asset.BlendAnimationLayers([new(new(0, 1, 1)), additiveLayer]);
+Near(Vector3.TransformNormal(Vector3.UnitX, additivePose.Get("node/1").LocalTransform), Vector3.UnitY, "half additive rotation layers over the ordinary pose");
+Reject(() => asset.BlendAnimationLayers([maskedLayer with { JointMask = new HashSet<string> { "root" } }]), "GLTF_ANIMATION_JOINT_MASK");
+Reject(() => asset.BlendAnimationLayers([additiveLayer with { AdditiveReferenceSeconds = double.NaN }]), "GLTF_ANIMATION_ADDITIVE_REFERENCE");
 Check(asset.Skins.Count==1&&asset.Skins[0].Joints.Count==2&&asset.Animations.Count==1,"owned skin hierarchy and clip imported");
 Reject(()=>GltfSceneImporter.Import(Fixtures.Json(model)),"GLTF_ANIMATION_UNSUPPORTED");
 Check(asset.Animations[0].Tracks[0].Path==GltfAnimationPath.Rotation&&asset.Animations[0].Duration==2,"TRS clip contract retained");

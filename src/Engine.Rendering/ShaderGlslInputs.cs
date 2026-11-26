@@ -66,13 +66,28 @@ public static class GlslInputs
 
     /// <summary>Bind surface UV, world normal and caller-supplied time. A data or linear-color texture can be bound explicitly.</summary>
     public static ShaderGlslCompiler Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time,ShaderSampled2D? colorMap=null)
+        => MaterialCore(graph, time, colorMap, false);
+
+    /// <summary>Bind the triangle's geometric world normal as vNormal in a Forward GLSL material.</summary>
+    public static ShaderGlslCompiler FlatMaterial(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, ShaderSampled2D? colorMap = null)
+        => MaterialCore(graph, time, colorMap, true);
+
+    private static ShaderGlslCompiler MaterialCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time,
+        ShaderSampled2D? colorMap, bool flat)
     {
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);compiler.Bind("vUv",uv);compiler.Bind("uv",uv);
-        compiler.Bind("vNormal",graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal));
+        var normal = graph.ReuseInput<ShaderFloat3>(flat ? MaterialShaderAuthoring.FlatNormalInput : "worldNormal", ShaderSemantic.WorldNormal);
+        compiler.Bind("vNormal", normal);
+        if (flat) compiler.LitNormal = normal;
         compiler.BindDeferred("gl_FrontFacing", () => graph.ReuseInput<ShaderBool>(MaterialShaderAuthoring.FrontFacingInput, ShaderSemantic.None));
         compiler.BindDeferred("vWorldPosition",()=>graph.ReuseInput<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition));
         compiler.BindDeferred("vViewDirection",()=>graph.ReuseInput<ShaderFloat3>("worldViewDirection",ShaderSemantic.WorldDirection));
+        compiler.BindDeferred("vMaterialViewDepth", () => graph.ReuseInput<ShaderFloat>(MaterialShaderAuthoring.ViewDepthInput, ShaderSemantic.None));
+        compiler.BindDeferred("vMaterialViewNormal", () => graph.ReuseInput<ShaderFloat3>(
+            flat ? MaterialShaderAuthoring.FlatViewNormalInput : MaterialShaderAuthoring.ViewNormalInput, ShaderSemantic.None));
+        compiler.BindDeferred("vMaterialViewDirection", () => graph.ReuseInput<ShaderFloat3>(MaterialShaderAuthoring.ViewDirectionInput, ShaderSemantic.None));
+        compiler.BindDeferred("vMaterialDeviceDepth", () => graph.ReuseInput<ShaderFloat>(MaterialShaderAuthoring.DeviceDepthInput, ShaderSemantic.None));
         compiler.BindResourceDeferred(MaterialSceneSampling.Color,graph.MaterialOpaqueColor,scene:true);
         compiler.BindResourceDeferred(MaterialSceneSampling.Depth,graph.MaterialOpaqueViewDepth,scene:true);
         compiler.BindDeferred("vScreenUv",graph.MaterialScreenUv,scene:true);
