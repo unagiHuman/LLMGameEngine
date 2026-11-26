@@ -145,6 +145,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateRenderViews(input.Scene);
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
+        PrepareGpuSkinning(input);
         PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
@@ -425,11 +426,12 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false)
     {
-        string meshId=scene.Meshes[instance.MeshIndex].Id;var mesh=_meshes[meshId];VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle;buffers[1]=(_recordingRenderView?.Instances??_instances).Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
-        if(deformationMotion)buffers[2]=_geometryPreviousWorldVertices.TryGetValue(meshId,out var gpuPrevious)?gpuPrevious.Handle:scene.Meshes[instance.MeshIndex].FixedTopologyMotion
+        string meshId=scene.Meshes[instance.MeshIndex].Id;var mesh=_meshes[meshId];_gpuSkins.TryGetValue(meshId,out var skin);
+        VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=skin?.Vertices?.Handle??(_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle);buffers[1]=(_recordingRenderView?.Instances??_instances).Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
+        if(deformationMotion)buffers[2]=skin?.Previous?.Handle??(_geometryPreviousWorldVertices.TryGetValue(meshId,out var gpuPrevious)?gpuPrevious.Handle:scene.Meshes[instance.MeshIndex].FixedTopologyMotion
             ?(_cpuDeformationVertices.TryGetValue(meshId,out var previous)?previous.Handle:throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"))
-            :(_cpuDeformationZero?.Handle??throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"));
-        else if (mesh.Tangents is { } tangents) buffers[2] = tangents.Handle;
+            :(_cpuDeformationZero?.Handle??throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED")));
+        else if ((skin?.Tangents ?? mesh.Tangents) is { } tangents) buffers[2] = tangents.Handle;
         _vk.CmdBindVertexBuffers(_command,0,deformationMotion||mesh.Tangents is not null?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
     }
     private void Apply(GraphBarrier barrier,ShadowTarget shadow)

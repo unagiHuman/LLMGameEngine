@@ -64,6 +64,7 @@ $shadowShaders = foreach ($shader in $pbrShaders | Where-Object { $_.name.EndsWi
 }
 $resolveSource = 'assets/shaders/pipeline/forward-msaa-guides.slang'
 $pbrShaders += @(
+    @{name='gpu-skinning.comp.spv';source='assets/shaders/w66-forward/gpu-skinning.comp.slang';entry='skinMain';stage='compute'},
     @{name='forward-msaa-guides.vert.spv';source=$resolveSource;entry='resolveVertex';stage='vertex'},
     @{name='forward-msaa-id.frag.spv';source=$resolveSource;entry='resolveGuides';stage='fragment'},
     @{name='forward-msaa-surface.frag.spv';source=$resolveSource;entry='resolveGuides';stage='fragment';defines=@('-DENGINE_MSAA_SURFACE=1')}

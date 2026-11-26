@@ -753,8 +753,8 @@
     {
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
-      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning",
-      "difference": "CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。ApplyAnimations は最大8個の通常 action を受け取る。ApplyAnimationLayers は関節 ID のマスクと、参照時刻との差分を足す加算レイヤーを受け取る。GPU skinning は未対応。",
+      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning",
+      "difference": "既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
       "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -777,9 +777,22 @@
         "ApplyAnimations",
         "ApplyAnimationLayers",
         "AdditiveAnimationBlendMode",
-        "bone mask",
-        "GPU skinning"
+        "bone mask"
       ]
+    },
+    {
+      "category": "Import and animation",
+      "name": "SkinnedMesh GPU skinning",
+      "engine": "GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning",
+      "difference": "Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar asset = GltfSceneImporter.ImportFile(\"person.gltf\", new(IncludeSkinsAndAnimations: true));\nusing var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, \"actor\");\nactor.ApplyClip(0, .25);",
+      "refs": [
+        "T:Engine.Assets.GltfAnimatedInstance",
+        "T:Engine.Rendering.RenderGpuSkinning",
+        "T:Engine.Rendering.Vulkan.GpuSkinningObservation"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["GPU skinning", "RegisterGpuSkinned", "InspectGpuSkinning", "skinned motion"]
     },
     {
       "category": "Texture and geometry",

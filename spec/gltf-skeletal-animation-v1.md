@@ -14,7 +14,15 @@ SkinningはpresentationのCPUで行い、Simulation／ECSへfloat結果を戻さ
 
 代表成功と重大失敗保持、独立oracleの2joint変形、1joint・integer weight・欠落IBM・非uniform scale・Cubic／QuaternionをCPU検査する。公式CesiumManの19joint／57channelを独立DLLゲームで再生し、Pause／速度／Seek・保存復元・マウスCamera・近遠／短い移動と資源回収を確認する。NativeAOTでも同じ取込・再生と手書きbinary保存を確認する。
 
-GPU Skinning・Crossfade／Animation Event・State Machine・Root Motion／物理Controller結合・Web・新SDK templateは次工程。新しいGPU shader／passや性能上限の変更は行わず、CPU変形の費用とGPU／CPU画像転送を混同しない。GPU時間／60FPS、自然な接地・写実品質は別の受入とする。
+Crossfade／Animation Event・State Machine・Root Motion／物理Controller結合、Web と新 SDK template は別工程。GPU 時間、自然な接地・写実品質は個別に測定する。
+
+## Windows Vulkan の GPU skinning
+
+`GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, "actor")` は bind pose と影響を登録し、`ApplyClip`／`ApplyAnimations`／`ApplyAnimationLayers` で更新する。既定の `Register` は CPU のまま。GPU 側も既定 32 関節・4 影響、`SkinDeviceBudget` を選ぶと 256 関節・8 影響。1 関節あたり 64 byte のパレットを使う。Vulkan 所有者は頂点、影響、パレット、変形出力を実際の確保予算に計上する。`InspectGpuSkinning()` でパレット転送量・前姿勢数・compute 時間を確認できる。
+
+色・影・GBuffer が同じ変形出力を使う。motion には deferred の `StandardHalfWithSurfaceUvAndDeformation` と `CpuDeformationMotionAuthoring.Merge` の前回ワールド位置を使う。1 skin は opaque の単一 identity-world draw とし、配置は関節パレットに含める。直前に描画が完了した同じ binding・object・頂点プログラムのパレットを再利用し、履歴リセット・対応の切れ目では前姿勢を無効にする。
+
+特異・非有限な変形は raster 前に `GPU_SKIN_POSE_INVALID` で拒否する。完了済みの Vulkan 所有者で実行する。独自の材質頂点プログラム、他の GPU 変形との合成、WebGPU、Scene Document への書き出しは未対応。保存する場合は glTF とアニメーション状態から binding を再作成する。
 
 準拠する座標／Skinと補間の意味は [Khronos glTF 2.0仕様](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins) と [Animation補間](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#interpolation)を参照。
 ## 明示予算と複数の通常 action

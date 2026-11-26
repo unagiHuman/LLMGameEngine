@@ -16,7 +16,10 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Vector4[]? Tangents { get => tangents?.ToArray(); init => tangents = value?.ToArray(); }
     internal ReadOnlySpan<Vector4> TangentData => tangents;
-    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16 + VertexStreamBytes;
+    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16 + VertexStreamBytes + (GpuSkinning?.LogicalBytes ?? 0);
+    /// <summary>Opt into Vulkan palette-driven deformation for this mesh's bind-pose vertices.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RenderGpuSkinning? GpuSkinning { get; init; }
     /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
     /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
@@ -31,6 +34,11 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
             throw new RenderContractException("MESH_SHAPE",
                 $"Mesh id='{Id ?? "null"}', vertices={Vertices?.Length.ToString() ?? "null"}, indices={Indices?.Length.ToString() ?? "null"}. Supply a nonempty mesh id and both arrays.");
         RenderSceneBudget.Mesh(Vertices.Length, Indices.Length, policy, Id);
+        if (GpuSkinning is { } skinning)
+        {
+            if (skinning.VertexCount != Vertices.Length || FixedTopologyMotion) throw new RenderContractException("GPU_SKIN_MESH_BINDING");
+            (policy ?? RenderBudgetPolicy.Compatibility).ValidateInput(LogicalBytes);
+        }
         if (tangents is not null)
         {
             if (tangents.Length != Vertices.Length) throw new RenderContractException("MESH_TANGENT_COUNT", $"Mesh '{Id}' needs one tangent per vertex.");
