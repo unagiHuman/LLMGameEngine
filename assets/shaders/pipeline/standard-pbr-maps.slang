@@ -1,5 +1,6 @@
 #define ENGINE_SCENE_ENVIRONMENT_SET 3
 #define ENGINE_GLSL_LIT_SURFACE 1
+#define ENGINE_STANDARD_PHYSICAL 1
 #include "scene-environment-bindings.slang"
 #include "hdr.slang"
 #ifdef ENGINE_FORWARD_SCENE_LIGHTS
@@ -94,10 +95,22 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     uint flags = uint(standardMaps.normalScaleOcclusionFlags.w);
     float4 sampled = baseMap.Sample(baseSampler, standardUv(i.uv, 0));
     float3 base = (sceneEnvironmentDraw.draw.y > 0 ? sampled.rgb : decodeSrgb(sampled.rgb)) * i.color.rgb;
+    float opacity = sampled.a * i.color.a;
+    if ((flags & 16) != 0)
+    {
+        if (sceneEnvironmentDraw.draw.w >= 0 && opacity < sceneEnvironmentDraw.draw.w) discard;
+        float3 unlit = max(base * frame.eyeExposure.w, 0);
+        FragmentOutput unlitOutput;
+        unlitOutput.color = float4(hdr ? unlit : encodeSrgb(unlit / (1 + unlit)), sceneEnvironmentDraw.draw.z > 0 ? opacity : 1);
+        unlitOutput.objectId = i.objectId;
+        return unlitOutput;
+    }
     float3 normal = normalizedOr(i.normal, float3(0, 0, 1));
+    float3 coatNormal = normal;
     if ((flags & 1) != 0) normal = standardNormal(normal, i.tangent, i.world, standardUv(i.uv, 1));
 #ifdef ENGINE_FORWARD_FACING
     normal *= faceSign;
+    coatNormal *= faceSign;
 #endif
     float metallic = i.material.x, roughness = i.material.y;
     if ((flags & 2) != 0)
@@ -112,10 +125,30 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     float3 emission = standardMaps.emission.rgb;
     if ((flags & 8) != 0)
         emission *= pbrEmission.Sample(pbrEmissionSampler, standardUv(i.uv, 4)).rgb;
-    float opacity = sampled.a * i.color.a;
     if (sceneEnvironmentDraw.draw.w >= 0 && opacity < sceneEnvironmentDraw.draw.w) discard;
-    float3 linear = (forwardEnvironmentSurface(base, metallic, max(roughness, .045), normal, i.world,
-        engineHdrReceiverPlane(i.world), occlusion) + emission) * frame.eyeExposure.w;
+    float2 receiverPlane = engineHdrReceiverPlane(i.world);
+    roughness = max(roughness, .045);
+    float3 shaded;
+    if ((flags & (32 | 64)) != 0)
+    {
+        float3 dielectricF0 = float3(.04);
+        float intensity = 1;
+        if ((flags & 32) != 0)
+        {
+            dielectricF0 = float3(standardMaps.uvRows[0].w, standardMaps.uvRows[1].w, standardMaps.uvRows[2].w);
+            intensity = standardMaps.uvRows[3].w;
+        }
+        float3 gradient = max(abs(ddx(coatNormal)), abs(ddy(coatNormal)));
+        float geometryRoughness = max(gradient.x, max(gradient.y, gradient.z));
+        ForwardCoat coat = { standardMaps.uvRows[4].w,
+            min(1, max(.045, standardMaps.uvRows[5].w) + geometryRoughness), coatNormal };
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat);
+        float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, normal)
+            : normalizedOr(frame.eyeExposure.xyz - i.world, normal);
+        emission *= coatTransmission(coat, view);
+    }
+    else shaded = forwardEnvironmentSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion);
+    float3 linear = (shaded + emission) * frame.eyeExposure.w;
     linear = max(linear, 0);
     FragmentOutput o;
     o.color = float4(hdr ? linear : encodeSrgb(linear / (1 + linear)), sceneEnvironmentDraw.draw.z > 0 ? opacity : 1);

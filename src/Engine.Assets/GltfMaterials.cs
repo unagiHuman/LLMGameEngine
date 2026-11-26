@@ -8,12 +8,82 @@ internal sealed partial class GltfReader
 {
     internal const string TextureTransformExtension = "KHR_texture_transform";
     internal const string EmissiveStrengthExtension = "KHR_materials_emissive_strength";
+    internal const string UnlitExtension = "KHR_materials_unlit";
+    internal const string IorExtension = "KHR_materials_ior";
+    internal const string SpecularExtension = "KHR_materials_specular";
+    internal const string ClearcoatExtension = "KHR_materials_clearcoat";
+    internal const string BasisTextureExtension = "KHR_texture_basisu";
+
+    internal static ForwardClearcoat? ReadClearcoat(JsonElement extensions, string path, bool requireForwardFactors = false)
+    {
+        if (!extensions.TryGetProperty(ClearcoatExtension, out var value)) return null;
+        string coatPath = path + ".extensions." + ClearcoatExtension;
+        if (value.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_CLEARCOAT", coatPath, "Expected an object.");
+        float amount = Number(value, "clearcoatFactor", 0);
+        float roughness = Number(value, "clearcoatRoughnessFactor", 0);
+        if (amount is < 0 or > 1 || roughness is < 0 or > 1)
+            Fail("GLTF_MATERIAL_CLEARCOAT", coatPath, "Factors must be in [0,1].");
+        if (requireForwardFactors && (value.TryGetProperty("clearcoatTexture", out _) ||
+            value.TryGetProperty("clearcoatRoughnessTexture", out _) || value.TryGetProperty("clearcoatNormalTexture", out _)))
+            Fail("GLTF_FORWARD_CLEARCOAT_MAP_UNSUPPORTED", coatPath,
+                "The standard Forward adapter supports the factors. Supply a materialFactory to handle the clearcoat maps.");
+        return new(amount, roughness);
+    }
+
+    internal static ForwardDielectricSpecular? ReadDielectricSpecular(JsonElement extensions, string path)
+    {
+        bool hasIor = extensions.TryGetProperty(IorExtension, out var iorValue);
+        bool hasSpecular = extensions.TryGetProperty(SpecularExtension, out var specular);
+        if (!hasIor && !hasSpecular) return null;
+        if (hasIor && iorValue.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_IOR", path + ".extensions." + IorExtension, "Expected an object.");
+        string specularPath = path + ".extensions." + SpecularExtension;
+        if (hasSpecular && specular.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_SPECULAR", specularPath, "Expected an object.");
+        float ior = hasIor ? Number(iorValue, "ior", 1.5f) : 1.5f;
+        float intensity = hasSpecular ? Number(specular, "specularFactor", 1) : 1;
+        float[] color = hasSpecular ? Vector(specular, "specularColorFactor", 3, [1, 1, 1]) : [1, 1, 1];
+        if (ior < 1) Fail("GLTF_MATERIAL_IOR", path + ".extensions." + IorExtension + ".ior", "IOR must be at least one.");
+        if (intensity is < 0 or > 1 || color.Any(value => value is < 0 or > 1))
+            Fail("GLTF_MATERIAL_SPECULAR", specularPath, "Factors must be in [0,1].");
+        return new() { Ior = ior, Intensity = intensity, ColorLinear = new(color[0], color[1], color[2]) };
+    }
+
+    internal static void RequireForwardSpecularFactors(JsonElement extensions, string path)
+    {
+        if (extensions.TryGetProperty(SpecularExtension, out var specular) &&
+            (specular.TryGetProperty("specularTexture", out _) || specular.TryGetProperty("specularColorTexture", out _)))
+            Fail("GLTF_FORWARD_SPECULAR_MAP_UNSUPPORTED", path + ".extensions." + SpecularExtension,
+                "The standard Forward adapter supports the factors. Supply a materialFactory to handle specularTexture or specularColorTexture.");
+    }
 
     private GltfTextureAsset[] ReadTextures()
     {
-        var images = Array(root, "images", 128); var decoded = new ImageAsset[images.Length];
+        var images = Array(root, "images", 128);
+        var values = Array(root, "textures", 256);
+        var decoded = new ImageAsset[images.Length];
+        var sources = new int[values.Length];
+        var ignoredBasisImages = new HashSet<int>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            string path = $"textures[{i}]";
+            var texture = values[i];
+            if (texture.TryGetProperty("extensions", out var extensions) && extensions.TryGetProperty(BasisTextureExtension, out var basis))
+            {
+                string extensionPath = path + ".extensions." + BasisTextureExtension;
+                int basisImage = Integer(basis, "source", 0, images.Length - 1);
+                if (!texture.TryGetProperty("source", out _))
+                    Fail("GLTF_TEXTURE_BASISU_TRANSCODER_REQUIRED", extensionPath, "Supply a PNG or JPEG fallback or use a Basis Universal transcoder.");
+                ignoredBasisImages.Add(basisImage);
+                diagnostics.Add(new("GLTF_TEXTURE_BASISU_FALLBACK", extensionPath, $"Using the uncompressed source for {path}."));
+            }
+            sources[i] = Integer(texture, "source", 0, decoded.Length - 1);
+        }
+        ignoredBasisImages.ExceptWith(sources);
         for (int i = 0; i < images.Length; i++)
         {
+            if (ignoredBasisImages.Contains(i)) continue;
             byte[] bytes; string path = $"images[{i}]";
             bool uri = images[i].TryGetProperty("uri", out var uriJson), buffer = images[i].TryGetProperty("bufferView", out var viewJson);
             if (uri == buffer) Fail("GLTF_IMAGE_SOURCE", path);
@@ -29,10 +99,10 @@ internal sealed partial class GltfReader
             catch (AssetImportException error) { throw new AssetImportException(error.Code, path, error.Detail); }
             CookedBudget(decoded[i].Width * decoded[i].Height * 4L);
         }
-        var samplers = Array(root, "samplers", 256); var values = Array(root, "textures", 256); var result = new GltfTextureAsset[values.Length];
+        var samplers = Array(root, "samplers", 256); var result = new GltfTextureAsset[values.Length];
         for (int i = 0; i < values.Length; i++)
         {
-            int source = Integer(values[i], "source", 0, decoded.Length - 1);
+            int source = sources[i];
             int mag = 9729, min = 9987, s = 10497, t = 10497;
             if (values[i].TryGetProperty("sampler", out _))
             {
@@ -67,6 +137,14 @@ internal sealed partial class GltfReader
                 ExtensionsJson = m.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any() ? extensions.GetRawText() : "{}" };
             if (extensions.ValueKind == JsonValueKind.Object && extensions.TryGetProperty(EmissiveStrengthExtension, out var strength))
                 value = value with { EmissiveStrength = Number(strength, "emissiveStrength", 1) };
+            if (extensions.ValueKind == JsonValueKind.Object && extensions.TryGetProperty(UnlitExtension, out var unlit) &&
+                unlit.ValueKind != JsonValueKind.Object)
+                Fail("GLTF_MATERIAL_UNLIT", $"materials[{i}].extensions.{UnlitExtension}", "Expected an object.");
+            if (extensions.ValueKind == JsonValueKind.Object)
+            {
+                _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
+                _ = ReadClearcoat(extensions, $"materials[{i}]");
+            }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
                 || emissive.Any(v => v < 0 || v > 1) || value.OcclusionTexture?.Scale is < 0 or > 1) Fail("GLTF_MATERIAL_RANGE", $"materials[{i}]");

@@ -6,6 +6,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly bool _hardwareSrgbTextures;
+    private bool _blockCompressionEnabled;
     private static string TextureHash(ForwardMaterial material)=>material.BaseTexture?.ContentSha256??ForwardReloadPayload.Hash(material.BaseColorSrgbRgba);
     private void ValidateTextureBackend(ForwardMaterial material)
     {
@@ -15,7 +16,7 @@ public sealed unsafe partial class ForwardRenderer
         var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
         if(material.BaseTexture is {HasLegacySampler:false}&&package is not null&&!package.SupportsIndependentBaseSampler)
             throw new RenderContractException("TEXTURE_SAMPLER_SHADER_VERSION");
-        Format format=_hardwareSrgbTextures?Format.R8G8B8A8Srgb:Format.R8G8B8A8Unorm;
+        Format format = TextureFormat(material.BaseTexture, _hardwareSrgbTextures);
         _vk.GetPhysicalDeviceFormatProperties(_physical,format,out var properties);
         var required=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferDstBit;
         if(material.BaseTexture?.Sampler.UsesLinear==true)required|=FormatFeatureFlags.SampledImageFilterLinearBit;
@@ -24,10 +25,14 @@ public sealed unsafe partial class ForwardRenderer
     private MaterialTarget CreateTextureMaterial(ForwardMaterial material,bool overlay=false)
     {
         if(!overlay)ValidateTextureBackend(material);
-        else if (material.BaseTexture is { } image) ValidateTextureAnisotropy(image, material.Id);
+        else if (material.BaseTexture is { } image)
+        {
+            if (image.IsBlockCompressed) throw new RenderContractException("UI_TEXTURE_BLOCK_UNSUPPORTED");
+            ValidateTextureAnisotropy(image, material.Id);
+        }
         var texture=material.BaseTexture??new Texture2DAsset(1,1,material.BaseColorSrgbRgba);
         var target=new MaterialTarget{Hash=TextureHash(material),LogicalBytes=(ulong)texture.LogicalBytes};_materialCandidates.Add(target);
-        target.Image=Image((uint)texture.Width,(uint)texture.Height,(overlay?texture.ColorSpace==TextureColorSpace.Srgb:_hardwareSrgbTextures)?Format.R8G8B8A8Srgb:Format.R8G8B8A8Unorm,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
+        target.Image=Image((uint)texture.Width,(uint)texture.Height,TextureFormat(texture,overlay?texture.ColorSpace==TextureColorSpace.Srgb:_hardwareSrgbTextures),ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
         target.Sampler = CreateImageSampler(texture);
         var bytes=new byte[texture.LogicalBytes];var copies=new BufferImageCopy[texture.MipCount];int offset=0;
         for(int level=0;level<texture.MipCount;level++){var mip=texture.Mip(level);mip.CopyTo(bytes.AsSpan(offset));var (w,h)=texture.Extent(level);copies[level]=new(){BufferOffset=(ulong)offset,ImageSubresource=new(ImageAspectFlags.ColorBit,(uint)level,0,1),ImageExtent=new((uint)w,(uint)h,1)};offset+=mip.Length;}
@@ -40,6 +45,25 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorSetLayout layout=_materialLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Set),"AllocateTextureSet");Created();
         DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2];images[0]=new(){ImageView=target.Image.View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};images[1]=new(){Sampler=target.Sampler};
         WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[2];writes[0]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=0,DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[0]};writes[1]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=1,DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[1]};_vk.UpdateDescriptorSets(_device,2,writes,0,null);return target;
+    }
+
+    private Format TextureFormat(Texture2DAsset? texture, bool srgb)
+    {
+        if (texture is not { IsBlockCompressed: true })
+            return srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
+        if (IsDeferred) throw new RenderContractException("TEXTURE_BLOCK_FORWARD_REQUIRED");
+        if (!_blockCompressionEnabled)
+            throw new RenderContractException("TEXTURE_BLOCK_DEVICE_UNSUPPORTED", $"Device '{Capabilities.DeviceName}' does not expose Windows BC sampling.");
+        return texture.StorageFormat switch
+        {
+            TextureStorageFormat.Bc1Rgb => srgb ? Format.BC1RgbSrgbBlock : Format.BC1RgbUnormBlock,
+            TextureStorageFormat.Bc1Rgba => srgb ? Format.BC1RgbaSrgbBlock : Format.BC1RgbaUnormBlock,
+            TextureStorageFormat.Bc3 => srgb ? Format.BC3SrgbBlock : Format.BC3UnormBlock,
+            TextureStorageFormat.Bc4 when !srgb => Format.BC4UnormBlock,
+            TextureStorageFormat.Bc5 when !srgb => Format.BC5UnormBlock,
+            TextureStorageFormat.Bc7 => srgb ? Format.BC7SrgbBlock : Format.BC7UnormBlock,
+            _ => throw new RenderContractException("TEXTURE_BLOCK_FORMAT", $"Unsupported {texture.StorageFormat} and color space combination.")
+        };
     }
     private void ValidateTextureAnisotropy(Texture2DAsset texture, string name)
     {

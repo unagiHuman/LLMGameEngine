@@ -29,8 +29,13 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
     string Locale = "ja-jp", bool AllowClipping = false)
 {
     public const int MaximumCanvasDimension = 1024;
+    public const int MaximumBudgetedCanvasDimension = ImageAsset.MaximumBudgetedDimension;
+    /// <summary>Opt into larger raster coverage. The explicit policy is supplied again when loading a large asset.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RenderBudgetPolicy? DeviceBudget { get; init; }
+    internal int CanvasLimit => DeviceBudget is null ? MaximumCanvasDimension : MaximumBudgetedCanvasDimension;
     /// <summary>Validate canvas/font/padding options before Measure/Fit/Cook, with no native layout or texture allocation.
-    /// Width/Height remain 1..1024 pixels; this checks options only, not whether a string fits.</summary>
+    /// The default canvas limit is 1024 pixels per axis. A device budget permits up to 4096.</summary>
     public void Validate()
     {
         static void Require(bool valid, string field, object? value, string allowed, bool hasAdvice = false)
@@ -41,9 +46,11 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
         Require(TextAsset.ValidString(FontFamily, 128, false), nameof(FontFamily), FontFamily, "nonblank valid UTF-16, length 1..128");
         Require(TextAsset.ValidString(Locale, 85, false), nameof(Locale), Locale, "nonblank valid UTF-16, length 1..85");
         Require(float.IsFinite(FontSize) && FontSize is >= 1 and <= 256, nameof(FontSize), FontSize, "finite 1..256 pixels");
-        const string canvasAdvice = "1..1024 pixels; use Wrap=true with width at most 1024, split text across textures, and check with Measure/Fit";
-        Require(Width is >= 1 and <= MaximumCanvasDimension, nameof(Width), Width, canvasAdvice, hasAdvice: true);
-        Require(Height is >= 1 and <= MaximumCanvasDimension, nameof(Height), Height, canvasAdvice, hasAdvice: true);
+        string canvasAdvice = $"1..{CanvasLimit} pixels; use Wrap=true with width at most {CanvasLimit}, split text across textures, and check with Measure/Fit";
+        Require(Width >= 1 && Width <= CanvasLimit, nameof(Width), Width, canvasAdvice, hasAdvice: true);
+        Require(Height >= 1 && Height <= CanvasLimit, nameof(Height), Height, canvasAdvice, hasAdvice: true);
+        try { DeviceBudget?.ValidateInput((long)Width * Height * 4); }
+        catch (RenderContractException error) { throw new TextAssetException(error.Code, error.Message); }
         Require(Padding is >= 0 and <= 128 && 2 * Padding < Width && 2 * Padding < Height, nameof(Padding), Padding, $"0..128; 2*Padding < Width={Width} and Height={Height}");
         Require(Weight is >= 100 and <= 900, nameof(Weight), Weight, "100..900");
         Require(Enum.IsDefined(Alignment), nameof(Alignment), Alignment, "Leading|Trailing|Center");
@@ -81,7 +88,8 @@ public sealed partial class TextAsset
         byte[] rgba = new byte[checked(options.Width * options.Height * 4)];
         if (coverage.Length != rgba.Length / 4) throw new TextAssetException("TEXT_COVERAGE");
         for (int p = 0; p < coverage.Length; p++) { rgba[4 * p] = rgba[4 * p + 1] = rgba[4 * p + 2] = 255; rgba[4 * p + 3] = coverage[p]; }
-        Texture = new(options.Width, options.Height, rgba, TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Clamp);
+        Texture = new(options.Width, options.Height, rgba, TextureColorSpace.Data,
+            TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false), options.DeviceBudget);
     }
     internal static bool ValidString(string? text, int maximum, bool layout)
     {

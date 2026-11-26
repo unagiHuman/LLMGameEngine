@@ -48,6 +48,8 @@ public sealed class GltfPrimitiveAsset
 }
 
 public sealed record GltfPrimitivePlacement(string NodeId, int PrimitiveIndex, int? SkinIndex = null);
+/// <summary>A recoverable decision made by the glTF importer, including its location in the source.</summary>
+public sealed record GltfImportDiagnostic(string Code, string Path, string Message);
 
 /// <summary>Owned imported scene with the existing SceneGraph hierarchy. No source documents, streams, or native decoders survive.</summary>
 public sealed partial class GltfSceneAsset
@@ -64,9 +66,11 @@ public sealed partial class GltfSceneAsset
     public ReadOnlyCollection<GltfPrimitivePlacement> Placements { get; }
     public ReadOnlyCollection<GltfSkinAsset> Skins { get; }
     public ReadOnlyCollection<GltfAnimationClip> Animations { get; }
+    public ReadOnlyCollection<GltfImportDiagnostic> Diagnostics { get; }
     internal GltfSceneAsset(string sourceHash, int sceneIndex, SceneGraph hierarchy, AssetDependency[] dependencies,
         GltfPrimitiveAsset[] primitives, GltfMaterialAsset[] materials, GltfTextureAsset[] textures, GltfPrimitivePlacement[] placements,
-        GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null, RenderBudgetPolicy? skinDeviceBudget = null)
+        GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null, RenderBudgetPolicy? skinDeviceBudget = null,
+        GltfImportDiagnostic[]? diagnostics = null)
     {
         SourceSha256 = sourceHash; SceneIndex = sceneIndex; hierarchyJson = hierarchy.ToJson();
         this.skinDeviceBudget = skinDeviceBudget;
@@ -74,6 +78,7 @@ public sealed partial class GltfSceneAsset
         Primitives = Array.AsReadOnly(primitives.ToArray()); Materials = Array.AsReadOnly(materials.ToArray());
         Textures = Array.AsReadOnly(textures.ToArray()); Placements = Array.AsReadOnly(placements.ToArray());
         Skins = Array.AsReadOnly((skins ?? []).ToArray()); Animations = Array.AsReadOnly((animations ?? []).ToArray());
+        Diagnostics = Array.AsReadOnly((diagnostics ?? []).ToArray());
         ContentSha256 = AssetInput.Hash(Encoding.UTF8.GetBytes("gltf-scene-v1\n" + sourceHash + "\n" + sceneIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + hierarchyJson + "\n"
             + string.Join('\n', Dependencies.Select(d => d.Uri + ":" + d.Sha256)) + "\n"
             + string.Join('\n', primitives.Select(p => p.Mesh.AssetSha256)) + "\n" + string.Join('\n', textures.Select(t => t.Image.PixelSha256))));

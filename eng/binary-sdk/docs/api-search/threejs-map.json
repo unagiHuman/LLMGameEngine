@@ -16,14 +16,16 @@
     {
       "category": "Material",
       "name": "MeshPhysicalMaterial",
-      "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
-      "difference": "金属度・粗さのみ。拡張材質は未対応。",
-      "example": "using Engine.Rendering;\nnew RenderSceneBuilder().CreateOpaqueMaterial(\"mat\", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);",
+      "engine": "ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular",
+      "difference": "Windows Forward で IOR・鏡面反射の強度と色・clearcoat の量と粗さの係数を指定できる。",
+      "example": "using Engine.Rendering;\n_ = new ForwardMaterial(\"mat\", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), \"SpecularExample\") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };",
       "refs": [
-        "T:Engine.Rendering.RenderSceneBuilder",
-        "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
+        "P:Engine.Rendering.ForwardPbrMaps.DielectricSpecular",
+        "T:Engine.Rendering.ForwardDielectricSpecular"
       ],
-      "noEquivalent": true
+      "searchTerms": ["ior", "specular", "specularIntensity", "specularColor", "KHR_materials_ior", "KHR_materials_specular"],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md"
     },
     {
       "category": "Material",
@@ -117,13 +119,15 @@
     {
       "category": "Material",
       "name": "MeshBasicMaterial",
-      "engine": "ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface",
-      "difference": "不透明の unlit。ベースマップ・線形色と材質別の fog を指定できる。環境マップと透過はプリセットの範囲外。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = ForwardUnlitMaterials.Basic(\"matte\", new(.45f,.3f,.15f), fog: new(new(.15f,.22f,.33f), Near: 4, Far: 25));",
+      "engine": "ForwardPbrMaps.Unlit / ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface",
+      "difference": "Windows Forward の標準 unlit は基本色・頂点色・MASK・BLEND を扱う。材質別の fog は不透明の Basic プリセットで指定できる。",
+      "example": "using Engine.Rendering;\n_ = new ForwardMaterial(\"matte\", new(.45f,.3f,.15f,1), 0, 1, [255,255,255,255], new string('0',64), \"UnlitExample\") { PbrMaps = new() { Unlit = true } };",
       "refs": [
         "T:Engine.Rendering.Vulkan.ForwardUnlitMaterials",
-        "M:Engine.Rendering.MaterialShaderAuthoring.UnlitSurface(System.String)"
+        "M:Engine.Rendering.MaterialShaderAuthoring.UnlitSurface(System.String)",
+        "P:Engine.Rendering.ForwardPbrMaps.Unlit"
       ],
+      "searchTerms": ["KHR_materials_unlit", "unlit"],
       "noEquivalent": false
     },
     {
@@ -729,7 +733,7 @@
       "category": "Import and animation",
       "name": "GLTFLoader",
       "engine": "GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で毎フレーム宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular と KHR_materials_clearcoat の係数に対応。transmission、拡張の画像、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
@@ -798,7 +802,7 @@
       "category": "Texture and geometry",
       "name": "TextureLoader (PNG / JPG / JPEG)",
       "engine": "GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture",
-      "difference": "Windows で PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用し、保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "Windows で PNG/JPEG を RGBA8 に展開。既定は1,024 px/辺、ImageAssetCooker の明示予算では最大4,096 px/辺。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用する。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar image = new ImageAsset(1, 1, [255, 0, 0, 255], new string('0', 64));\nvar texture = image.ToTexture(TextureColorSpace.Srgb, TextureFilter.Linear, TextureAddress.Repeat, generateMips: true);",
       "refs": [
         "T:Engine.Assets.ImageAssetCooker",
@@ -1299,23 +1303,34 @@
     },
     {
       "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence",
+      "name": "MeshPhysicalMaterial.transmission / sheen / iridescence / anisotropy",
       "engine": "無し",
       "difference": "専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G3",
+      "plannedGroup": "G10",
       "searchTerms": [
-        "clearcoatRoughness",
         "sheenColor",
         "iridescenceIOR",
+        "anisotropy",
         "KHR_materials_transmission",
         "MeshPhysicalMaterial.transmission",
         "MeshPhysicalMaterial.sheen",
         "MeshPhysicalMaterial.iridescence"
       ],
       "examplePath": "examples/glsl-translucent-water/README.md"
+    },
+    {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.clearcoat",
+      "engine": "ForwardPbrMaps.Clearcoat / ForwardClearcoat",
+      "difference": "Windows Forward の二層 GGX。量と粗さの係数を指定できる。clearcoat の法線と画像マップは未対応。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Clearcoat = new(.8f, .15f) };",
+      "refs": ["P:Engine.Rendering.ForwardPbrMaps.Clearcoat", "T:Engine.Rendering.ForwardClearcoat"],
+      "searchTerms": ["clearcoat", "clearcoatRoughness", "KHR_materials_clearcoat"],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md"
     },
     {
       "category": "Material",
@@ -1768,23 +1783,24 @@
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G3",
+      "plannedGroup": "G10",
       "searchTerms": [
         "VideoFrameTexture"
       ]
     },
     {
-      "category": "Unavailable: texture format",
+      "category": "Texture and geometry",
       "name": "KTX2Loader / KTX2 / BasisTextureLoader",
-      "engine": "無し",
-      "difference": "KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G3",
+      "engine": "CompressedTextureImporter / Texture2DAsset.FromBlockCompressed",
+      "difference": "Windows Forward で非 supercompression の KTX2 と DDS の BC1/3/4/5/7 を GPU でサンプルする。Basis Universal・Zstandard は診断。glTF の optional Basis は PNG/JPEG fallback の使用を Diagnostics に出す。",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\n// var texture = CompressedTextureImporter.ImportFile(\"assets/base.ktx2\", opaque: true);\n_ = Texture2DAsset.FromBlockCompressed(4, 4, TextureStorageFormat.Bc1Rgb, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Repeat, false), [new byte[8]]);",
+      "refs": ["T:Engine.Assets.CompressedTextureImporter", "T:Engine.Rendering.TextureStorageFormat", "P:Engine.Assets.GltfSceneAsset.Diagnostics"],
+      "noEquivalent": false,
       "searchTerms": [
         "CompressedTexture",
-        "BasisU"
+        "BasisU",
+        "DDSLoader",
+        "KHR_texture_basisu"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#texture"
     },

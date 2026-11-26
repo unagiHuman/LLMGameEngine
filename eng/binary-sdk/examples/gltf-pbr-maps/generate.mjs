@@ -140,7 +140,7 @@ glb('mapped',structuredClone(scene));
 for(const [name,change] of [
   ['flat-tangents',model=>delete model.meshes[0].primitives[0].attributes.NORMAL],
   ['unknown-required',model=>model.extensionsRequired.push('KHR_materials_transmission')],
-  ['clearcoat',model=>model.materials[0].extensions.KHR_materials_clearcoat={clearcoatFactor:.52}],
+  ['optional-transmission',model=>model.materials[0].extensions.KHR_materials_transmission={transmissionFactor:.52}],
   ['double-sided',model=>model.materials[0].doubleSided=true],
   ['uv1',model=>model.materials[0].normalTexture.extensions[transformName].texCoord=1]
 ]){

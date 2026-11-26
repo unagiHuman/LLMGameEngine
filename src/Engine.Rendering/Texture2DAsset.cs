@@ -9,7 +9,7 @@ public enum TextureFilter { Nearest, Linear }
 public enum TextureAddress { Clamp, Repeat }
 
 /// <summary>Owned RGBA8 Texture2D. Mip generation and sampling are rendering operations, never simulation arithmetic.</summary>
-public sealed class Texture2DAsset
+public sealed partial class Texture2DAsset
 {
     private readonly byte[][] mips;
     public int Width { get; }
@@ -64,7 +64,11 @@ public sealed class Texture2DAsset
         if (sampler.Anisotropy != 1) BinaryPrimitives.WriteInt32LittleEndian(header[36..],sampler.Anisotropy);
         hash.AppendData(header[..headerBytes]);foreach(var level in mips)hash.AppendData(level);ContentSha256=Convert.ToHexStringLower(hash.GetHashAndReset());
     }
-    public byte[] CopyMip(int level){Level(level);return mips[level].ToArray();}
+    public byte[] CopyMip(int level)
+    {
+        RequireRgba();
+        return CopyEncodedMip(level);
+    }
     internal ReadOnlySpan<byte> Mip(int level){Level(level);return mips[level];}
     public (int Width,int Height) Extent(int level){Level(level);return(Math.Max(1,Width>>level),Math.Max(1,Height>>level));}
     private void Level(int level){if(level<0||level>=mips.Length)throw new RenderContractException("TEXTURE_MIP");}
@@ -74,6 +78,7 @@ public sealed class Texture2DAsset
     /// <summary>Independent explicit-LOD CPU reference. GPU derivative-selected LOD is not inferred here.</summary>
     public Vector4 Sample(Vector2 uv,float lod=0)
     {
+        RequireRgba();
         if(!float.IsFinite(uv.X)||!float.IsFinite(uv.Y)||!float.IsFinite(lod))throw new RenderContractException("TEXTURE_COORDINATE");
         var filter=lod<=0?Sampler.MagFilter:Sampler.MinFilter;
         lod=Math.Clamp(lod,0,mips.Length-1);
@@ -112,6 +117,7 @@ public static class ForwardTexturePayload
     public static byte[] Encode(Texture2DAsset texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
+        if (texture.IsBlockCompressed) throw new RenderContractException("TEXTURE_BLOCK_RELOAD_UNSUPPORTED", "Use a Scene document to replace a block-compressed texture.");
         if(!texture.HasLegacySampler)return EncodeDescriptor(texture);
         if(24L+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");
         var pixels=texture.CopyMip(0);var result=new byte[24+pixels.Length];"FTX2"u8.CopyTo(result);

@@ -11,3 +11,14 @@ float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, f
     return legacyEnvironmentSurface(base, metallic, roughness, normal, world, receiverPlane, occlusion)
         + forwardSceneLightContribution(base, metallic, roughness, normal, view, world, occlusion);
 }
+
+#ifdef ENGINE_STANDARD_PHYSICAL
+float3 forwardDielectricSurface(float3 base, float metal, float rough, float3 n, float3 world,
+    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity, ForwardCoat coat)
+{
+    float3 v = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, n)
+        : normalizedOr(frame.eyeExposure.xyz - world, n);
+    return forwardDielectricCamera(base, metal, rough, n, v, world, receiverPlane, occlusion, dielectricF0, intensity, coat)
+        + forwardSceneLightContribution(base, metal, rough, n, v, world, occlusion, true, dielectricF0, intensity, coat);
+}
+#endif

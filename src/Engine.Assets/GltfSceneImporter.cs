@@ -72,6 +72,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     private long cookedBytes;
     private readonly Dictionary<string, byte[]> resources = new(StringComparer.Ordinal);
     private readonly List<AssetDependency> dependencies = [];
+    private readonly List<GltfImportDiagnostic> diagnostics = [];
     private byte[][] buffers = [];
     private JsonElement[] views = [], accessors = [];
     private GltfTextureAsset[] textures = [];
@@ -89,8 +90,10 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
             foreach (var extension in required.EnumerateArray())
             {
                 string? name = extension.GetString();
-                if (name is not (TextureTransformExtension or EmissiveStrengthExtension))
-                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}.");
+                if (name == BasisTextureExtension)
+                    Fail("GLTF_TEXTURE_BASISU_TRANSCODER_REQUIRED", "extensionsRequired", "KHR_texture_basisu is required and cannot use an optional PNG or JPEG fallback.");
+                if (name is not (TextureTransformExtension or EmissiveStrengthExtension or UnlitExtension or IorExtension or SpecularExtension or ClearcoatExtension))
+                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}, {UnlitExtension}, {IorExtension}, {SpecularExtension}, {ClearcoatExtension}.");
             }
         }
         includeAnimation = options.IncludeSkinsAndAnimations;
@@ -104,7 +107,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         var (graph, placements, selected) = ReadHierarchy(meshPrimitives, options);
         var skins = includeAnimation ? ReadSkins(graph, placements, primitives) : [];
         var clips = includeAnimation ? ReadAnimations() : [];
-        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget);
+        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray());
     }
     private void ReadBuffers()
     {

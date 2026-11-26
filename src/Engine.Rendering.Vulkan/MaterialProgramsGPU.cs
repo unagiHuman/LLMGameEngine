@@ -444,10 +444,11 @@ public sealed unsafe partial class ForwardRenderer
     private Format ValidateMaterialProgramTexture(Texture2DAsset texture)
     {
         if(!texture.Sampler.HasLegacyFiltering)throw new RenderContractException("MATERIAL_BOUND_TEXTURE_SAMPLER_UNSUPPORTED");
-        Format format=texture.ColorSpace==TextureColorSpace.Srgb?Format.R8G8B8A8Srgb:Format.R8G8B8A8Unorm;
+        Format format = TextureFormat(texture, texture.ColorSpace == TextureColorSpace.Srgb);
         _vk.GetPhysicalDeviceFormatProperties(_physical,format,out var properties);
         var features=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferDstBit;
-        if (texture.Sampler.Anisotropy > 1 && texture.Sampler.UsesLinear) features |= FormatFeatureFlags.SampledImageFilterLinearBit;
+        if ((texture.IsBlockCompressed || texture.Sampler.Anisotropy > 1) && texture.Sampler.UsesLinear)
+            features |= FormatFeatureFlags.SampledImageFilterLinearBit;
         if((properties.OptimalTilingFeatures&features)!=features)throw new RenderContractException("MATERIAL_TEXTURE_FORMAT_UNAVAILABLE");
         return format;
     }

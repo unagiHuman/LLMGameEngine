@@ -114,6 +114,15 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
+            foreach (var material in scene.Materials)
+            {
+                if (material.BaseTexture?.IsBlockCompressed == true ||
+                    material.PbrMaps?.Images().Any(row => row.Map.Texture.IsBlockCompressed) == true ||
+                    material.ProgramBinding?.Textures.Values.Any(texture => texture.IsBlockCompressed) == true)
+                    Reject(coverage.CanonicalTarget == "webgpu" ? "TARGET_WEBGPU_BLOCK_TEXTURE_UNSUPPORTED" : "TARGET_BLOCK_TEXTURE_FORWARD",
+                        "Block-compressed textures require Windows Forward.", "material:" + material.Id, "Windows Forward", target);
+            }
         if (scene.Views is not null && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))
             Reject("TARGET_RENDER_VIEWS_FORWARD", "Additional render views require Windows Forward.", "scene:views", "Windows Forward", target);
         if (scene.Lighting is { Count: > 0 } && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))
@@ -148,7 +157,14 @@ public sealed partial class RenderSceneDocument
         }
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
             foreach (var material in scene.Materials.Where(material => material.PbrMaps is not null))
-                Reject("TARGET_STANDARD_PBR_MAPS_FORWARD", "Standard PBR maps require Windows Forward.", "material:" + material.Id, "Windows Forward", target);
+                Reject((coverage.CanonicalTarget == "webgpu", material.PbrMaps!.Unlit,
+                    material.PbrMaps.DielectricSpecular is not null || material.PbrMaps.Clearcoat is not null) switch
+                    {
+                        (true, true, _) => "TARGET_WEBGPU_STANDARD_UNLIT_UNSUPPORTED",
+                        (true, _, true) => "TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED",
+                        _ => "TARGET_STANDARD_PBR_MAPS_FORWARD"
+                    },
+                    "Standard PBR maps require Windows Forward.", "material:" + material.Id, "Windows Forward", target);
         if(scene.GpuGrassWindTick is not null){
             if(plan.InspectGBuffer()?.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||plan.UsesMotion||plan.InspectLayers().Length>0||plan.InspectGeometryInputs().Length>0)Reject("GRASS_WIND_PIPELINE","GPU grass requires the opaque StandardHalf GBuffer without Motion or generated geometry.","scene:grass","StandardHalf","unsupported pipeline");
             foreach(var i in scene.Instances.Where(i=>i.GpuGrassWind))if(scene.Materials[i.MaterialIndex].ProgramBinding is not{} binding||!plan.InspectMaterialPrograms().Any(p=>p.Id==binding.ProgramId&&RenderGrassWind.IsMaterial(p.Fragment)))Reject("GRASS_WIND_MATERIAL","GPU grass must bind its explicit shared color/caster vertex profile.","instance:"+i.SourceEntityId,"GPU grass material","other material");
