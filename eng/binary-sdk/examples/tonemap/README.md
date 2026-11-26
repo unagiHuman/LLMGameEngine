@@ -16,6 +16,10 @@ public SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelop
 ```
 
 Composer の場合は `c.AmbientOcclusion("room-ao", scene.Color)` を tone 前に配置する。`VisibilityOnly: true` で可視率を表示し、`Blur: false` でフィルタを外せる。
+
+`Radius` は世界単位での試行点の広がり、`Bias` は受光面の法線方向の最小間隔。試行点を投影した先の線形視深度差で遮蔽を数える。深度差の範囲は `Radius` に比例し、カメラの far clip を変えても範囲は一定。既定のぼかしは 2×2 の回転パターンを 3×3 の重み付き平均でならす。
+
+エンジンの GPU 確認は `eng/verify-forward-ssao.ps1`。室内の接地、開けた床、平面だけの場面を全・半解像度で測り、極小半径で接地の検査が失敗することも確認する。
 ## Forward TAA
 
 骨組みでは `ISkeletonPostProcessing.PostSettings` に `new SkeletonPostSettings { TemporalAntialiasing = new() }` を返す。Composer では `c.TemporalAntialiasing("taa", scene.Color)` をつなぎ、`RenderTargetProfile.WindowsForwardTaa` で Compile する。カメラは毎フレーム未 jitter の状態で渡す。

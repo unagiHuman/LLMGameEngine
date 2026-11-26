@@ -5,9 +5,9 @@ using System.Text;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
-static class PostFxGpu
+static partial class PostFxGpu
 {
-    private static ForwardFrameInput Scene(int width, int height, Vector3 eye, int tick)
+    private static ForwardFrameInput Scene(int width, int height, Vector3 eye, int tick, bool floorOnly = false)
     {
         var camera = ForwardCamera.Create(eye, new(0, .7f, 0), new(3, 5, 4), Vector3.Zero);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, (float)width / height, .1f, 100);
@@ -24,13 +24,16 @@ static class PostFxGpu
         void Box(string name, string material, Vector3 size, Vector3 position, uint id)
             => b.AddInstance(name, "cube", material, Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(position), id, false);
         Box("floor", "ivory", new(6, .12f, 6), new(0, -.06f, 0), 1);
-        Box("back", "ivory", new(6, 3, .12f), new(0, 1.5f, -2.4f), 2);
-        Box("pillar", "blue", new(.55f, 2.2f, .5f), new(-.9f, 1.1f, -.95f), 3);
-        Box("tabletop", "red", new(1.7f, .1f, .95f), new(.6f, .78f, .1f), 4);
-        for (int i = 0; i < 4; i++)
-            Box($"leg-{i}", "red", new(.12f, .75f, .12f), new(i % 2 == 0 ? 0 : 1.2f, .375f, i < 2 ? -.25f : .45f), (uint)(5 + i));
-        Box("cup", "blue", new(.28f, .4f, .28f), new(.9f + tick * .025f, 1.025f, .2f), 9);
-        Box("diagonal", "blue", new(.018f, 1.3f, .025f), new(-1.2f, .65f, .8f), 10);
+        if (!floorOnly)
+        {
+            Box("back", "ivory", new(6, 3, .12f), new(0, 1.5f, -2.4f), 2);
+            Box("pillar", "blue", new(.55f, 2.2f, .5f), new(-.9f, 1.1f, -.95f), 3);
+            Box("tabletop", "red", new(1.7f, .1f, .95f), new(.6f, .78f, .1f), 4);
+            for (int i = 0; i < 4; i++)
+                Box($"leg-{i}", "red", new(.12f, .75f, .12f), new(i % 2 == 0 ? 0 : 1.2f, .375f, i < 2 ? -.25f : .45f), (uint)(5 + i));
+            Box("cup", "blue", new(.28f, .4f, .28f), new(.9f + tick * .025f, 1.025f, .2f), 9);
+            Box("diagonal", "blue", new(.018f, 1.3f, .025f), new(-1.2f, .65f, .8f), 10);
+        }
         const string state = "postfx";
         var binding = new ForwardBinding("postfx", new string('a', 64), state,
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state))), new string('b', 64), tick, 1, 1);
@@ -54,6 +57,12 @@ static class PostFxGpu
             var result = job.Build(recipe, selected ?? profile, caps);
             if (!result.Succeeded) throw new InvalidOperationException(string.Join(" | ", result.Diagnostics.Select(d => d.Code + ": " + d.Message)));
             return result.RequirePlan();
+        }
+
+        if (stage is "ssao-check" or "ssao-timing")
+        {
+            RunSsao(output, paths, effects, cooker, recipe => Plan(recipe), stage == "ssao-timing");
+            return;
         }
 
         var plans = new Dictionary<string, ColorPipelinePlan>();
