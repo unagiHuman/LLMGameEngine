@@ -127,9 +127,13 @@ public sealed partial class ShaderGlslCompiler
     /// <summary>Compile two numerical outputs by GLSL layout location, retaining their GLSL names.</summary>
     public ShaderProgram CompilePassPair(string entry, string source, string module = "<glsl-pass-pair>")
     {
-        var outputs = CompileFragment(source, module, false, pass: true, pair: true).Pair!;
-        return graph.BuildGlslComputePair(entry, outputs[0], outputs[1]);
+        var outputs = CompileFragment(source, module, false, pass: true, outputLimit: 2).Pair!;
+        return graph.BuildGlslComputeOutputs(entry, outputs);
     }
+
+    /// <summary>Compile two to four named Float4 outputs numbered consecutively from zero for a single numerical dispatch.</summary>
+    public ShaderProgram CompilePassOutputs(string entry, string source, string module = "<glsl-pass-outputs>")
+        => graph.BuildGlslComputeOutputs(entry, CompileFragment(source, module, false, pass: true, outputLimit: 4).Pair!);
 
     /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
     public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
@@ -137,6 +141,7 @@ public sealed partial class ShaderGlslCompiler
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
         ValidateDisplacementBound(displacementBound,new(module,1,1));
         var parsed = ShaderGlslSyntax.Parse(source, module, true);
+        if (parsed.FragmentDepthSource is { } depth) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
         var unit=PrepareVertex(parsed);
@@ -167,10 +172,11 @@ public sealed partial class ShaderGlslCompiler
         => CompileFragment(source, module, post, vertex, translucent, pass).Color;
 
     private (ShaderExpr<ShaderFloat4> Color, ShaderMaterialSurface? Surface, ShaderComputeOutput[]? Pair) CompileFragment(string source,string module,bool post,
-        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,bool pair=false)
+        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,int outputLimit=1)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
+        if (unit.FragmentDepthSource is { } depth && (pass || post || translucent)) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(unit, materialFragment: !post && !pass);
         ValidateVolumeDeclarations(unit);
         if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
@@ -185,10 +191,14 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
         try
         {
-            var result=lower.Run(module,translucent,pass,lit,pair);
+            var result=lower.Run(module,translucent,pass,lit,outputLimit);
             linked?.Finish();
             var coverage = lower.Coverage();
+            var fragmentDepth = lower.ReadFragmentDepth();
             var surface = lower.LitSurface;
+            if (fragmentDepth is not null && coverage is not null)
+                throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_DISCARD", "Authored depth cannot be combined with discard.", source: unit.FragmentDepthSource,
+                    hint: "Use a separate opaque Forward material without discard.");
             if (surface is not null)
             {
                 if (UseLitVertexColors)
@@ -203,7 +213,7 @@ public sealed partial class ShaderGlslCompiler
                         coverage = graph.Select(invalid, maskValue, graph.Multiply(maskValue, graph.Component(color, 3)));
                     }
                 }
-                surface = surface with { GlslCoverage = coverage };
+                surface = surface with { GlslCoverage = coverage, GlslFragmentDepth = fragmentDepth };
             }
             else if (coverage is { } mask)
             {
@@ -211,6 +221,11 @@ public sealed partial class ShaderGlslCompiler
                 // Give this result its own node so its coverage follows only this compile.
                 result = graph.Compose(graph.Rgb(result), graph.Component(result, 3));
                 graph.NoteGlslCoverage(result, mask);
+            }
+            else if (fragmentDepth is { } depthResult)
+            {
+                result = graph.Compose(graph.Rgb(result), graph.Component(result, 3));
+                graph.NoteGlslFragmentDepth(result, depthResult);
             }
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
@@ -230,7 +245,8 @@ public sealed partial class ShaderGlslCompiler
             graph.NoteGlslOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
-            if (lower.PairedOutputs is { } outputs) graph.NoteGlslPassOutput(outputs[1].Value, module, lower.Current);
+            if (lower.PairedOutputs is { } outputs)
+                foreach (var extra in outputs.Skip(1)) graph.NoteGlslPassOutput(extra.Value, module, lower.Current);
             return (result, surface, lower.PairedOutputs);
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
@@ -264,6 +280,10 @@ public sealed partial class ShaderGlslCompiler
                     source: declaration.Type.Span, actual: declaration.Identifier.Text);
         }
     }
+
+    private static ShaderBuildException FragmentDepthEntry(ShaderSourceSpan depth)
+        => ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_ENTRY", "gl_FragDepth requires an opaque Forward fragment material.", source: depth,
+            hint: "Use CompileMaterial or CompileLitMaterial and the Windows Vulkan Forward target.");
 
     private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false,string inlined="")
     {
@@ -501,6 +521,7 @@ public sealed partial class ShaderGlslCompiler
         private Slot Lookup(Token name)
         {
             if (FindLocal(name.Text) is { } local) return local;
+            if (functionBody && name.Text == "gl_FragDepth") throw new FunctionResourceException();
             if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
                 throw Error(ShaderGlslPostView.PassDiagnostic,name.Span,ShaderGlslPostView.PassMessage,name.Text);
             if(globals.TryGetValue(name.Text,out var global))
@@ -518,6 +539,8 @@ public sealed partial class ShaderGlslCompiler
         private void Pop()=>scopes.RemoveAt(scopes.Count-1);
         private void Declare(Token id,string type,Data value,bool constant=false)
         {
+            if (id.Text == "gl_FragDepth")
+                throw TypeError(id.Span, "Write the built-in fragment depth without declaring it again.", id.Text);
             if (litMaterial && IsLitField(id.Text))
                 throw TypeError(id.Span, "Assign the built-in material field without declaring it again.", id.Text);
             var slot=new Slot(type,value,!constant);
@@ -705,7 +728,7 @@ public sealed partial class ShaderGlslCompiler
         }
         internal ShaderComputeOutput[]? PairedOutputs { get; private set; }
 
-        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit,bool pair)
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit,int outputLimit)
         {
             translucentMaterial=translucent;
             passEntry=pass;
@@ -714,6 +737,12 @@ public sealed partial class ShaderGlslCompiler
             {
                 ValidateFunctions();
                 if (lit) BindLitFields(new(module, 1, 1));
+                if (lit && unit.Declarations.Count(declaration => declaration.Qualifier.Text == "out") > 1)
+                    throw Error("SHADER_GLSL_RASTER_MRT_UNSUPPORTED", unit.Declarations.First(declaration => declaration.Qualifier.Text == "out").Identifier.Span,
+                        "Multiple raster outputs are not supported in this entry.", "MRT", "Use CompilePassOutputs for a two- to four-output numerical Compute pass.");
+                if (unit.FragmentDepthSource is { } depth && !globals.TryAdd("gl_FragDepth", new("float", new Data("float",
+                    ShaderGlslArithmetic.From(graph.ReuseInput<ShaderFloat>("fragmentDeviceDepth", ShaderSemantic.None))))))
+                    throw Error("SHADER_GLSL_FRAG_DEPTH_ENTRY", depth, "gl_FragDepth is a built-in output; do not bind it.", hint: "Assign gl_FragDepth directly in the material.");
                 foreach(var declaration in unit.Declarations)
                 {
                     if (declaration.Qualifier.Text == "attribute")
@@ -742,7 +771,7 @@ public sealed partial class ShaderGlslCompiler
                 if(!functions.TryGetValue(entry,out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.",entry,"Define "+entry+" with the documented signature.");
                 if(function.Type.Text!="void")throw TypeError(function.Type.Span,"Entry must return void.");
                 Token output;
-                Token? secondary = null;
+                Token[]? orderedOutputs = null;
                 Push();scopeFloors.Push(scopes.Count-1);
                 if(post)
                 {
@@ -756,18 +785,20 @@ public sealed partial class ShaderGlslCompiler
                 {
                     if(function.Parameters.Length!=0)throw TypeError(function.Identifier.Span,"main takes no arguments.");
                     var outputs=unit.Declarations.Where(d=>d.Qualifier.Text=="out").ToArray();
-                    if (pair)
+                    if (outputLimit > 1)
                     {
-                        if (outputs.Length != 2 || outputs.Count(value => value.OutputLocation == 0) != 1 || outputs.Count(value => value.OutputLocation == 1) != 1)
-                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", function.Identifier.Span, "Paired Compute needs two outputs at distinct consecutive locations.", "MRT", "Declare layout(location=0) out vec4 and layout(location=1) out vec4.");
-                        output = outputs.Single(value => value.OutputLocation == 0).Identifier;
-                        secondary = outputs.Single(value => value.OutputLocation == 1).Identifier;
+                        var ordered = outputs.OrderBy(value => value.OutputLocation).ToArray();
+                        if (ordered.Length < 2 || ordered.Length > outputLimit || ordered.Where((value, index) => value.OutputLocation != index).Any())
+                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", function.Identifier.Span, "Numerical MRT needs distinct consecutive output locations.", "MRT",
+                                $"Declare 2–{outputLimit} layout(location=n) out vec4 outputs starting at zero.");
+                        orderedOutputs = ordered.Select(value => value.Identifier).ToArray();
+                        output = orderedOutputs[0];
                     }
                     else
                     {
                         if (outputs.Length > 1)
                             throw Error(pass ? "SHADER_GLSL_PASS_MRT_ENTRY" : "SHADER_GLSL_RASTER_MRT_UNSUPPORTED", function.Identifier.Span,
-                                "Multiple raster outputs are not supported in this entry.", "MRT", "Use CompilePassPair for a two-output numerical Compute pass.");
+                                "Multiple outputs are not supported in this entry.", "MRT", "Use CompilePassOutputs for a two- to four-output numerical Compute pass.");
                         output=outputs.Length==1?outputs[0].Identifier:new Token("gl_FragColor",function.Identifier.Span);
                     }
                     if(outputs.Length==0&&!lit)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
@@ -780,8 +811,9 @@ public sealed partial class ShaderGlslCompiler
                 }
                 var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
-                if (secondary is { } other)
-                    PairedOutputs = [new(output.Text, outputValue), new(other.Text, math.As<ShaderFloat4>(Numeric(Lookup(other).Value, other.Span), other.Span))];
+                if (orderedOutputs is not null)
+                    PairedOutputs = [new(output.Text, outputValue), ..orderedOutputs.Skip(1).Select(other =>
+                        new ShaderComputeOutput(other.Text, math.As<ShaderFloat4>(Numeric(Lookup(other).Value, other.Span), other.Span)))];
                 if(!post&&!translucent&&!pass&&discardSource is null)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
@@ -798,6 +830,15 @@ public sealed partial class ShaderGlslCompiler
 
         private static bool IsLitField(string name) => name is "materialBaseColor" or "materialOpacity" or
             "materialMetallic" or "materialRoughness" or "materialEmission" or "materialWorldNormal";
+
+        internal ShaderExpr<ShaderFloat>? ReadFragmentDepth()
+        {
+            if (unit.FragmentDepthSource is not { } at || !globals.TryGetValue("gl_FragDepth", out var slot)) return null;
+            var value = math.As<ShaderFloat>(Numeric(slot.Value, at), at);
+            if (graph.Node(value.NodeId) is { Operation: ShaderOperation.Constant, Values: [var depth] } && depth is < 0 or > 1)
+                throw Error("SHADER_GLSL_FRAG_DEPTH_RANGE", at, "gl_FragDepth must be finite and in [0,1].", hint: "Supply device depth, not linear or view-space distance.");
+            return value;
+        }
 
         private void BindLitFields(ShaderSourceSpan at)
         {

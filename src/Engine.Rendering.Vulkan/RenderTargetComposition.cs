@@ -358,7 +358,7 @@ public sealed class RenderCompositionDeclaration
         // Uniform data is deliberately absent: changing values does not recook static topology.
         var identity=new StringBuilder(RenderTargetCompositionJson.WriteDeclaration(this));
         identity.Append('|').Append(capabilities.Backend).Append('|').Append(capabilities.DepthFormat);
-        foreach(var p in plan.Passes){identity.Append('|').Append(p.Id).Append(':').Append(p.Kind).Append(':').Append(p.Input).Append(':').Append(p.AuxiliaryInput).Append(':').Append(p.Shader?.Manifest.CacheKey);if(p.UpdateMode!=RenderComputeUpdateMode.EveryFrame)identity.Append(":updateMode=").Append(p.UpdateMode);if(p.ComputePair is {} pair)identity.Append(":pair=").Append(pair.FirstName).Append(":").Append(pair.SecondName).Append("->").Append(pair.SecondResource);foreach(var s in p.Samples.OrderBy(s=>s.Key,StringComparer.Ordinal))identity.Append(':').Append(s.Key).Append('=').Append(s.Value.Resource).Append('/').Append(s.Value.Filter).Append('/').Append(s.Value.Address);}
+        foreach(var p in plan.Passes){identity.Append('|').Append(p.Id).Append(':').Append(p.Kind).Append(':').Append(p.Input).Append(':').Append(p.AuxiliaryInput).Append(':').Append(p.Shader?.Manifest.CacheKey);if(p.UpdateMode!=RenderComputeUpdateMode.EveryFrame)identity.Append(":updateMode=").Append(p.UpdateMode);if(p.ComputePair is {} pair){identity.Append(":pair=").Append(pair.FirstName).Append(":").Append(pair.SecondName).Append("->").Append(pair.SecondResource);foreach(var extra in pair.Extras)identity.Append(":mrt=").Append(extra.Name).Append("->").Append(extra.Resource);}foreach(var s in p.Samples.OrderBy(s=>s.Key,StringComparer.Ordinal))identity.Append(':').Append(s.Key).Append('=').Append(s.Value.Resource).Append('/').Append(s.Value.Filter).Append('/').Append(s.Value.Address);}
         foreach(var p in plan.Passes.Where(p=>p.HistoryClockUniforms.Length>0))
             identity.Append("|history-clocks=").Append(p.Id).Append(':').Append(string.Join(',',p.HistoryClockUniforms));
         foreach(var p in plan.Passes.Where(p=>p.NumericHistoryInputUniforms.Length>0))
@@ -577,9 +577,10 @@ public sealed class RenderTargetCompositionBuilder
         int shadowMaps=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).DistinctBy(s=>s.ShadowProducer!.Id).Sum(s=>s.ShadowProducer!.CascadeCount);
         int combined=passes.Count+original.Images.Count+original.Histories.Count+original.GeometryInputs.Count*3+(original.Deferred is null?shadowMaps:0);
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=original.UsesGeometryPreviousWorld?1:0;
+        int extraOutputs=passes.Sum(pass=>pass.ComputePair?.Extras.Length??0);
         int surface=passes.Any(p=>p.ReadsSurface)?1:0,motion=passes.Any(p=>p.ReadsMotion)?1:0;
         int fixedResources=RenderResourceLimits.FixedResourceReservation(original.ResourceProfile);
-        int estimatedResources=fixedResources+passes.Count+pairs+shaders+original.Buffers.Count(b=>b.DataTexture is not null)+2*original.Histories.Count+textures+2*original.Images.Count+original.GeometryInputs.Count*3+previousWorld+surface+motion+shadowMaps;
+        int estimatedResources=fixedResources+passes.Count+pairs+extraOutputs+shaders+original.Buffers.Count(b=>b.DataTexture is not null)+2*original.Histories.Count+textures+2*original.Images.Count+original.GeometryInputs.Count*3+previousWorld+surface+motion+shadowMaps;
         if(passes.Count>RenderResourceLimits.Passes(original.ResourceProfile)||combined>RenderResourceLimits.Combined(original.ResourceProfile)||estimatedResources>RenderResourceLimits.GraphResources(original.ResourceProfile))
         {
             var error=new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");

@@ -83,16 +83,20 @@ public sealed unsafe partial class ForwardRenderer
         if(step.Custom is null||step.Custom.Samples.Count==0&&step.Custom.ComputePair is null)return _effectDescriptorLayout;
         var resources=step.Custom.Shader!.Program.Resources;
         bool motion=step.Custom.ReadsMotion;int identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0;bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader.Program);
-        uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
+        int extras=step.Custom.ComputePair?.Extras.Length??0;
+        uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)+extras),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
         if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||cube&&(limits.MaxPerStageDescriptorSamplers<1||limits.MaxDescriptorSetSamplers<1)||checked(storage+images)>limits.MaxPerStageResources)
             throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
-        int count=checked(5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0));Span<DescriptorSetLayoutBinding> bindingSpan=count<=32?stackalloc DescriptorSetLayoutBinding[count]:new DescriptorSetLayoutBinding[count];fixed(DescriptorSetLayoutBinding* bindings=bindingSpan){bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
+        int standard=checked(5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0)),count=checked(standard+extras);
+        if(extras>0&&standard>ComputeShaderAuthoring.AdditionalOutputBinding(0))throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
+        Span<DescriptorSetLayoutBinding> bindingSpan=count<=32?stackalloc DescriptorSetLayoutBinding[count]:new DescriptorSetLayoutBinding[count];fixed(DescriptorSetLayoutBinding* bindings=bindingSpan){bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         for(int i=0;i<resources.Length;i++)bindings[5+i]=new((uint)(5+i),RenderSurfaceSampling.IsStorageSample(resources[i].Kind)?DescriptorType.StorageBuffer:DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
-        if(motion)bindings[5+resources.Length]=new((uint)(5+resources.Length),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);for(int i=0;i<shadowExtra;i++){int index=count-shadowExtra-(cube?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
+        if(motion)bindings[5+resources.Length]=new((uint)(5+resources.Length),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);for(int i=0;i<shadowExtra;i++){int index=standard-shadowExtra-(cube?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         for(int i=0;i<identityExtra;i++){int index=5+resources.Length+(motion?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
-        if(cube)bindings[count-1]=new((uint)(count-1),DescriptorType.Sampler,1,ShaderStageFlags.ComputeBit);
+        if(cube)bindings[standard-1]=new((uint)(standard-1),DescriptorType.Sampler,1,ShaderStageFlags.ComputeBit);
+        for(int extra=0;extra<extras;extra++)bindings[standard+extra]=new((uint)ComputeShaderAuthoring.AdditionalOutputBinding(extra),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
         Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};
@@ -104,6 +108,23 @@ public sealed unsafe partial class ForwardRenderer
 #endif
         )
     {
+        var extras = step.Custom?.ComputePair?.Extras;
+        if (extras is { Length: > 0 })
+        {
+            var extraBuffers = stackalloc DescriptorBufferInfo[2]; var extraWrites = stackalloc WriteDescriptorSet[2];
+            for (int index = 0; index < extras.Length; index++)
+            {
+                string resource = extras[index].Resource;
+                var buffer = _pipelineBuffers[resource];
+#if SHADER_DEVELOPMENT_WORKER
+                if (privateBuffers is not null && privateBuffers.TryGetValue(resource, out var replacement)) buffer = replacement;
+#endif
+                extraBuffers[index] = new(buffer.Handle, 0, buffer.Bytes);
+                extraWrites[index] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = (uint)ComputeShaderAuthoring.AdditionalOutputBinding(index),
+                    DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &extraBuffers[index] };
+            }
+            _vk.UpdateDescriptorSets(_device, (uint)extras.Length, extraWrites, 0, null);
+        }
         if(step.Custom?.Samples.Count is not >0)return;
         bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader!.Program);int resources=step.Custom.Shader.Program.Resources.Length,identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0);
         Span<WriteDescriptorSet> writeSpan=count<=32?stackalloc WriteDescriptorSet[count]:new WriteDescriptorSet[count];Span<DescriptorImageInfo> imageSpan=count<=32?stackalloc DescriptorImageInfo[count]:new DescriptorImageInfo[count];Span<DescriptorBufferInfo> bufferSpan=count<=32?stackalloc DescriptorBufferInfo[count]:new DescriptorBufferInfo[count];fixed(WriteDescriptorSet* writes=writeSpan)fixed(DescriptorImageInfo* images=imageSpan)fixed(DescriptorBufferInfo* buffers=bufferSpan){

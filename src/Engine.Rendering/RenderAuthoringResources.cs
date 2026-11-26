@@ -220,6 +220,8 @@ public sealed partial class RenderAuthoringBuilder
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(first); ArgumentNullException.ThrowIfNull(second);
         OwnBuffer(first.Buffer, RenderAuthoringBufferUsage.StorageWrite); OwnBuffer(second.Buffer, RenderAuthoringBufferUsage.StorageWrite);
+        if (program.ComputePairOutputs is { Third: not null })
+            throw new RenderContractException("COMMON_EXPORT_GLSL_PASS_UNSUPPORTED", "Use the Windows Vulkan composition and DevelopmentPipelinePackage for GLSL MRT.");
         if (program.ComputePairOutputs is not { } pair || first.Name != pair.First.Name || second.Name != pair.Second.Name)
             throw new RenderContractException("AUTHORING_COMPUTE_PAIR_NAMES");
         if (first.Buffer.ResourceId == second.Buffer.ResourceId) throw new RenderContractException("AUTHORING_COMPUTE_PAIR_DESTINATIONS");

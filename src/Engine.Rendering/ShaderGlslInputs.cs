@@ -112,7 +112,7 @@ public static class GlslOutputs
         var baseColor=graph.Add(graph.Vector4(zero,zero,zero,alpha),graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));
         var emission=graph.Add(graph.Rgb(rgba),graph.Constant(Vector3.Zero,ShaderSemantic.LinearColor));
         var normal=graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
-        return new(baseColor,zero,graph.Constant(1f),emission,normal) { GlslCoverage = graph.GlslCoverage(rgba) };
+        return new(baseColor,zero,graph.Constant(1f),emission,normal) { GlslCoverage = graph.GlslCoverage(rgba), GlslFragmentDepth = graph.GlslFragmentDepth(rgba) };
     }
     public static ShaderMaterialSurface Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
     {if(encoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");if(encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");return Material(graph,rgba);}
@@ -132,6 +132,8 @@ public static class GlslOutputs
         ArgumentNullException.ThrowIfNull(graph);
         if (graph.GlslCoverage(rgba) is not null)
             throw new RenderContractException("MATERIAL_GLSL_DISCARD_OPAQUE_REQUIRED", "Connect a GLSL fragment with discard using GlslOutputs.Material.");
+        if (graph.GlslFragmentDepth(rgba) is not null)
+            throw new RenderContractException("SHADER_GLSL_FRAG_DEPTH_ENTRY", "Connect a GLSL fragment with depth using GlslOutputs.Material.");
         var output=graph.Add(rgba,graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));graph.CheckGlslColorOutput(rgba,output,encoding);graph.NoteGlslColorOutput(rgba,output);graph.DeclareColorOutput(output,encoding);return output;
     }
 }

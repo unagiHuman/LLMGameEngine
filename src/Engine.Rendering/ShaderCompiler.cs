@@ -336,8 +336,13 @@ public static class ShaderCompiler
             if(program.VertexNormalNodeId is not null)
                 lines.Add("struct _engineVertexResult { float4 position; float3 normal; "+(glslVertex?"uint fault; "+
                     string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
-            if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+"};");
-            if(paired)lines.Add("struct _engineComputePair { float4 first; float4 second; };");
+            if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+"};");
+            if(paired)
+            {
+                var multiple = program.ComputePairOutputs!;
+                lines.Add("struct _engineComputePair { float4 first; float4 second;" +
+                    (multiple.Third is null ? "" : " float4 third;") + (multiple.Fourth is null ? "" : " float4 fourth;") + " };");
+            }
             int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
@@ -496,7 +501,7 @@ public static class ShaderCompiler
                 }
                 EmitRange(0,shaderNodes.Length,coordinateGroups);
             }
-            if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+$"return {resultName};");}
+            if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+(outputs.FragmentDepth is {} depth?$"{resultName}.deviceDepth=_engineN{depth};":"")+$"return {resultName};");}
             else if(program.VertexNormalNodeId is {} vertexNormal)
             {
                 if(!glslVertex)lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position=_engineN{program.OutputNodeId};_engineVertexOutput.normal=_engineN{vertexNormal};return _engineVertexOutput;");
@@ -510,7 +515,13 @@ public static class ShaderCompiler
                     lines.Add("    _engineVertexOutput.fault=_engineVertexFault;return _engineVertexOutput;");
                 }
             }
-            else if(program.ComputePairOutputs is {} pair)lines.Add($"    _engineComputePair _engineComputePairResult; _engineComputePairResult.first="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.First.NodeId})":$"_engineN{pair.First.NodeId}")+";_engineComputePairResult.second="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.Second.NodeId})":$"_engineN{pair.Second.NodeId}")+";return _engineComputePairResult;");
+            else if(program.ComputePairOutputs is {} pair)
+            {
+                string[] fields = ["first", "second", "third", "fourth"];
+                var assignments = pair.Ordered().Select((output, index) => "_engineComputePairResult." + fields[index] + "=" +
+                    (structuredControl ? $"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{output.NodeId})" : $"_engineN{output.NodeId}") + ";");
+                lines.Add("    _engineComputePair _engineComputePairResult; " + string.Concat(assignments) + "return _engineComputePairResult;");
+            }
             else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return {(graphLocalCheck ? "(_engineWhenInvalid||_engineGraphInvalid)" : "_engineWhenInvalid")}?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":graphLocalCheck?$"    return _engineGraphInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
@@ -687,12 +698,13 @@ internal static class ShaderValidation
         {
             if (program.Stage != ShaderStage.Compute || program.SurfaceOutputs is not null || RenderGBufferSampling.RequiresGBuffer(program))
                 throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_STAGE", "Paired numeric outputs require an ordinary Compute program.");
-            if (pair.First is null || pair.Second is null || !ShaderTypes.Identifier(pair.First.Name)
-                || !ShaderTypes.Identifier(pair.Second.Name) || pair.First.Name == pair.Second.Name)
-                throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Two distinct bounded ASCII output names are required.");
+            var outputs = pair.Ordered();
+            if (outputs.Any(output => output is null || !ShaderTypes.Identifier(output.Name))
+                || outputs.Select(output => output.Name).Distinct(StringComparer.Ordinal).Count() != outputs.Length)
+                throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Distinct bounded ASCII output names are required.");
             if (program.OutputNodeId != pair.First.NodeId)
                 throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_PRIMARY", "The first paired root must equal the primary output node.");
-            foreach (var output in new[] { pair.First, pair.Second })
+            foreach (var output in outputs)
                 if (output.NodeId < 0 || output.NodeId >= previous.Count || previous[output.NodeId].Type != ShaderValueType.Float4
                     || previous[output.NodeId].Semantic != ShaderSemantic.None)
                     throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_OUTPUT", "Paired roots require existing Float4/None nodes.", actual: output.Name);
@@ -724,6 +736,12 @@ internal static class ShaderValidation
             {if(id<0||id>=previous.Count||previous[id].Type!=type||previous[id].Semantic!=semantic)throw ShaderErrors.Fail("SHADER_SURFACE_OUTPUT","Surface field has invalid node, type or semantic.",expected:name+":"+type+":"+semantic,actual:id.ToString(CultureInfo.InvariantCulture));}
             Output(s.BaseColor,ShaderValueType.Float4,ShaderSemantic.LinearColor,"BaseColor");Output(s.Metallic,ShaderValueType.Float,ShaderSemantic.None,"Metallic");Output(s.Roughness,ShaderValueType.Float,ShaderSemantic.None,"Roughness");Output(s.Emission,ShaderValueType.Float3,ShaderSemantic.LinearColor,"Emission");Output(s.Normal,ShaderValueType.Float3,ShaderSemantic.WorldNormal,"Normal");
             if(s.LightingRadiance is {} light)Output(light,ShaderValueType.Float3,ShaderSemantic.LinearColor,"LightingRadiance");
+            if (s.FragmentDepth is { } depth)
+            {
+                if (program.Stage != ShaderStage.Fragment || MaterialShaderAuthoring.IsPremultiplied(program) || MaterialShaderAuthoring.IsStraightAlpha(program) || MaterialShaderAuthoring.IsMasked(program) || s.Temporal is not null)
+                    throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_ENTRY", "Authored depth requires an opaque non-masked Forward fragment Surface.");
+                Output(depth, ShaderValueType.Float, ShaderSemantic.None, "FragmentDepth");
+            }
             if(MaterialShaderAuthoring.IsMasked(program)&&s.Temporal is not null)throw ShaderErrors.Fail("SHADER_MASKED_TEMPORAL_UNSUPPORTED","Masked Surface does not support authored Temporal fields.");
             if(s.Temporal is {} temporal)
             {if(!MaterialShaderAuthoring.IsTemporal(program))throw ShaderErrors.Fail("SHADER_TEMPORAL_SURFACE_ABI","Temporal fields require the explicit premultiplied temporal entry.");

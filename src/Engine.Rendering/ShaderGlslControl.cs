@@ -146,11 +146,12 @@ internal static class ShaderGlslControl
         Root(program.OutputNodeId);
         if (program.VertexNormalNodeId is { } normal) Root(normal);
         foreach (var varying in program.GlslVaryingData) if (varying.NodeId is { } id) Root(id);
-        if (program.ComputePairOutputs is { } pair) { Root(pair.First.NodeId); Root(pair.Second.NodeId); }
+        if (program.ComputePairOutputs is { } pair) foreach (var output in pair.Ordered()) Root(output.NodeId);
         if (program.SurfaceOutputs is { } surface)
         {
             Root(surface.BaseColor); Root(surface.Metallic); Root(surface.Roughness); Root(surface.Emission); Root(surface.Normal);
             if (surface.LightingRadiance is { } light) Root(light);
+            if (surface.FragmentDepth is { } depth) Root(depth);
             if (surface.Temporal is { } temporal)
             { Root(temporal.PreviousWorldPosition); Root(temporal.Valid); Root(temporal.Identity); Root(temporal.Reactive); }
         }

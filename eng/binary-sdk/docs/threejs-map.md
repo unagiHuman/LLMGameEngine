@@ -134,28 +134,29 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 | [C#](#example-99) |
 | `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-100) |
 | **Post and target** | | | |
-| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassPair / RenderShaderBuilder.BuildGlslPassPair` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2出力。一回の dispatch。3・4出力と一般 raster MRT は未対応。 | [C#](#example-101) |
-| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-102) |
+| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。 | [C#](#example-101) |
+| `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-102) |
+| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-103) |
 | **Unavailable: texture format** | | | |
-| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-103) |
-| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-104) |
+| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-104) |
+| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-105) |
 | **Texture and geometry** | | | |
-| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-105) |
-| `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-106) |
-| `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-107) |
+| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-106) |
+| `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-107) |
+| `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-108) |
 | **Material** | | | |
-| `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-108) |
-| `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-109) |
-| `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-110) |
-| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-111) |
-| `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-112) |
+| `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-109) |
+| `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-110) |
+| `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-111) |
+| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-112) |
+| `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-113) |
 | **Renderer** | | | |
-| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-113) |
-| `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-114) |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-114) |
+| `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-115) |
 | **Shaders** | | | |
-| `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-115) |
-| `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-116) |
-| `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-117) |
+| `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-116) |
+| `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-117) |
+| `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-118) |
 
 ## Example 1
 
@@ -1327,6 +1328,16 @@ var pair = shader.BuildGlslPassPair("pair", "layout(location=0) out vec4 positio
 
 ## Example 102
 
+`gl_FragDepth`
+
+[ゲーム側の作例](../examples/threejs-discoverability/README.md#glsl-fragment-depth)
+
+```csharp
+var rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial("void main(){ gl_FragColor=vec4(0.0,1.0,0.0,1.0); gl_FragDepth=0.125; }");
+```
+
+## Example 103
+
 `GPUComputationRenderer / compute() substeps`
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#glsl-numerical-targets)
@@ -1335,13 +1346,13 @@ var pair = shader.BuildGlslPassPair("pair", "layout(location=0) out vec4 positio
 composer.ComputeGlslSteps("advance", target, shader, 4);
 ```
 
-## Example 103
+## Example 104
 
 `VideoTexture`
 
 無し。動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。
 
-## Example 104
+## Example 105
 
 `KTX2Loader / KTX2 / BasisTextureLoader`
 
@@ -1349,7 +1360,7 @@ composer.ComputeGlslSteps("advance", target, shader, 4);
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#texture)
 
-## Example 105
+## Example 106
 
 `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D`
 
@@ -1361,7 +1372,7 @@ var data = composer.Resources.DataTexture("fog", asset);
 shader.BindGlslDataTexture(glsl, "fog", data);
 ```
 
-## Example 106
+## Example 107
 
 `Texture mip selection / minFilter`
 
@@ -1375,7 +1386,7 @@ var uv = graph.Constant(System.Numerics.Vector2.Zero);
 var sampled = graph.SampleImage(image, uv);
 ```
 
-## Example 107
+## Example 108
 
 `Texture.anisotropy / getMaxAnisotropy`
 
@@ -1386,7 +1397,7 @@ using Engine.Rendering;
 var sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 16 };
 ```
 
-## Example 108
+## Example 109
 
 `MeshStandardMaterial.roughnessMap / metalnessMap`
 
@@ -1398,7 +1409,7 @@ var image = new Texture2DAsset(1,1,[255,140,205,255],TextureColorSpace.Data);
 var maps = new ForwardPbrMaps { MetallicRoughness = new(image) };
 ```
 
-## Example 109
+## Example 110
 
 `MeshStandardMaterial.aoMap`
 
@@ -1410,7 +1421,7 @@ var image = new Texture2DAsset(1,1,[200,0,0,255],TextureColorSpace.Data);
 var maps = new ForwardPbrMaps { Occlusion = new(image), OcclusionStrength = .8f };
 ```
 
-## Example 110
+## Example 111
 
 `Texture.offset / repeat / rotation / center`
 
@@ -1428,7 +1439,7 @@ var transform = new TextureUvTransform(offset + center - transformedCenter, new(
 var maps = new ForwardPbrMaps { BaseTransform = transform };
 ```
 
-## Example 111
+## Example 112
 
 `MeshStandardMaterial.alphaMap / alphaTest / transparent`
 
@@ -1439,7 +1450,7 @@ using Engine.Rendering;
 var material = new ForwardMaterial("mask",System.Numerics.Vector4.One,0,.5f,[255,255,255,255],new string('0',64),"Mask") { PbrMaps = new(), AlphaCutoff = .5f };
 ```
 
-## Example 112
+## Example 113
 
 `BufferGeometry.computeTangents / computeMikkTSpaceTangents`
 
@@ -1450,7 +1461,7 @@ using Engine.Rendering;
 var mesh = RenderMeshTangents.GenerateMikkTSpace(ForwardGeometry.Quad());
 ```
 
-## Example 113
+## Example 114
 
 `Reflector`
 
@@ -1464,7 +1475,7 @@ var view = RenderPlanarReflector.View("floor", plane, RenderViewExtent.Fixed(960
 var projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);
 ```
 
-## Example 114
+## Example 115
 
 `setViewport / setScissor`
 
@@ -1477,7 +1488,7 @@ var right = new RenderOutputView("right", ForwardCamera.Game, new(960, 0, 960, 1
 var views = RenderViews.ForOutput([left, right]);
 ```
 
-## Example 115
+## Example 116
 
 `GLSL uint / floatBitsToUint`
 
@@ -1491,7 +1502,7 @@ var output = glsl.CompileMaterial("void main(){uint x=floatBitsToUint(1.0);gl_Fr
 var shader = graph.BuildSurface("integerHash", GlslOutputs.Material(graph, output));
 ```
 
-## Example 116
+## Example 117
 
 `GLSL while / do / dynamic for`
 
@@ -1506,7 +1517,7 @@ var color = glsl.CompilePass("void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_
 var shader = graph.Build("boundedLoop", color);
 ```
 
-## Example 117
+## Example 118
 
 `GLSL struct / arrays / mat4 / inverse`
 

@@ -10,6 +10,8 @@ public static partial class MaterialShaderAuthoring
     public static void ValidateGBuffer(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout)
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
+        if (fragment.SurfaceOutputs?.FragmentDepth is not null)
+            throw new RenderContractException("MATERIAL_GLSL_FRAG_DEPTH_FORWARD_REQUIRED", "Use a Windows Forward plan for gl_FragDepth.");
         if (IsGlslLit(fragment) || IsGlslDiscard(fragment))
             throw new RenderContractException("MATERIAL_GLSL_FORWARD_REQUIRED", "Use a Windows HDR Forward plan for lit GLSL or GLSL discard.");
         if (ReadsFrontFacing(fragment))

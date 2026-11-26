@@ -71,11 +71,13 @@ public sealed partial class ShaderGlslCompiler
             var pos = fetch ? coords : Sub(Mul(coords, dimensions), Scalar(.5f));
             var x = Axis(pos, 0); var y = Axis(pos, 1);
             var z = fetch || layout.IsVolume ? Axis(pos, 2) : Axis(coords, 2);
+            var backingLimit = Sub(ShaderGlslArithmetic.From(graph.BufferExtent(resource, at)), Scalar(1));
             Value Load(Value col, Value row, Value slice)
             {
                 var texel = Vector(Clamp(col, Scalar(0), Sub(width, Scalar(1))),
                     Add(firstRow, Add(Mul(Clamp(slice, Scalar(0), Sub(depth, Scalar(1))), height), Clamp(row, Scalar(0), Sub(height, Scalar(1))))));
-                return ShaderGlslArithmetic.From(graph.LoadBufferTexel(resource, math.As<ShaderFloat2>(texel, at), at));
+                var boundedTexel = math.Call("min", [texel, backingLimit], at);
+                return ShaderGlslArithmetic.From(graph.LoadBufferTexel(resource, math.As<ShaderFloat2>(boundedTexel, at), at));
             }
             var roundedSlice = Floor(Add(z, Scalar(.5f)));
             if (fetch) return new("vec4", Load(x, y, z));

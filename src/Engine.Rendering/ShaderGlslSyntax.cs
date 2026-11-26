@@ -40,6 +40,7 @@ internal static partial class ShaderGlslSyntax
     internal sealed record Unit(Declaration[] Declarations, Function[] Functions)
     {
         internal int TokenCount { get; init; }
+        internal ShaderSourceSpan? FragmentDepthSource { get; init; }
         internal Structure[] Structures { get; init; } = [];
     }
 
@@ -69,7 +70,7 @@ internal static partial class ShaderGlslSyntax
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
         var tokens = Lex(source, file, vertex);
-        return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1 };
+        return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1, FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span };
     }
 
     private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true,
@@ -285,7 +286,7 @@ internal static partial class ShaderGlslSyntax
                     {
                         var id=Identifier();
                         if (q.Text == "out" && layout is not null && locationIndex is null)
-                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=0) or layout(location=1).");
+                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=n) with consecutive integer values starting at zero.");
                         declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null });
                     } while(Take(","));Expect(";");continue;
                 }

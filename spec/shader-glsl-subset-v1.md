@@ -151,7 +151,11 @@ Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 �
 
 ### 数値出力とサブステップ
 
-`CompilePassPair`（composition では `RenderShaderBuilder.BuildGlslPassPair`）は、`layout(location=0/1) out vec4` の2変数を既存の `ComputePair` に渡す。位置と速度など、異なる名前を持つ同じ寸法の RGBA32F target を、一回の GPU dispatch が書く。宣言の順序は問わず、`RenderComputeOutputBinding` の順序は location 順。3・4出力は未対応で、材質の raster MRT は `SHADER_GLSL_RASTER_MRT_UNSUPPORTED`。
+`CompilePassOutputs`（composition では `RenderShaderBuilder.BuildGlslPassOutputs` と `ComputeOutputs`）は、`layout(location=n) out vec4` の2〜4変数を一回の Windows Vulkan GPU dispatch で書く。location は0から連続し、`RenderComputeOutputBinding` は location 順。宣言順は問わない。異なる同寸・同寿命の RGBA32F target が必要で、出力を同じパスの入力にはできない。3・4出力だけは専用 binding ABI を使い、追加資源を予算に含める。`CompilePassPair` と `ComputePair` は引き続き2出力専用。材質の raster MRT は `SHADER_GLSL_RASTER_MRT_UNSUPPORTED`。
+
+### 不透明材質の深度
+
+Windows Vulkan Forward の `CompileMaterial` と `CompileLitMaterial` で `gl_FragDepth` にデバイス深度 `[0,1]` を書ける。書かなかった分岐では raster 深度を使う。一定の範囲外値は診断し、実行時の非有限／範囲外の値は無効な材質結果とする。標準の早期深度棄却を前提にせず、重なりの多い場面では GPU 時間を測る。translucent、post、vertex、数値 pass、Deferred G-buffer、WebGPU、および同じ材質での `discard` との併用は未対応。深度を使う材質は IR schema 55 で区別する。
 
 `ComputeGlslSteps` は明示的に1〜8回実行する。1回は既存と同じ経路。初回は target ごとの `NumericHistory`、2回目以後は直前の出力を読み、フレーム間へ保存するのは最後の出力だけ。各回は既存の pass 予算に数え、中間資源は単一出力で N−1 個、2出力で 2×(N−1) 個分を計上する。複数回では mipmap と自動 frame-history uniform は使わない。DPV の復元はトポロジと初期値の復元でありシミュレーション途中のスナップショットではない。
 

@@ -81,7 +81,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(pass.Kind=="image"){CreateAuthoredImage(pass);continue;}
                 AddEffect(pass.Id,pass.Input,pass.Output,pass.Kind switch{"premultiplied-layer" or "sorted-alpha-layer"=>15u,"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output));
                 _effectSteps[^1]=_effectSteps[^1] with{Custom=pass};
-                if(pass.ComputePair is {} pair)AllocateEffectBuffer(pair.SecondResource,6,4,plan.Buffers.Single(b=>b.Resource==pair.SecondResource));
+                if(pass.ComputePair is {} pair)foreach(string resource in pair.OtherResources())AllocateEffectBuffer(resource,6,4,plan.Buffers.Single(b=>b.Resource==resource));
                 if(pass.Shader is not null)
                 {
                     CreateColorUniform(pass);
@@ -124,6 +124,7 @@ public sealed unsafe partial class ForwardRenderer
         var layout=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=5,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in layout,null,out _effectDescriptorLayout),"CreateEffectDescriptorLayout");Created();
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));DescriptorSetLayout dsl=_effectDescriptorLayout;var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};Check(CreateBudgetPipelineLayout(_device,in pl,null,out _effectLayout),"CreateEffectLayout");Created();
         uint sampledCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0)),bufferCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
+        bufferCount=checked(bufferCount+(uint)_effectSteps.Sum(step=>step.Custom?.ComputePair?.Extras.Length??0));
         uint cubeSamplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,checked((uint)_effectSteps.Count+sampledCount));sizes[1]=new(DescriptorType.StorageBuffer,checked((uint)_effectSteps.Count*4+bufferCount));if(cubeSamplers>0)sizes[2]=new(DescriptorType.Sampler,cubeSamplers);var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=cubeSamplers>0?3u:2u,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out _effectPool),"CreateEffectPool");Created();
         foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9 or 15)))
         {

@@ -18,4 +18,4 @@ Windows CoreCLR の CPU 検査と Vulkan の `CompilePass` 代表で、結果・
 
 ## 区切り 4・A5・途中記録（2026-11-26）
 
-`CompilePassPair` で2出力の GLSL を既存の Compute ABI に接続。`Texture2DArrayAsset` と `Texture3DAsset` を所有データに接続し、明示した mip を保存。`ComputeGlslSteps` の上限は8回。単一・2出力の4回、両次元の sampler と mip の代表を Windows Vulkan で確認。検証・残項目と比較画像は[専用報告](../artifacts/threejs-glsl-range/report.md#再開-3)を参照。3・4出力と `gl_FragDepth` は未実装。候補SDK全体の確認と統合・push・公開は未実施。
+`CompilePassOutputs` で2〜4出力を1回の Vulkan dispatch に接続。各出力の依存と予算、旧2出力ABIを維持する。`Texture2DArrayAsset` と `Texture3DAsset` は所有データとして明示 mip を保存する。`ComputeGlslSteps` の上限は8回、単一・2出力の4回を確認。不透明材質では `gl_FragDepth` の代入部分だけ遮蔽が変わり、未代入分岐は raster 深度を保持する。SPIR-V／GPU、拒否時の保持、DPV復元と資源回収の代表を確認。1080pの速度、Three.js比較と候補SDK全体の確認、統合・push・公開は未実施。[専用報告](../artifacts/threejs-glsl-range/report.md#再開-3)

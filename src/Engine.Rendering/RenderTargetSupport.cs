@@ -233,6 +233,17 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.ComputePairOutputs is { Third: not null }))
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_GLSL_MRT_UNSUPPORTED", "WebGPU numerical GLSL MRT is not supported.", "target",
+                    "Windows Vulkan", "WebGPU", "Select a Windows Vulkan composition or use separately authored WGSL passes.");
+            }
+            if (authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.SurfaceOutputs?.FragmentDepth is not null) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_GLSL_FRAG_DEPTH", "WebGPU authored GLSL depth is unsupported.", "target", "Windows Vulkan Forward", "WebGPU", "Select a Windows Forward plan or do not write gl_FragDepth.");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslRuntimeControl == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslRuntimeControl || material.Vertex.UsesGlslRuntimeControl) == true)
             {

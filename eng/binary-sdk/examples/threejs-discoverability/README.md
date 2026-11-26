@@ -95,4 +95,32 @@ var color = glsl.CompilePass("""
 composer.ComputeGlslSteps("integrate", target, shader.Build("integrateDensity", color), 4);
 ```
 
-Use `Texture2DArrayAsset` with `uniform sampler2DArray` for discrete layers. For two outputs, use `BuildGlslPassPair` with explicit locations 0 and 1, and pass named `RenderComputeOutputBinding`s in that order to `ComputePair`. The matched targets must have the same fixed extent and RGBA32F storage. These declarations do not add a general raster MRT or create writable volume images.
+Use `Texture2DArrayAsset` with `uniform sampler2DArray` for discrete layers. The declarations do not add a general raster MRT or create writable volume images.
+
+```csharp
+var buffers = Enumerable.Range(0, 3).Select(index => composer.Resources.GlslTarget($"record{index}", 32, 16)).ToArray();
+var mrt = new RenderShaderBuilder(RenderShaderKind.Compute).BuildGlslPassOutputs("records", """
+    layout(location=0) out vec4 positionOut;
+    layout(location=1) out vec4 velocityOut;
+    layout(location=2) out vec4 colorOut;
+    void main(){ positionOut=vec4(vUv,0.0,1.0); velocityOut=vec4(0.0); colorOut=vec4(1.0); }
+    """);
+composer.ComputeOutputs("records", mrt, [new("positionOut", buffers[0]), new("velocityOut", buffers[1]), new("colorOut", buffers[2])]);
+```
+
+## GLSL fragment depth
+
+Use `BuildSurface` for an opaque Windows Forward material. The depth assignment redirects only those fragments that execute it; for all others the raster depth is retained. Supply device depth, not linear view distance.
+
+```csharp
+var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+var graph = shader.Graph;
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+var color = glsl.CompileMaterial("""
+    void main(){
+        gl_FragColor=vec4(0.0,1.0,0.0,1.0);
+        if(vUv.x < 0.5) gl_FragDepth=0.125;
+    }
+    """);
+var binding = composer.Material("frontDepth", shader.BuildSurface("frontDepthMain", GlslOutputs.Material(graph, color)));
+```

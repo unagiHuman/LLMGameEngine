@@ -99,6 +99,27 @@ internal static partial class Program
                 composer.Compute("layered", output, shader.Build("sampleLayered", computed));
                 return forward.Color;
             }
+            RenderColor ComposeMrt(RenderAuthoringComposer composer, int count, bool duplicate = false)
+            {
+                var forward = composer.Forward("scene", "world", "view");
+                var outputNames = Enumerable.Range(0, count).Select(index => "value" + index).ToArray();
+                var targets = outputNames.Select(name => composer.Resources.GlslTarget(name, 8, 1)).ToArray();
+                var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+                string declarations = string.Concat(outputNames.Select((name, index) => $"layout(location={index}) out vec4 {name};\n").Reverse());
+                string results = string.Concat(outputNames.Select((name, index) => $"{name} = vec4(vUv.x, {index + 1}.0, total, 1.0);\n"));
+                var definition = shader.BuildGlslPassOutputs("multiple", declarations +
+                    "void main(){ float total=0.0; int n=int(floor(vUv.x * 8.0)); for(int index=0;index<n;index+=1) total+=1.0;\n" + results + "}", "mrt.glsl");
+                var parsed = ShaderProgram.ParseJson(definition.Program.CanonicalJson);
+                Check("glsl-mrt-ir-" + count, parsed.CanonicalJson == definition.Program.CanonicalJson, "IR round trip retains all declared roots");
+                var readback = composer.Resources.GlslTarget("readLast", 8, 1);
+                var reader = new RenderShaderBuilder(RenderShaderKind.Compute);
+                var readerCompiler = GlslInputs.Pass(reader.Graph);
+                readerCompiler.BindResource("last", reader.Buffer("last", targets[^1], TextureFilter.Nearest));
+                composer.Compute("read-last", readback, reader.Build("readLast", readerCompiler.CompilePass("uniform sampler2D last; void main(){gl_FragColor=texture(last,vUv);}")));
+                composer.ComputeOutputs("multiple", definition, targets.Select((target, index) => new RenderComputeOutputBinding(outputNames[index],
+                    duplicate && index == count - 1 ? targets[0] : target)).ToArray());
+                return forward.Color;
+            }
             RenderColor ComposePairSteps(RenderAuthoringComposer composer, int steps)
             {
                 var forward = composer.Forward("scene", "world", "view");
@@ -177,6 +198,31 @@ internal static partial class Program
                     && restoredPair.ReadPipelineTensor("user-buffer-velocity").SequenceEqual(velocities)
                     && restoredPair.ReadPipelineTensor("user-buffer-pairSum").SequenceEqual(sums), "DPV restores both selected resources and downstream reads");
                 restoredPair.Dispose(); report.Teardowns.Add(restoredPair.Resources());
+                foreach (int count in new[] { 3, 4 })
+                {
+                    var multiple = job.TryApply(session, session.Revision, scene, "world", settings, effects,
+                        composer => ComposeMrt(composer, count), RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(multiple, report);
+                    Check("glsl-mrt-apply-" + count, multiple.Applied, multiple.Diagnostics.FirstOrDefault()?.ToString() ?? "all outputs accepted in one dispatch");
+                    var tensors = Enumerable.Range(0, count).Select(index => session.ReadPipelineTensor("user-buffer-value" + index)).ToArray();
+                    Check("glsl-mrt-values-" + count, tensors.Select((values, channel) => Enumerable.Range(0, 8).All(index =>
+                        values.AsSpan(index * 4, 4).SequenceEqual(new float[] { (index + .5f) / 8f, channel + 1, index, 1 }))).All(valid => valid)
+                        && session.ReadPipelineTensor("user-buffer-readLast").SequenceEqual(tensors[^1]), "all writes and the last target's graph dependency");
+                    var captured = session.Capture(scene.ToForwardFrameInput());
+                    Check("glsl-mrt-dispatch-" + count, captured.PassTimings.Count(timing => timing.PassId == "user-multiple") == 1
+                        && captured.Graph.Passes.Single(pass => pass.Id == "user-multiple").Accesses.Count(access => access.Access == "compute-write") == count,
+                        "one timed dispatch declares all output writes");
+                    long multipleRevision = session.Revision;
+                    var bad = job.TryApply(session, multipleRevision, scene, "world", settings, effects,
+                        composer => ComposeMrt(composer, count, true), RenderTargetProfile.WindowsLight);
+                    Check("glsl-mrt-reject-" + count, !bad.Applied && bad.Diagnostics.Any(diagnostic => diagnostic.Code == "RENDER_COMPUTE_PAIR_DESTINATIONS")
+                        && session.Revision == multipleRevision && session.ReadPipelineTensor("user-buffer-readLast").SequenceEqual(tensors[^1]), "an aliased extra destination preserves the current generation");
+                    using var restoredMultiple = DevelopmentPipelinePackage.Load(job.SaveCurrent(session)).CreateRenderer();
+                    _ = restoredMultiple.CaptureComposition(scene, "world");
+                    Check("glsl-mrt-restore-" + count, Enumerable.Range(0, count).All(index => restoredMultiple.ReadPipelineTensor("user-buffer-value" + index).SequenceEqual(tensors[index]))
+                        && restoredMultiple.ReadPipelineTensor("user-buffer-readLast").SequenceEqual(tensors[^1]), "cold restoration retains every output byte");
+                    restoredMultiple.Dispose(); report.Teardowns.Add(restoredMultiple.Resources());
+                }
                 var layered = job.TryApply(session, session.Revision, scene, "world", settings, effects,
                     composer => ComposeLayered(composer, false), RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(layered, report);

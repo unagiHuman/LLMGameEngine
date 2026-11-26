@@ -295,9 +295,9 @@ public static class ColorPipelineJson
                     {
                         if(paired)
                         {
-                            if(pass.TryGetProperty("output",out _)||pairOutputs.ValueKind!=JsonValueKind.Array||pairOutputs.GetArrayLength()!=2)throw new RenderContractException("RENDER_COMPUTE_PAIR_BINDINGS");
+                            if(pass.TryGetProperty("output",out _)||pairOutputs.ValueKind!=JsonValueKind.Array||pairOutputs.GetArrayLength() is < 2 or > 4)throw new RenderContractException("RENDER_COMPUTE_PAIR_BINDINGS");
                             RenderComputeOutputBinding Binding(JsonElement field){Fields(field,"name","buffer");return new(field.GetProperty("name").GetString()??"",BufferReference(field.GetProperty("buffer").GetString()));}
-                            builder.ComputePair(id,loaded,Binding(pairOutputs[0]),Binding(pairOutputs[1]),updateMode,uniforms,samples);
+                            builder.ComputeOutputs(id,loaded,pairOutputs.EnumerateArray().Select(Binding).ToArray(),updateMode,uniforms,samples);
                         }
                         else builder.Compute(id,loaded,BufferReference(pass.GetProperty("output").GetString()),updateMode,uniforms,samples);
                         foreach(var clock in clocks)builder.HistoryClock("user-"+id,clock);
@@ -525,7 +525,7 @@ public static class ColorPipelineJson
                 if(p.PremultipliedLayer is {} late){writer.WriteString("depth",late.DepthResourceId);writer.WriteStartArray("objectIds");foreach(uint id in late.Selection.ObjectIds)writer.WriteNumberValue(id);writer.WriteEndArray();}
                 if(p.SortedAlphaLayer is {} sorted){writer.WriteString("depth","depth");writer.WriteString("programId",sorted.ProgramId);writer.WriteStartArray("objectIds");foreach(uint id in sorted.Selection.ObjectIds)writer.WriteNumberValue(id);writer.WriteEndArray();}
                 if(p.Kind=="image"){var image=plan.Images.Single(i=>i.Resource==p.Output);writer.WriteString("format",image.Format.ToString());writer.WriteString("semantic",image.Semantic.ToString());}
-                if(p.ComputePair is {} pair){writer.WriteStartArray("outputs");writer.WriteStartObject();writer.WriteString("name",pair.FirstName);writer.WriteString("buffer",Name(p.Output));writer.WriteEndObject();writer.WriteStartObject();writer.WriteString("name",pair.SecondName);writer.WriteString("buffer",Name(pair.SecondResource));writer.WriteEndObject();writer.WriteEndArray();}
+                if(p.ComputePair is {} pair){writer.WriteStartArray("outputs");foreach(var output in pair.Ordered(p.Output)){writer.WriteStartObject();writer.WriteString("name",output.Name);writer.WriteString("buffer",Name(output.Resource));writer.WriteEndObject();}writer.WriteEndArray();}
                 else if(p.Kind is "compute" or "copy")writer.WriteString("output",Name(p.Output));
                 if(p.UpdateMode!=RenderComputeUpdateMode.EveryFrame)writer.WriteString("updateMode",p.UpdateMode.ToString());
                 if (p.AuxiliaryInput is {} second) writer.WriteString("auxiliary", Name(second));

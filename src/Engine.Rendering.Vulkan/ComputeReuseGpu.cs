@@ -73,6 +73,7 @@ public sealed unsafe partial class ForwardRenderer
                 output.Extent.ToString(),output.Format.ToString(),string.Join("\n",pass.Samples.OrderBy(p=>p.Key,StringComparer.Ordinal)
                     .Select(p=>string.Join("|",p.Key,p.Value.Kind,p.Value.Resource,p.Value.ContentSha256??"",p.Value.Filter,p.Value.Address))));
             if(pass.ComputePair is {} pair)identity+="\npaired:"+pair.FirstName+"|"+pair.SecondName+"|"+pair.SecondResource;
+            if(pass.ComputePair is {} multiple)foreach(var extra in multiple.Extras)identity+="\nmrt:"+extra.Name+"|"+extra.Resource;
             var state=new ComputeReuseState(pass,_computeReuse.Count,MemoryMarshal.Cast<float,int>(pass.UniformValues.AsSpan()).ToArray(),
                 RenderViewInputs.RequiredUniformFloatCount(pass.Shader.Program),PostShaderPackage.Hash(Encoding.UTF8.GetBytes(identity)));
             var producers=new List<ComputeReuseState>();

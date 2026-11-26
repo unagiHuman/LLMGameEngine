@@ -1524,13 +1524,24 @@
     {
       "category": "Post and target",
       "name": "Compute MRT / layout(location)",
-      "engine": "ShaderGlslCompiler.CompilePassPair / RenderShaderBuilder.BuildGlslPassPair",
-      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2出力。一回の dispatch。3・4出力と一般 raster MRT は未対応。",
+      "engine": "ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs",
+      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。",
       "example": "var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\nvar pair = shader.BuildGlslPassPair(\"pair\", \"layout(location=0) out vec4 positions; layout(location=1) out vec4 velocities; void main(){ positions=vec4(vUv,0.0,1.0); velocities=vec4(0.0); }\");",
-      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.RenderShaderBuilder"],
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.RenderShaderBuilder", "T:Engine.Rendering.Vulkan.RenderAuthoringComposer"],
       "noEquivalent": false,
-      "searchTerms": ["MRT", "multiple render targets", "CompilePassPair", "ComputePair"],
+      "searchTerms": ["MRT", "multiple render targets", "CompilePassOutputs", "ComputeOutputs", "CompilePassPair", "ComputePair"],
       "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
+    },
+    {
+      "category": "Post and target",
+      "name": "gl_FragDepth",
+      "engine": "ShaderGlslCompiler.CompileMaterial / CompileLitMaterial",
+      "difference": "Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。",
+      "example": "var rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial(\"void main(){ gl_FragColor=vec4(0.0,1.0,0.0,1.0); gl_FragDepth=0.125; }\");",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.GlslOutputs"],
+      "noEquivalent": false,
+      "searchTerms": ["gl_FragDepth", "early depth", "SV_Depth"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-fragment-depth"
     },
     {
       "category": "Post and target",

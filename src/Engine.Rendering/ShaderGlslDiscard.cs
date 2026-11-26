@@ -2,6 +2,14 @@ namespace Engine.Rendering;
 
 public sealed partial class ShaderGraphBuilder
 {
+    private readonly Dictionary<int, ShaderExpr<ShaderFloat>> glslFragmentDepths = [];
+    internal void NoteGlslFragmentDepth(ShaderExpr<ShaderFloat4> color, ShaderExpr<ShaderFloat> depth)
+    {
+        _ = Own(depth);
+        glslFragmentDepths.Add(Own(color).Id, depth);
+    }
+    internal ShaderExpr<ShaderFloat>? GlslFragmentDepth(ShaderExpr<ShaderFloat4> color)
+        => glslFragmentDepths.TryGetValue(Own(color).Id, out var depth) ? depth : null;
     private readonly Dictionary<int, ShaderExpr<ShaderFloat>> glslCoverage = [];
 
     internal void NoteGlslCoverage(ShaderExpr<ShaderFloat4> color, ShaderExpr<ShaderFloat> coverage)

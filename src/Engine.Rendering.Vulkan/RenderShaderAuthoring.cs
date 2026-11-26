@@ -344,6 +344,15 @@ public sealed class RenderShaderBuilder
         bind?.Invoke(compiler);
         return new(owner, Kind, compiler.CompilePassPair(entry, source, module), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
     }
+
+    /// <summary>Cook a single numerical dispatch that writes two to four ordered GLSL outputs.</summary>
+    public RenderShaderDefinition BuildGlslPassOutputs(string entry, string source, string module = "<glsl-pass-outputs>", Action<ShaderGlslCompiler>? bind = null)
+    {
+        if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var compiler = GlslInputs.Pass(Graph);
+        bind?.Invoke(compiler);
+        return new(owner, Kind, compiler.CompilePassOutputs(entry, source, module), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
+    }
 }
 
 /// <summary>Owned shader intent. WithParameter changes values, retaining the identical IR and Cook dependency.</summary>

@@ -97,6 +97,7 @@ public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,Sh
     internal ShaderSourceSpan? GlslTranslucentSource {get;init;}
     internal bool GlslLit {get;init;}
     internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
+    internal ShaderExpr<ShaderFloat>? GlslFragmentDepth {get;init;}
 }
 /// <summary>Explicit previous corresponding world point and exact nonzero identity. Invalid/newborn points reject History;
 /// Reactive is a finite unit confidence loss. This does not change authoritative simulation state.</summary>
@@ -105,13 +106,23 @@ public sealed record ShaderMaterialTemporalSurface(ShaderExpr<ShaderFloat3> Prev
 public sealed record ShaderTemporalSurfaceOutputs(int PreviousWorldPosition,int Valid,int Identity,int Reactive);
 /// <summary>Owned immutable field-to-node mapping retained in canonical IR and package inspection.</summary>
 public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughness,int Emission,int Normal,[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]int? LightingRadiance=null)
-{[System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public ShaderTemporalSurfaceOutputs? Temporal {get;init;}}
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public ShaderTemporalSurfaceOutputs? Temporal {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? FragmentDepth {get;init;}
+}
 /// <summary>One named numeric float4 root of a same-graph Compute pair.</summary>
 public readonly record struct ShaderComputeOutput(string Name, ShaderExpr<ShaderFloat4> Value);
 /// <summary>Immutable name-to-node identity retained by a paired Compute program.</summary>
 public sealed record ShaderComputeOutputNode(string Name, int NodeId);
 /// <summary>Exactly two ordered numeric outputs, evaluated together by one Compute invocation.</summary>
-public sealed record ShaderComputePairOutputs(ShaderComputeOutputNode First, ShaderComputeOutputNode Second);
+public sealed record ShaderComputePairOutputs(ShaderComputeOutputNode First, ShaderComputeOutputNode Second)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderComputeOutputNode? Third { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderComputeOutputNode? Fourth { get; init; }
+    internal ShaderComputeOutputNode[] Ordered() => Fourth is { } fourth ? [First, Second, Third!, fourth] : Third is { } third ? [First, Second, third] : [First, Second];
+}
 /// <summary>CPU expression values before lighting and before normal normalization.</summary>
 public readonly record struct MaterialSurfaceValue(Vector4 BaseColor,float Metallic,float Roughness,Vector3 Emission,Vector3 Normal)
 {public Vector3? LightingRadiance {get;init;}public MaterialTemporalSurfaceValue? Temporal {get;init;}}
@@ -136,7 +147,7 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    public int IrSchemaVersion => SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
     public bool UsesGlslRuntimeControl => nodes.Any(ShaderGlslControl.IsOperation)
         || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslControl.IsOperation));
     public bool UsesGlslTypedNumeric => nodes.Any(ShaderGlslTypedNumeric.IsOperation)
@@ -329,6 +340,11 @@ public sealed class ShaderProgram
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null,
             Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks,
             graphFunctions, usesGlslPostView: true);
+    internal ShaderProgram WithGlslFragmentDepth(int node)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs! with { FragmentDepth = node }, ComputePairOutputs,
+            UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity, InputBudgetBytes,
+            UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
+            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget);
     internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
         => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,

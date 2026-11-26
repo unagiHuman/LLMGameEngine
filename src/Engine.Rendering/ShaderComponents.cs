@@ -160,7 +160,7 @@ public static partial class ShaderAuthoringInspection
             if (s.LightingRadiance is { } l) roots.Add(l);
             if (s.Temporal is { } t) roots.AddRange([t.PreviousWorldPosition, t.Valid, t.Identity, t.Reactive]);
         }
-        if (program.ComputePairOutputs is { } p) roots.AddRange([p.First.NodeId, p.Second.NodeId]);
+        if (program.ComputePairOutputs is { } p) roots.AddRange(p.Ordered().Select(output => output.NodeId));
         var reachable = Dependencies(nodes, roots);
         int reachableCount = reachable.Count;
         var functions = program.GraphFunctionData.ToDictionary(f => f.Name, StringComparer.Ordinal);
