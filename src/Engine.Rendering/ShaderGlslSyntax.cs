@@ -41,6 +41,7 @@ internal static partial class ShaderGlslSyntax
     {
         internal int TokenCount { get; init; }
         internal ShaderSourceSpan? FragmentDepthSource { get; init; }
+        internal string[] DerivedPostInputs { get; init; } = [];
         internal Structure[] Structures { get; init; } = [];
     }
 
@@ -70,7 +71,13 @@ internal static partial class ShaderGlslSyntax
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
         var tokens = Lex(source, file, vertex);
-        return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1, FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span };
+        return new Parser(tokens, vertex || linkedMaterial).Parse() with
+        {
+            TokenCount = tokens.Count - 1,
+            FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span,
+            DerivedPostInputs = tokens.Where(token => token.Text is "fragCoord" or "iResolution" or "cameraPosition")
+                .Select(token => token.Text).Distinct(StringComparer.Ordinal).ToArray()
+        };
     }
 
     private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true,

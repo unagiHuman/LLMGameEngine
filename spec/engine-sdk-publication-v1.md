@@ -22,6 +22,7 @@ pwsh -NoProfile -File eng/publish-engine-sdk.ps1
   - `history.jsonl` … 公開履歴（追記のみ）。
 - スクリプトは `git fetch origin engine` の後に実際の HEAD と `origin/engine` の一致を確認し、通常 `sdk build` を作業フォルダ内で実行する。許可するのは `engine` ブランチと一致する detached HEAD だけで、他の名前付きブランチは拒否する。不一致でも worktree を自動更新しない。
 - detached HEAD では `-AllowUnpushed` を必ず拒否する。従来の `engine -AllowUnpushed` は手元での確認用として維持するが、本番公開では省略する。
+- 最終候補を検証済みで、統合の tree がその候補と同一の場合は `-VerifiedCandidate <確認記録.json>` で再 Build せず公開できる。確認記録には候補の `commit`、`tree`、`sdk`、`builtIn`、`binarySdkJsonSha256` を残す。公開スクリプトは push 済み統合の第2親・tree・コピー前後の manifest を照合し、候補ファイルは削除しない。
 - Build 前の追跡変更検査と、Build 前後の lock・追跡変更検査を維持する。コピー先で `--verify-binary-sdk` が通った場合だけ `current.json` を差し替える。失敗時は `current.json` を変えない。確認時は `-Destination <一時store>` を必ず指定する。
 - 公開記録の `branch` は常に `engine`、`commit` は実際の HEAD、`builtIn` は実際に Build した worktree の絶対パス。隔離した公開用 worktree も公開後に残す。
 - Git と内部で Git を呼ぶ Build／公開スクリプトは昇格権限で実行し、Git には `-c safe.directory=*` を指定する。

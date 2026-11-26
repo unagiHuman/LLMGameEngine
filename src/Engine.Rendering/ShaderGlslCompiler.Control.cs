@@ -10,6 +10,7 @@ public sealed partial class ShaderGlslCompiler
         private readonly int runtimeLoopIterationLimit;
         private int runtimeConstructionDepth;
         private int runtimeLoopDepth;
+        private bool preparedRuntimePostInputs;
 
         private sealed record RuntimeLocal(Func<Data> Read, Action<Data> Write);
         private sealed record RuntimeReturn(RuntimeLocal Flag, RuntimeLocal? Result);
@@ -94,6 +95,12 @@ public sealed partial class ShaderGlslCompiler
 
         private Flow ExecuteRuntimeLoop(Statement statement, Mask mask)
         {
+            if (post && !functionBody && !preparedRuntimePostInputs)
+            {
+                foreach (string name in unit.DerivedPostInputs)
+                    if (globals.TryGetValue(name, out var input)) _ = input.Value;
+                preparedRuntimePostInputs = true;
+            }
             var at = statement.Span;
             var frame = frames.Peek();
             var locals = (functionBody ? Enumerable.Empty<Slot>() : globals.Values).Concat(scopes.Skip(scopeFloors.Count == 0 ? 0 : scopeFloors.Peek())

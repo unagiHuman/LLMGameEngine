@@ -1,7 +1,8 @@
 param(
     [string]$Destination = '',
     [switch]$AllowUnpushed,
-    [switch]$KeepStaging
+    [switch]$KeepStaging,
+    [string]$VerifiedCandidate = ''
 )
 # engineブランチ、またはorigin/engineと一致するdetached HEADからSDKを公開する。
 # 各ゲームは共通storeのcurrent.jsonを参照する。spec/engine-sdk-publication-v1.mdを参照。
@@ -30,9 +31,30 @@ $build = Join-Path $Destination "builds\$id"
 if (Test-Path -LiteralPath $build) { throw "Destination already exists: $build" }
 $locksBefore = Invoke-Git ls-files -s -- '*packages*.lock.json'
 
-Write-Output "Building SDK for engine $commit"
-& pwsh -NoProfile -File (Join-Path $taskRoot 'eng/engine.ps1') sdk build --output $staging
-if ($LASTEXITCODE -ne 0) { throw "SDK build failed (exit $LASTEXITCODE). Nothing was published." }
+$builtIn = $taskRoot
+if ($VerifiedCandidate) {
+    if ($AllowUnpushed) { throw 'Candidate reuse requires a pushed integration.' }
+    $candidate = Get-Content -LiteralPath $VerifiedCandidate -Raw | ConvertFrom-Json
+    $currentTree = Invoke-Git rev-parse 'HEAD^{tree}'
+    $topic = Invoke-Git rev-parse 'HEAD^2'
+    if ($candidate.commit -cne $topic -or $candidate.tree -cne $currentTree -or
+        (Invoke-Git rev-parse 'HEAD^2^{tree}') -cne $currentTree) {
+        throw 'The verified candidate is not the identical tree of the integrated topic. Nothing was published.'
+    }
+    $builtIn = (Resolve-Path -LiteralPath $candidate.builtIn).Path
+    $staging = (Resolve-Path -LiteralPath $candidate.sdk).Path
+    $manifestPath = Join-Path $staging 'binary-sdk.json'
+    if ((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).sourceRevision -cne $topic) {
+        throw 'Candidate SDK source revision differs from the integrated topic. Nothing was published.'
+    }
+    $candidateManifest = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($candidateManifest -cne $candidate.binarySdkJsonSha256) { throw 'Candidate manifest changed. Nothing was published.' }
+    Write-Output "Reusing verified SDK for $topic with integrated tree $currentTree"
+} else {
+    Write-Output "Building SDK for engine $commit"
+    & pwsh -NoProfile -File (Join-Path $taskRoot 'eng/engine.ps1') sdk build --output $staging
+    if ($LASTEXITCODE -ne 0) { throw "SDK build failed (exit $LASTEXITCODE). Nothing was published." }
+}
 if (-not (Test-Path -LiteralPath (Join-Path $staging 'binary-sdk.json'))) { throw 'SDK build produced no binary-sdk.json. Nothing was published.' }
 if (Invoke-Git status --porcelain --untracked-files=no) { throw 'The SDK build changed tracked files (for example lock files). Nothing was published.' }
 if ((Invoke-Git ls-files -s -- '*packages*.lock.json' | Out-String) -ne ($locksBefore | Out-String)) { throw 'Lock files changed during the build. Nothing was published.' }
@@ -46,6 +68,7 @@ $dotnet = Join-Path $taskRoot '.tools\dotnet\dotnet.exe'
 if ($LASTEXITCODE -ne 0) { throw "Published copy failed --verify-binary-sdk (exit $LASTEXITCODE). current.json was not changed." }
 
 $manifestSha = (Get-FileHash -LiteralPath (Join-Path $target 'binary-sdk.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($VerifiedCandidate -and $manifestSha -cne $candidateManifest) { throw 'The copied SDK manifest differs from the verified candidate. current.json was not changed.' }
 $record = [ordered]@{
     schemaVersion = 1
     id = $id
@@ -54,15 +77,21 @@ $record = [ordered]@{
     sdk = $target
     binarySdkJsonSha256 = $manifestSha
     publishedAtUtc = [DateTime]::UtcNow.ToString('o')
-    builtIn = $taskRoot
+    builtIn = $builtIn
 }
+if ($VerifiedCandidate) { $record['candidateCommit'] = $topic; $record['sourceTree'] = $currentTree }
 $json = $record | ConvertTo-Json
 Set-Content -LiteralPath (Join-Path $build 'publish.json') -Value $json -Encoding utf8
 $tmp = Join-Path $Destination ('current.json.' + [Guid]::NewGuid().ToString('N'))
 Set-Content -LiteralPath $tmp -Value $json -Encoding utf8
 Move-Item -LiteralPath $tmp -Destination (Join-Path $Destination 'current.json') -Force
 Add-Content -LiteralPath (Join-Path $Destination 'history.jsonl') -Value ($record | ConvertTo-Json -Compress) -Encoding utf8
-if (-not $KeepStaging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+if (-not $KeepStaging -and -not $VerifiedCandidate) {
+    $resolvedStaging = (Resolve-Path -LiteralPath $staging).Path
+    $allowedStaging = [IO.Path]::GetFullPath((Join-Path $taskRoot 'artifacts/engine-sdk-staging')) + [IO.Path]::DirectorySeparatorChar
+    if (-not $resolvedStaging.StartsWith($allowedStaging, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected SDK staging path; no directory was removed.' }
+    Remove-Item -LiteralPath $resolvedStaging -Recurse -Force
+}
 else { Write-Output "Staging retained: $staging" }
 Write-Output "Published $id -> $target"
 Write-Output "current.json updated: $(Join-Path $Destination 'current.json')"

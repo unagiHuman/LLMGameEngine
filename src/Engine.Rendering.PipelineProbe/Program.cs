@@ -153,7 +153,12 @@ internal static partial class Program
         if(args.Length==4&&args[0]=="glsl-runtime-loop-probe")return GlslRuntimeLoopProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-steps-probe")return GlslStepsProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-fragment-depth-probe")return GlslFragmentDepthProbe(args[1],args[2],args[3]);
+        if(args.Length==5&&args[0]=="glsl-fragment-depth-probe"&&args[4]=="--stats")return GlslFragmentDepthProbe(args[1],args[2],args[3],true);
         if(args.Length==6&&args[0]=="glsl-reference-views")return GlslReferenceViews(args[1],args[2],args[3],args[4],args[5]);
+        if(args.Length==8&&args[0]=="glsl-reference-views"&&int.TryParse(args[6],out int fixtureWidth)&&int.TryParse(args[7],out int fixtureHeight))
+            return GlslReferenceViews(args[1],args[2],args[3],args[4],args[5],fixtureWidth,fixtureHeight);
+        if(args.Length==7&&args[0]=="glsl-resource-views"&&int.TryParse(args[5],out int resourceWidth)&&int.TryParse(args[6],out int resourceHeight))
+            return GlslResourceViews(args[1],args[2],args[3],args[4],resourceWidth,resourceHeight);
         if(args.Length>0&&args[0]=="glsl-cpu-probe")return GlslCpuRun();
         if(args.Length==3&&args[0]=="glsl-vertex-cook-probe")return GlslVertexCookProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-vertex-gpu-probe")return GlslVertexGpuProbe(args[1],args[2],args[3]);

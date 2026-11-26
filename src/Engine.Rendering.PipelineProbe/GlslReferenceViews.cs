@@ -7,13 +7,12 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
-    private static int GlslReferenceViews(string engineRoot, string shaders, string fixture, string output, string lowering)
+    private static int GlslReferenceViews(string engineRoot, string shaders, string fixture, string output, string lowering, int width = 512, int height = 288)
     {
-        if (Directory.Exists(output) || File.Exists(output) || lowering is not ("runtime" or "unrolled")) return 2;
+        if (Directory.Exists(output) || File.Exists(output) || lowering is not ("runtime" or "unrolled") || width is < 1 or > 1920 || height is < 1 or > 1080) return 2;
         Directory.CreateDirectory(output);
         try
         {
-            const int width = 512, height = 288;
             var source = File.ReadAllText(fixture);
             if (lowering == "unrolled") source = "#define UNROLLED 1\n" + source;
             var paths = new ForwardShaderPaths(Path.Combine(shaders, "forward.vert.spv"), Path.Combine(shaders, "hdr.frag.spv"),
@@ -43,6 +42,7 @@ internal static partial class Program
             {
                 var applied = job.TryApply(session, session.Revision, scene, "world", settings, effects, composer =>
                 {
+                    if (width > 512 || height > 512) composer.Resources.UseDeviceBudget(new RenderBudgetPolicy(nativeBytes: 512L << 20, inputBytes: 64L << 20));
                     var target = composer.Resources.GlslTarget("reference", width, height);
                     composer.Resources.Compute("reference", cooked.Package, target, new Dictionary<string, float[]> { ["viewIndex"] = [view] });
                     return composer.Forward("forward", "world", "view").Color;
@@ -50,7 +50,8 @@ internal static partial class Program
                 if (!applied.Applied) throw new InvalidOperationException(string.Join("\n", applied.Diagnostics));
                 for (int frame = 0; frame < 9; frame++)
                 {
-                    var capture = session.Capture(scene.ToForwardFrameInput());
+                    var capture = frame == 0 ? applied.Application?.Frame ?? throw new InvalidOperationException("Missing initial frame.")
+                        : session.Capture(scene.ToForwardFrameInput());
                     var time = capture.PassTimings.Single(timing => timing.PassId == "user-reference").GpuMilliseconds;
                     if (time is null) throw new InvalidOperationException("No GPU timestamp.");
                     table.Add(string.Create(CultureInfo.InvariantCulture, $"{view},{frame},{time.Value:F6}"));

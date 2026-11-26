@@ -8,7 +8,7 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
-    private static int GlslFragmentDepthProbe(string engineRoot, string shaders, string output)
+    private static int GlslFragmentDepthProbe(string engineRoot, string shaders, string output, bool measure = false)
     {
         if (Directory.Exists(output) || File.Exists(output)) return 2;
         Directory.CreateDirectory(output);
@@ -17,7 +17,7 @@ internal static partial class Program
             ? Path.Combine(AppContext.BaseDirectory, "Engine.Rendering.PipelineProbe.dll") : report.HostPath));
         try
         {
-            const int width = 256, height = 192;
+            int width = measure ? 512 : 256, height = measure ? 384 : 192;
             var paths = new ForwardShaderPaths(Path.Combine(shaders, "forward.vert.spv"), Path.Combine(shaders, "hdr.frag.spv"),
                 Path.Combine(shaders, "shadow.vert.spv"), Path.Combine(shaders, "ui.vert.spv"), Path.Combine(shaders, "ui.frag.spv"),
                 Path.Combine(shaders, "forward.frag.spv.reflection.json"));
@@ -26,14 +26,17 @@ internal static partial class Program
             using var cooker = new ShaderDevelopmentCooker(engineRoot, Path.Combine(output, "cook"));
             var job = new RenderAuthoringJob(cooker);
             var seed = Input(report.BuildHash);
-            var scene = new RenderSceneBuilder()
+            var sceneBuilder = new RenderSceneBuilder()
                 .AddMesh(TranslucentQuad("farQuad", .75f)).AddMesh(TranslucentQuad("nearQuad", .25f))
                 .AddMaterial(seed.Scene.Materials[0] with { Id = "depthFar", ProgramBinding = new MaterialProgramBinding("depthFarProgram") })
                 .AddMaterial(seed.Scene.Materials[0] with { Id = "depthNear", ProgramBinding = new MaterialProgramBinding("depthNearProgram") })
                 .AddInstance("first", "nearQuad", "depthNear", Matrix4x4.Identity, 1, false)
                 .AddInstance("second", "farQuad", "depthFar", Matrix4x4.Identity, 2, false)
-                .AddCamera("view", ForwardCamera.Patch with { ViewProjection = Matrix4x4.Identity, Ambient = 0, LightIntensity = 0 })
-                .BuildFrame(seed.Binding, "view", shadowEnabled: false);
+                .AddCamera("view", ForwardCamera.Patch with { ViewProjection = Matrix4x4.Identity, Ambient = 0, LightIntensity = 0 });
+            if (measure)
+                for (int layer = 0; layer < 16; layer++)
+                    sceneBuilder.AddInstance($"occluded{layer:D2}", "farQuad", "depthFar", Matrix4x4.Identity, (uint)layer + 3, false);
+            var scene = sceneBuilder.BuildFrame(seed.Binding, "view", shadowEnabled: false);
 
             static RenderShaderDefinition Material(string entry, string source)
             {
@@ -59,6 +62,26 @@ internal static partial class Program
                     composer => Compose(composer, ""), RenderTargetProfile.WindowsLight);
                 Check("glsl-depth-control-apply", baseline.Applied, string.Join("; ", baseline.Diagnostics));
                 var control = session.Capture(scene.ToForwardFrameInput());
+                if (measure)
+                {
+                    var times = new List<string> { "variant,frame,gpuMilliseconds,allocationBytes" };
+                    foreach (string variant in new[] { "raster", "written", "written-repeat", "raster-repeat" })
+                    {
+                        var applied = job.TryApply(session, session.Revision, scene, "world", settings, effects,
+                            composer => Compose(composer, variant.StartsWith("written", StringComparison.Ordinal) ? "gl_FragDepth=0.75;" : ""),
+                            RenderTargetProfile.WindowsLight);
+                        Check("glsl-depth-cost-apply-" + variant, applied.Applied, string.Join("; ", applied.Diagnostics));
+                        for (int index = 0; index < 9; index++)
+                        {
+                            var sample = session.Capture(scene.ToForwardFrameInput());
+                            if (!sample.ColorRgba.AsSpan().SequenceEqual(control.ColorRgba)) throw new InvalidOperationException("Depth cost variants must render the same bytes.");
+                            var gpu = sample.PassTimings.Single(timing => timing.PassId == "forward-pass").GpuMilliseconds
+                                ?? throw new InvalidOperationException("Missing forward GPU timestamps.");
+                            times.Add(FormattableString.Invariant($"{variant},{index},{gpu:F6},{sample.Resources.AllocationBytes}"));
+                        }
+                    }
+                    File.WriteAllLines(Path.Combine(output, "depth-timings.csv"), times);
+                }
                 var accepted = job.TryApply(session, session.Revision, scene, "world", settings, effects,
                     composer => Compose(composer, "if(vUv.x < 0.5) gl_FragDepth=0.125;"), RenderTargetProfile.WindowsLight);
                 Check("glsl-depth-gpu-apply", accepted.Applied, string.Join("; ", accepted.Diagnostics));
@@ -77,12 +100,15 @@ internal static partial class Program
                 Check("glsl-depth-reject", !rejected.Applied && rejected.Diagnostics.Any(diagnostic => diagnostic.Code.StartsWith("SHADER_GLSL_FRAG_DEPTH", StringComparison.Ordinal))
                     && session.Revision == revision && session.Capture(scene.ToForwardFrameInput()).ColorRgba.SequenceEqual(frame.ColorRgba),
                     string.Join("; ", rejected.Diagnostics));
-                var package = job.SaveCurrent(session);
-                File.WriteAllBytes(Path.Combine(output, "fragment-depth.dpv"), package);
-                using var restored = DevelopmentPipelinePackage.Load(package).CreateRenderer();
-                var cold = restored.CaptureComposition(scene, "world");
-                Check("glsl-depth-restore", cold.ColorRgba.SequenceEqual(frame.ColorRgba), "cold saved renderer preserves every resulting color byte");
-                restored.Dispose(); report.Teardowns.Add(restored.Resources());
+                if (!measure)
+                {
+                    var package = job.SaveCurrent(session);
+                    File.WriteAllBytes(Path.Combine(output, "fragment-depth.dpv"), package);
+                    using var restored = DevelopmentPipelinePackage.Load(package).CreateRenderer();
+                    var cold = restored.CaptureComposition(scene, "world");
+                    Check("glsl-depth-restore", cold.ColorRgba.SequenceEqual(frame.ColorRgba), "cold saved renderer preserves every resulting color byte");
+                    restored.Dispose(); report.Teardowns.Add(restored.Resources());
+                }
             }
             finally { session.Dispose(); report.Teardowns.Add(session.Resources()); }
             Check("glsl-depth-reclaim", report.Teardowns.All(resources => resources.Live == 0 && resources.AllocationBytes == 0), "all tracked resources reclaimed");

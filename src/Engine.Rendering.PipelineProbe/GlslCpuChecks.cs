@@ -243,6 +243,43 @@ internal static partial class Program
             var cap = Material("varying vec2 vUv;void main(){float x=0.0;while(x<vUv.x){if(x<0.0)x=sqrt(x);else{x+=1.0;}}gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}", out _, 4);
             Check("glsl-runtime-loop-cap-witness", Eval(cap, 8, 0) == new Vector4(4, 1, 0, 1)
                 && Eval(cap, 4, 0) == new Vector4(4, 0, 0, 1), "cap only reports a missing iteration, and untaken math does not execute");
+            var postRuntimeGraph = new ShaderGraphBuilder();
+            var postRuntimeCompiler = GlslInputs.Post(postRuntimeGraph);
+            var postRuntimeRgba = postRuntimeCompiler.CompilePost("""
+                void mainImage(out vec4 result, in vec2 pixel) {
+                    mat4 basis = mat4(1.0);
+                    float total = 0.0;
+                    int tick = 0;
+                    while (tick < 2) { total += pixel.x + iResolution.y; tick++; }
+                    result = basis * vec4(total, pixel.y, iResolution.x, 1.0);
+                }
+                """);
+            var postRuntime = postRuntimeGraph.Build("runtimePost", GlslOutputs.Color(postRuntimeGraph, postRuntimeRgba));
+            Check("glsl-runtime-post-shared-bindings", ShaderCompiler.Generate(postRuntime).Success &&
+                ShaderEvaluator.Evaluate(postRuntime, new Dictionary<string, Vector4> { ["uv"] = new(.25f, .75f, 0, 0), ["glslResolution"] = new(16, 8, 0, 0) }) == new Vector4(24, 2, 16, 1),
+                "deferred compound post inputs are valid inside the loop and afterwards");
+            const string entryHelper = "vec4 adjust(vec4 value){mat4 basis=mat4(1.0);int count=0;while(count<2){value.x+=0.125;count++;}return basis*value;}";
+            var vertexRangeGraph = new ShaderGraphBuilder();
+            var vertexRange = vertexRangeGraph.BuildVertex(GlslInputs.Vertex(vertexRangeGraph, vertexRangeGraph.Constant(0f))
+                .CompileVertex(entryHelper + "void main(){transformed=adjust(vec4(position,1.0)).xyz;}", 0.25f));
+            var litRange = new RenderShaderBuilder(RenderShaderKind.Material);
+            var litDefinition = litRange.BuildSurface("litRange", GlslInputs.Material(litRange.Graph, litRange.Graph.Constant(0f))
+                .CompileLitMaterial(entryHelper + "void main(){materialEmission=adjust(vec4(0.0,0.0,0.0,1.0)).rgb;}"));
+            var transparentRange = new RenderShaderBuilder(RenderShaderKind.Material);
+            var transparentRgba = GlslInputs.Material(transparentRange.Graph, transparentRange.Graph.Constant(0f))
+                .CompileTranslucentMaterial(entryHelper + "void main(){gl_FragColor=adjust(vec4(0.0,0.0,0.0,0.5));}");
+            var transparentDefinition = transparentRange.BuildPremultipliedSurface("translucentRange", GlslOutputs.TranslucentMaterial(transparentRange.Graph, transparentRgba));
+            var passRangeGraph = new ShaderGraphBuilder();
+            var passRange = passRangeGraph.Build("passRange", GlslInputs.Pass(passRangeGraph)
+                .CompilePass(entryHelper + "void main(){gl_FragColor=adjust(vec4(1.0));}"));
+            foreach (var program in new[] { vertexRange, litDefinition.Program, transparentDefinition.Program, passRange, postRuntime })
+            {
+                var generated = program == passRange ? ComputeShaderAuthoring.Generate(program) : program == postRuntime ? ColorShaderAuthoring.Generate(program)
+                    : ShaderCompiler.Generate(program, bindingAbi: program == vertexRange ? "engine-shader-function-v1" : MaterialShaderAuthoring.AbiFor(program));
+                if (!program.UsesGlslRuntimeControl || !generated.Success)
+                    throw new InvalidOperationException($"{program.EntryPoint}: runtime={program.UsesGlslRuntimeControl}; {generated.DiagnosticsJson}");
+                Check("glsl-range-entry-" + program.EntryPoint, true, "while and mat4 generate source for this entry");
+            }
             var unusedArrayGraph = new ShaderGraphBuilder();
             var unusedArray = unusedArrayGraph.Build("unusedArray", GlslInputs.Pass(unusedArrayGraph).CompilePass("void main(){float a[2];}", "test.glsl"));
             Check("glsl-accept-array", Eval(unusedArray, 0, 0) == Vector4.Zero, "the original array source has the default Compute output");
