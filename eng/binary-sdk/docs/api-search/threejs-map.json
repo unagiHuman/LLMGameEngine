@@ -802,7 +802,7 @@
       "category": "Texture and geometry",
       "name": "TextureLoader (PNG / JPG / JPEG)",
       "engine": "GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture",
-      "difference": "Windows で PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用し、保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "Windows で PNG/JPEG を RGBA8 に展開。既定は1,024 px/辺、ImageAssetCooker の明示予算では最大4,096 px/辺。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用する。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar image = new ImageAsset(1, 1, [255, 0, 0, 255], new string('0', 64));\nvar texture = image.ToTexture(TextureColorSpace.Srgb, TextureFilter.Linear, TextureAddress.Repeat, generateMips: true);",
       "refs": [
         "T:Engine.Assets.ImageAssetCooker",

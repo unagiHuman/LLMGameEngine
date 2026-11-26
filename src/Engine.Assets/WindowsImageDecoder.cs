@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Engine.Rendering;
 
 namespace Engine.Assets;
 
@@ -6,7 +7,8 @@ namespace Engine.Assets;
 public sealed unsafe partial class WindowsImageDecoder : IAssetImageDecoder
 {
     public static WindowsImageDecoder Instance { get; } = new();
-    public ImageAsset Decode(ReadOnlySpan<byte> encoded)
+    public ImageAsset Decode(ReadOnlySpan<byte> encoded) => Decode(encoded, null);
+    public ImageAsset Decode(ReadOnlySpan<byte> encoded, RenderBudgetPolicy? deviceBudget)
     {
         if (!OperatingSystem.IsWindows()) throw new AssetImportException("IMAGE_DECODER_PLATFORM", "$", "Supply a PNG/JPEG decoder or cook images before distribution.");
         if (encoded.Length is < 8 or > AssetInput.MaximumSourceBytes) throw new AssetImportException("IMAGE_SOURCE_BUDGET", "$");
@@ -29,17 +31,16 @@ public sealed unsafe partial class WindowsImageDecoder : IAssetImageDecoder
                 Hr(((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Vtable(decoder)[13])(decoder, 0, &frame));
                 uint width = 0, height = 0;
                 Hr(((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)Vtable(frame)[3])(frame, &width, &height));
-                if (width is < 1 or > 1024 || height is < 1 or > 1024)
-                    throw new AssetImportException("IMAGE_EXTENT", "$", $"{width}x{height}; current Texture2D limit is 1024.");
+                long pixelBytes = ImageAsset.ValidateExtent(width, height, deviceBudget);
                 Hr(((delegate* unmanaged[Stdcall]<nint, nint*, int>)Vtable(factory)[10])(factory, &converter));
                 Guid rgbaFormat = new("f5c7ad2d-6a8d-43dd-a7a8-a29935261ae9");
                 Hr(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, uint, nint, double, uint, int>)Vtable(converter)[8])
                     (converter, frame, &rgbaFormat, 0, 0, 0, 0));
-                byte[] pixels = new byte[checked((int)(width * height * 4))];
+                byte[] pixels = new byte[checked((int)pixelBytes)];
                 fixed (byte* destination = pixels)
                     Hr(((delegate* unmanaged[Stdcall]<nint, void*, uint, uint, byte*, int>)Vtable(converter)[7])
                         (converter, null, width * 4, (uint)pixels.Length, destination));
-                return new((int)width, (int)height, pixels, AssetInput.Hash(owned));
+                return new((int)width, (int)height, pixels, AssetInput.Hash(owned), deviceBudget);
             }
         }
         finally

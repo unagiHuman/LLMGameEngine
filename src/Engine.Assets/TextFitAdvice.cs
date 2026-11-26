@@ -2,7 +2,7 @@ namespace Engine.Assets;
 
 /// <summary>Explicit authoring decision after Measure/Fit. When Fits is false, Options is the minimum-font
 /// attempt and must not be cooked as if it fitted. Required dimensions keep that wrapping width;
-/// SuggestedCanvasOptions is non-null only after remeasurement proves it fits within the unchanged 1024px bound.
+/// SuggestedCanvasOptions is non-null only after remeasurement proves it fits within the selected canvas budget.
 /// Adopting a suggested canvas is the caller's decision; this API never clips or changes the target.</summary>
 public sealed record TextFitAdvice(bool Fits, TextCookOptions Options, TextMeasurement Measurement,
     int RequiredCanvasWidth, int RequiredCanvasHeight, TextCookOptions? SuggestedCanvasOptions,
@@ -27,13 +27,14 @@ public static unsafe partial class WindowsTextRasterizer
             int width = Math.Max(options.Width, measurement.RequiredWidth);
             int height = Math.Max(options.Height, measurement.RequiredHeight);
             TextCookOptions? suggestion = null;
-            if (width <= TextCookOptions.MaximumCanvasDimension && height <= TextCookOptions.MaximumCanvasDimension)
+            if (width <= options.CanvasLimit && height <= options.CanvasLimit &&
+                (options.DeviceBudget is null || (long)width * height * 4 <= options.DeviceBudget.InputBytes))
             {
                 var proposed = minimum with { Width = width, Height = height };
                 if (Measure(text, proposed).Fits) suggestion = proposed;
             }
             return new(false, minimum, measurement, width, height, suggestion, e.Code,
-                e.Message + $" Required canvas at this wrapping width: {width}x{height}; maximum=1024 per axis. "
+                e.Message + $" Required canvas at this wrapping width: {width}x{height}; maximum={options.CanvasLimit} per axis. "
                 + (suggestion is null ? "Shorten/reflow text or review padding and measure again; no supported canvas suggestion was certified."
                     : "Explicitly enlarge the UI region/canvas using SuggestedCanvasOptions, then Cook; keep the label inside the target viewport."));
         }
