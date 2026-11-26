@@ -80,6 +80,12 @@ public sealed class GltfAnimatedInstance : IDisposable
     public void ApplyClip(int clipIndex, double seconds) => ApplyPose(Asset.SampleAnimation(clipIndex, seconds));
     /// <summary>Apply the current weights and times of up to eight ordinary glTF actions.</summary>
     public void ApplyAnimations(ReadOnlySpan<GltfAnimationAction> actions) => ApplyPose(Asset.BlendWeightedAnimations(actions));
+    /// <summary>Apply a weighted pose with optional joint masks and additive reference times.</summary>
+    public void ApplyAnimationLayers(ReadOnlySpan<GltfAnimationLayer> layers)
+    {
+        Outside();
+        ApplyPose(Asset.BlendAnimationLayers(layers));
+    }
     public void ApplyPose(SceneGraph value)
     {
         Outside(); ArgumentNullException.ThrowIfNull(value);

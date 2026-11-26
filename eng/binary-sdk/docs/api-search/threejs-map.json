@@ -754,14 +754,15 @@
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
       "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning",
-      "difference": "CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。既存 Mixer の crossfade に加え、ApplyAnimations は最大8個の通常 action の時刻と重みを受け取る。GPU skinning、additive と骨マスクは未対応。",
-      "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar actions = new GltfAnimationAction[] { new(0, 0.2, .6f), new(1, .2, .4f), new(2, .1, 1) };",
+      "difference": "CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。ApplyAnimations は最大8個の通常 action を受け取る。ApplyAnimationLayers は関節 ID のマスクと、参照時刻との差分を足す加算レイヤーを受け取る。GPU skinning は未対応。",
+      "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
         "T:Engine.Assets.GltfAnimatedInstance",
         "T:Engine.Rendering.CpuSkinning",
         "P:Engine.Assets.GltfImportOptions.SkinDeviceBudget",
-        "T:Engine.Assets.GltfAnimationAction"
+        "T:Engine.Assets.GltfAnimationAction",
+        "T:Engine.Assets.GltfAnimationLayer"
       ],
       "noEquivalent": false,
       "examplePath": "examples/gltf-pbr-maps/README.md",
@@ -774,6 +775,9 @@
         "JOINTS_1",
         "WEIGHTS_1",
         "ApplyAnimations",
+        "ApplyAnimationLayers",
+        "AdditiveAnimationBlendMode",
+        "bone mask",
         "GPU skinning"
       ]
     },

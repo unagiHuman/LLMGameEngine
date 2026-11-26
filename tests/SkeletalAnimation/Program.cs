@@ -28,6 +28,13 @@ using (var expandedActor = GltfAnimatedInstance.Register(expandedAsset, skinBuil
 var blended = asset.BlendWeightedAnimations([new(0, 0, 1), new(0, 1, 1), new(0, 2, 1)]);
 Near(Vector3.TransformNormal(Vector3.UnitX, blended.Get("node/1").LocalTransform), new(MathF.Sqrt(.5f), MathF.Sqrt(.5f), 0), "three weighted actions produce 45 degree rotation");
 Reject(() => asset.BlendWeightedAnimations(new GltfAnimationAction[9]), "GLTF_ANIMATION_ACTION_CAPACITY");
+var maskedLayer = new GltfAnimationLayer(new(0, 2, 1), new HashSet<string> { "node/0" });
+Check(asset.BlendAnimationLayers([maskedLayer]).ToJson() == asset.CreateHierarchy().ToJson(), "joint mask excludes the animated joint");
+var additiveLayer = new GltfAnimationLayer(new(0, 2, .5f), new HashSet<string> { "node/1" }, 0);
+var additivePose = asset.BlendAnimationLayers([new(new(0, 1, 1)), additiveLayer]);
+Near(Vector3.TransformNormal(Vector3.UnitX, additivePose.Get("node/1").LocalTransform), Vector3.UnitY, "half additive rotation layers over the ordinary pose");
+Reject(() => asset.BlendAnimationLayers([maskedLayer with { JointMask = new HashSet<string> { "root" } }]), "GLTF_ANIMATION_JOINT_MASK");
+Reject(() => asset.BlendAnimationLayers([additiveLayer with { AdditiveReferenceSeconds = double.NaN }]), "GLTF_ANIMATION_ADDITIVE_REFERENCE");
 Check(asset.Skins.Count==1&&asset.Skins[0].Joints.Count==2&&asset.Animations.Count==1,"owned skin hierarchy and clip imported");
 Reject(()=>GltfSceneImporter.Import(Fixtures.Json(model)),"GLTF_ANIMATION_UNSUPPORTED");
 Check(asset.Animations[0].Tracks[0].Path==GltfAnimationPath.Rotation&&asset.Animations[0].Duration==2,"TRS clip contract retained");

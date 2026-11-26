@@ -21,4 +21,6 @@ GPU Skinning・Crossfade／Animation Event・State Machine・Root Motion／物�
 
 `GltfImportOptions.SkinDeviceBudget` を指定すると、CPU で 1 skin あたり最大 256 joint と `JOINTS_1`／`WEIGHTS_1` を扱う。256 は最大 16 KiB の変換パレットに収めるための上限。32 joint を超えるパレットはヒープに置く。入力予算には読み込んだ逆 bind、姿勢と変換の行列、頂点の影響と候補の頂点・接線を計上する。既定は 32 joint・4 influence。2 セットは合計で重みを正規化し、有効重みで重複した joint を拒否する。
 
-`GltfAnimatedInstance.ApplyAnimations` に最大 8 個の `GltfAnimationAction` を渡せる。各 action の時刻と重みは呼出元が所有する。各 TRS チャンネルの重みを集計し、合計が 1 未満なら rest 値を混ぜる。既存の mixer、crossfade と保存形式は従来の API で扱える。GPU skinning、additive と骨マスクは未対応。
+`GltfAnimatedInstance.ApplyAnimations` に最大 8 個の `GltfAnimationAction` を渡せる。各 action の時刻と重みは呼出元が所有する。各 TRS チャンネルの重みを集計し、合計が 1 未満なら rest 値を混ぜる。既存の mixer、crossfade と保存形式は従来の API で扱える。
+
+`ApplyAnimationLayers` と `GltfSceneAsset.BlendAnimationLayers` は同じ 8 action の枠で、レイヤーごとに関節 ID の集合と加算の参照時刻を指定できる。集合を指定すると、その関節自身の TRS チャンネルだけに作用する。子孫への作用は通常の階層変換に従う。通常の混合に続けて、宣言順に移動・拡縮の差分と参照回転からの相対回転を加える。Three.js r187 の `makeClipAdditive` に相当する差分を評価時に計算する。存在しない関節は `GLTF_ANIMATION_JOINT_MASK`、非有限の参照時刻は `GLTF_ANIMATION_ADDITIVE_REFERENCE` で拒否する。
