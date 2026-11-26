@@ -204,6 +204,11 @@ internal static partial class Program
             try { return ForwardIndoorShadowsProbe(args[1], args[2]); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if(args.Length==4&&args[0]=="forward-cookie-materials")
+        {
+            try { return ForwardCookieMaterialsProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if(args.Length==4&&args[0]=="forward-reflection-probe")
         {
             try { return ForwardReflectionProbe(args[1], args[2], args[3]); }
