@@ -31,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
             ValidateTextureAnisotropy(image, material.Id);
         }
         var texture=material.BaseTexture??new Texture2DAsset(1,1,material.BaseColorSrgbRgba);
-        var target=new MaterialTarget{Hash=TextureHash(material),LogicalBytes=(ulong)texture.LogicalBytes};_materialCandidates.Add(target);
+        var target=new MaterialTarget{Hash=TextureHash(material),LogicalBytes=(ulong)texture.LogicalBytes,HasBaseTexture=material.BaseTexture is not null,BaseTextureOpaque=texture.Opaque};_materialCandidates.Add(target);
         target.Image=Image((uint)texture.Width,(uint)texture.Height,TextureFormat(texture,overlay?texture.ColorSpace==TextureColorSpace.Srgb:_hardwareSrgbTextures),ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
         target.Sampler = CreateImageSampler(texture);
         var bytes=new byte[texture.LogicalBytes];var copies=new BufferImageCopy[texture.MipCount];int offset=0;

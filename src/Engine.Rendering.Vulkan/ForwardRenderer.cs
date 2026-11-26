@@ -83,7 +83,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
         public ForwardMesh? OwnedSource;}
-    private sealed class MaterialTarget{public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;}
+    private sealed class MaterialTarget{public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     /// <summary>Create the default renderer without a pipeline settings/paths pair.
     /// Minimal construction: ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true).</summary>
@@ -314,21 +314,22 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
     {_vk.GetPhysicalDeviceMemoryProperties(_physical,out var memory);for(uint i=0;i<memory.MemoryTypeCount;i++)if((permitted&(1u<<(int)i))!=0&&(memory.MemoryTypes[(int)i].PropertyFlags&required)==required)return i;throw new NotSupportedException("GPU_MEMORY_TYPE");}
     private enum BufferMemoryRole { CpuMapped,GpuStorage }
-    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped)
+    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false)
     {
         if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
+        void CheckBuffer(Result result,string operation) { if(recoverable) CandidateCheck(result,operation); else Check(result,operation); }
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
         var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage|BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};
         try
         {
-            Check(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();_vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
+            CheckBuffer(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();_vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
             // Upload/readback require CPU mapping. GPU intermediates require device-local memory;
             // host visibility is not a portable requirement for GPU computation.
             var required=role==BufferMemoryRole.GpuStorage?MemoryPropertyFlags.DeviceLocalBit:MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
-            Check(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+            CheckBuffer(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckBuffer(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
         }
         catch
         {
@@ -396,6 +397,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
             DestroyGpuSkinning();
+            if (_textureUpdateQueries.Handle != 0) { _vk.DestroyQueryPool(_device, _textureUpdateQueries, null); Destroyed(); }
             DestroyRenderViews();
             DestroyOutputViewports();
             DestroyForwardCube();

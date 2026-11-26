@@ -1,3 +1,5 @@
+2026-11-27：[実行時テクスチャと動画](../engine-threejs-physical-extras-4-progress.md)。Windows Forward の GPU 画像を部分・全体更新する公開 API と、Media Foundation の時計付きデコードを追加。G10a-4 の検証・統合と公開は専用報告に記録。
+
 # rendering の作業履歴
 
 2026-11-27：[Three.js G10a-3](../engine-threejs-physical-extras-3-progress.md)。Windows Forward と glTF に異方性 GGX、薄膜、クリアコートと鏡面反射のマップを追加。lit GLSL の物理出力と、r187 比較・検証・公開を専用記録にまとめた。

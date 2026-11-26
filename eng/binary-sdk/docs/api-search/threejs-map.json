@@ -1825,17 +1825,26 @@
       "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
     },
     {
-      "category": "Unavailable: texture format",
+      "category": "Texture and geometry",
+      "name": "texture.needsUpdate / texture.addUpdateRange",
+      "engine": "ForwardRenderer.UploadTextureRgba8",
+      "difference": "Windows Vulkan Forward。描画済み材質の単一 mip RGBA8 ベースマップまたは GLSL sampler に、全体または密に並んだ矩形の画素を同期転送する。色空間と sampler は初期宣言から継承する。",
+      "example": "using Engine.Rendering.Vulkan;\nSystem.Action<ForwardRenderer> update = renderer => renderer.UploadTextureRgba8(\"screen\",0,0,1,1,[255,192,32,255]);",
+      "refs": ["M:Engine.Rendering.Vulkan.ForwardRenderer.UploadTextureRgba8(System.String,System.ReadOnlySpan{System.Byte},System.String)", "M:Engine.Rendering.Vulkan.ForwardRenderer.UploadTextureRgba8(System.String,System.Int32,System.Int32,System.Int32,System.Int32,System.ReadOnlySpan{System.Byte},System.String)"],
+      "noEquivalent": false,
+      "examplePath": "examples/runtime-video-texture/README.md",
+      "searchTerms": ["needsUpdate", "addUpdateRange", "texSubImage2D", "UploadTextureRgba8"]
+    },
+    {
+      "category": "Texture and geometry",
       "name": "VideoTexture",
-      "engine": "無し",
-      "difference": "動画デコード／動画 texture stream の公開機能は無し。代替は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
-      "searchTerms": [
-        "VideoFrameTexture"
-      ]
+      "engine": "MediaFoundationVideo / ForwardRenderer.UploadTextureRgba8",
+      "difference": "Windows Vulkan Forward。Media Foundation がローカル動画を RGBA8 へデコード。再生・一時停止・停止・ループ・シークに対応し、ゲームの時計で進める。標準ベースマップと GLSL sampler2D に同期転送する。音声なし。",
+      "example": "using Engine.Rendering.Vulkan;\nSystem.Action<ForwardRenderer, MediaFoundationVideo, System.TimeSpan> tick = (renderer, video, elapsed) => { if (video.Advance(elapsed)) renderer.UploadTextureRgba8(\"monitor\",video.Pixels); };",
+      "refs": ["T:Engine.Rendering.Vulkan.MediaFoundationVideo", "M:Engine.Rendering.Vulkan.MediaFoundationVideo.Advance(System.TimeSpan)", "M:Engine.Rendering.Vulkan.ForwardRenderer.UploadTextureRgba8(System.String,System.ReadOnlySpan{System.Byte},System.String)"],
+      "noEquivalent": false,
+      "examplePath": "examples/runtime-video-texture/README.md",
+      "searchTerms": ["VideoFrameTexture", "MediaFoundationVideo", "video texture"]
     },
     {
       "category": "Texture and geometry",
