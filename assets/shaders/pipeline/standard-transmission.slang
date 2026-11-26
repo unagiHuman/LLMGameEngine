@@ -27,7 +27,7 @@ float3 transmissionRadiance(float3 world, float3 n, float3 v, float3 modelScale,
     float3 incident = opaqueTransmissionColor.SampleLevel(opaqueTransmissionSampler, saturate(uv), min(lod, levels - 1)).rgb;
     float distance = length(ray);
     if (standardMaps.transmission.w > 0 && distance > 0)
-        attenuation *= pow(standardMaps.attenuationColorFlags.rgb, float3(distance / standardMaps.transmission.w));
+        attenuation *= pow(standardMaps.attenuationColorFlags.rgb, float3(min(1e20, distance / standardMaps.transmission.w)));
     float2 dfg = environmentDecodeDfg(sceneEnvironmentDfg.SampleLevel(sceneEnvironmentSampler,
         environmentDfgUv(roughness, saturate(dot(n, v))), 0));
     return incident * saturate(1 - (dielectricF0 * dfg.x + intensity * dfg.y));

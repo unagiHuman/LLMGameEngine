@@ -184,7 +184,7 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         diffuseScale = 1 - amount;
         float3 attenuation = base * ((1 - metallic) * amount);
         float3 incident = transmissionRadiance(i.world, normal, view, i.modelScale, i.position.xy,
-            roughness, thickness, dielectricF0, intensity, attenuation);
+            roughness, thickness, lerp(dielectricF0, base, metallic), lerp(intensity, 1, metallic), attenuation);
         transmitted = incident * attenuation * coatTransmission(coat, view);
 #endif
         shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale);

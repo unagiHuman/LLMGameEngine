@@ -76,7 +76,8 @@ internal sealed partial class GltfReader
         if (amount is < 0 or > 1)
             Fail("GLTF_MATERIAL_TRANSMISSION", transmissionPath, "Factor must be in [0,1].");
         float thickness = hasVolume ? Number(volume, "thicknessFactor", 0) : 0;
-        float distance = hasVolume ? Number(volume, "attenuationDistance", float.PositiveInfinity) : float.PositiveInfinity;
+        float distance = hasVolume && volume.TryGetProperty("attenuationDistance", out _)
+            ? Number(volume, "attenuationDistance", 0) : float.PositiveInfinity;
         float[] color = hasVolume ? Vector(volume, "attenuationColor", 3, [1, 1, 1]) : [1, 1, 1];
         if (thickness < 0 || distance <= 0 || color.Any(channel => channel is < 0 or > 1))
             Fail("GLTF_MATERIAL_VOLUME", volumePath, "Expected nonnegative thickness, positive distance and color in [0,1].");
