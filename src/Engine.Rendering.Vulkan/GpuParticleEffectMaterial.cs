@@ -21,6 +21,8 @@ public static partial class GpuParticleEffectAuthoring
             throw new RenderContractException("GPU_EFFECT_MATERIAL_INPUT");
         if(centers.Owner!=sortedSlots.Owner||centers.Owner!=previousShape.Owner||centers.Owner!=correspondence.Owner)throw new RenderContractException("GPU_EFFECT_MATERIAL_OWNER");
         var builder=EffectShader(options,RenderShaderKind.Material);var g=builder.Graph;var uv=g.Input<ShaderFloat2>("uv");
+        bool additive=options.Blend==ForwardMaterialBlend.Additive;
+        bool deviceMaterialAbi=options.Emitters.Count>MaterialProgramBinding.MaximumTextures;
         void Fragment(string name,ShaderValueType type,ShaderNativeParameter[] args,string expression,ShaderSemantic semantic=ShaderSemantic.None)
             =>Native(g,name,type,args,expression,semantic,ShaderStage.Fragment);
         var extent=options.StateExtent;
@@ -45,12 +47,18 @@ public static partial class GpuParticleEffectAuthoring
         }
         else sourceUv=SlotUv(g,originalSlot,extent,ShaderStage.Fragment);
         var data=g.Sample(builder.Buffer("effectCenters",centers,TextureFilter.Nearest),sourceUv,g.Constant(0f));
-        var oldShape=g.Sample(builder.Buffer("effectPreviousShape",previousShape,TextureFilter.Nearest),sourceUv,g.Constant(0f));
-        var prior=g.Sample(builder.Buffer("effectCorrespondence",correspondence,TextureFilter.Nearest),sourceUv,g.Constant(0f));
-        var age=Lane(g,data,3,ShaderStage.Fragment);var oldAge=Lane(g,prior,2,ShaderStage.Fragment);var identity=Lane(g,prior,1,ShaderStage.Fragment);
-        var localGeneration=LocalGeneration(g,identity,options.Emitters.Count,ShaderStage.Fragment);
-        Fragment("effectMaterialLocalPrior",ShaderValueType.Float4,[P("prior",ShaderValueType.Float4),P("generation",ShaderValueType.Float)],"float4(prior.x,generation,prior.zw)");
-        var localPrior=g.Call<ShaderFloat4>("effectMaterialLocalPrior",Source,ShaderValue.From(prior),ShaderValue.From(localGeneration));
+        ShaderExpr<ShaderFloat4> oldShape=default,prior=default,localPrior=default;
+        ShaderExpr<ShaderFloat> oldAge=default,identity=default;
+        var age=Lane(g,data,3,ShaderStage.Fragment);
+        if(!additive)
+        {
+            oldShape=g.Sample(builder.Buffer("effectPreviousShape",previousShape,TextureFilter.Nearest),sourceUv,g.Constant(0f));
+            prior=g.Sample(builder.Buffer("effectCorrespondence",correspondence,TextureFilter.Nearest),sourceUv,g.Constant(0f));
+            oldAge=Lane(g,prior,2,ShaderStage.Fragment);identity=Lane(g,prior,1,ShaderStage.Fragment);
+            var localGeneration=LocalGeneration(g,identity,options.Emitters.Count,ShaderStage.Fragment);
+            Fragment("effectMaterialLocalPrior",ShaderValueType.Float4,[P("prior",ShaderValueType.Float4),P("generation",ShaderValueType.Float)],"float4(prior.x,generation,prior.zw)");
+            localPrior=g.Call<ShaderFloat4>("effectMaterialLocalPrior",Source,ShaderValue.From(prior),ShaderValue.From(localGeneration));
+        }
         Fragment("effectMaterialAtlasUv",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("age",ShaderValueType.Float),P("atlas",ShaderValueType.Float4),P("next",ShaderValueType.Float)],
             "(float2(frac(min(floor(saturate(age)*(atlas.x*atlas.y-1.0))+next,atlas.x*atlas.y-1.0)/atlas.x)*atlas.x,floor(min(floor(saturate(age)*(atlas.x*atlas.y-1.0))+next,atlas.x*atlas.y-1.0)/atlas.x))+(saturate(float2(uv.x-floor(uv.x*0.5)*2.0,uv.y))*(atlas.zw-1.0)+0.5)/atlas.zw)/atlas.xy");
         Fragment("effectMaterialLifeOpacity",ShaderValueType.Float,[P("age",ShaderValueType.Float),P("curve",ShaderValueType.Float),P("opacity",ShaderValueType.Float),P("fade",ShaderValueType.Float2)],
@@ -62,8 +70,7 @@ public static partial class GpuParticleEffectAuthoring
         Fragment("effectMaterialReactive",ShaderValueType.Float,[P("age",ShaderValueType.Float),P("prior",ShaderValueType.Float4),P("frames",ShaderValueType.Float),P("color",ShaderValueType.Float3,ShaderSemantic.LinearColor),P("oldColor",ShaderValueType.Float3,ShaderSemantic.LinearColor),P("opacity",ShaderValueType.Float),P("oldOpacity",ShaderValueType.Float)],
             "prior.x==1.0?saturate(max(abs(age-prior.z)*max(1.0,frames-1.0)*2.0,max(abs(opacity-oldOpacity)*2.0,max(max(abs(color.x-oldColor.x),abs(color.y-oldColor.y)),abs(color.z-oldColor.z))*2.0/max(1.0,max(max(max(color.x,color.y),color.z),max(max(oldColor.x,oldColor.y),oldColor.z)))))):1.0");
         var color=g.Constant(Vector3.Zero,ShaderSemantic.LinearColor);var alpha=g.Constant(0f);var reactive=g.Constant(1f);var point=g.Constant(options.DeadPosition,ShaderSemantic.WorldPosition);
-        bool additive=options.Blend==ForwardMaterialBlend.Additive;
-        var gap=builder.MaterialOpaqueRayDistanceGap();
+        var gap=additive?g.Constant(1e6f):builder.MaterialOpaqueRayDistanceGap();
         for(int e=0;e<options.Emitters.Count;e++)
         {
             var recipe=options.Emitters[e];var geometry=recipe.Geometry;var appearance=recipe.Appearance;int offset=options.SlotOffset(e),capacity=geometry.Emitter.Capacity;
@@ -93,12 +100,15 @@ public static partial class GpuParticleEffectAuthoring
             var zero=g.Constant(Vector3.Zero,ShaderSemantic.LinearColor);
             return builder.BuildSurface("sharedEffectAdditiveAppearance",new(g.Compose(zero,g.Constant(1f)),g.Constant(0f),
                 g.Constant(1f),g.Scale(color,alpha),g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal))
-                {LightingRadiance=zero});
+                {LightingRadiance=zero},deviceMaterialAbi);
         }
         Fragment("effectMaterialPriorValid",ShaderValueType.Bool,[P("prior",ShaderValueType.Float4),P("camera",ShaderValueType.Bool)],"prior.x==1.0&&camera");
         var valid=g.Call<ShaderBool>("effectMaterialPriorValid",Source,ShaderValue.From(prior),ShaderValue.From(builder.MaterialPreviousCameraValid()));
         var surface=new ShaderMaterialSurface(g.Compose(color,alpha),g.Constant(0f),g.Constant(1f),color,g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal))
             {LightingRadiance=g.Constant(Vector3.Zero,ShaderSemantic.LinearColor)};
-        return builder.BuildPremultipliedTemporalSurface("sharedEffectAppearance",surface,new(point,valid,identity,reactive));
+        var temporal=new ShaderMaterialTemporalSurface(point,valid,identity,reactive);
+        return deviceMaterialAbi
+            ?builder.BuildSurface(MaterialShaderAuthoring.PremultipliedTemporalEntryPoint("sharedEffectAppearance"),surface with{Temporal=temporal},true)
+            :builder.BuildPremultipliedTemporalSurface("sharedEffectAppearance",surface,temporal);
     }
 }

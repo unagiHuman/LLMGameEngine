@@ -353,8 +353,10 @@ public sealed partial class ColorPipelineBuilder
     internal static string[] ValidateNumericHistoryInputUniforms(ShaderProgram program,IEnumerable<string> names)
     {
         var inputs=names.ToArray();
-        if(inputs.Length>64||inputs.Distinct(StringComparer.Ordinal).Count()!=inputs.Length)
+        if((program.Capacity!=ShaderCapacity.DeviceBudget&&inputs.Length>64)||inputs.Distinct(StringComparer.Ordinal).Count()!=inputs.Length)
             throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE");
+        if(program.Capacity==ShaderCapacity.DeviceBudget)
+            RenderDeclarationBudget.Check(inputs.Sum(RenderDeclarationBudget.TextBytes),program.InputBudgetBytes);
         foreach(var name in inputs)
         {
             var parameter=program.Parameters.SingleOrDefault(p=>p.Name==name);
