@@ -1,0 +1,214 @@
+using System.Globalization;
+using static Engine.Rendering.ShaderGlslSyntax;
+
+namespace Engine.Rendering;
+
+public sealed partial class ShaderGlslCompiler
+{
+    private sealed partial class Lower
+    {
+        private readonly int runtimeLoopIterationLimit;
+        private int runtimeConstructionDepth;
+        private int runtimeLoopDepth;
+
+        private sealed record RuntimeLocal(Func<Data> Read, Action<Data> Write);
+        private sealed record RuntimeReturn(RuntimeLocal Flag, RuntimeLocal? Result);
+
+        private ShaderGlslArithmetic.Value Control(string operation, ShaderSourceSpan at,
+            params ShaderGlslArithmetic.Value[] operands)
+            => graph.GlslControl(operation, ShaderValueType.Bool, at, operands);
+
+        private ShaderGlslArithmetic.Value Boolean(Mask mask, ShaderSourceSpan at)
+            => mask.Constant is { } value ? math.Boolean(value, at) : ShaderGlslArithmetic.From(mask.Expression);
+
+        private RuntimeLocal Local(Data initial, ShaderSourceSpan at)
+        {
+            if (initial.Columns is { } elements)
+            {
+                var fields = elements.Select(element => Local(element, at)).ToArray();
+                return new(() => initial with { Columns = fields.Select(field => field.Read()).ToArray() }, value =>
+                {
+                    if (value.Columns is not { } parts || parts.Length != fields.Length)
+                        throw TypeError(at, "Structured local assignment must have the same shape.", initial.Type);
+                    for (int index = 0; index < fields.Length; index++) fields[index].Write(parts[index]);
+                });
+            }
+            var type = initial.Type switch
+            {
+                "float" => ShaderValueType.Float, "vec2" => ShaderValueType.Float2,
+                "vec3" => ShaderValueType.Float3, "vec4" => ShaderValueType.Float4, "bool" => ShaderValueType.Bool,
+                _ => ShaderGlslTypedNumeric.GlslType(initial.Type)
+                    ?? throw TypeError(at, "A loop local must have a numeric or boolean value.", initial.Type)
+            };
+            ShaderGlslArithmetic.Value Coerce(Data value)
+                => Numeric(ShaderGlslTypedNumeric.Integer(type) ? CastTyped(value, type, at) : value, at);
+            var storage = graph.GlslControl("local", type, at, [Coerce(initial)]);
+            return new(() => new(initial.Type, graph.GlslControl("get", type, at, [storage])),
+                value => Control("set", at, storage, Coerce(value)));
+        }
+
+        private void Promote(Slot slot, ShaderSourceSpan at)
+        {
+            var local = Local(slot.Value, at);
+            slot.Load = local.Read;
+            slot.Store = local.Write;
+        }
+
+        private static bool LegacyBounds(For loop, out Variable initial, out int start, out int end)
+        {
+            initial = null!;
+            start = end = 0;
+            if (loop.Initial is not Variable { Type.Text: "int", Initial: not null } declaration ||
+                loop.Condition is not Binary { Operator.Text: "<", Left: Name conditionName } condition ||
+                conditionName.Value.Text != declaration.Identifier.Text)
+                return false;
+            bool increment = loop.Increment is Assignment { Operator.Text: "++", Target: Name target } && target.Value.Text == declaration.Identifier.Text
+                || loop.Increment is ExpressionStatement { Value: Unary { Operator.Text: "++", Value: Name name } } && name.Value.Text == declaration.Identifier.Text;
+            if (!increment) return false;
+            try { start = ConstantInteger(declaration.Initial); end = ConstantInteger(condition.Right); }
+            catch (Exception error) when (error is InvalidOperationException or OverflowException or DivideByZeroException) { return false; }
+            initial = declaration;
+            return Math.Max(0L, (long)end - start) <= 256;
+        }
+
+        private static bool NeedsRuntime(Statement statement, int legacyDepth) => statement switch
+        {
+            While => true,
+            For loop => legacyDepth >= 2 || !LegacyBounds(loop, out _, out _, out _) || NeedsRuntime(loop.Body, legacyDepth + 1),
+            Block block => block.Statements.Any(child => NeedsRuntime(child, legacyDepth)),
+            Sequence sequence => sequence.Statements.Any(child => NeedsRuntime(child, legacyDepth)),
+            If branch => NeedsRuntime(branch.Yes, legacyDepth) || branch.No is not null && NeedsRuntime(branch.No, legacyDepth),
+            _ => false
+        };
+
+        private static bool ContainsReturn(Statement statement) => statement switch
+        {
+            Jump { Keyword.Text: "return" } => true,
+            While loop => ContainsReturn(loop.Body),
+            For loop => ContainsReturn(loop.Body),
+            Block block => block.Statements.Any(ContainsReturn),
+            Sequence sequence => sequence.Statements.Any(ContainsReturn),
+            If branch => ContainsReturn(branch.Yes) || branch.No is not null && ContainsReturn(branch.No),
+            _ => false
+        };
+
+        private Flow ExecuteRuntimeLoop(Statement statement, Mask mask)
+        {
+            var at = statement.Span;
+            var frame = frames.Peek();
+            var locals = (functionBody ? Enumerable.Empty<Slot>() : globals.Values).Concat(scopes.Skip(scopeFloors.Count == 0 ? 0 : scopeFloors.Peek())
+                .SelectMany(scope => scope.Values)).Where(slot => slot.Mutable && slot.Load is null).Distinct().ToArray();
+            foreach (var slot in locals) Promote(slot, at);
+            var returned = ContainsReturn(statement) ? new RuntimeReturn(
+                Local(new("bool", math.Boolean(false, at)), at), frame.Result is { } initial ? Local(initial, at) : null) : null;
+            if (mask.Constant != true) Control("if", at, Boolean(mask, at));
+            runtimeConstructionDepth++;
+            try { RuntimeStatement(statement, default, returned); }
+            finally { runtimeConstructionDepth--; }
+            if (mask.Constant != true) Control("end-if", at);
+            foreach (var slot in locals)
+            {
+                var result = slot.Value;
+                slot.Load = null; slot.Store = null;
+                slot.Value = result;
+            }
+            if (returned is null) return new(mask, False, False, False);
+            if (returned.Result is { } value) frame.Result = value.Read();
+            var flag = Condition(returned.Flag.Read(), at);
+            return new(And(mask, Not(flag, at), at), False, False, flag);
+        }
+
+        private void RuntimeStatement(Statement statement, ShaderGlslArithmetic.Value enclosingLoop, RuntimeReturn? returned)
+        {
+            var at = statement.Span;
+            current = at;
+            void Scoped(Statement child, ShaderGlslArithmetic.Value marker)
+            {
+                Push();
+                try { RuntimeStatement(child, marker, returned); }
+                finally { Pop(); }
+            }
+            switch (statement)
+            {
+                case Block block:
+                    Push();
+                    try { foreach (var child in block.Statements) RuntimeStatement(child, enclosingLoop, returned); }
+                    finally { Pop(); }
+                    break;
+                case Sequence sequence:
+                    foreach (var child in sequence.Statements) RuntimeStatement(child, enclosingLoop, returned);
+                    break;
+                case If branch:
+                    Control("if", at, Boolean(Condition(Evaluate(branch.Condition, True), branch.Condition.Span), at));
+                    Scoped(branch.Yes, enclosingLoop);
+                    if (branch.No is { } other)
+                    {
+                        Control("else", other.Span);
+                        Scoped(other, enclosingLoop);
+                    }
+                    Control("end-if", at);
+                    break;
+                case While loop:
+                    RuntimeLoop(loop.Body, loop.Condition, null, null, loop.TestAfterBody);
+                    break;
+                case For loop:
+                    RuntimeLoop(loop.Body, loop.Condition, loop.Initial, loop.Increment, false);
+                    break;
+                case Jump jump:
+                    if (jump.Keyword.Text is "break" or "continue")
+                        Control(jump.Keyword.Text, at, enclosingLoop);
+                    else
+                    {
+                        var frame = frames.Peek();
+                        if ((jump.Value is null) != (frame.Type == "void"))
+                            throw TypeError(at, "Return value does not match function type.");
+                        if (jump.Value is { } result) returned!.Result!.Write(Convert(Evaluate(result, True), frame.Type, at));
+                        returned!.Flag.Write(new("bool", math.Boolean(true, at)));
+                        Control("break", at, enclosingLoop);
+                    }
+                    break;
+                case Discard:
+                    throw Error("SHADER_GLSL_UNSUPPORTED", at, "discard in a runtime loop is not supported.",
+                        hint: "Record the discard decision in a bool and discard after the loop.");
+                default:
+                    _ = Execute(statement, True);
+                    break;
+            }
+
+            void RuntimeLoop(Statement body, Expression condition, Statement? initializer, Statement? increment, bool testAfterBody)
+            {
+                int limit = runtimeLoopIterationLimit;
+                if (limit is < 1 or > ShaderGlslControl.MaximumIterations || runtimeLoopDepth >= ShaderGraphBuilder.MaximumConditionalDepth)
+                    throw Error("SHADER_GLSL_LOOP_BOUND", at, "Runtime loop bounds exceed the GLSL invocation budget.",
+                        limit.ToString(CultureInfo.InvariantCulture), "Set RuntimeLoopIterationLimit to 1–2048 and nest at most 16 runtime loops.");
+                runtimeLoopDepth++;
+                int first = graph.NodeCount;
+                Push();
+                try
+                {
+                    if (initializer is not null) _ = Execute(initializer, True);
+                    var marker = graph.GlslControl("loop", ShaderValueType.Bool, at, [], limit);
+                    void Test() => Control("test", condition.Span, marker, Boolean(Condition(Evaluate(condition, True), condition.Span), condition.Span));
+                    if (!testAfterBody) Test();
+                    Control("body", at, marker);
+                    Scoped(body, marker);
+                    Control("end-body", at, marker);
+                    if (increment is not null) _ = Execute(increment, True);
+                    if (testAfterBody) Test();
+                    Control("end-loop", at, marker);
+                }
+                finally { Pop(); runtimeLoopDepth--; }
+                if (returned is not null && enclosingLoop.Node.Builder is not null && ContainsReturn(body))
+                {
+                    Control("if", at, returned.Flag.Read().Number);
+                    Control("break", at, enclosingLoop);
+                    Control("end-if", at);
+                }
+                const string reason = "bounded runtime loop";
+                loopCosts.Add((at, limit, false, reason, graph.NodeCount - first));
+                diagnostics.Add(new("SHADER_GLSL_LOOP_RUNTIME", "info", "Emits bounded runtime control flow; read engineLoopLimitReached to observe truncation.",
+                    Source: at, Actual: limit.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+}

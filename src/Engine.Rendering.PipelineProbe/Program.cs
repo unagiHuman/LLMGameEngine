@@ -150,6 +150,7 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="screen-spatial-center-probe")return ScreenSpatialCenterRun(args[1..]);
         if(args.Length>0&&args[0]=="compute-pair-probe")return ComputePairRun(args[1..]);
         if(args.Length>0&&args[0]=="glsl-math-probe")return GlslMathRun(args[1..]);
+        if(args.Length==4&&args[0]=="glsl-runtime-loop-probe")return GlslRuntimeLoopProbe(args[1],args[2],args[3]);
         if(args.Length>0&&args[0]=="glsl-cpu-probe")return GlslCpuRun();
         if(args.Length==3&&args[0]=="glsl-vertex-cook-probe")return GlslVertexCookProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-vertex-gpu-probe")return GlslVertexGpuProbe(args[1],args[2],args[3]);

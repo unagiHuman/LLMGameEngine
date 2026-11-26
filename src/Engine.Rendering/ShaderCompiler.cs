@@ -47,6 +47,8 @@ public static class ShaderCompiler
         try
         {
             ShaderValidation.Program(program);
+            if (program.UsesGlslRuntimeControl && profile.Backend != "spirv")
+                throw ShaderErrors.Fail(ShaderGlslControl.WebGpuDiagnostic, "Runtime GLSL loops require Windows Vulkan.", hint: "Select Windows or use a bounded constant for loop.");
             if (program.UsesGlslTypedNumeric && profile.Backend != "spirv")
                 throw ShaderErrors.Fail(ShaderGlslTypedNumeric.WebGpuDiagnostic, "Typed GLSL numerical operations require Windows Vulkan.", hint: "Select the Windows target.");
             if(program.UsesOutlinedComputeValidation&&(profile.CompilerId!="slang-2026.19"||profile.Backend!="spirv"||profile.Profile!="spirv_1_3"))
@@ -241,6 +243,8 @@ public static class ShaderCompiler
                     lines.Add($"{t} _engineGraphCheck({t} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineGraphInvalid=true; return {t}(0); }} return v; }}");
                 }
             }
+            if (program.UsesGlslRuntimeControl)
+                lines.Add($"static bool {ShaderGlslControl.LimitReached}; static uint {ShaderGlslControl.InvocationIterations};");
             int functionSiteOffset=program.NodeData.Length;
             foreach (var function in program.GraphFunctionData)
             {
@@ -264,6 +268,12 @@ public static class ShaderCompiler
                 void EmitGraphNode(ShaderNode node)
                 {
                     int start = lines.Count + 1;
+                    if (ShaderGlslControl.IsOperation(node))
+                    {
+                        ShaderGlslControl.Emit(node, lines);
+                        map.Add(new(start, lines.Count, node.Id, node.Source));
+                        return;
+                    }
                     string expression = Expression(node,divideHelper);
                     expression=glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)?
                         ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1,faultPrefix):CheckedGraph(expression,node.Type,node.Id);
@@ -331,6 +341,8 @@ public static class ShaderCompiler
             int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
+            if (program.UsesGlslRuntimeControl)
+                lines.Add($"    {ShaderGlslControl.LimitReached} = false; {ShaderGlslControl.InvocationIterations} = 0u;");
             if(glslRaster)lines.Add($"    {faultPrefix}Fault=0u;");
             else if (graphLocalCheck) lines.Add("    _engineGraphInvalid=false;");
             var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
@@ -340,6 +352,12 @@ public static class ShaderCompiler
             {
                 if(discarded.Contains(node.Id))return;
                 int lineStart=lines.Count+1;
+                if (ShaderGlslControl.IsOperation(node))
+                {
+                    ShaderGlslControl.Emit(node, lines);
+                    map.Add(new(lineStart, lines.Count, node.Id, node.Source));
+                    return;
+                }
                 string expression = Expression(node, divideHelper);
                 if(coordinates&&(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation)))
                 {
@@ -441,7 +459,11 @@ public static class ShaderCompiler
             }
             else if(!program.UsesConditionalRegions)
             {
-                foreach(var node in program.NodeData)EmitOne(node,coordinateGroups);
+                if (program.UsesGlslRuntimeControl)
+                    foreach (var node in program.NodeData)
+                        if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) EmitOne(node, coordinateGroups);
+                foreach(var node in program.NodeData)
+                    if (!program.UsesGlslRuntimeControl || node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform)) EmitOne(node,coordinateGroups);
             }
             else
             {
@@ -492,7 +514,7 @@ public static class ShaderCompiler
             else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return {(graphLocalCheck ? "(_engineWhenInvalid||_engineGraphInvalid)" : "_engineWhenInvalid")}?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":graphLocalCheck?$"    return _engineGraphInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
-            if(outlineLarge)
+            if(outlineLarge && !program.UsesGlslRuntimeControl)
                 ShaderLargeProgramEmission.Split(lines,map,program,entryLine);
             string source = string.Join("\n", lines) + "\n";
             long sourceBytes = Encoding.UTF8.GetByteCount(source);
@@ -709,6 +731,7 @@ internal static class ShaderValidation
         }
         _=ShaderConditionalRegions.Validate(program);
         _=ShaderFoldRanges.Validate(program);
+        ShaderGlslControl.Validate(program);
     }
 
     internal static void GraphFunction(ShaderGraphFunction function, IReadOnlyDictionary<string, ShaderGraphFunction> dependencies, IReadOnlyDictionary<string, ShaderNativeFunction> native)
@@ -739,6 +762,7 @@ internal static class ShaderValidation
         var scope = function.ScopeProgram();
         _ = ShaderConditionalRegions.Validate(scope);
         _ = ShaderFoldRanges.Validate(scope);
+        ShaderGlslControl.Validate(scope);
     }
 
     internal static void Node(ShaderNode node, IReadOnlyList<ShaderNode> previous, IReadOnlyDictionary<string, ShaderNativeFunction> functions,
@@ -750,6 +774,11 @@ internal static class ShaderValidation
         Semantic(node.Type, node.Semantic, node);
         if (node.Arguments.Any(id => id < 0 || id >= previous.Count)) throw ShaderErrors.Fail("SHADER_NODE_REFERENCE", "A node refers to a missing or later node.", node);
         if (node.Values.Any(value => !float.IsFinite(value))) throw ShaderErrors.Fail("SHADER_CONSTANT_NONFINITE", "Constants must be finite float32 values.", node);
+        if (ShaderGlslControl.IsOperation(node))
+        {
+            ShaderGlslControl.ValidateNode(node, previous);
+            return;
+        }
         if (ShaderGlslTypedNumeric.IsOperation(node))
         {
             ShaderGlslTypedNumeric.Validate(node, previous);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 
 namespace Engine.Rendering;
 
@@ -131,6 +132,74 @@ internal static class ShaderGlslTypedNumeric
             _ when node.Name is "any" or "all" or "isnan" or "isinf" || FloatBuiltin(node.Name!) => UnaryCall(node.Name!),
             _ => throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "Unknown typed GLSL numeric operation.", node)
         };
+    }
+
+    internal static Vector4 EvaluateControlInteger(ShaderNode node, ShaderNode[] nodes, Vector4[] values)
+    {
+        var operation = node.Name;
+        ShaderValueType Type(int index) => nodes[node.Arguments[index]].Type;
+        float Value(int index, int lane) => values[node.Arguments[index]][lane];
+        float Pattern(uint bits) => BitConverter.UInt32BitsToSingle(bits);
+        uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
+        float Bool(bool value) => value ? 1f : 0f;
+        ShaderBuildException Unsupported() => ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC",
+            "Use GPU Capture for this typed GLSL numerical operation.", node);
+        if (operation == "literal") return new(Pattern(((uint)node.Values[1] << 16) | (uint)node.Values[0]), 0, 0, 0);
+        if (operation == "select") return values[node.Arguments[values[node.Arguments[0]].X != 0 ? 1 : 2]];
+        Vector4 result = default;
+        for (int lane = 0; lane < ShaderTypes.Components(node.Type); lane++)
+        {
+            float left = Value(0, lane);
+            uint leftBits = Bits(left);
+            bool signed = Scalar(Type(0)) == ShaderValueType.Int;
+            int leftSigned = unchecked((int)leftBits);
+            if (operation is "cast")
+            {
+                result[lane] = Integer(Type(0))
+                    ? Integer(node.Type) ? left : signed ? (float)leftSigned : leftBits
+                    : Scalar(node.Type) == ShaderValueType.Int ? Pattern(unchecked((uint)(int)left)) : Pattern(unchecked((uint)left));
+                continue;
+            }
+            if (operation is "floatBitsToUint" or "floatBitsToInt" or "uintBitsToFloat" or "intBitsToFloat") { result[lane] = left; continue; }
+            if (operation == "construct") { result[lane] = Value(lane, 0); continue; }
+            if (operation == "components") { result[lane] = Value(0, (int)node.Values[lane]); continue; }
+            if (operation is "~" or "negate") { result[lane] = Pattern(operation == "~" ? ~leftBits : unchecked(0u - leftBits)); continue; }
+            if (operation == "not") { result[lane] = Bool(left == 0); continue; }
+            if (operation is "isnan" or "isinf") { result[lane] = Bool(operation == "isnan" ? float.IsNaN(left) : float.IsInfinity(left)); continue; }
+            if (operation is "all" or "any")
+            {
+                var lanes = Enumerable.Range(0, ShaderTypes.Components(Type(0)));
+                result[lane] = Bool(operation == "all" ? lanes.All(component => Value(0, component) != 0) : lanes.Any(component => Value(0, component) != 0));
+                continue;
+            }
+            if (node.Arguments.Length != 2) throw Unsupported();
+            float right = Value(1, ShaderTypes.Components(Type(1)) == 1 ? 0 : lane);
+            uint rightBits = Bits(right);
+            int rightSigned = unchecked((int)rightBits);
+            if (operation is "<" or "<=" or ">" or ">=" or "==" or "!=")
+            {
+                double first = Integer(Type(0)) ? signed ? (double)leftSigned : leftBits : left;
+                double second = Integer(Type(1)) ? signed ? (double)rightSigned : rightBits : right;
+                result[lane] = Bool(operation switch { "<" => first < second, "<=" => first <= second, ">" => first > second,
+                    ">=" => first >= second, "==" => first == second, _ => first != second });
+                continue;
+            }
+            if ((operation is "/" or "%") && (rightBits == 0 || signed && leftSigned == int.MinValue && rightSigned == -1)
+                || (operation is "<<" or ">>") && rightBits >= 32)
+                throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_INTEGER_UNDEFINED", "The GLSL integer operation has an undefined operand.", node);
+            result[lane] = Pattern(unchecked(operation switch
+            {
+                "+" => leftBits + rightBits, "-" => leftBits - rightBits, "*" => leftBits * rightBits,
+                "/" => signed ? (uint)(leftSigned / rightSigned) : leftBits / rightBits,
+                "%" => signed ? (uint)(leftSigned % rightSigned) : leftBits % rightBits,
+                "&" => leftBits & rightBits, "|" => leftBits | rightBits, "^" => leftBits ^ rightBits,
+                "<<" => leftBits << (int)rightBits, ">>" => signed ? (uint)(leftSigned >> (int)rightBits) : leftBits >> (int)rightBits,
+                "min" => signed ? (uint)Math.Min(leftSigned, rightSigned) : Math.Min(leftBits, rightBits),
+                "max" => signed ? (uint)Math.Max(leftSigned, rightSigned) : Math.Max(leftBits, rightBits),
+                _ => throw Unsupported()
+            }));
+        }
+        return result;
     }
 }
 

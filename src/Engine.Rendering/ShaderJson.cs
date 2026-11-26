@@ -22,11 +22,11 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
-        if (!program.UsesGlslTypedNumeric) return WriteLegacyFormat(program);
+        if (!program.UsesGlslTypedNumeric && !program.UsesGlslRuntimeControl) return WriteLegacyFormat(program);
         return Json(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion", ShaderGlslTypedNumeric.SchemaVersion);
+            writer.WriteNumber("schemaVersion", program.IrSchemaVersion);
             writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
             writer.WritePropertyName("program");
             writer.WriteRawValue(WriteLegacyFormat(program));
@@ -288,7 +288,7 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
-            if (schema == ShaderGlslTypedNumeric.SchemaVersion)
+            if (schema is ShaderGlslTypedNumeric.SchemaVersion or ShaderGlslControl.SchemaVersion)
             {
                 if (!topLevel || !typedNumericEnvelope)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations require their outer shader schema.");
@@ -296,7 +296,8 @@ internal static class ShaderJson
                 var inner = ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes,
                     allowSceneEnvelope:true, allowExtentEnvelope:true, allowPassEnvelope:true, allowPostViewEnvelope:true,
                     allowNumericEnvelope:true, typedNumericEnvelope:true);
-                if (!inner.UsesGlslTypedNumeric || String(root, "stage") != inner.Stage.ToString().ToLowerInvariant())
+                if ((schema == ShaderGlslControl.SchemaVersion ? !inner.UsesGlslRuntimeControl : inner.UsesGlslRuntimeControl || !inner.UsesGlslTypedNumeric)
+                    || String(root, "stage") != inner.Stage.ToString().ToLowerInvariant())
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations and the stage must match the outer schema.");
                 return inner;
             }
@@ -652,8 +653,8 @@ internal static class ShaderJson
             if(schema!=22&&(schema==21)!=RenderPreviousViewShader.RequiresPreviousView(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Previous completed View projection requires schema 21, and schema 21 requires that operation.");
             if((schema==22)!=RenderShadowSampling.RequiresInterpolated(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Interpolated shadow resources require schema 22, and schema 22 requires an interpolated shadow resource.");
             }
-            if (result.UsesGlslTypedNumeric && (!typedNumericEnvelope || topLevel))
-                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations require their outer shader schema.");
+            if ((result.UsesGlslTypedNumeric || result.UsesGlslRuntimeControl) && (!typedNumericEnvelope || topLevel))
+                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric and control operations require their outer shader schema.");
             return result;
         }
         catch (ShaderBuildException) { throw; }

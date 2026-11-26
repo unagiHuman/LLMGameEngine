@@ -13,7 +13,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 ## 対応範囲
 
-`float`、`vec2`／`vec3`／`vec4`、`bool`、ループ添字・定数としての `int`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、定数境界の `for (int i=C0; i<C1; i++)`、`break`／`continue`、非再帰関数と `return`。添字を数値演算へ使うときは `float(i)` とする。ループは最大256回、入れ子2段。`#define NAME 値` はobject-likeな置換。
+`float`、`vec2`／`vec3`／`vec4`、`bool`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、`for`／`while`／`do`、`break`／`continue`、非再帰関数と `return`。`#define NAME 値` はobject-likeな置換。
 
 局所・大域の `const` は、リテラル、先行する可視の定数、数値演算と対応する組込みを初期化に使える。大域変数の宣言には定数式の初期値または既定のゼロを使う。大域変数と局所変数は、複合代入や前置・後置の `++`／`--` で更新できる。通常関数の `out` と `inout` には宣言型と同じ可変変数または swizzle を渡す。関数内の値を呼び出し元へ引数の宣言順で書き戻す。書き戻される範囲が重なる引数は避ける。費用診断の `parameter-writeback` と `LastCost.Functions` にインライン化の理由、呼び出し数、生成ノード数が出る。
 
@@ -27,11 +27,15 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は材質フラグメントの mip 付き数値資源で暗黙 LOD を使う。その他の経路では LOD 0。`textureLod` で段を明示できる。
 
-`if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
+従来の `for (int i=C0; i<C1; i++)` は256回・2段まで既存の展開経路を使う。Compute で既存の条件に合えば FoldRange を使う。これらのループとランタイムループの外では、分岐に従来のマスク選択を使う。
+
+変数を境界に使う `for`、`<=`・`+=`・`--` を使う `for`、`while`／`do` は、Windows Vulkan の型付きループに下ろす。ループ内の `if` は実分岐で、`break`、`continue`、`return` は選択した経路だけを実行する。`continue` 後は `for` の更新または `do` の条件へ進む。既定はループごとに256回、`RuntimeLoopIterationLimit` で1〜2048回を指定できる。ランタイムループは16段まで、1シェーダー呼び出しのループ本体は合計8192回まで。限界で次の本体を実行しなかった場合、読み取り専用の `engineLoopLimitReached` が真になる。`SHADER_GLSL_LOOP_RUNTIME` と `LastCost.Loops` に設定上限を出す。
+
+ランタイム制御を含む IR だけ schema 54 を使う。既存 IR と Graph 予算は変えない。WebGPU は `TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED` を返す。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 
 `discard` は `CompileMaterial` または `CompileLitMaterial` の不透明 fragment の `main` に置く。半透明・頂点・Compute や別関数内では stage または scope の診断を返す。
 
-`while`、`do`、再帰、配列、struct、頂点の所定の位置変換以外での `mat4`、行列同士の積、`inverse`／`transpose`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
+再帰、ランタイムループ内の `discard`、配列、struct、頂点の所定の位置変換以外での `mat4`、行列同士の積、`inverse`／`transpose`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
 
 ### SDK の GLSL include
 

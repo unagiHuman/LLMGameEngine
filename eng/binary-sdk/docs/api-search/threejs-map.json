@@ -1735,6 +1735,17 @@
       "noEquivalent": false,
       "searchTerms": ["uint", "intBitsToFloat", "floatBitsToUint", "bitwise"],
       "examplePath": "examples/glsl-shader/README.md#integer-hash"
+    },
+    {
+      "category": "Shaders",
+      "name": "GLSL while / do / dynamic for",
+      "engine": "ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex",
+      "difference": "Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Pass(graph);\nglsl.RuntimeLoopIterationLimit = 64;\nvar color = glsl.CompilePass(\"void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}\");\nvar shader = graph.Build(\"boundedLoop\", color);",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.GlslInputs"],
+      "noEquivalent": false,
+      "searchTerms": ["while", "do while", "dynamic for", "runtime loop", "engineLoopLimitReached"],
+      "examplePath": "examples/glsl-shader/README.md#bounded-runtime-loops"
     }
   ]
 }

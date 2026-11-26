@@ -34,6 +34,7 @@ public sealed partial class ShaderGlslCompiler
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
     public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
     internal bool ForceUnrollForTest { get; set; }
+    public int RuntimeLoopIterationLimit { get; set; } = ShaderGlslControl.DefaultIterations;
     internal bool UseLitVertexColors { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
     public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
@@ -131,7 +132,7 @@ public sealed partial class ShaderGlslCompiler
         var parsed = ShaderGlslSyntax.Parse(source, module, true);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         var unit=PrepareVertex(parsed);
-        var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest);
+        var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
         try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
     }
@@ -172,7 +173,7 @@ public sealed partial class ShaderGlslCompiler
                 source:passScene.Identifier.Span,actual:passScene.Identifier.Text);
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
-        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass);
+        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
         try
         {
             var result=lower.Run(module,translucent,pass,lit);
@@ -330,9 +331,11 @@ public sealed partial class ShaderGlslCompiler
         {
             internal readonly string Type;internal readonly bool Mutable;private Data? value;private Func<Data>? factory;
             internal bool Written;
+            internal Func<Data>? Load;
+            internal Action<Data>? Store;
             internal Slot(string type,Data value,bool mutable=true){Type=type;Mutable=mutable;this.value=value;}
             internal Slot(string type,Func<Data> factory,bool mutable=true){Type=type;Mutable=mutable;this.factory=factory;}
-            internal Data Value {get {if(value is null){value=factory!();factory=null;}return value;}set {this.value=value;factory=null;}}
+            internal Data Value {get {if(Load is not null)return Load();if(value is null){value=factory!();factory=null;}return value;}set {if(Store is not null){Store(value);return;}this.value=value;factory=null;}}
         }
         private readonly record struct Mask(bool? Constant,ShaderExpr<ShaderBool> Expression);
         private readonly record struct Flow(Mask Normal,Mask Break,Mask Continue,Mask Return);
@@ -354,9 +357,10 @@ public sealed partial class ShaderGlslCompiler
             if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
             for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
         }
-        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false,bool materialFragment=false,bool libraryBody=false)
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false,bool materialFragment=false,bool libraryBody=false,int runtimeLoopIterationLimit=ShaderGlslControl.DefaultIterations)
         {
             this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;this.materialFragment=materialFragment;this.libraryBody=libraryBody;
+            this.runtimeLoopIterationLimit=runtimeLoopIterationLimit;
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
@@ -412,6 +416,10 @@ public sealed partial class ShaderGlslCompiler
                         foreach(var call in Calls(loop.Condition))yield return call;
                         if (loop.Increment is not ExpressionStatement { Value: Unary { Operator.Text: "++", Value: Name } })
                             foreach(var call in Statements(loop.Increment,functionName))yield return call;
+                        foreach(var call in Statements(loop.Body,functionName))yield return call;
+                        break;
+                    case While loop:
+                        foreach(var call in Calls(loop.Condition))yield return call;
                         foreach(var call in Statements(loop.Body,functionName))yield return call;
                         break;
                     case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
@@ -502,7 +510,9 @@ public sealed partial class ShaderGlslCompiler
         {
             if (litMaterial && IsLitField(id.Text))
                 throw TypeError(id.Span, "Assign the built-in material field without declaring it again.", id.Text);
-            if(!scopes[^1].TryAdd(id.Text,new(type,value,!constant)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);
+            var slot=new Slot(type,value,!constant);
+            if(!scopes[^1].TryAdd(id.Text,slot))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);
+            if (runtimeConstructionDepth != 0 && !constant) Promote(slot,id.Span);
         }
         private void DeclarePrivateGlobal(Declaration declaration)
         {
@@ -540,7 +550,7 @@ public sealed partial class ShaderGlslCompiler
                 Unary u=>Expr(u.Value),Postfix p=>Expr(p.Value),Binary b=>Expr(b.Left)||Expr(b.Right),
                 Conditional c=>Expr(c.Condition)||Expr(c.Yes)||Expr(c.No),Member m=>Expr(m.Target),_=>false};
             bool Stmt(Statement s)=>s switch {
-                For=>true,Block b=>b.Statements.Any(Stmt),Sequence q=>q.Statements.Any(Stmt),
+                For or While=>true,Block b=>b.Statements.Any(Stmt),Sequence q=>q.Statements.Any(Stmt),
                 Variable {Initial:not null} v=>Expr(v.Initial),Assignment a=>Expr(a.Target)||Expr(a.Value),
                 ExpressionStatement e=>Expr(e.Value),If i=>Expr(i.Condition)||Stmt(i.Yes)||(i.No is not null&&Stmt(i.No)),
                 Jump {Value:not null} j=>Expr(j.Value),_=>false};
@@ -563,7 +573,7 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library);
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit);
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
             body.functionsWithWriteback.UnionWith(functionsWithWriteback);
@@ -866,6 +876,7 @@ public sealed partial class ShaderGlslCompiler
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
             }
             if(statement is For loop)return ExecuteFor(loop,mask);
+            if(statement is While runtimeLoop)return ExecuteRuntimeLoop(runtimeLoop,mask);
             if(statement is Jump jump)
             {
                 if(jump.Keyword.Text is "break" or "continue")
@@ -899,18 +910,12 @@ public sealed partial class ShaderGlslCompiler
         }
         private Flow ExecuteFor(For loop,Mask mask)
         {
-            if(++loopDepth>2)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loops are limited to two nesting levels.");
+            if (runtimeConstructionDepth != 0 || NeedsRuntime(loop, loopDepth)) return ExecuteRuntimeLoop(loop, mask);
+            if (!LegacyBounds(loop, out var initial, out int start, out int end)) return ExecuteRuntimeLoop(loop, mask);
+            loopDepth++;
             try
             {
-                if(loop.Initial is not Variable {Type.Text:"int",Initial:not null} initial ||
-                    loop.Condition is not Binary {Operator.Text:"<",Left:Name conditionName} condition || conditionName.Value.Text!=initial.Identifier.Text)
-                    throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop requires for (int i=C0; i<C1; i++).",hint:"Use constant ascending bounds.");
-                bool increment=loop.Increment is Assignment {Operator.Text:"++",Target:Name target}&&target.Value.Text==initial.Identifier.Text
-                    || loop.Increment is ExpressionStatement {Value:Unary {Operator.Text:"++",Value:Name name}}&&name.Value.Text==initial.Identifier.Text;
-                if(!increment)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop increment must be i++ or ++i.");
-                int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
-                catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
-                long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
+                long count=Math.Max(0L,(long)end-start);
                 int loopStart=graph.NodeCount; bool wasFolded=false; string reason=libraryBody?"SDK library bounded loop":!post?"Material stage":forceUnrollForTest?"forced unrolling for test":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
                 Push();try
                 {
@@ -979,7 +984,7 @@ public sealed partial class ShaderGlslCompiler
                         if(jump.Value is not null&&!CheckExpression(jump.Value))eligible=false;
                         if(jump.Keyword.Text=="return"){if(!inFunction){returning=true;control=true;}}else if(inFunction)eligible=false;else control=true;break;
                     case ExpressionStatement expression:if(!CheckExpression(expression.Value))eligible=false;break;
-                    case For:eligible=false;nested=true;break;
+                    case For or While:eligible=false;nested=true;break;
                     default:eligible=false;break;
                 }
             }
@@ -1214,6 +1219,8 @@ public sealed partial class ShaderGlslCompiler
                     return new("float",math.Scalar(scalar,literal.Span));
                 case Name {Value.Text:"true"} constant:return new("bool",math.Boolean(true,constant.Span));
                 case Name {Value.Text:"false"} constant:return new("bool",math.Boolean(false,constant.Span));
+                case Name name when name.Value.Text is "engineLoopLimitReached" && FindLocal(name.Value.Text) is null && !globals.ContainsKey(name.Value.Text):
+                    return new("bool",Control("exhausted",name.Span));
                 case Name name:return Lookup(name.Value).Value;
                 case Member member:
                     var value = Evaluate(member.Target);

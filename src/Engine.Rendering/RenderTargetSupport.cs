@@ -233,6 +233,13 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.UsesGlslRuntimeControl == true)
+                || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslRuntimeControl || material.Vertex.UsesGlslRuntimeControl) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic(ShaderGlslControl.WebGpuDiagnostic, "WebGPU GLSL runtime control flow is unverified.",
+                    "target", "Windows Vulkan", "WebGPU", "Select Windows or use a bounded constant for loop.");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslTypedNumeric == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslTypedNumeric || material.Vertex.UsesGlslTypedNumeric) == true)
             {

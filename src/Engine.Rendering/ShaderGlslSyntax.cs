@@ -23,6 +23,7 @@ internal static partial class ShaderGlslSyntax
     internal sealed record ExpressionStatement(Expression Value) : Statement(Value.Span);
     internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
     internal sealed record For(Token Keyword, Statement Initial, Expression Condition, Statement Increment, Statement Body) : Statement(Keyword.Span);
+    internal sealed record While(Token Keyword, Expression Condition, Statement Body, bool TestAfterBody) : Statement(Keyword.Span);
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
     internal sealed record Discard(Token Keyword) : Statement(Keyword.Span);
     internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
@@ -39,7 +40,7 @@ internal static partial class ShaderGlslSyntax
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
         { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
-        { "while", "do", "struct", "mat4", "inverse", "transpose", "iFrame", "iMouse" };
+        { "struct", "mat4", "inverse", "transpose", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
         && text.Length > 8 && text != "iChannel0";
     private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
@@ -270,11 +271,26 @@ internal static partial class ShaderGlslSyntax
         {Enter();try{return StatementCore();}finally{Leave();}}
         private Statement StatementCore()
         {
+            if (Current.Text == ";") return new Sequence(Next(), []);
             if(Current.Text=="{")return Block();
             if(Current.Text=="if") {var k=Next();Expect("(");var condition=Expression();Expect(")");var yes=Statement();var no=Take("else")?Statement():null;return new If(k,condition,yes,no);}
             if(Current.Text=="for")
             {
-                var k=Next();Expect("(");var init=Simple();Expect(";");var condition=Expression();Expect(";");var increment=Simple();Expect(")");return new For(k,init,condition,increment,Statement());
+                var k=Next();Expect("(");
+                var init=Current.Text==";"?new Sequence(k,[]):Simple();Expect(";");
+                var condition=Current.Text==";"?new Name(new("true",k.Span)):Expression();Expect(";");
+                var increment=Current.Text==")"?new Sequence(k,[]):Simple();Expect(")");
+                return new For(k,init,condition,increment,Statement());
+            }
+            if(Current.Text=="while")
+            {
+                var keyword=Next();Expect("(");var condition=Expression();Expect(")");
+                return new While(keyword,condition,Statement(),false);
+            }
+            if(Current.Text=="do")
+            {
+                var keyword=Next();var body=Statement();Expect("while");Expect("(");var condition=Expression();Expect(")");Expect(";");
+                return new While(keyword,condition,body,true);
             }
             if(Current.Text is "break" or "continue" or "return") {var k=Next();Expression? value=k.Text=="return"&&Current.Text!=";"?Expression():null;Expect(";");return new Jump(k,value);}
             if(Current.Text=="discard") {var keyword=Next();Expect(";");return new Discard(keyword);}

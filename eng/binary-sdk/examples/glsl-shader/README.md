@@ -16,6 +16,10 @@ See [GLSL vertex water](../glsl-vertex-water/README.md) for local mesh displacem
 
 [GLSL translucent water](../glsl-translucent-water/README.md) uses Forward scene color and view depth for refraction and absorption.
 
+## Bounded runtime loops
+
+Use `while`, `do` or a varying `for` bound in Windows Vulkan. Set `RuntimeLoopIterationLimit` before compiling if the default of 256 is not appropriate. Test `engineLoopLimitReached` after the loop to show truncated pixels rather than silently using a partial result. The [Three.js map](../../docs/threejs-map.md) has a minimal `CompilePass` example; use `find-api.ps1 -ThreeJs while` to find it. WebGPU returns `TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED`.
+
 ## Large GLSL and ray marching
 
 `RaymarchPostModule.cs.txt` is a small full-screen example. Copy it as `AuthorShaders/PostModule.cs.txt`. The default `Standard` capacity allows 4,096 nodes. Use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget)` to explicitly select the input budget, which defaults to and cannot exceed 2 MiB. Roughly ten thousand nodes can fit, depending on their declarations (the larger B-2 example uses 8,396 nodes); this is not a node guarantee. The budget also applies to other declaration data.

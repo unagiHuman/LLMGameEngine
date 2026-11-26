@@ -151,6 +151,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-112) |
 | **Shaders** | | | |
 | `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-113) |
+| `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-114) |
 
 ## Example 1
 
@@ -1459,5 +1460,20 @@ var graph = new ShaderGraphBuilder();
 var glsl = GlslInputs.Material(graph, graph.Constant(0f));
 var output = glsl.CompileMaterial("void main(){uint x=floatBitsToUint(1.0);gl_FragColor=vec4(float(x>>23u)/127.0,0.0,0.0,1.0);}");
 var shader = graph.BuildSurface("integerHash", GlslOutputs.Material(graph, output));
+```
+
+## Example 114
+
+`GLSL while / do / dynamic for`
+
+[ゲーム側の作例](../examples/glsl-shader/README.md#bounded-runtime-loops)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.Pass(graph);
+glsl.RuntimeLoopIterationLimit = 64;
+var color = glsl.CompilePass("void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}");
+var shader = graph.Build("boundedLoop", color);
 ```
 
