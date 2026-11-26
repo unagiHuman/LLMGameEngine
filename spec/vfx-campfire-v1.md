@@ -8,6 +8,10 @@
 
 公開入口は `GpuParticleEffectEmitter(Id, Geometry, Appearance, Atlas)`、`GpuParticleEffectOptions`、`GpuParticleEffectController`、`GpuParticleEffectFrame` と `GpuParticleEffectAuthoring.CreateMesh/Build/Material`。Recipeの順序とID、固定partition、曲線、atlasは所有したimmutable宣言であり、構造変更は完全候補Cook／交換を必要とする。Frameは同じEmitter集合と順序、共通Time／Paused、有限section／counterを一括検査する。
 
+既定の emitter 1〜3 と合計 128 スロットに加え、`new GpuParticleEffectOptions(emitters, capacity, budget, blend)` は明示 DeviceBudget で 8 emitter、合計 131072 スロットまで受け取る。個別 emitter は 16384、section は 8。合計容量は partition の合計を収める 2 のべき乗。CPU の頂点・index・atlas・入力列をオプションと compose の入力予算に数え、状態行・履歴・頂点出力は composer の storage と Vulkan の確保予算に数える。合計や emitter 数の上限を超えると `GPU_EFFECT_CAPACITY`／`GPU_EFFECT_EMITTERS`、作図側で DeviceBudget が欠けると `GPU_EFFECT_DEVICE_BUDGET_REQUIRED`。
+
+`ForwardMaterialBlend.Additive` は Windows Forward の材質で選ぶ。効果オプションと描画材質の Blend を揃え、`Material(effect)` を bind する。coverage を一度掛けた色を HDR へ足し、元のスロット順で描画する。既定の premultiplied は 128 以下で従来の順位計算、128 を超えると bitonic を使う。Budget または加算を保存するときは snapshot v4 を使い、既定設定の v1〜3 は既存と同じ field と byte 順。
+
 |Sourceの上限|契約|
 |---|---|
 |Emitter|1〜3、重複しない安定ID|

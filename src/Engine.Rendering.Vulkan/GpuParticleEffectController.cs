@@ -5,29 +5,42 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
-/// <summary>One immutable recipe in a bounded shared finite particle effect. All recipes use the same premultiplied appearance family.</summary>
+/// <summary>One immutable recipe in a shared finite particle effect.</summary>
 public sealed record GpuParticleEffectEmitter(string Id,GpuBillboardParticleOptions Geometry,
     GpuBillboardAppearanceOptions Appearance,Texture2DAsset Atlas);
 
-/// <summary>One to three ordered emitter partitions, at most 128 globally sorted slots, two shared particle Histories.
+/// <summary>Ordered emitter partitions and two shared particle Histories. Larger effects require an explicit DeviceBudget.
 /// Recipe, order, partition and atlas changes require a complete authored candidate.</summary>
 public sealed class GpuParticleEffectOptions
 {
     public const int MaximumEmitters=3,MaximumSections=8,MaximumCapacity=128;
+    public const int BudgetedMaximumEmitters=8,BudgetedMaximumCapacity=131072;
     private readonly GpuParticleEffectEmitter[] emitters;
     private readonly int[] offsets;
     public IReadOnlyList<GpuParticleEffectEmitter> Emitters=>Array.AsReadOnly(emitters);
     public int TotalCapacity {get;}
+    public RenderBudgetPolicy? DeviceBudget {get;}
+    public ForwardMaterialBlend Blend {get;}
     public int MaximumBirthCount=>GpuParticleEmitterOptions.MaximumOrdinal/emitters.Length;
-    public RenderBufferExtent StateExtent=>new(TotalCapacity,1);
-    public RenderBufferExtent PackedStateExtent=>new(TotalCapacity*2,1);
+    public RenderBufferExtent StateExtent=>new(Math.Min(TotalCapacity,512),Math.Max(1,TotalCapacity/512));
+    public RenderBufferExtent PackedStateExtent=>new(StateExtent.Width*2,StateExtent.Height);
     public RenderBufferExtent VertexExtent=>new(Math.Min(TotalCapacity*8,512),Math.Max(1,TotalCapacity*8/512));
     public RenderGeometryBounds GeometryBounds {get;}
     public Vector3 DeadPosition=>emitters[0].Geometry.Emitter.Origin;
     public GpuParticleEffectOptions(IEnumerable<GpuParticleEffectEmitter> emitters,int? totalCapacity=null)
+        :this(emitters,totalCapacity,null) { }
+
+    public GpuParticleEffectOptions(IEnumerable<GpuParticleEffectEmitter> emitters,int? totalCapacity,
+        RenderBudgetPolicy? deviceBudget,ForwardMaterialBlend blend=ForwardMaterialBlend.Premultiplied)
     {
-        this.emitters=emitters?.Take(MaximumEmitters+1).ToArray()??throw new RenderContractException("GPU_EFFECT_OPTIONS");
-        if(this.emitters.Length is <1 or >MaximumEmitters)throw new RenderContractException("GPU_EFFECT_EMITTERS");
+        if(blend is not (ForwardMaterialBlend.Premultiplied or ForwardMaterialBlend.Additive))
+            throw new RenderContractException("GPU_EFFECT_BLEND");
+        DeviceBudget=deviceBudget;Blend=blend;
+        int emitterLimit=deviceBudget is null?MaximumEmitters:BudgetedMaximumEmitters;
+        int capacityLimit=deviceBudget is null?MaximumCapacity:BudgetedMaximumCapacity;
+        this.emitters=emitters?.Take(emitterLimit+1).ToArray()??throw new RenderContractException("GPU_EFFECT_OPTIONS");
+        if(this.emitters.Length<1||this.emitters.Length>emitterLimit)
+            throw new RenderContractException("GPU_EFFECT_EMITTERS",$"Requires 1..{emitterLimit} emitters.");
         var ids=new HashSet<string>(StringComparer.Ordinal);offsets=new int[this.emitters.Length];int count=0;
         Vector3 lo=new(float.PositiveInfinity),hi=new(float.NegativeInfinity);
         for(int i=0;i<this.emitters.Length;i++)
@@ -35,6 +48,8 @@ public sealed class GpuParticleEffectOptions
             var e=this.emitters[i]??throw new RenderContractException("GPU_EFFECT_OPTIONS");
             RenderCompositionDeclaration.Id(e.Id);if(e.Id.Length>32||!ids.Add(e.Id))throw new RenderContractException("GPU_EFFECT_EMITTER_ID");
             if(e.Geometry is null||e.Appearance is null||e.Atlas is null)throw new RenderContractException("GPU_EFFECT_OPTIONS");
+            if(deviceBudget is not null)
+                this.emitters[i]=e=e with { Geometry=e.Geometry with {DeviceBudget=deviceBudget} };
             e.Geometry.Validate();e.Appearance.Validate();
             if(!e.Geometry.InterpolatedAppearance||!e.Geometry.TemporalAppearance||!e.Geometry.Emitter.PackStateHistory
                 ||e.Atlas.ColorSpace!=TextureColorSpace.Data||e.Atlas.Width%e.Geometry.AtlasColumns!=0||e.Atlas.Height%e.Geometry.AtlasRows!=0)
@@ -42,12 +57,15 @@ public sealed class GpuParticleEffectOptions
             offsets[i]=count;count=checked(count+e.Geometry.Emitter.Capacity);
             var bounds=e.Geometry.GeometryBounds;lo=Vector3.Min(lo,bounds.Minimum);hi=Vector3.Max(hi,bounds.Maximum);
         }
-        int capacity=8;while(capacity<count&&capacity<=MaximumCapacity)capacity*=2;
+        int capacity=8;while(capacity<count&&capacity<=capacityLimit)capacity*=2;
         TotalCapacity=totalCapacity??capacity;
-        if(TotalCapacity is <8 or >MaximumCapacity||(TotalCapacity&(TotalCapacity-1))!=0||TotalCapacity<count)
-            throw new RenderContractException("GPU_EFFECT_CAPACITY");
+        if(TotalCapacity<8||TotalCapacity>capacityLimit||(TotalCapacity&(TotalCapacity-1))!=0||TotalCapacity<count)
+            throw new RenderContractException("GPU_EFFECT_CAPACITY",$"Power-of-two capacity must cover {count} slots and be within 8..{capacityLimit}.");
+        deviceBudget?.ValidateInput(InputBytes);
         GeometryBounds=new(lo,hi);GeometryBounds.Validate();
     }
+    internal long InputBytes=>checked(TotalCapacity*152L + emitters.Sum(e=>(long)e.Atlas.LogicalBytes+MaximumSections*32L));
+    internal RenderBufferExtent PacketExtent=>new(8,Math.Max(16,(emitters.Length+1)*4));
     public int SlotOffset(int emitterIndex)
     {if(emitterIndex<0||emitterIndex>=emitters.Length)throw new RenderContractException("GPU_EFFECT_EMITTER_INDEX");return offsets[emitterIndex];}
     internal int Index(string id)
@@ -70,7 +88,7 @@ public sealed class GpuParticleEffectFrame
     public bool Paused {get;}
     public IReadOnlyList<GpuParticleEffectEmitterFrame> Emitters=>Array.AsReadOnly(emitters);
     public GpuParticleEffectFrame(float time,int epoch,IEnumerable<GpuParticleEffectEmitterFrame> emitters,bool paused=false)
-    {Time=time;Epoch=epoch;Paused=paused;this.emitters=emitters?.Take(GpuParticleEffectOptions.MaximumEmitters+1).ToArray()??throw new RenderContractException("GPU_EFFECT_FRAME");}
+    {Time=time;Epoch=epoch;Paused=paused;this.emitters=emitters?.Take(GpuParticleEffectOptions.BudgetedMaximumEmitters+1).ToArray()??throw new RenderContractException("GPU_EFFECT_FRAME");}
     public void Validate(GpuParticleEffectOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);GpuParticleAuthoring.ValidateTime(Time);
@@ -180,7 +198,14 @@ public static class GpuParticleEffectSnapshotJson
             void S(string name,RenderScalarCurve4 value){w.WriteStartArray(name);foreach(var p in new[]{value.P0,value.P1,value.P2,value.P3}){w.WriteStartArray();w.WriteNumberValue(p.X);w.WriteNumberValue(p.Y);w.WriteEndArray();}w.WriteEndArray();}
             bool hasFlow=options.Emitters.Any(e=>e.Geometry.Shape?.CurlFlow is not null);
             bool hasPath=options.Emitters.Any(e=>e.Geometry.Emitter.BirthPath is not null);
-            w.WriteStartObject();w.WriteNumber("schemaVersion",hasPath?3:hasFlow?2:1);w.WriteString("algorithm","shared-finite-effect-v1");w.WriteNumber("capacity",options.TotalCapacity);
+            bool extended=options.DeviceBudget is not null||options.Blend!=ForwardMaterialBlend.Premultiplied;
+            w.WriteStartObject();w.WriteNumber("schemaVersion",extended?4:hasPath?3:hasFlow?2:1);w.WriteString("algorithm","shared-finite-effect-v1");w.WriteNumber("capacity",options.TotalCapacity);
+            if(extended)
+            {
+                w.WriteString("blend",options.Blend.ToString());
+                w.WritePropertyName("deviceBudget");
+                if(options.DeviceBudget is { } budget)budget.WriteTo(w);else w.WriteNullValue();
+            }
             w.WriteNumber("time",frame.Time);w.WriteNumber("epoch",frame.Epoch);w.WriteBoolean("paused",frame.Paused);w.WriteStartArray("emitters");
             for(int i=0;i<options.Emitters.Count;i++)
             {
@@ -191,7 +216,7 @@ public static class GpuParticleEffectSnapshotJson
                 if(g.Shape is not{} shape)w.WriteNullValue();else
                 {w.WriteStartObject();S("size",shape.SizeOverLife);w.WriteStartArray("aspect");w.WriteNumberValue(shape.Aspect.X);w.WriteNumberValue(shape.Aspect.Y);w.WriteEndArray();
                     w.WriteNumber("rotation",shape.InitialRotationRadians);w.WriteNumber("rotationSpread",shape.RotationSpreadRadians);w.WriteNumber("angular",shape.AngularVelocityRadians);w.WriteNumber("angularSpread",shape.AngularVelocitySpreadRadians);V("sway",shape.SwayAmplitude);w.WriteNumber("frequency",shape.SwayFrequencyHz);
-                    if(hasFlow||hasPath){w.WritePropertyName("curlFlow");if(shape.CurlFlow is not{} flow)w.WriteNullValue();else{w.WriteStartObject();V("wind",flow.WindVelocity);V("amplitude",flow.CurlAmplitude);w.WriteNumber("spatialFrequency",flow.SpatialFrequencyPerMetre);w.WriteNumber("frequency",flow.FrequencyHz);w.WriteEndObject();}}
+                    if(extended||hasFlow||hasPath){w.WritePropertyName("curlFlow");if(shape.CurlFlow is not{} flow)w.WriteNullValue();else{w.WriteStartObject();V("wind",flow.WindVelocity);V("amplitude",flow.CurlAmplitude);w.WriteNumber("spatialFrequency",flow.SpatialFrequencyPerMetre);w.WriteNumber("frequency",flow.FrequencyHz);w.WriteEndObject();}}
                     w.WriteEndObject();}w.WriteEndObject();
                 w.WriteStartObject("appearance");w.WriteStartArray("color");foreach(var p in new[]{a.ColorOverLife.P0,a.ColorOverLife.P1,a.ColorOverLife.P2,a.ColorOverLife.P3})
                 {w.WriteStartArray();w.WriteNumberValue(p.Age);w.WriteNumberValue(p.Value.X);w.WriteNumberValue(p.Value.Y);w.WriteNumberValue(p.Value.Z);w.WriteEndArray();}w.WriteEndArray();
@@ -207,13 +232,29 @@ public static class GpuParticleEffectSnapshotJson
         if(json is null||Encoding.UTF8.GetByteCount(json)>MaximumBytes)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_BOUNDS");
         try
         {
-            using var doc=JsonDocument.Parse(json,new(){MaxDepth=12});var root=doc.RootElement;Fields(root,"schemaVersion","algorithm","capacity","time","epoch","paused","emitters");
+            using var doc=JsonDocument.Parse(json,new(){MaxDepth=12});var root=doc.RootElement;
             int version=root.GetProperty("schemaVersion").GetInt32();
-            if(version is not(1 or 2 or 3)||root.GetProperty("algorithm").GetString()!="shared-finite-effect-v1")throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            if(version==4)Fields(root,"schemaVersion","algorithm","capacity","blend","deviceBudget","time","epoch","paused","emitters");
+            else Fields(root,"schemaVersion","algorithm","capacity","time","epoch","paused","emitters");
+            if(version is not(1 or 2 or 3 or 4)||root.GetProperty("algorithm").GetString()!="shared-finite-effect-v1")throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            RenderBudgetPolicy? budget=null;var blend=ForwardMaterialBlend.Premultiplied;
+            if(version==4)
+            {
+                var field=root.GetProperty("deviceBudget");
+                if(field.ValueKind!=JsonValueKind.Null)budget=RenderBudgetPolicy.Read(field);
+                blend=root.GetProperty("blend").GetString() switch
+                {
+                    nameof(ForwardMaterialBlend.Premultiplied)=>ForwardMaterialBlend.Premultiplied,
+                    nameof(ForwardMaterialBlend.Additive)=>ForwardMaterialBlend.Additive,
+                    _=>throw new RenderContractException("GPU_EFFECT_BLEND")
+                };
+                if(budget is null&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            }
             static Vector3 V(JsonElement e){if(e.GetArrayLength()!=3)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VECTOR");return new(e[0].GetSingle(),e[1].GetSingle(),e[2].GetSingle());}
             static RenderScalarCurve4 S(JsonElement e)
             {if(e.GetArrayLength()!=4||e.EnumerateArray().Any(p=>p.GetArrayLength()!=2))throw new RenderContractException("GPU_EFFECT_SNAPSHOT_CURVE");Vector2 P(int i)=>new(e[i][0].GetSingle(),e[i][1].GetSingle());return new(P(0),P(1),P(2),P(3));}
-            var rows=root.GetProperty("emitters");if(rows.GetArrayLength() is <1 or >GpuParticleEffectOptions.MaximumEmitters)throw new RenderContractException("GPU_EFFECT_EMITTERS");
+            var rows=root.GetProperty("emitters");int emitterLimit=budget is null?GpuParticleEffectOptions.MaximumEmitters:GpuParticleEffectOptions.BudgetedMaximumEmitters;
+            if(rows.GetArrayLength()<1||rows.GetArrayLength()>emitterLimit)throw new RenderContractException("GPU_EFFECT_EMITTERS");
             var recipes=new List<GpuParticleEffectEmitter>();var frames=new List<GpuParticleEffectEmitterFrame>();
             foreach(var row in rows.EnumerateArray())
             {
@@ -231,10 +272,10 @@ public static class GpuParticleEffectSnapshotJson
                 var appearance=new GpuBillboardAppearanceOptions{ColorOverLife=new(P(0),P(1),P(2),P(3)),OpacityOverLife=S(a.GetProperty("opacityLife")),RadianceOverLife=S(a.GetProperty("radianceLife")),RadianceScale=a.GetProperty("radiance").GetSingle(),Opacity=a.GetProperty("opacity").GetSingle(),SoftDistanceMetres=a.GetProperty("softMetres").GetSingle()};
                 string id=row.GetProperty("id").GetString()??throw new RenderContractException("GPU_EFFECT_EMITTER_ID");recipes.Add(new(id,geometry,appearance,ForwardTexturePayload.Decode(row.GetProperty("atlas").GetBytesFromBase64())));frames.Add(new(id,saved.Frame));
             }
-            var options=new GpuParticleEffectOptions(recipes,root.GetProperty("capacity").GetInt32());
+            var options=new GpuParticleEffectOptions(recipes,root.GetProperty("capacity").GetInt32(),budget,blend);
             if(version==2&&!options.Emitters.Any(e=>e.Geometry.Shape?.CurlFlow is not null))throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
             bool hasPath=options.Emitters.Any(e=>e.Geometry.Emitter.BirthPath is not null);
-            if((version==3)!=hasPath)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            if(version<4&&(version==3)!=hasPath)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
             var frame=new GpuParticleEffectFrame(root.GetProperty("time").GetSingle(),root.GetProperty("epoch").GetInt32(),frames,root.GetProperty("paused").GetBoolean());frame.Validate(options);return new(options,frame);
         }
         catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)

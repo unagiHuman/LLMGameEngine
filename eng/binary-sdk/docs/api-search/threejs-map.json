@@ -850,7 +850,7 @@
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
       "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。単体 billboard は既定上限 128、明示 DeviceBudget では bitonic ソートを使い emitter の範囲内で拡張できる。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
+      "difference": "GPU 生成のカメラ向き四角形。effect の既定は emitter 1–3、合計容量 128。明示 DeviceBudget は emitter 8、合計容量 131072 まで。通常合成は 128 を超えると bitonic、加算合成は元のスロット順。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar defaults = new GpuBillboardParticleOptions();\nvar billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };\nvar mesh = GpuBillboardParticleAuthoring.CreateMesh(\"smoke\", billboard);\n// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
@@ -860,6 +860,20 @@
       ],
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#particles"
+    },
+    {
+      "category": "Texture and geometry",
+      "name": "PointsMaterial AdditiveBlending",
+      "engine": "GpuParticleEffectOptions.Blend / GpuParticleEffectAuthoring.Material / ForwardMaterialBlend.Additive",
+      "difference": "Windows Forward。共有効果の色に coverage を掛けて HDR に加算する。効果の Blend と描画材質の Blend を揃える。加算ではソートを省略する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nGpuParticleEffectOptions SparkEffect(GpuParticleEffectEmitter[] emitters, RenderBudgetPolicy budget) =>\n    new(emitters, null, budget, ForwardMaterialBlend.Additive);\n// Compose: UseDeviceBudget(budget), Build(...), Material(effect). Set the draw's Blend to Additive.",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
+        "T:Engine.Rendering.ForwardMaterialBlend"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["AdditiveBlending", "additive particles", "GPU_EFFECT_DEVICE_BUDGET_REQUIRED"]
     },
     {
       "category": "Texture and geometry",
