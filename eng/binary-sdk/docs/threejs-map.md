@@ -121,7 +121,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshPhysicalMaterial.clearcoat` | `ForwardPbrMaps.Clearcoat / ForwardClearcoat` | Windows Forward の二層 GGX。量 R、粗さ G、独立した法線 RGB の Data マップを指定できる。 | [C#](#example-93) |
 | `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `ForwardClassicMaterials.Lambert / Phong / Toon` | Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。 | [C#](#example-94) |
 | **Shader** | | | |
-| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial` | 名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。 | [C#](#example-95) |
+| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial` | 名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。 | [C#](#example-95) |
 | **Unavailable: lighting and material** | | | |
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-96) |
 | **Geometry** | | | |
@@ -1318,7 +1318,7 @@ _ = ForwardClassicMaterials.Phong("phong", new(.6f,.24f,.1f), new(.4f), shinines
 using Engine.Rendering;
 var g = new ShaderGraphBuilder();
 var glsl = GlslInputs.Material(g, g.Constant(0f));
-_ = g.BuildSurface("gold", glsl.CompileLitMaterial("void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; }"));
+_ = g.BuildSurface("gold", glsl.CompileLitPhysicalMaterial("void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }"));
 ```
 
 ## Example 96

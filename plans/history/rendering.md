@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-27：[Three.js G10a-3](../engine-threejs-physical-extras-3-progress.md)。Windows Forward と glTF に異方性 GGX、薄膜、クリアコートと鏡面反射のマップを追加。lit GLSL の物理出力と、r187 比較・検証・公開を専用記録にまとめた。
+
 2026-11-27：[Three.js G10a-2](../engine-threejs-physical-extras-2-progress.md)。不透明 HDR 色の mip を使う透過・体積と布の sheen を Windows Forward と glTF に追加。比較、回帰、公開結果は専用報告を参照。
 
 2026-11-27：[G9 の残り](../engine-threejs-common-gaps-progress.md#g9-の残り)。関節パレットによる Vulkan スキニングと前姿勢の参照、複数 emitter の粒子効果の明示予算と加算合成を追加。比較・動作・SDK 公開の結果は専用報告を参照。

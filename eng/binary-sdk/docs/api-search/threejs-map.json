@@ -1391,16 +1391,19 @@
     {
       "category": "Shader",
       "name": "ShaderMaterial lighting / lit GLSL",
-      "engine": "ShaderGlslCompiler.CompileLitMaterial",
-      "difference": "名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; }\"));",
+      "engine": "ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial",
+      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitPhysicalMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }\"));",
       "refs": [
-        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitPhysicalMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
       ],
       "noEquivalent": false,
       "searchTerms": [
         "ShaderMaterial.lights",
-        "RawShaderMaterial lighting"
+        "RawShaderMaterial lighting",
+        "CompileLitPhysicalMaterial",
+        "MeshPhysicalMaterial GLSL"
       ],
       "examplePath": "examples/glsl-lit-material/README.md"
     },

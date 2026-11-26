@@ -112,6 +112,13 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX", "Link CompileLitMaterial to a program built from CompileVertex.");
         return CompileFragment(source, module, false, vertexProgram, lit: true).Surface!;
     }
+    /// <summary>Compile opt-in Windows HDR Forward physical fields, including coat, specular, anisotropy, film and sheen.</summary>
+    public ShaderMaterialSurface CompileLitPhysicalMaterial(string source, string module = "<glsl-physical-material>", ShaderProgram? vertexProgram = null)
+    {
+        if (vertexProgram is not null && !vertexProgram.HasGlslVertex)
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX", "Link CompileLitPhysicalMaterial to a program built from CompileVertex.");
+        return CompileFragment(source, module, false, vertexProgram, lit: true, physical: true).Surface!;
+    }
     /// <summary>Compile straight RGBA for GlslOutputs.TranslucentMaterial, optionally linking smooth vertex varyings.</summary>
     public ShaderExpr<ShaderFloat4> CompileTranslucentMaterial(string source,string module="<glsl-translucent-material>",ShaderProgram? vertexProgram=null)
     {
@@ -173,7 +180,7 @@ public sealed partial class ShaderGlslCompiler
         => CompileFragment(source, module, post, vertex, translucent, pass).Color;
 
     private (ShaderExpr<ShaderFloat4> Color, ShaderMaterialSurface? Surface, ShaderComputeOutput[]? Pair) CompileFragment(string source,string module,bool post,
-        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,int outputLimit=1)
+        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,int outputLimit=1,bool physical=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
@@ -190,7 +197,7 @@ public sealed partial class ShaderGlslCompiler
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
-        { LitNormal = LitNormal };
+        { LitNormal = LitNormal, LitPhysical = physical };
         try
         {
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
@@ -609,7 +616,7 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit);
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit) { LitPhysical = LitPhysical };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
             body.functionsWithWriteback.UnionWith(functionsWithWriteback);
@@ -832,8 +839,14 @@ public sealed partial class ShaderGlslCompiler
 
         internal ShaderExpr<ShaderFloat3>? LitNormal { get; init; }
 
-        private static bool IsLitField(string name) => name is "materialBaseColor" or "materialOpacity" or
-            "materialMetallic" or "materialRoughness" or "materialEmission" or "materialWorldNormal";
+        internal bool LitPhysical { get; init; }
+
+        private bool IsLitField(string name) => name is "materialBaseColor" or "materialOpacity" or
+            "materialMetallic" or "materialRoughness" or "materialEmission" or "materialWorldNormal" ||
+            LitPhysical && name is "materialClearcoat" or "materialClearcoatRoughness" or "materialClearcoatWorldNormal" or
+                "materialAnisotropy" or "materialAnisotropyRotation" or "materialIridescence" or "materialIridescenceIOR" or
+                "materialIridescenceThickness" or "materialSpecularColor" or "materialSpecularIntensity" or "materialIOR" or
+                "materialSheenColor" or "materialSheenRoughness";
 
         internal ShaderExpr<ShaderFloat>? ReadFragmentDepth()
         {
@@ -858,6 +871,23 @@ public sealed partial class ShaderGlslCompiler
             Field("materialEmission", "vec3", () => Zero("vec3", at));
             Field("materialWorldNormal", "vec3", () => new("vec3",
                 ShaderGlslArithmetic.From(LitNormal ?? graph.ReuseInput<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal, at))));
+            if (!LitPhysical) return;
+            void Scalar(string name, float defaultValue)
+                => Field(name, "float", () => new("float", math.Scalar(defaultValue, at)));
+            Scalar("materialClearcoat", 0);
+            Scalar("materialClearcoatRoughness", 0);
+            Field("materialClearcoatWorldNormal", "vec3", () => new("vec3",
+                ShaderGlslArithmetic.From(graph.ReuseInput<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal, at))));
+            Scalar("materialAnisotropy", 0);
+            Scalar("materialAnisotropyRotation", 0);
+            Scalar("materialIridescence", 0);
+            Scalar("materialIridescenceIOR", 1.3f);
+            Scalar("materialIridescenceThickness", 400);
+            Scalar("materialIOR", 1.5f);
+            Scalar("materialSpecularIntensity", 1);
+            Field("materialSpecularColor", "vec3", () => new("vec3", math.Vector([math.Scalar(1, at)], 3, at)));
+            Scalar("materialSheenRoughness", 1);
+            Field("materialSheenColor", "vec3", () => Zero("vec3", at));
         }
 
         private ShaderMaterialSurface ReadLitFields(ShaderSourceSpan at)
@@ -871,7 +901,25 @@ public sealed partial class ShaderGlslCompiler
             var emission = math.As<ShaderFloat3>(Numeric(globals["materialEmission"].Value, at), at);
             emission = graph.Add(emission, graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor, at), at);
             return new(color, math.As<ShaderFloat>(globals["materialMetallic"].Value.Number, at),
-                math.As<ShaderFloat>(globals["materialRoughness"].Value.Number, at), emission, normal) { GlslLit = true };
+                math.As<ShaderFloat>(globals["materialRoughness"].Value.Number, at), emission, normal)
+            {
+                GlslLit = true, GlslPhysical = LitPhysical ? ReadPhysicalFields(at) : null
+            };
+        }
+
+        private ShaderPhysicalSurface ReadPhysicalFields(ShaderSourceSpan at)
+        {
+            ShaderGlslArithmetic.Value Value(string name) => Numeric(globals[name].Value, at);
+            var coat = math.As<ShaderFloat4>(math.Vector([Value("materialClearcoat"), Value("materialClearcoatRoughness"),
+                Value("materialAnisotropy"), Value("materialAnisotropyRotation")], 4, at), at);
+            var coatNormal = math.As<ShaderFloat3>(Value("materialClearcoatWorldNormal"), at);
+            if (graph.Node(coatNormal.NodeId).Semantic != ShaderSemantic.WorldNormal)
+                coatNormal = graph.Add(coatNormal, graph.Constant(Vector3.Zero, ShaderSemantic.WorldNormal, at), at);
+            var film = math.As<ShaderFloat4>(math.Vector([Value("materialIridescence"), Value("materialIridescenceIOR"),
+                Value("materialIridescenceThickness"), math.Scalar(0, at)], 4, at), at);
+            var specular = math.As<ShaderFloat4>(math.Vector([Value("materialSpecularColor"), Value("materialSpecularIntensity")], 4, at), at);
+            var sheen = math.As<ShaderFloat4>(math.Vector([Value("materialSheenColor"), Value("materialSheenRoughness")], 4, at), at);
+            return new(coat, coatNormal, film, specular, math.As<ShaderFloat>(Value("materialIOR"), at), sheen);
         }
 
         internal ShaderExpr<ShaderFloat>? Coverage()

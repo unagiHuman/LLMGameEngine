@@ -527,6 +527,9 @@ public sealed partial class ShaderGraphBuilder
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
         if (surface.GlslFragmentDepth is { } depth) outputs = outputs with { FragmentDepth = Own(depth).Id };
+        if (surface.GlslPhysical is { } physical)
+            outputs = outputs with { Physical = new(Own(physical.CoatAnisotropy).Id, Own(physical.CoatNormal).Id,
+                Own(physical.Film).Id, Own(physical.Specular).Id, Own(physical.Ior).Id, Own(physical.Sheen).Id) };
         var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.Where(resource=>!MaterialSceneSampling.IsResource(resource.Kind)||
             nodes.Any(node=>node.Operation==ShaderOperation.Sample2D&&node.Name==resource.Name)).ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
         ShaderValidation.Program(program);frozen=true;return program;

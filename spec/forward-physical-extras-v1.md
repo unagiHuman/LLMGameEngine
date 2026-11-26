@@ -43,3 +43,9 @@ glTF の KHR_materials_sheen は係数を線形色と粗さに写し、sheenColo
 `ForwardPbrMaps.Iridescence` は量、膜の IOR、厚さの範囲（nm）を指定する。厚さマップの G が範囲を補間し、マップ省略時は最大厚さを使う。量マップは R を乗算する。どちらも Data 画像で、`KHR_materials_iridescence` が既定でこの契約を使う。Scene JSON の `iridescence` に保存する。
 
 r187 と同じ Belcour 薄膜モデルを使う。Snell の法則で膜内の角度を求め、光路差に対する 2 次までのフーリエ項を線形 RGB に変換する。直接光はこの Fresnel を混ぜ、環境光は正面 Fresnel へ換算して既存の DFG に渡す。厚さ 0 は薄膜なし。`MATERIAL_IRIDESCENCE_FACTOR` は量、IOR、厚さの範囲の不正値を示す。WebGPU は `TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED`。
+
+## lit GLSL の物理出力
+
+Windows HDR Forward で `ShaderGlslCompiler.CompileLitPhysicalMaterial` を選ぶ。標準の lit フィールドに加えて、`materialClearcoat`、`materialClearcoatRoughness`、`materialClearcoatWorldNormal`、`materialAnisotropy`、`materialAnisotropyRotation`、`materialIridescence`、`materialIridescenceIOR`、`materialIridescenceThickness`、`materialIOR`、`materialSpecularIntensity`、`materialSpecularColor`、`materialSheenColor`、`materialSheenRoughness` を出力できる。GLSL でサンプリングした値を各出力に渡す。コートの法線は world 空間、色は線形 RGB、回転はラジアン、薄膜の厚さは nm。異方性の基底は world 座標と UV0 の微分を使う。
+
+物理フィールドは Shader IR schema 56 が既存の Surface とノード対応を包む。範囲検査は、量と色が [0,1]、IOR が 1 以上、膜の厚さが 0 以上、全て有限であることを要求する。HDR の不透明と GLSL の discard を使える。画面空間透過・体積、著者の深度出力、Deferred、WebGPU には対応しない。
