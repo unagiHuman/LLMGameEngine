@@ -76,12 +76,15 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float3 normal, float3 view, float3 world, float occlusion
 #ifdef ENGINE_STANDARD_PHYSICAL
     , bool physical = false, float3 dielectricF0 = float3(.04), float intensity = 1,
-    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }
+    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }, float diffuseScale = 1, float4 sheen = float4(0)
 #endif
 )
 {
     const float inversePi = .3183098861837907;
     float3 diffuse = base * (1 - metalness) * inversePi;
+#ifdef ENGINE_STANDARD_PHYSICAL
+    diffuse *= diffuseScale;
+#endif
     float3 baseReflectance = lerp(float3(.04), base, metalness);
     float nv = saturate(dot(normal, view));
     float3 gradient = max(abs(ddx(normal)), abs(ddy(normal)));
@@ -115,6 +118,9 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float alpha = roughness * roughness;
     float alphaSquared = alpha * alpha;
     float3 reflected = 0;
+#ifdef ENGINE_STANDARD_SHEEN
+    float fabricAlbedo = sheenAlbedo(nv, sheen.w);
+#endif
     uint count = uint(forwardLightData[0].x);
     for (uint index = 0; index < count; index++)
     {
@@ -126,7 +132,12 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         {
             reflected += lerp(source.xyz, radiance.rgb, .5 * dot(normal, orientation.xyz) + .5)
 #ifdef ENGINE_STANDARD_PHYSICAL
+#ifdef ENGINE_STANDARD_SHEEN
+                * (diffuse * indirectDiffuse * sheenRemainingEnergy(sheen, fabricAlbedo)
+                    + sheen.rgb * fabricAlbedo * inversePi) * (occlusion * coatAttenuation);
+#else
                 * diffuse * indirectDiffuse * (occlusion * coatAttenuation);
+#endif
 #else
                 * diffuse * max(1 - singleScatter - multiScatter, 0) * occlusion;
 #endif
@@ -185,8 +196,14 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         if (cookie != 0) lightColor *= forwardSpotCookie(cookie, world);
 #ifdef ENGINE_STANDARD_PHYSICAL
         if (physical)
-            reflected += lightColor * attenuation * (nl * coatAttenuation * (diffuse * (1 - diffuseFresnel)
-                + fresnel * compensation * (distribution * visibility)) + coatLight);
+        {
+            float3 brdf = diffuse * (1 - diffuseFresnel) + fresnel * compensation * (distribution * visibility);
+#ifdef ENGINE_STANDARD_SHEEN
+            brdf = brdf * sheenRemainingEnergy(sheen, max(fabricAlbedo, sheenAlbedo(nl, sheen.w)))
+                + sheenDirect(sheen, nv, nl, nh);
+#endif
+            reflected += lightColor * attenuation * (nl * coatAttenuation * brdf + coatLight);
+        }
         else
 #endif
             reflected += lightColor * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)

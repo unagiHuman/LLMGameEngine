@@ -14,11 +14,11 @@ float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, f
 
 #ifdef ENGINE_STANDARD_PHYSICAL
 float3 forwardDielectricSurface(float3 base, float metal, float rough, float3 n, float3 world,
-    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity, ForwardCoat coat)
+    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity, ForwardCoat coat, float diffuseScale = 1, float4 sheen = float4(0))
 {
     float3 v = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, n)
         : normalizedOr(frame.eyeExposure.xyz - world, n);
-    return forwardDielectricCamera(base, metal, rough, n, v, world, receiverPlane, occlusion, dielectricF0, intensity, coat)
-        + forwardSceneLightContribution(base, metal, rough, n, v, world, occlusion, true, dielectricF0, intensity, coat);
+    return forwardDielectricCamera(base, metal, rough, n, v, world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen)
+        + forwardSceneLightContribution(base, metal, rough, n, v, world, occlusion, true, dielectricF0, intensity, coat, diffuseScale, sheen);
 }
 #endif

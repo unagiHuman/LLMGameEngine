@@ -14,6 +14,16 @@ struct StandardMapParameters
     float4 uvRows[10];
     float4 normalScaleOcclusionFlags;
     float4 emission;
+#if defined(ENGINE_STANDARD_TRANSMISSION) || defined(ENGINE_STANDARD_SHEEN)
+    float4 transmission;
+    float4 attenuationColorFlags;
+    float4 transmissionUvRows[4];
+#endif
+#ifdef ENGINE_STANDARD_SHEEN
+    float4 sheen;
+    float4 sheenFlags;
+    float4 sheenUvRows[4];
+#endif
 };
 
 [[vk::binding(0,2)]] ConstantBuffer<StandardMapParameters> standardMaps;
@@ -26,6 +36,23 @@ struct StandardMapParameters
 [[vk::binding(7,2)]] SamplerState pbrOcclusionSampler;
 [[vk::binding(8,2)]] SamplerState pbrEmissionSampler;
 
+#ifdef ENGINE_STANDARD_TRANSMISSION
+#include "standard-transmission.slang"
+#endif
+
+#ifdef ENGINE_STANDARD_SHEEN
+[[vk::binding(15,2)]] Texture2D<float4> sheenColorMap;
+[[vk::binding(16,2)]] Texture2D<float4> sheenRoughnessMap;
+[[vk::binding(17,2)]] SamplerState sheenColorSampler;
+[[vk::binding(18,2)]] SamplerState sheenRoughnessSampler;
+
+float2 sheenUv(float2 uv, uint slot)
+{
+    return float2(dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2].xyz),
+        dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2 + 1].xyz));
+}
+#endif
+
 struct PbrVertexOutput
 {
     float4 position : SV_Position;
@@ -36,17 +63,33 @@ struct PbrVertexOutput
     [[vk::location(4)]] float4 material : TEXCOORD3;
     [[vk::location(5)]] nointerpolation uint objectId : TEXCOORD4;
     [[vk::location(6)]] float4 tangent : TEXCOORD10;
+#ifdef ENGINE_STANDARD_TRANSMISSION
+    [[vk::location(7)]] nointerpolation float3 modelScale : TEXCOORD11;
+#endif
 };
 
-PbrVertexOutput standardVertex(VertexOutput v, float4 tangent)
+PbrVertexOutput standardVertex(VertexInput input, float4 tangent)
 {
-    return {v.position, v.world, v.normal, v.uv, v.color, v.material, v.objectId, tangent};
+    VertexOutput v = vertexMain(input);
+    PbrVertexOutput output;
+    output.position = v.position;
+    output.world = v.world;
+    output.normal = v.normal;
+    output.uv = v.uv;
+    output.color = v.color;
+    output.material = v.material;
+    output.objectId = v.objectId;
+    output.tangent = tangent;
+#ifdef ENGINE_STANDARD_TRANSMISSION
+    output.modelScale = float3(length(input.m0.xyz), length(input.m1.xyz), length(input.m2.xyz));
+#endif
+    return output;
 }
 
 [shader("vertex")]
 PbrVertexOutput pbrVertex(VertexInput input)
 {
-    return standardVertex(vertexMain(input), float4(0));
+    return standardVertex(input, float4(0));
 }
 
 [shader("vertex")]
@@ -54,7 +97,7 @@ PbrVertexOutput pbrTangentVertex([[vk::location(0)]] VertexInput input, [[vk::lo
 {
     float3 t = tangent.x * input.m0.xyz + tangent.y * input.m1.xyz + tangent.z * input.m2.xyz;
     float handedness = dot(cross(input.m0.xyz, input.m1.xyz), input.m2.xyz) < 0 ? -tangent.w : tangent.w;
-    return standardVertex(vertexMain(input), float4(normalizedOr(t, float3(0)), handedness));
+    return standardVertex(input, float4(normalizedOr(t, float3(0)), handedness));
 }
 
 float2 standardUv(float2 uv, uint map)
@@ -129,8 +172,13 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     float2 receiverPlane = engineHdrReceiverPlane(i.world);
     roughness = max(roughness, .045);
     float3 shaded;
+    float3 transmitted = 0;
+#if defined(ENGINE_STANDARD_TRANSMISSION) || defined(ENGINE_STANDARD_SHEEN)
+    {
+#else
     if ((flags & (32 | 64)) != 0)
     {
+#endif
         float3 dielectricF0 = float3(.04);
         float intensity = 1;
         if ((flags & 32) != 0)
@@ -142,13 +190,40 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         float geometryRoughness = max(gradient.x, max(gradient.y, gradient.z));
         ForwardCoat coat = { standardMaps.uvRows[4].w,
             min(1, max(.045, standardMaps.uvRows[5].w) + geometryRoughness), coatNormal };
-        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat);
         float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, normal)
             : normalizedOr(frame.eyeExposure.xyz - i.world, normal);
+        float diffuseScale = 1;
+#ifdef ENGINE_STANDARD_TRANSMISSION
+        uint volumeFlags = uint(standardMaps.attenuationColorFlags.w);
+        float amount = standardMaps.transmission.x;
+        if ((volumeFlags & 1) != 0) amount *= transmissionAmountMap.Sample(transmissionAmountSampler, transmissionUv(i.uv, 0)).r;
+        float thickness = standardMaps.transmission.y;
+        if ((volumeFlags & 2) != 0) thickness *= transmissionThicknessMap.Sample(transmissionThicknessSampler, transmissionUv(i.uv, 1)).g;
+        diffuseScale = 1 - amount;
+        float3 attenuation = base * ((1 - metallic) * amount);
+        float3 incident = transmissionRadiance(i.world, normal, view, i.modelScale, i.position.xy,
+            roughness, thickness, lerp(dielectricF0, base, metallic), lerp(intensity, 1, metallic), attenuation);
+        transmitted = incident * attenuation * coatTransmission(coat, view);
+#endif
+        float4 sheen = 0;
+#ifdef ENGINE_STANDARD_SHEEN
+        sheen = standardMaps.sheen;
+        uint sheenFlags = uint(standardMaps.sheenFlags.x);
+        if ((sheenFlags & 1) != 0) sheen.rgb *= sheenColorMap.Sample(sheenColorSampler, sheenUv(i.uv, 0)).rgb;
+        if ((sheenFlags & 2) != 0) sheen.w *= sheenRoughnessMap.Sample(sheenRoughnessSampler, sheenUv(i.uv, 1)).a;
+        sheen.w = max(.0001, sheen.w);
+#endif
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen);
         emission *= coatTransmission(coat, view);
     }
+#if !defined(ENGINE_STANDARD_TRANSMISSION) && !defined(ENGINE_STANDARD_SHEEN)
     else shaded = forwardEnvironmentSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion);
+#endif
     float3 linear = (shaded + emission) * frame.eyeExposure.w;
+#ifdef ENGINE_STANDARD_TRANSMISSION
+    // The snapshot has already received the frame exposure.
+    linear += transmitted;
+#endif
     linear = max(linear, 0);
     FragmentOutput o;
     o.color = float4(hdr ? linear : encodeSrgb(linear / (1 + linear)), sceneEnvironmentDraw.draw.z > 0 ? opacity : 1);

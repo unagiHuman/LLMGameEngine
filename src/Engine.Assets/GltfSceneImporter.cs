@@ -92,8 +92,8 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
                 string? name = extension.GetString();
                 if (name == BasisTextureExtension)
                     Fail("GLTF_TEXTURE_BASISU_TRANSCODER_REQUIRED", "extensionsRequired", "KHR_texture_basisu is required and cannot use an optional PNG or JPEG fallback.");
-                if (name is not (TextureTransformExtension or EmissiveStrengthExtension or UnlitExtension or IorExtension or SpecularExtension or ClearcoatExtension))
-                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}, {UnlitExtension}, {IorExtension}, {SpecularExtension}, {ClearcoatExtension}.");
+                if (name is not (TextureTransformExtension or EmissiveStrengthExtension or UnlitExtension or IorExtension or SpecularExtension or ClearcoatExtension or TransmissionExtension or VolumeExtension or SheenExtension))
+                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}, {UnlitExtension}, {IorExtension}, {SpecularExtension}, {ClearcoatExtension}, {TransmissionExtension}, {VolumeExtension}, {SheenExtension}.");
             }
         }
         includeAnimation = options.IncludeSkinsAndAnimations;

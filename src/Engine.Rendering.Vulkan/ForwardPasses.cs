@@ -115,6 +115,11 @@ public sealed unsafe partial class ForwardRenderer
                 blendAttachments[0]=new(){BlendEnable=true,SrcColorBlendFactor=alpha?BlendFactor.SrcAlpha:BlendFactor.One,DstColorBlendFactor=premultiplied||materialBlend==ForwardMaterialBlend.AlphaBlend?BlendFactor.OneMinusSrcAlpha:BlendFactor.One,ColorBlendOp=BlendOp.Add,SrcAlphaBlendFactor=BlendFactor.Zero,DstAlphaBlendFactor=BlendFactor.One,AlphaBlendOp=BlendOp.Add,ColorWriteMask=ColorComponentFlags.RBit|ColorComponentFlags.GBit|ColorComponentFlags.BBit};
                 blendAttachments[1]=new(){ColorWriteMask=0};blendAttachments[2]=new(){ColorWriteMask=0};
             }
+            if (pass.Handle != 0 && pass.Handle == _transparentPass.Handle && _transmissionDepth is not null)
+            {
+                blendAttachments[0].ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit;
+                blendAttachments[1].ColorWriteMask = 0;
+            }
             if(resolveGuides){depth.DepthTestEnable=true;depth.DepthWriteEnable=true;depth.DepthCompareOp=CompareOp.Always;blendAttachments[0].ColorWriteMask=ColorComponentFlags.RBit;}
             else if(sceneBackground){blendAttachments[1].ColorWriteMask=0;blendAttachments[2].ColorWriteMask=0;}
             if(imageUi){blendAttachments[0].BlendEnable=true;blendAttachments[0].SrcColorBlendFactor=BlendFactor.SrcAlpha;blendAttachments[0].DstColorBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].ColorBlendOp=BlendOp.Add;blendAttachments[0].SrcAlphaBlendFactor=BlendFactor.One;blendAttachments[0].DstAlphaBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].AlphaBlendOp=BlendOp.Add;}

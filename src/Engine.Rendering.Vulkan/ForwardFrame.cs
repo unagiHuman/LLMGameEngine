@@ -253,7 +253,7 @@ public sealed unsafe partial class ForwardRenderer
         if (input.ShadowEnabled || extent is not null)
             for (int i = 0; i < instances.Count; i++)
             {
-                if (!instances[i].CastShadow) continue;
+                if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
                 var material = input.Scene.Materials[instances[i].MaterialIndex];
                 bool mirrored = UsesMirroredFaces(material, instances[i]);
                 bool restoreBase = boundMask;
@@ -335,7 +335,8 @@ public sealed unsafe partial class ForwardRenderer
         if (input.Scene.Instances.Any(instance => instance.RenderOrder != 0))
         {
             foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
-                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend)
+                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
+                    input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
                 .OrderBy(i => instances[i].RenderOrder))
                 DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws);
             return;
@@ -345,7 +346,7 @@ public sealed unsafe partial class ForwardRenderer
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored&&instances[i+count].ReceiveShadow==instances[i].ReceiveShadow)count++;
-            if(authoredMaterial.Blend!=blend){i+=count;continue;}
+            if(authoredMaterial.Blend!=blend||authoredMaterial.PbrMaps?.UsesTransmission==true){i+=count;continue;}
             DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws);
             if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;
             i+=count;
@@ -449,8 +450,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(barrier.ResourceId=="readback")
         {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
-        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,LocalShadowResource=>_activeLocalShadows!.Image!,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
-        if(barrier.ResourceId=="depth"&&barrier.BeforePass=="transparent-pass")
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,LocalShadowResource=>_activeLocalShadows!.Image!,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"transmission-depth" or "transmission-depth-copy"=>_transmissionDepth??throw new RenderContractException("MATERIAL_TRANSMISSION_DEPTH_NOT_CONFIGURED"),"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
+        if(barrier.ResourceId is "depth" or "transmission-depth" && barrier.BeforePass=="transparent-pass")
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
     }
@@ -474,7 +475,10 @@ public sealed unsafe partial class ForwardRenderer
             }
         }
         if(_opaqueDepth is{} snapshot)bindings.Add(new("opaque-depth","same-view-opaque-depth-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+snapshot.Width+":"+snapshot.Height)),snapshot.Handle.Handle,snapshot.View.Handle,0,0,(ulong)snapshot.Width*snapshot.Height*DepthBytes));
-        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height)),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,(ulong)colorCopy.Width*colorCopy.Height*16));
+        if (_activeTransmission && _transmissionDepth is { } transmissionDepth)
+            bindings.Add(new("transmission-depth", "same-view-transmission-depth", PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+transmissionDepth.Width+":"+transmissionDepth.Height)),
+                transmissionDepth.Handle.Handle, transmissionDepth.View.Handle, 0, 0, (ulong)transmissionDepth.Width*transmissionDepth.Height*DepthBytes));
+        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,colorCopy.MipLevels > 1 ? TransmissionMipBytes(colorCopy) : (ulong)colorCopy.Width*colorCopy.Height*16));
         return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)

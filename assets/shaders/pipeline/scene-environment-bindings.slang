@@ -52,6 +52,30 @@ struct ForwardCoat
     float3 normal;
 };
 
+#ifdef ENGINE_STANDARD_SHEEN
+float sheenAlbedo(float cosine, float roughness)
+{
+    float squared = roughness * roughness;
+    float inverse = rcp(roughness + .1);
+    float a = -1.9362 + 1.0678 * roughness + .4573 * squared - .8469 * inverse;
+    float b = -.6014 + .5538 * roughness - .4670 * squared - .1255 * inverse;
+    return saturate(exp(a * cosine + b));
+}
+
+float3 sheenDirect(float4 sheen, float nv, float nl, float nh)
+{
+    float inverseAlpha = rcp(sheen.w * sheen.w);
+    float distribution = (2 + inverseAlpha) * pow(max(1 - nh * nh, .0078125), .5 * inverseAlpha) * .1591549430918953;
+    float visibility = saturate(rcp(max(4 * (nl + nv - nl * nv), 1e-6)));
+    return sheen.rgb * (distribution * visibility);
+}
+
+float sheenRemainingEnergy(float4 sheen, float albedo)
+{
+    return 1 - max(sheen.r, max(sheen.g, sheen.b)) * albedo;
+}
+#endif
+
 float physicalFresnelWeight(float cosine)
 {
     return exp2((-5.55473 * cosine - 6.98316) * cosine);
@@ -97,7 +121,7 @@ float3 coatIndirect(ForwardCoat coat, float3 view)
         * (.04 * dfg.x + dfg.y) * (coat.amount * sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 
-float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity)
+float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1, float4 sheen = float4(0))
 {
     float yaw = sceneEnvironment.lighting.y;
     float3 diffuse = sceneEnvironmentDiffuse.SampleLevel(sceneEnvironmentSampler, environmentRotateY(n, yaw), 0).rgb;
@@ -115,7 +139,11 @@ float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n
     float3 multiple = environmentMultiScatter(single, f0 + (f90 - f0) / 21, missing);
     float3 singleDielectric = dielectricF0 * dfg.x + f90 * dfg.y;
     float3 multipleDielectric = environmentMultiScatter(singleDielectric, dielectricF0 + (f90 - dielectricF0) / 21, missing);
-    float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multipleDielectric);
+    float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multipleDielectric) * diffuseScale;
+#ifdef ENGINE_STANDARD_SHEEN
+    float fabricAlbedo = sheenAlbedo(saturate(dot(n, v)), sheen.w);
+    albedo = albedo * sheenRemainingEnergy(sheen, fabricAlbedo) + sheen.rgb * fabricAlbedo;
+#endif
     return (specular * single + diffuse * (multiple + albedo)) * (sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 #endif

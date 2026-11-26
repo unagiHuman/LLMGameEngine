@@ -25,6 +25,29 @@ public static partial class RenderSceneDocumentJson
             writer.WriteNumber("roughness", coat.Roughness);
             writer.WriteEndObject();
         }
+        if (maps.Transmission is { } transmission)
+        {
+            writer.WriteStartObject("transmission");
+            writer.WriteNumber("amount", transmission.Amount);
+            writer.WriteNumber("thickness", transmission.Thickness);
+            if (float.IsPositiveInfinity(transmission.AttenuationDistance)) writer.WriteNull("attenuationDistance");
+            else writer.WriteNumber("attenuationDistance", transmission.AttenuationDistance);
+            Vector3 color = transmission.AttenuationColorLinear;
+            Numbers(writer, "attenuationColorLinear", [color.X, color.Y, color.Z]);
+            WriteMap("amountMap", transmission.AmountMap);
+            WriteMap("thicknessMap", transmission.ThicknessMap);
+            writer.WriteEndObject();
+        }
+        if (maps.Sheen is { } sheen)
+        {
+            writer.WriteStartObject("sheen");
+            writer.WriteNumber("amount", sheen.Amount);
+            writer.WriteNumber("roughness", sheen.Roughness);
+            Numbers(writer, "colorLinear", [sheen.ColorLinear.X, sheen.ColorLinear.Y, sheen.ColorLinear.Z]);
+            WriteMap("colorMap", sheen.ColorMap);
+            WriteMap("roughnessMap", sheen.RoughnessMap);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -69,6 +92,32 @@ public static partial class RenderSceneDocumentJson
             Fields(coat, "amount", "roughness");
             clearcoat = new(Number(coat, "amount"), Number(coat, "roughness"));
         }
+        ForwardTransmission? transmission = null;
+        if (value.TryGetProperty("transmission", out var volume))
+        {
+            fields = [.. fields, "transmission"];
+            Fields(volume, "amount", "thickness", "attenuationDistance", "attenuationColorLinear", "amountMap", "thicknessMap");
+            var color = FloatArray(volume, "attenuationColorLinear", 3, 3);
+            transmission = new(Number(volume, "amount"), Number(volume, "thickness"))
+            {
+                AttenuationColorLinear = new(color[0], color[1], color[2]),
+                AttenuationDistance = volume.GetProperty("attenuationDistance").ValueKind == JsonValueKind.Null
+                    ? float.PositiveInfinity : Number(volume, "attenuationDistance"),
+                AmountMap = ReadMap("amountMap", volume), ThicknessMap = ReadMap("thicknessMap", volume)
+            };
+        }
+        ForwardSheen? sheen = null;
+        if (value.TryGetProperty("sheen", out var sheenValue))
+        {
+            fields = [.. fields, "sheen"];
+            Fields(sheenValue, "amount", "roughness", "colorLinear", "colorMap", "roughnessMap");
+            var color = FloatArray(sheenValue, "colorLinear", 3, 3);
+            sheen = new(Number(sheenValue, "amount"), new(color[0], color[1], color[2]), Number(sheenValue, "roughness"))
+            {
+                ColorMap = ReadMap("colorMap", sheenValue),
+                RoughnessMap = ReadMap("roughnessMap", sheenValue)
+            };
+        }
         Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
@@ -77,6 +126,8 @@ public static partial class RenderSceneDocumentJson
             Unlit = hasUnlit && unlit.GetBoolean(),
             DielectricSpecular = specular,
             Clearcoat = clearcoat,
+            Transmission = transmission,
+            Sheen = sheen,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),
@@ -86,9 +137,9 @@ public static partial class RenderSceneDocumentJson
             Occlusion = ReadMap("occlusion"), Emission = ReadMap("emission")
         };
 
-        ForwardMaterialMap? ReadMap(string name)
+        ForwardMaterialMap? ReadMap(string name, JsonElement owner = default)
         {
-            var map = value.GetProperty(name);
+            var map = (owner.ValueKind == JsonValueKind.Undefined ? value : owner).GetProperty(name);
             if (map.ValueKind == JsonValueKind.Null) return null;
             Fields(map, "image", "transform");
             var image = ReadTexture(map.GetProperty("image"), budget);

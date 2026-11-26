@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-27：[Three.js G10a-2](../engine-threejs-physical-extras-2-progress.md)。不透明 HDR 色の mip を使う透過・体積と布の sheen を Windows Forward と glTF に追加。比較、回帰、公開結果は専用報告を参照。
+
 2026-11-27：[G9 の残り](../engine-threejs-common-gaps-progress.md#g9-の残り)。関節パレットによる Vulkan スキニングと前姿勢の参照、複数 emitter の粒子効果の明示予算と加算合成を追加。比較・動作・SDK 公開の結果は専用報告を参照。
 
 2026-11-27：[Forward SSAO の修正](../../artifacts/ssao-fix/report.md)。試行点と遮蔽物の線形視深度差で可視率を推定。Three.js r187 と等倍で比較し、接地・開放面・平面の検査を追加した。
