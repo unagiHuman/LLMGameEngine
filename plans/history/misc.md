@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-11-26：[既知の失敗 6 件](../../artifacts/known-failures/report.md)。既定白は sRGB 丸めの 188、Gravity Gate は 50 Hz で tick 103、開発テクスチャは未対応の版 4 を検査。歩行開発の検証本体だけに実行時間に合う期限を適用。Deferred の CLI と GPU 検査が実レイアウトのフィールドを読み、glTF の拒否は診断のコード・場所・詳細を照合する。再現、負例、比較と公開結果は専用報告を参照。
+
 2026-11-23：[GLSL ノイズ集の GPU 性能](../engine-glsl-notile-perf-progress.md)。Slang の Cook では関数共有を維持し、生成した SPIR-V では SDK ノイズ関数の DontInline を解除。B-9 の textureNoTile 版の forward-pass が 33.34／33.70 ms から 10.52／10.52 ms に短縮した。B-9 の画像は全バイト一致し、未変更版との時間差は 4.34／4.35 ms。
 
 2026-10-17：[Lantern Trail共有GPU表示](plans/lantern-trail-gpu-view-progress.md)／[表示と編集版の契約](spec/lantern-trail-gpu-view-v1.md)。PR #5の作品3fileを保持し、既存Showcase Consumerを共有。通常366frameの画像読み戻し・CPU画像転送0、共有表示22条件＋旧制作25条件、旧画素保持・revision拒否・資源回収を確認。元ShowcaseのNativeAOT4Presentも確認。通常120frame中央値5.5309ms／p95 17.9384msで安定60は未認証。近景影品質・独立Windows配布・Webは後続。以下は履歴。

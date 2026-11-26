@@ -34,6 +34,9 @@ $taskCases=[Collections.Generic.List[object]]::new();$taskComparisons=[Collectio
 $taskResumes=[Collections.Generic.List[object]]::new();$taskGraphChecks=[Collections.Generic.List[object]]::new()
 $taskPrograms=@{};$taskRuns=@{};$taskMainReports=@{};$taskFailure=$null;$taskCpuExecuted=$false;$taskCompleted=$false;$taskTape=$null
 $taskUtf8=[Text.UTF8Encoding]::new($false)
+# The SDK uses the default 50 Hz contract. States include tick zero (or the save tick on restore).
+$taskGravityGoalTick=103
+$taskGravitySaveTick=64
 function Hash-BinaryGame([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
 function Write-BinaryGameJson([string]$Path,$Value){[IO.File]::WriteAllText($Path,(($Value | ConvertTo-Json -Depth 60)+"`n"),$taskUtf8)}
 function Assert-BinaryGame([bool]$Condition,[string]$Message){if(-not $Condition){throw $Message}}
@@ -66,9 +69,9 @@ function Invoke-BinaryGame {
     if($taskExit -ne 0 -or $taskStartFailure){throw ($Name+' failed; see '+$taskOutPath+' and '+$taskErrorPath)}
     return $taskRecord
 }
-function Run-BinaryGame([string]$Name,[string]$Program,[string[]]$Arguments){
-    if($Program.EndsWith('.dll',[StringComparison]::OrdinalIgnoreCase)){Invoke-BinaryGame $Name $Dotnet (@($Program)+$Arguments) ([IO.Path]::GetDirectoryName($Program))}
-    else{Invoke-BinaryGame $Name $Program $Arguments ([IO.Path]::GetDirectoryName($Program))}
+function Run-BinaryGame([string]$Name,[string]$Program,[string[]]$Arguments,[int]$TimeoutMilliseconds=600000){
+    if($Program.EndsWith('.dll',[StringComparison]::OrdinalIgnoreCase)){Invoke-BinaryGame $Name $Dotnet (@($Program)+$Arguments) ([IO.Path]::GetDirectoryName($Program)) $TimeoutMilliseconds}
+    else{Invoke-BinaryGame $Name $Program $Arguments ([IO.Path]::GetDirectoryName($Program)) $TimeoutMilliseconds}
 }
 function Read-BinaryGameReport([string]$Name,[string]$Directory,[string]$ExpectedRuntime,$Command){
     $taskPath=Join-Path $Directory 'report.json';$taskReport=Get-Content -LiteralPath $taskPath -Raw | ConvertFrom-Json -Depth 100
@@ -147,8 +150,8 @@ function Write-BinaryGameGravityTape {
 function Confirm-BinaryGameGravitySuffix([string]$Name,[string]$Main,[string]$Resume,$MainReport,$ResumeReport){
     $taskRows=@(Get-Content -LiteralPath (Join-Path $Main 'states.json') -Raw | ConvertFrom-Json)
     $taskResumed=@(Get-Content -LiteralPath (Join-Path $Resume 'states.json') -Raw | ConvertFrom-Json)
-    $taskSaveRows=@($taskRows | Where-Object simulationTick -EQ 64)
-    Assert-BinaryGame ($taskRows.Count -eq 113 -and $taskResumed.Count -eq 49 -and $taskSaveRows.Count -eq 1) ('Gravity complete row counts differ: '+$Name)
+    $taskSaveRows=@($taskRows | Where-Object simulationTick -EQ $taskGravitySaveTick)
+    Assert-BinaryGame ($taskRows.Count -eq ($taskGravityGoalTick+1) -and $taskResumed.Count -eq ($taskGravityGoalTick-$taskGravitySaveTick+1) -and $taskSaveRows.Count -eq 1 -and $taskRows[-1].simulationTick -eq $taskGravityGoalTick -and $taskResumed[-1].simulationTick -eq $taskGravityGoalTick) ('Gravity complete row counts or goal tick differ: '+$Name)
     Assert-BinaryGame ($ResumeReport.restoreReadyCanonicalState -ceq $taskSaveRows[0].canonicalState -and $taskResumed[0].canonicalState -ceq $taskSaveRows[0].canonicalState -and $ResumeReport.finalCanonicalState -ceq $MainReport.finalCanonicalState) ('Gravity restore-ready/final state differs: '+$Name)
     foreach($taskRow in $taskResumed){
         $taskOriginal=@($taskRows | Where-Object simulationTick -EQ $taskRow.simulationTick)
@@ -159,21 +162,29 @@ function Confirm-BinaryGameGravitySuffix([string]$Name,[string]$Main,[string]$Re
 }
 function Invoke-BinaryGameCpu([string]$Name,[string]$Directory,[int]$Schema,[string]$ExpectedRuntime,[string]$Program,[string]$Tape){
     $taskMain=Join-Path $Directory 'cpu';$taskArguments=@('--output',$taskMain)
-    if($Schema -le 2){$taskArguments=@('--headless','--input',$Tape,'--ticks','112','--saveAt','64')+$taskArguments}
+    if($Schema -le 2){$taskArguments=@('--headless','--input',$Tape,'--ticks','112','--saveAt',[string]$taskGravitySaveTick)+$taskArguments}
     elseif($Schema -in @(3,8)){$taskArguments=@('--verify')+$taskArguments}else{$taskArguments=@('--development-verify')+$taskArguments}
-    $taskCommand=Run-BinaryGame ($Name+'-cpu') $Program $taskArguments
+    # Schema 4 replays full development snapshots for both walk domains.
+    # The producer took 2,321s on CoreCLR; historical NativeAOT was about 18% slower.
+    $taskProducerTimeout=if($Schema -eq 4){3300000}else{600000}
+    $taskCommand=Run-BinaryGame ($Name+'-cpu') $Program $taskArguments $taskProducerTimeout
     $taskMainReport=Read-BinaryGameReport ($Name+'-cpu') $taskMain $ExpectedRuntime $taskCommand
     $taskMainPid=$taskCommand.processId
     $taskRuns[$Name]=$taskMain;$taskMainReports[$Name]=$taskMainReport
     $taskDomains=if($Schema -le 2){@('gravity')}elseif($Schema -in @(3,4)){@('normal','stage')}elseif($Schema -eq 8){@('mixed','stage')}else{@('normal')}
     foreach($taskDomain in $taskDomains){
         $taskResume=Join-Path $Directory ('resume-'+$taskDomain);$taskOrigin=$taskMain
-        if($Schema -le 2){$taskResumeArgs=@('--headless','--input',$Tape,'--resume',(Join-Path $taskMain 'save-tick64.json'),'--ticks','112','--output',$taskResume)}
+        if($Schema -le 2){$taskResumeArgs=@('--headless','--input',$Tape,'--resume',(Join-Path $taskMain "save-tick$taskGravitySaveTick.json"),'--ticks','112','--output',$taskResume)}
         elseif($Schema -eq 3){$taskResumeArgs=@('--resume',(Join-Path $taskMain ($taskDomain+'-resume.phywalk')),'--domain',$taskDomain,'--output',$taskResume)}
         elseif($Schema -eq 4){$taskResumeArgs=@('--development-resume',(Join-Path $taskMain ($taskDomain+'-resume.devhost')),'--domain',$taskDomain,'--output',$taskResume)}
         elseif($Schema -eq 8){if($taskDomain -ceq 'stage'){$taskOrigin=Join-Path $taskMain 'stage'};$taskResumeArgs=@('--resume128',(Join-Path $taskOrigin 'pending.devhost'),'--output',$taskResume)}
         else{$taskResumeArgs=@('--development-resume',(Join-Path $taskMain 'pending.devhost'),'--domain','normal','--output',$taskResume)}
-        $taskResumeCommand=Run-BinaryGame ($Name+'-resume-'+$taskDomain) $Program $taskResumeArgs
+        # Schema 4 normal replay exceeded 600s and stage completed in 1,228s.
+        $taskResumeTimeout=600000
+        if($Schema -eq 4){
+            $taskResumeTimeout=if($taskDomain -ceq 'stage'){1800000}else{900000}
+        }
+        $taskResumeCommand=Run-BinaryGame ($Name+'-resume-'+$taskDomain) $Program $taskResumeArgs $taskResumeTimeout
         $taskResumeReport=Read-BinaryGameReport ($Name+'-resume-'+$taskDomain) $taskResume $ExpectedRuntime $taskResumeCommand
         Assert-BinaryGame ($taskResumeCommand.processId -ne $taskMainPid) ('Resume reused the producer PID: '+$Name)
         if($Schema -le 2){Confirm-BinaryGameGravitySuffix $Name $taskMain $taskResume $taskMainReport $taskResumeReport}
@@ -199,7 +210,7 @@ function Invoke-BinaryGameCpu([string]$Name,[string]$Directory,[int]$Schema,[str
                 foreach($taskFile in @('events.tsv','final.devhost')){Compare-BinaryGameBytes ($Name+'-'+$taskFile) (Join-Path $taskMain $taskFile) (Join-Path $taskResume $taskFile)}
             }
         }
-        $taskResumes.Add([ordered]@{name=$Name;domain=$taskDomain;runtime=$ExpectedRuntime;mainProcessId=$taskMainPid;resumeProcessId=$taskResumeCommand.processId;ticks=$(if($Schema -le 2){48}else{128});passed=$true;directory=Relative-BinaryGame $taskResume})
+        $taskResumes.Add([ordered]@{name=$Name;domain=$taskDomain;runtime=$ExpectedRuntime;mainProcessId=$taskMainPid;resumeProcessId=$taskResumeCommand.processId;ticks=$(if($Schema -le 2){$taskGravityGoalTick-$taskGravitySaveTick}else{128});passed=$true;directory=Relative-BinaryGame $taskResume})
     }
 }
 try{

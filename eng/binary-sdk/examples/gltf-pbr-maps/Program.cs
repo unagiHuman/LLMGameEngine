@@ -78,15 +78,17 @@ void Require(bool condition, string reason)
     if (!condition) throw new InvalidOperationException(reason);
 }
 
-void Reject(Action candidate, string code, string detail)
+void Reject(Action candidate, string code, string location, string detail)
 {
     try { candidate(); }
-    catch (AssetImportException error) when (error.Code == code && error.Message.Contains(detail, StringComparison.Ordinal))
+    catch (AssetImportException error)
     {
+        if (error.Code != code || error.Location != location || !error.Detail.Contains(detail, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected {code} at {location} with '{detail}', got {error.Message}", error);
         Console.WriteLine(error.Message);
         return;
     }
-    throw new InvalidOperationException($"Candidate did not fail with {code} and {detail}.");
+    throw new InvalidOperationException($"Candidate was accepted. Expected {code} at {location} with '{detail}'.");
 }
 
 var staticScene = Scene();
@@ -120,10 +122,10 @@ using (var instance = binding.Instantiate("model", firstObjectId: 2))
     var accepted = renderer.CapturePipeline(initial);
     Save("wide", accepted);
     long revision = staticScene.Revision;
-    Reject(() => GltfSceneImporter.ImportFile(Fixture("unknown-required")), "GLTF_EXTENSION_REQUIRED", "KHR_materials_transmission");
-    Reject(() => GltfSceneImporter.ImportFile(Fixture("uv1")), "GLTF_UV_SET_UNSUPPORTED", "TEXCOORD_1");
+    Reject(() => GltfSceneImporter.ImportFile(Fixture("unknown-required")), "GLTF_EXTENSION_REQUIRED", "extensionsRequired", "KHR_materials_transmission");
+    Reject(() => GltfSceneImporter.ImportFile(Fixture("uv1")), "GLTF_UV_SET_UNSUPPORTED", "meshes[0].primitives[0]", "TEXCOORD_1");
     Reject(() => GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("clearcoat")), staticScene, "refused"),
-        "GLTF_FORWARD_MATERIAL_CAPABILITY", "KHR_materials_clearcoat");
+        "GLTF_FORWARD_MATERIAL_CAPABILITY", "materials[0]", "KHR_materials_clearcoat");
     Require(staticScene.Revision == revision && renderer.CapturePipeline(Frame(staticScene)).ColorRgba.AsSpan().SequenceEqual(accepted.ColorRgba),
         "Rejected glTF asset changed the previous Forward frame.");
     Console.WriteLine("Three rejected imports preserved the prior revision and all RGBA bytes.");
@@ -162,7 +164,7 @@ using (var instance = GltfAnimatedInstance.Register(rig, skinScene, "skin", Matr
 
     long revision = skinScene.Revision;
     var invalid = original with { PbrMaps = original.PbrMaps! with { Normal = new(original.BaseTexture!) } };
-    Reject(() => instance.SetMaterial(0, invalid), "GLTF_ANIMATION_RENDER_REJECTED", "MATERIAL_PBR_MAP_COLOR_SPACE");
+    Reject(() => instance.SetMaterial(0, invalid), "GLTF_ANIMATION_RENDER_REJECTED", "Scene", "MATERIAL_PBR_MAP_COLOR_SPACE");
     Require(skinScene.Revision == revision && renderer.CapturePipeline(Frame(skinScene)).ColorRgba.AsSpan().SequenceEqual(active.ColorRgba),
         "Rejected skeletal material changed the previous Forward frame.");
     instance.SetMaterial(0, original with { Blend = ForwardMaterialBlend.AlphaBlend, BaseColorLinear = new(.32f, .87f, 1, .53f) });

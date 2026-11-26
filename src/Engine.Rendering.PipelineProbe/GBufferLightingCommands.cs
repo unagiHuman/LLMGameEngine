@@ -63,10 +63,21 @@ internal static partial class ShaderCommands
             writer.WriteString("backgroundPolicy", "all planes clear zero, ID zero, Coverage zero and Depth one skip graph evaluation and return black/alpha one");
             writer.WritePropertyName("layout"); layout.WriteTo(writer); writer.WriteStartArray("fields");
             var nodes = program.Nodes; var fieldNodes = new HashSet<int>();
-            foreach (var channel in Enum.GetValues<RenderGBufferChannel>().Where(c => c != RenderGBufferChannel.Zero))
+            foreach (var channel in GBufferLayoutChannels(layout))
             {
-                string input = channel switch { RenderGBufferChannel.BaseColorR or RenderGBufferChannel.BaseColorG or RenderGBufferChannel.BaseColorB => "gbufferBaseColor", RenderGBufferChannel.Metallic => "gbufferMetallic", RenderGBufferChannel.Roughness => "gbufferRoughness", RenderGBufferChannel.NormalX or RenderGBufferChannel.NormalY or RenderGBufferChannel.NormalZ => "gbufferNormal", RenderGBufferChannel.EmissionR or RenderGBufferChannel.EmissionG or RenderGBufferChannel.EmissionB => "gbufferEmission", _ => "gbufferCoverage" };
-                var node = nodes.SingleOrDefault(n => n.Operation == "Input" && n.Name == input); var location = layout.Find(channel);
+                string? input = channel switch
+                {
+                    RenderGBufferChannel.BaseColorR or RenderGBufferChannel.BaseColorG or RenderGBufferChannel.BaseColorB => "gbufferBaseColor",
+                    RenderGBufferChannel.Metallic => "gbufferMetallic",
+                    RenderGBufferChannel.Roughness => "gbufferRoughness",
+                    RenderGBufferChannel.NormalX or RenderGBufferChannel.NormalY or RenderGBufferChannel.NormalZ => "gbufferNormal",
+                    RenderGBufferChannel.EmissionR or RenderGBufferChannel.EmissionG or RenderGBufferChannel.EmissionB => "gbufferEmission",
+                    RenderGBufferChannel.Coverage => "gbufferCoverage",
+                    RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY => "gbufferSurfaceUv",
+                    _ => null
+                };
+                var node = input is null ? null : nodes.SingleOrDefault(n => n.Operation == "Input" && n.Name == input);
+                var location = layout.Find(channel);
                 writer.WriteStartObject(); writer.WriteString("channel", channel.ToString()); writer.WriteString("meaning", RenderGBufferLayout.Meaning(channel)); writer.WriteString("input", input);
                 writer.WriteString("attachmentId", layout.Attachments[location.Attachment].Id); writer.WriteNumber("location", location.Attachment); writer.WriteNumber("component", location.Component);
                 if (node is not null) { writer.WriteNumber("nodeId", node.Id); fieldNodes.Add(node.Id); } else writer.WriteNull("nodeId"); writer.WriteEndObject();

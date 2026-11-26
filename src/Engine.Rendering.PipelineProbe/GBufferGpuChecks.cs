@@ -99,7 +99,11 @@ internal static partial class Program
         var roi=renderer.ReadGBuffer(producer,"base-metal",20,20,3,2);Check("gbuffer-read-roi",roi.Values.SequenceEqual(Enumerable.Range(0,2).SelectMany(y=>pixels["base-metal"].Values.AsSpan(((y+20)*65+20)*4,12).ToArray()))&&renderer.InspectGBuffer(producer).DrawRevision==1,"A retained ROI copy does not rasterize or advance rendering History.");
         Reject("gbuffer-read-invalid-roi",()=>renderer.ReadGBuffer(producer,"depth",64,0,2,1));
         _=renderer.DrawGBuffer(other,scene,"world");var otherPixels=GBufferReadAll(renderer,other);GBufferOracle(other,otherPixels,.02f);
-        Check("gbuffer-repacking-identical-fields",GBufferFields(producer,pixels).SequenceEqual(GBufferFields(other,otherPixels)),"Reordering attachments and all channels preserves field values, IDs and depth.");
+        Check("gbuffer-repacking-identical-fields",
+            GBufferFields(producer,pixels).SequenceEqual(GBufferFields(other,otherPixels))
+            && pixels["objectId"].ObjectIds.SequenceEqual(otherPixels["objectId"].ObjectIds)
+            && pixels["depth"].Values.SequenceEqual(otherPixels["depth"].Values),
+            "Reordering attachments and all channels preserves field values, IDs and depth.");
         var baseline=GBufferBytes(producer,pixels);_=renderer.DrawGBuffer(producer,GBufferScene(report.BuildHash,binding,exposure:17),"world");
         Check("gbuffer-no-light-or-exposure",GBufferBytes(producer,GBufferReadAll(renderer,producer)).SequenceEqual(baseline),"Attributes remain identical when old Camera light/ambient/exposure settings change.");
         var forward=renderer.DrawPipeline(scene.ToForwardFrameInput());bool forwardGpuOnly=forward.ColorRgba.Length==0&&renderer.LastReadbackObservation()!.HostMappedBytes==0;
@@ -134,8 +138,20 @@ internal static partial class Program
     }
     private static float[] GBufferFields(RenderGBufferProducer producer,Dictionary<string,GBufferPlaneCapture> planes)
     {
-        var result=new List<float>();foreach(var field in Enum.GetValues<RenderGBufferChannel>().Where(f=>f!=RenderGBufferChannel.Zero))
-        {var location=producer.Layout.Find(field);var values=planes[producer.Layout.Attachments[location.Attachment].Id].Values;for(int p=location.Component;p<values.Length;p+=4)result.Add(values[p]);}return result.ToArray();
+        var layout=producer.Layout;
+        var attachments=layout.Attachments;
+        var fields=attachments.SelectMany(attachment=>attachment.Channels)
+            .Where(field=>field!=RenderGBufferChannel.Zero).Order();
+        var result=new List<float>();
+        foreach(var field in fields)
+        {
+            var location=layout.Find(field);
+            var attachment=attachments[location.Attachment];
+            var values=planes[attachment.Id].Values;
+            int stride=attachment.StorageFormat==RenderGBufferAttachmentFormat.Rg32Float?2:4;
+            for(int p=location.Component;p<values.Length;p+=stride)result.Add(values[p]);
+        }
+        return result.ToArray();
     }
     private static void GBufferOracle(RenderGBufferProducer producer,Dictionary<string,GBufferPlaneCapture> planes,float roughness)
     {

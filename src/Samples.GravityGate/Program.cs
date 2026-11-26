@@ -4,6 +4,9 @@ using System.Text.Json;
 namespace Samples.GravityGate;
 public static class Program
 {
+    // The open fixture clears at 103 with the default 50 Hz contract, or at 112 with a restored 64 Hz save.
+    private static long OpenFixtureGoalTick(GameSession session) => session.FixedTicksPerSecond == 64 ? 112 : 103;
+
     private static string? Option(string[] args,string name){int i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:null;}
     public static int Main(string[] args)
     {
@@ -25,7 +28,7 @@ public static class Program
             long tick=session.State.Tick+1;if(tick>tape.Frames.Length)throw new GameException("CLI_INPUT_END");if(session.Snapshot().LiveInput){var prefix=tape with{Frames=tape.Frames.Take((int)tick).ToArray(),RawPackets=tape.RawPackets.Where(x=>x.Tick<=tick).ToArray()};var bound=session.BindRecording(prefix);if(!bound.Applied)throw new GameException(bound.Code!);}else if(session.Pending.Length==0)session.Queue(tape.Frames[(int)tick-1]);var step=session.Advance();checks.Add(new("step-"+tick,step.Applied,step.Code??""));if(!step.Applied)throw new GameException(step.Code!);
             rows.Add(new("headless",tick,session.State.Tick,step.CanonicalState,step.StateSha256));if(tick==saveAt){if(tick<tape.Frames.Length)session.Queue(tape.Frames[(int)tick]);GameSaveStore.Write(Path.Combine(output,"save-tick"+tick+".json"),session.Snapshot());}
         }
-        if(target>=112)checks.Add(new("clear112",session.State.Tick==112&&session.State.Phase=="goal", "actual GameSession halts after goal"));
+        if(target>=112){long goalTick=OpenFixtureGoalTick(session);checks.Add(new("clear-at-expected-tick",session.State.Tick==goalTick&&session.State.Phase=="goal",$"GameSession must stop at tick {goalTick} ({session.FixedTicksPerSecond} Hz)"));}
         GameSaveStore.Write(Path.Combine(output,"final-save.json"),session.Snapshot());GameEvidence.Write(Path.Combine(output,"states.json"),rows.ToArray(),EvidenceJson.Default.GameStateRowArray);
         var report=new GameReport(checks.All(x=>x.Passed)?"passed":"failed","actual separate process; fixed integer gameplay; UI/GPU/audio not invoked",Environment.ProcessId,GameEvidence.Identity(),checks.ToArray(),GameFormat.Canonical(session.State),ready,"","",["general physics/all-platform G7 not certified"]);GameEvidence.Write(Path.Combine(output,"report.json"),report,EvidenceJson.Default.GameReport);if(report.Status!="passed")throw new GameException("HEADLESS_FAILED");
     }
@@ -36,7 +39,8 @@ public static class Program
         GameInspector.Capture(output,"title",presentation.LastCapture!);view.Click(201);view.Click(204);view.Click(102);view.Click(111);view.Click(115);view.Click(114);view.Click(112);view.Click(112);view.Click(105);view.Click(101);view.PollController();view.SyntheticKeyboard(68,true);
         for(int tick=1;tick<=112;tick++){if(tick==48)view.SyntheticKeyboard(71,true);view.Tick();if(tick==64){view.Click(103);view.Click(102);view.Click(110);view.Click(105);view.Click(107);view.Click(108);view.Click(104);}}
         var clear=view.Capture(Path.Combine(output,"clear.bmp"));GameInspector.Capture(output,"clear",presentation.LastCapture!);GameEvidence.Write(Path.Combine(output,"window.json"),clear,WindowsJson.Default.WindowObservation);GameSaveStore.Write(Path.Combine(output,"live-final-save.json"),view.Session.Snapshot());GameEvidence.Write(Path.Combine(output,"live-input.json"),view.Session.InputTape,GameJson.Default.InputTape);GameEvidence.Write(Path.Combine(output,"sounds.json"),clear.Sounds,WindowsJson.Default.SoundObservationArray);
-        var checks=new[]{new GameCheck("actual-WM_COMMAND-ui",clear.Ui.Length>=14&&clear.Ui.All(x=>x.Applied),"hidden automatic native button routing; human gameplay unverified"),new GameCheck("actual-live-clear112",view.Session.State.Tick==112&&view.Session.State.Phase=="goal",""),new GameCheck("actual-window-screenshot",File.Exists(clear.ScreenshotPath),clear.ScreenshotSha256),new GameCheck("sound-cue-routing",clear.Sounds.Select(x=>x.Cue).Distinct().Count()==3,"device unavailable is explicitly unverified in sounds.json")};
+        long goalTick=OpenFixtureGoalTick(view.Session);
+        var checks=new[]{new GameCheck("actual-WM_COMMAND-ui",clear.Ui.Length>=14&&clear.Ui.All(x=>x.Applied),"hidden automatic native button routing; human gameplay unverified"),new GameCheck("actual-live-clear-at-expected-tick",view.Session.State.Tick==goalTick&&view.Session.State.Phase=="goal",$"GameSession must stop at tick {goalTick} ({view.Session.FixedTicksPerSecond} Hz)"),new GameCheck("actual-window-screenshot",File.Exists(clear.ScreenshotPath),clear.ScreenshotSha256),new GameCheck("sound-cue-routing",clear.Sounds.Select(x=>x.Cue).Distinct().Count()==3,"device unavailable is explicitly unverified in sounds.json")};
         GameEvidence.Write(Path.Combine(output,"report.json"),new GameReport(checks.All(x=>x.Passed)?"passed":"failed","actual hidden Win32 UI/gameplay/Vulkan/waveOut path; automatic messages and synthetic touch distinguished",Environment.ProcessId,GameEvidence.Identity(),checks,GameFormat.Canonical(view.Session.State),null,"","",clear.Unverified),EvidenceJson.Default.GameReport);if(checks.Any(x=>!x.Passed))throw new GameException("UI_PROBE_FAILED");
     }
 }

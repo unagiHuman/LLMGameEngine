@@ -122,7 +122,8 @@ internal static partial class Program
             }
             Check("display-gpu-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             if(args.Length==4)Check("default-unchanged-old-sdk",legacy.SequenceEqual(File.ReadAllBytes(args[3])),"all output bytes equal the prior SDK capture");
-            Check("default-pixels",l[0]==187,string.Join(',',l));
+            // Reinhard maps linear white to 0.5; sRGB encoding rounds 187.516... to 188.
+            Check("default-pixels",l[0]==188,string.Join(',',l));
             report.Status="passed";report.GpuStatus="passed";
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();Console.Error.WriteLine(error);}
