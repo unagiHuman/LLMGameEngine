@@ -72,6 +72,23 @@ public sealed partial class RenderSceneBuilder
         Changed(RenderSceneChangeImpact.Values);
         return this;
     }
+    /// <summary>Set weights of the registered GPU morph binding without replacing its deltas.</summary>
+    public RenderSceneBuilder SetGpuMorphWeights(RenderGeometryHandle geometry, RenderGpuMorph morph)
+    {
+        ValidateHandle(geometry);
+        ArgumentNullException.ThrowIfNull(morph);
+        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
+        var mesh = Find(meshes, geometry.Id);
+        if (mesh.GpuMorph is not { } original || !original.SameBinding(morph))
+            throw new RenderContractException("GPU_MORPH_MESH_BINDING");
+        var updated = mesh with { GpuMorph = morph };
+        ConservativeMeshProof.Attach(updated, deviceBudget);
+        meshes[geometry.Id] = updated;
+        meshValidationReceipts.Remove(mesh);
+        Changed(RenderSceneChangeImpact.Values);
+        return this;
+    }
+
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);

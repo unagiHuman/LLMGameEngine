@@ -41,6 +41,8 @@ public static class WebGpuScenePacket
 {
     public static string Encode(ForwardScene scene,IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? colorUniforms=null)
     {
+        if (scene.Meshes.Any(mesh => mesh.GpuMorph is not null))
+            throw new RenderContractException("WEBGPU_MORPH_UNSUPPORTED", "GPU morph requires the Windows Vulkan deformation path.");
         if (scene.Instances.Length is < 1 or > 128) throw new RenderContractException("WEBGPU_PAGE_CAPACITY");
         using var stream = new MemoryStream(); using var w = new Utf8JsonWriter(stream);
         var c = scene.Camera; var d = Vector3.Normalize(c.DirectionToLight);

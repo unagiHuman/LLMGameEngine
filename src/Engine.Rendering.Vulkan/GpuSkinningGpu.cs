@@ -5,19 +5,29 @@ using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
-public sealed record GpuSkinningObservation(int Meshes, int PreviousPoses, long PaletteUploadBytes, double? GpuMilliseconds);
+public sealed record GpuSkinningObservation(int Meshes, int PreviousPoses, long PaletteUploadBytes, double? GpuMilliseconds)
+{
+    public int MorphMeshes { get; init; }
+    public long MorphWeightUploadBytes { get; init; }
+}
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed class GpuSkinTarget(RenderGpuSkinning binding, MeshTarget mesh)
+    private sealed class GpuSkinTarget(ForwardMesh source, MeshTarget mesh)
     {
-        internal RenderGpuSkinning Binding { get; } = binding;
+        internal RenderGpuSkinning? Binding { get; } = source.GpuSkinning;
+        internal RenderGpuMorph? MorphBinding { get; } = source.GpuMorph;
+        internal int VertexCount { get; } = source.Vertices.Length;
+        internal bool SameBinding(ForwardMesh input) =>
+            (Binding is null ? input.GpuSkinning is null : input.GpuSkinning is { } skin && Binding.SameBinding(skin)) &&
+            (MorphBinding is null ? input.GpuMorph is null : input.GpuMorph is { } morph && MorphBinding.SameBinding(morph));
         internal MeshTarget Mesh { get; } = mesh;
         internal string MeshHash { get; } = mesh.Hash;
         internal NativeBuffer? BindPose, Influences, Palettes, Vertices, Tangents, Previous;
         internal DescriptorPool Pool;
         internal DescriptorSet Set;
         internal RenderGpuSkinning? Current, Completed;
+        internal RenderGpuMorph? CurrentMorph, CompletedMorph;
         internal bool PreviousValid;
     }
 
@@ -36,8 +46,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         var scene = input.Scene;
         _gpuSkinObservation = null;
-        if (_gpuSkins.Count == 0 && !Array.Exists(scene.Meshes, mesh => mesh.GpuSkinning is not null)) return;
-        var meshes = scene.Meshes.Where(mesh => mesh.GpuSkinning is not null).ToArray();
+        if (_gpuSkins.Count == 0 && !Array.Exists(scene.Meshes, mesh => mesh.UsesGpuDeformation)) return;
+        var meshes = scene.Meshes.Where(mesh => mesh.UsesGpuDeformation).ToArray();
         if (_recordingGpuFrame is not null || _splitSharedRecording)
             throw new RenderContractException("GPU_SKIN_COMPLETED_OWNER_REQUIRED");
         foreach (string id in _gpuSkins.Keys.Where(id => !meshes.Any(mesh => mesh.Id == id)).ToArray())
@@ -62,30 +72,51 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("GPU_SKIN_MOTION_INSTANCE", "Motion requires one opaque identity-world instance per skin.");
         }
         EnsureGpuSkinPipeline();
-        long uploaded = 0;
+        long uploaded = 0, weightUploaded = 0;
+        int morphMeshes = 0;
         int previousPoses = 0;
         foreach (var mesh in meshes)
         {
-            var binding = mesh.GpuSkinning!;
+            var binding = mesh.GpuSkinning;
+            var morph = mesh.GpuMorph;
             var native = _meshes[mesh.Id];
-            if (!_gpuSkins.TryGetValue(mesh.Id, out var target) || !target.Binding.SameBinding(binding) ||
+            if (!_gpuSkins.TryGetValue(mesh.Id, out var target) || !target.SameBinding(mesh) ||
                 !ReferenceEquals(target.Mesh, native) || target.MeshHash != native.Hash)
             {
-                var replacement = CreateGpuSkinTarget(mesh, native, binding);
+                var replacement = CreateGpuSkinTarget(mesh, native);
                 if (target is not null) DestroyGpuSkinTarget(target);
                 _gpuSkins[mesh.Id] = target = replacement;
             }
             target.Current = binding;
-            target.PreviousValid = target.Completed is not null && table?.Valid == true &&
-                SkinMotionMatches(scene, mesh, motion!);
-            Write(target.Palettes!, binding.PaletteBytes);
-            uploaded += binding.PaletteBytes.Length;
-            if (target.PreviousValid)
+            target.CurrentMorph = morph;
+            target.PreviousValid = (target.Completed is not null || target.CompletedMorph is not null) &&
+                table?.Valid == true && SkinMotionMatches(scene, mesh, motion!);
+            int paletteBytes = 0;
+            if (binding is not null)
             {
-                Write(target.Palettes!, target.Completed!.PaletteBytes, (ulong)binding.PaletteBytes.Length);
-                uploaded += binding.PaletteBytes.Length;
-                previousPoses++;
+                paletteBytes = binding.PaletteBytes.Length;
+                Write(target.Palettes!, binding.PaletteBytes);
+                uploaded += paletteBytes;
+                if (target.PreviousValid)
+                {
+                    Write(target.Palettes!, target.Completed!.PaletteBytes, (ulong)paletteBytes);
+                    uploaded += paletteBytes;
+                }
             }
+            if (morph is not null)
+            {
+                morphMeshes++;
+                int weightBytes = morph.WeightBytes.Length;
+                ulong weightOffset = (ulong)paletteBytes * 2;
+                Write(target.Palettes!, morph.WeightBytes, weightOffset);
+                weightUploaded += weightBytes;
+                if (target.PreviousValid)
+                {
+                    Write(target.Palettes!, target.CompletedMorph!.WeightBytes, weightOffset + (ulong)weightBytes);
+                    weightUploaded += weightBytes;
+                }
+            }
+            if (target.PreviousValid) previousPoses++;
         }
 
         Write(_gpuSkinInvalid!, new byte[4]);
@@ -103,8 +134,12 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, _gpuSkinQueries, 1);
         Submit();
         if (BitConverter.ToUInt32(ReadPipelineBuffer(_gpuSkinInvalid!, 4)) != 0)
-            throw new RenderContractException("GPU_SKIN_POSE_INVALID", "A blended joint transform was singular or produced a nonfinite vertex.");
-        _gpuSkinObservation = new(meshes.Length, previousPoses, uploaded, ReadGpuSkinTiming());
+            throw new RenderContractException("GPU_SKIN_POSE_INVALID", "GPU deformation produced a singular transform, invalid normal or nonfinite vertex.");
+        _gpuSkinObservation = new(meshes.Length, previousPoses, uploaded, ReadGpuSkinTiming())
+        {
+            MorphMeshes = morphMeshes,
+            MorphWeightUploadBytes = weightUploaded
+        };
     }
 
     private bool SkinMotionMatches(ForwardScene scene, ForwardMesh mesh, RenderMotionFrame frame)
@@ -119,7 +154,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CommitGpuSkinning()
     {
-        foreach (var target in _gpuSkins.Values) target.Completed = target.Current;
+        foreach (var target in _gpuSkins.Values)
+        {
+            target.Completed = target.Current;
+            target.CompletedMorph = target.CurrentMorph;
+        }
     }
 
     private void EnsureGpuSkinPipeline()
@@ -141,7 +180,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(CreateBudgetDescriptorSetLayout(_device, in descriptorInfo, null, out _gpuSkinDescriptorLayout), "CreateGpuSkinDescriptorLayout");
             Created();
             DescriptorSetLayout descriptor = _gpuSkinDescriptorLayout;
-            var range = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, 16);
+            var range = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, 20);
             var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor, PushConstantRangeCount = 1, PPushConstantRanges = &range };
             Check(CreateBudgetPipelineLayout(_device, in layout, null, out _gpuSkinLayout), "CreateGpuSkinLayout");
             Created();
@@ -159,12 +198,20 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private GpuSkinTarget CreateGpuSkinTarget(ForwardMesh mesh, MeshTarget native, RenderGpuSkinning binding)
+    private GpuSkinTarget CreateGpuSkinTarget(ForwardMesh mesh, MeshTarget native)
     {
+        var target = new GpuSkinTarget(mesh, native);
+        var binding = mesh.GpuSkinning;
+        var morph = mesh.GpuMorph;
+        int influenceBytes = binding is null ? 0 : binding.InfluenceBytes.Length;
+        int deltaBytes = morph is null ? 0 : morph.DeltaBytes.Length;
+        int paletteBytes = binding is null ? 0 : binding.PaletteBytes.Length;
+        int weightBytes = morph is null ? 0 : morph.WeightBytes.Length;
+        ulong inputBytes = (ulong)influenceBytes + (ulong)deltaBytes;
         _vk.GetPhysicalDeviceProperties(_physical, out var properties);
-        if (((ulong)binding.VertexCount + 63) / 64 > properties.Limits.MaxComputeWorkGroupCount[0])
+        if (((ulong)target.VertexCount + 63) / 64 > properties.Limits.MaxComputeWorkGroupCount[0] ||
+            inputBytes > properties.Limits.MaxStorageBufferRange)
             throw new RenderContractException("GPU_SKIN_DEVICE_LIMIT", mesh.Id);
-        var target = new GpuSkinTarget(binding, native);
         var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());
         var tangents = MemoryMarshal.AsBytes(mesh.TangentData);
         var storage = BufferUsageFlags.StorageBufferBit;
@@ -174,12 +221,13 @@ public sealed unsafe partial class ForwardRenderer
             target.BindPose = Buffer((ulong)(vertices.Length + tangents.Length), storage);
             Write(target.BindPose, vertices);
             if (!tangents.IsEmpty) Write(target.BindPose, tangents, (ulong)vertices.Length);
-            target.Influences = Buffer((ulong)binding.InfluenceBytes.Length, storage);
-            Write(target.Influences, binding.InfluenceBytes);
-            target.Palettes = Buffer((ulong)binding.PaletteBytes.Length * 2, storage);
+            target.Influences = Buffer(inputBytes, storage);
+            if (binding is not null) Write(target.Influences, binding.InfluenceBytes);
+            if (morph is not null) Write(target.Influences, morph.DeltaBytes, (ulong)influenceBytes);
+            target.Palettes = Buffer(((ulong)paletteBytes + (ulong)weightBytes) * 2, storage);
             target.Vertices = Buffer((ulong)vertices.Length, output, BufferMemoryRole.GpuStorage);
             if (!tangents.IsEmpty) target.Tangents = Buffer((ulong)tangents.Length, output, BufferMemoryRole.GpuStorage);
-            target.Previous = Buffer((ulong)binding.VertexCount * 16, output, BufferMemoryRole.GpuStorage);
+            target.Previous = Buffer((ulong)target.VertexCount * 16, output, BufferMemoryRole.GpuStorage);
             var size = new DescriptorPoolSize(DescriptorType.StorageBuffer, 7);
             var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 1, PPoolSizes = &size };
             Check(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateGpuSkinPool");
@@ -211,12 +259,12 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordGpuSkinning(GpuSkinTarget target)
     {
-        var binding = target.Current!;
-        uint count = (uint)binding.VertexCount;
-        uint* push = stackalloc uint[4] { count, (uint)binding.JointCount, target.Tangents is null ? 0u : 1u, target.PreviousValid ? 1u : 0u };
+        uint count = (uint)target.VertexCount;
+        uint* push = stackalloc uint[5] { count, (uint)(target.Current?.JointCount ?? 0),
+            target.Tangents is null ? 0u : 1u, target.PreviousValid ? 1u : 0u, (uint)(target.CurrentMorph?.TargetCount ?? 0) };
         var set = target.Set;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _gpuSkinLayout, 0, 1, in set, 0, null);
-        _vk.CmdPushConstants(_command, _gpuSkinLayout, ShaderStageFlags.ComputeBit, 0, 16, push);
+        _vk.CmdPushConstants(_command, _gpuSkinLayout, ShaderStageFlags.ComputeBit, 0, 20, push);
         BudgetDispatch(_command, (count + 63) / 64, 1, 1);
         SkinVertexBarrier(target.Vertices!);
         SkinVertexBarrier(target.Previous!);

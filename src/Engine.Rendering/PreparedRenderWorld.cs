@@ -21,7 +21,7 @@ public sealed class PreparedRenderWorld
         if(!float.IsFinite(margin)||margin<0)throw new RenderContractException("EXTRACTION_MARGIN");
         Matrix4x4 transform=instance.World*scene.Camera.ViewProjection;
         if(!RenderMath.Finite(transform))throw new RenderContractException("EXTRACTION_NONFINITE");
-        if(scene.Meshes[instance.MeshIndex].GpuSkinning is not null)return true;
+        if(scene.Meshes[instance.MeshIndex].UsesGpuDeformation)return true;
         var vertices=scene.Meshes[instance.MeshIndex].Vertices;
         if(displacementBound>0)return IsDisplacedVisible(vertices,transform,margin,displacementBound);
         Span<bool> outside=stackalloc bool[6];outside.Fill(true);

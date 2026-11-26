@@ -42,6 +42,8 @@ public sealed partial class RenderSceneDocument
         if (source.Meshes is null || source.Materials is null || source.Instances is null || source.Camera is null
             || source.Meshes.Any(m => m is null) || source.Materials.Any(m => m is null) || source.Instances.Any(i => i is null))
             throw new RenderContractException("SCENE_NULL");
+        if (source.Meshes.Any(m => m.GpuMorph is not null))
+            throw new RenderContractException("GPU_MORPH_SCENE_DOCUMENT_UNSUPPORTED", "Import glTF and recreate the GPU morph binding at runtime.");
         if (source.Meshes.Any(m => m.GpuSkinning is not null))
             throw new RenderContractException("GPU_SKIN_SCENE_DOCUMENT_UNSUPPORTED", "Export glTF and the animation state, then recreate the GPU binding at runtime.");
         if (source.Meshes.Length<1||source.Materials.Length<1||source.Instances.Length<1||source.DeviceBudget is null&&(source.Meshes.Length>128||source.Materials.Length>128||source.Instances.Length>4096))
