@@ -62,6 +62,7 @@ public static partial class MaterialShaderAuthoring
                 MaterialAttributeInputs.FragmentColor => MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor),
                 MaterialSceneSampling.ScreenUv when p.Kind=="input"=>p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
+                "fragmentDeviceDepth" when fragment.SurfaceOutputs.FragmentDepth is not null=>p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "opaqueDeviceDepth" or "fragmentDeviceDepth" or "opaqueRayDistanceGap"=>IsPremultiplied(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 _=>IsGlslVaryingInput(fragment,p)||p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
             };
@@ -185,9 +186,16 @@ public static partial class MaterialShaderAuthoring
             ?defaultInvalid.Replace("asfloat(uint4(0x7fc00000u))",ShaderGlslTranslucentChecks.FragmentColor(fragment),StringComparison.Ordinal)
             :defaultInvalid;
         string vertexInvalid=GlslVertexInvalidFragment(vertex);
+        bool writesDepth = fragment.SurfaceOutputs!.FragmentDepth is not null;
+        if (writesDepth)
+        {
+            invalid = invalid.Replace("return invalid;", "invalid.depth=i.position.z;return invalid;", StringComparison.Ordinal);
+            vertexInvalid = vertexInvalid.Replace("return invalid;", "invalid.depth=i.position.z;return invalid;", StringComparison.Ordinal);
+        }
         if(fragment.HasGlslTranslucentMaterial&&vertex.HasGlslVertex)
             vertexInvalid=vertexInvalid.Replace("_engineVertexInvalidColor(i._engineVertexStatus)",ShaderGlslTranslucentChecks.VertexColor(vertex),StringComparison.Ordinal);
-        string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":"";
+        string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":writesDepth
+            ? "!isfinite(_engineAuthoredSurface.deviceDepth)||_engineAuthoredSurface.deviceDepth<0||_engineAuthoredSurface.deviceDepth>1||" : "";
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
         bool lit = IsGlslLit(fragment);
@@ -217,6 +225,15 @@ public static partial class MaterialShaderAuthoring
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&IsStraightAlpha(fragment)?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
+            if (writesDepth)
+            {
+                if (hdr) output += "o.depth=_engineAuthoredSurface.deviceDepth;";
+                else
+                {
+                    source = Once(source, "uint objectId:SV_Target1;", "uint objectId:SV_Target1;float depth:SV_Depth;");
+                    source = Once(source, "o.color=float4(encodeSrgb(mapped),1);", "o.color=float4(encodeSrgb(mapped),1);o.depth=_engineAuthoredSurface.deviceDepth;");
+                }
+            }
             return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+(IsMasked(fragment)?" if(_engineAuthoredSurface.baseColor.w<.5)discard;\n":"")+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";

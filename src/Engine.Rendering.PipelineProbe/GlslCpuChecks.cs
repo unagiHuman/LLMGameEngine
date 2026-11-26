@@ -52,9 +52,9 @@ internal static partial class Program
             catch(RenderContractException e){Check("glsl-vertex-uniform-mismatch",e.Code=="MATERIAL_VERTEX_PARAMETER",e.Code);}
             var wrapped=MaterialShaderAuthoring.Wrap(surfaceVertex,vertex,fixedForward);
             Check("glsl-vertex-wrapper",wrapped.Split("_engineVertexResult _engineVertex=engineVertex(").Length==3&&wrapped.Contains("_engineVertex.normal.x*i.n0.xyz")&&wrapped.Contains("[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock>"),"forward and shadow call vertex; local normal and vertex-only uniform are connected");
-            ShaderProgram Material(string source,out ShaderGlslCompiler compiler)
+            ShaderProgram Material(string source,out ShaderGlslCompiler compiler,int runtimeLoopLimit=256)
             {
-                var graph=new ShaderGraphBuilder();compiler=new(graph);compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
+                var graph=new ShaderGraphBuilder();compiler=new(graph){RuntimeLoopIterationLimit=runtimeLoopLimit};compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
                 return graph.Build("glslCpu",compiler.CompileMaterial(source,"test.glsl"));
             }
             Vector4 Eval(ShaderProgram p,float x,float y)=>ShaderEvaluator.Evaluate(p,new Dictionary<string,Vector4>{{"uv",new(x,y,0,0)}});
@@ -228,8 +228,89 @@ internal static partial class Program
                 try{_ = Material(source,out _);throw new Exception("accepted "+id);}catch(ShaderBuildException error){Check(id,error.Diagnostic.Code==code&&error.Diagnostic.Source is {File:"test.glsl",Line:>0,Column:>0},error.Diagnostic.Code);}
             }
             Rejected("glsl-reject-alpha","void main(){gl_FragColor=vec4(0.5);}","SHADER_GLSL_TYPE");
-            Rejected("glsl-reject-while","void main(){while(true){} }","SHADER_GLSL_UNSUPPORTED");
-            Rejected("glsl-reject-array","void main(){float a[2];}","SHADER_GLSL_UNSUPPORTED");
+            var boundedWhile = Material("void main(){while(true){} }", out var boundedWhileCompiler);
+            Check("glsl-accept-while", Eval(boundedWhile, 0, 0) == Vector4.Zero
+                && boundedWhileCompiler.Diagnostics.Any(d => d.Code == "SHADER_GLSL_LOOP_RUNTIME" && d.Actual == "256"), "the original while terminates at the cap");
+            Rejected("glsl-reject-while-nonboolean", "void main(){\nwhile(1){} }", "SHADER_GLSL_TYPE");
+            var runtimeLoops = Material("varying vec2 vUv; float f(float n){float total=0.0; for(int i=int(n);i>=0;i-=1){if(i==3)continue;if(i==1)return total;total+=float(i);}return -1.0;} void main(){ int i=0; do{++i;if(i==1)continue;if(i==3)break;}while(i<10); gl_FragColor=vec4(f(vUv.x),float(i),engineLoopLimitReached?1.0:0.0,1.0); }", out _);
+            Check("glsl-runtime-return-continue-break", Eval(runtimeLoops, 5, 0) == new Vector4(11, 3, 0, 1)
+                && Eval(runtimeLoops, 0, 0) == new Vector4(-1, 3, 0, 1), "decreasing dynamic for, continue update, early function return, do break");
+            var runtimeSlang = ShaderCompiler.Generate(runtimeLoops);
+            Check("glsl-runtime-loop-ir", runtimeLoops.IrSchemaVersion == 54 && runtimeSlang.Success
+                && runtimeSlang.GeneratedSource.Contains("[loop]", StringComparison.Ordinal)
+                && runtimeSlang.GeneratedSource.Contains("[branch]", StringComparison.Ordinal)
+                && Eval(ShaderProgram.ParseJson(runtimeLoops.CanonicalJson), 5, 0) == new Vector4(11, 3, 0, 1), "typed loop and nested call survive IR roundtrip");
+            var cap = Material("varying vec2 vUv;void main(){float x=0.0;while(x<vUv.x){if(x<0.0)x=sqrt(x);else{x+=1.0;}}gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}", out _, 4);
+            Check("glsl-runtime-loop-cap-witness", Eval(cap, 8, 0) == new Vector4(4, 1, 0, 1)
+                && Eval(cap, 4, 0) == new Vector4(4, 0, 0, 1), "cap only reports a missing iteration, and untaken math does not execute");
+            var postRuntimeGraph = new ShaderGraphBuilder();
+            var postRuntimeCompiler = GlslInputs.Post(postRuntimeGraph);
+            var postRuntimeRgba = postRuntimeCompiler.CompilePost("""
+                void mainImage(out vec4 result, in vec2 pixel) {
+                    mat4 basis = mat4(1.0);
+                    float total = 0.0;
+                    int tick = 0;
+                    while (tick < 2) { total += pixel.x + iResolution.y; tick++; }
+                    result = basis * vec4(total, pixel.y, iResolution.x, 1.0);
+                }
+                """);
+            var postRuntime = postRuntimeGraph.Build("runtimePost", GlslOutputs.Color(postRuntimeGraph, postRuntimeRgba));
+            Check("glsl-runtime-post-shared-bindings", ShaderCompiler.Generate(postRuntime).Success &&
+                ShaderEvaluator.Evaluate(postRuntime, new Dictionary<string, Vector4> { ["uv"] = new(.25f, .75f, 0, 0), ["glslResolution"] = new(16, 8, 0, 0) }) == new Vector4(24, 2, 16, 1),
+                "deferred compound post inputs are valid inside the loop and afterwards");
+            const string entryHelper = "vec4 adjust(vec4 value){mat4 basis=mat4(1.0);int count=0;while(count<2){value.x+=0.125;count++;}return basis*value;}";
+            var vertexRangeGraph = new ShaderGraphBuilder();
+            var vertexRange = vertexRangeGraph.BuildVertex(GlslInputs.Vertex(vertexRangeGraph, vertexRangeGraph.Constant(0f))
+                .CompileVertex(entryHelper + "void main(){transformed=adjust(vec4(position,1.0)).xyz;}", 0.25f));
+            var litRange = new RenderShaderBuilder(RenderShaderKind.Material);
+            var litDefinition = litRange.BuildSurface("litRange", GlslInputs.Material(litRange.Graph, litRange.Graph.Constant(0f))
+                .CompileLitMaterial(entryHelper + "void main(){materialEmission=adjust(vec4(0.0,0.0,0.0,1.0)).rgb;}"));
+            var transparentRange = new RenderShaderBuilder(RenderShaderKind.Material);
+            var transparentRgba = GlslInputs.Material(transparentRange.Graph, transparentRange.Graph.Constant(0f))
+                .CompileTranslucentMaterial(entryHelper + "void main(){gl_FragColor=adjust(vec4(0.0,0.0,0.0,0.5));}");
+            var transparentDefinition = transparentRange.BuildPremultipliedSurface("translucentRange", GlslOutputs.TranslucentMaterial(transparentRange.Graph, transparentRgba));
+            var passRangeGraph = new ShaderGraphBuilder();
+            var passRange = passRangeGraph.Build("passRange", GlslInputs.Pass(passRangeGraph)
+                .CompilePass(entryHelper + "void main(){gl_FragColor=adjust(vec4(1.0));}"));
+            foreach (var program in new[] { vertexRange, litDefinition.Program, transparentDefinition.Program, passRange, postRuntime })
+            {
+                var generated = program == passRange ? ComputeShaderAuthoring.Generate(program) : program == postRuntime ? ColorShaderAuthoring.Generate(program)
+                    : ShaderCompiler.Generate(program, bindingAbi: program == vertexRange ? "engine-shader-function-v1" : MaterialShaderAuthoring.AbiFor(program));
+                if (!program.UsesGlslRuntimeControl || !generated.Success)
+                    throw new InvalidOperationException($"{program.EntryPoint}: runtime={program.UsesGlslRuntimeControl}; {generated.DiagnosticsJson}");
+                Check("glsl-range-entry-" + program.EntryPoint, true, "while and mat4 generate source for this entry");
+            }
+            var unusedArrayGraph = new ShaderGraphBuilder();
+            var unusedArray = unusedArrayGraph.Build("unusedArray", GlslInputs.Pass(unusedArrayGraph).CompilePass("void main(){float a[2];}", "test.glsl"));
+            Check("glsl-accept-array", Eval(unusedArray, 0, 0) == Vector4.Zero, "the original array source has the default Compute output");
+            Rejected("glsl-reject-array-index", "void main(){float a[2];gl_FragColor=vec4(a[2]);}", "SHADER_GLSL_INDEX_BOUND");
+            Rejected("glsl-reject-array-size", "void main(){float a[17];}", "SHADER_GLSL_ARRAY_BOUND");
+            var aggregates = Material("""
+                struct IncidentLight { vec3 color; vec3 direction; bool visible; };
+                struct ReflectedLight { vec3 directDiffuse; vec3 directSpecular; vec3 indirectDiffuse; vec3 indirectSpecular; };
+                const float weights[3] = float[3](1.0, 2.0, 3.0);
+                IncidentLight adjust(IncidentLight light, float weight) {
+                    light.color = light.color * weight;
+                    return light;
+                }
+                void main() {
+                    IncidentLight lights[3];
+                    lights[0] = IncidentLight(vec3(2.0, 0.0, 0.0), vec3(1.0), true);
+                    lights[1] = IncidentLight(vec3(0.0, 2.0, 0.0), vec3(1.0), false);
+                    lights[2] = IncidentLight(vec3(0.0, 0.0, 2.0), vec3(1.0), true);
+                    ReflectedLight reflected = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+                    int item = -1;
+                    while (item < 4) {
+                        lights[item].direction[2] = 1.0;
+                        IncidentLight light = adjust(lights[item], weights[item]);
+                        if (light.visible) reflected.directDiffuse += light.color * light.direction.z;
+                        item++;
+                    }
+                    gl_FragColor = vec4(reflected.directDiffuse, 1.0);
+                }
+                """, out _);
+            Check("glsl-cpu-aggregates", Eval(aggregates, 0, 0) == new Vector4(4, 0, 12, 1), "struct calls, aggregate loop state and clamped read/write");
+            Rejected("glsl-reject-struct-field", "struct Lamp { float watt; }; void main(){Lamp sample = Lamp(1.0);gl_FragColor=vec4(sample.lumen);}", "SHADER_GLSL_STRUCT_FIELD");
             Rejected("glsl-reject-recursion","float f(float x){return f(x);} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-indirect-recursion","float f(float x){return g(x);}float g(float x){return f(x);}void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             var unusedOut = Material("void f(out float x){} void main(){gl_FragColor=vec4(1.0);}", out _);
@@ -246,10 +327,40 @@ internal static partial class Program
                 "masked writeback updates the caller's swizzle and reports calls and nodes");
             Rejected("glsl-reject-out-recursion", "void f(out float x){f(x);}\nvoid main(){gl_FragColor=vec4(1.0);}", "SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-inout-rvalue", "void f(inout float x){x+=1.0;}\nvoid main(){f(1.0);gl_FragColor=vec4(1.0);}", "SHADER_GLSL_TYPE");
-            Rejected("glsl-reject-loop-bound","void main(){for(int i=0;i<257;i++){}gl_FragColor=vec4(1.0);}","SHADER_GLSL_LOOP_BOUND");
+            var longLoop = Material("void main(){for(int i=0;i<257;i++){}gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-loop-bound", Eval(longLoop, 0, 0) == Vector4.One && longLoop.UsesGlslRuntimeControl, "formerly rejected constant for uses a bounded runtime loop");
+            try { _ = Material("void main(){\nfor(int i=0;i<257;i++){}gl_FragColor=vec4(1.0);}", out _, 2049); throw new Exception("invalid runtime loop limit accepted"); }
+            catch (ShaderBuildException error) { Check("glsl-reject-runtime-loop-limit", error.Diagnostic.Code == "SHADER_GLSL_LOOP_BOUND" && error.Diagnostic.Source is { Line: 2, Column: 1 }, error.Diagnostic.Code); }
             Rejected("glsl-reject-unknown","void main(){gl_FragColor=vec4(vUvv,0.0,1.0);}","SHADER_GLSL_SYMBOL");
-            Rejected("glsl-reject-three-loops","void main(){for(int i=0;i<1;i++){for(int j=0;j<1;j++){for(int k=0;k<1;k++){}}}gl_FragColor=vec4(1.0);}","SHADER_GLSL_LOOP_BOUND");
-            Rejected("glsl-reject-matrix-product","void main(){mat2 a=mat2(1.0);mat2 b=a*a;gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
+            var nestedRuntime = Material("void main(){for(int i=0;i<1;i++){for(int j=0;j<1;j++){for(int k=0;k<1;k++){}}}gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-three-loops", Eval(nestedRuntime, 0, 0) == Vector4.One && nestedRuntime.UsesGlslRuntimeControl, "three legacy-shaped loops use real control flow");
+            Rejected("glsl-reject-runtime-loop-depth", "void main(){\n" + string.Concat(Enumerable.Repeat("while(true){", 17)) + new string('}', 17) + "}", "SHADER_GLSL_LOOP_BOUND");
+            var unusedProduct = Material("void main(){mat2 a=mat2(1.0);mat2 b=a*a;gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-matrix-product", Eval(unusedProduct, 0, 0) == Vector4.One, "the original product shader remains white");
+            Rejected("glsl-reject-mismatched-matrix-product", "void main(){mat2 first=mat2(1.0); mat3 second=mat3(1.0); mat2 result=first*second;}", "SHADER_GLSL_TYPE");
+            var matrices = Material("""
+                const mat4 scale = mat4(2.0);
+                void main() {
+                    mat4 transform = mat4(1.0);
+                    transform[3][0] = 3.0;
+                    mat4 identity = inverse(transform) * transform;
+                    mat4 product = transpose(outerProduct(vec4(1.0,2.0,3.0,4.0), vec4(2.0,3.0,4.0,5.0)));
+                    gl_FragColor = vec4(determinant(identity), determinant(scale), matrixCompMult(product, mat4(1.0))[2][2], 1.0);
+                }
+                """, out _);
+            Check("glsl-cpu-matrices", Eval(matrices, 0, 0) == new Vector4(1, 16, 12, 1), "mat4 indexing, inverse and matrix helpers");
+            var aggregateGraph = new ShaderGraphBuilder();
+            var aggregateCompiler = GlslInputs.Pass(aggregateGraph);
+            aggregateCompiler.BindArray("weights", aggregateGraph.Uniform<ShaderFloat>("firstWeight"), aggregateGraph.Uniform<ShaderFloat>("secondWeight"));
+            aggregateCompiler.BindMatrix("basis", aggregateGraph.Constant(Vector4.UnitX), aggregateGraph.Constant(Vector4.UnitY),
+                aggregateGraph.Uniform<ShaderFloat4>("thirdColumn"), aggregateGraph.Constant(Vector4.UnitW));
+            var aggregatePass = aggregateGraph.Build("aggregateBindings", aggregateCompiler.CompilePass("uniform float weights[2]; uniform mat4 basis; void main(){gl_FragColor=vec4(weights[0]+weights[1],basis[2][1],0.0,1.0);}"));
+            var aggregateValues = ShaderEvaluator.Evaluate(aggregatePass, new Dictionary<string, Vector4>
+            {
+                ["firstWeight"] = Vector4.One, ["secondWeight"] = new(2, 0, 0, 0), ["thirdColumn"] = new(0, 4, 0, 0)
+            });
+            Check("glsl-cpu-aggregate-bindings", aggregateValues == new Vector4(3, 4, 0, 1) && ComputeShaderAuthoring.Generate(aggregatePass).Success,
+                "owned uniform expressions bind vectors and scalars in array/column order");
             var unusedMacro = Material("#define F(x) x\nvoid main(){gl_FragColor=vec4(1.0);}", out _);
             Check("glsl-accept-function-macro", Eval(unusedMacro, 0, 0) == Vector4.One, "the original shader still outputs white");
             Rejected("glsl-reject-function-macro-arity", "#define F(x) x\nvoid main(){gl_FragColor=vec4(F(1.0,1.0));}", "SHADER_GLSL_SYNTAX");

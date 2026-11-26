@@ -41,7 +41,12 @@ public sealed record ColorHistoryInspection(string Id,string Resource,string Sou
 /// run, owner, render identity and simulation discontinuities still reset every scope.</summary>
 public enum RenderHistoryResetScope { Shared=0, View=1, PreserveAppearance=2 }
 public sealed record RenderComputeOutputInspection(string Name,string Resource);
-internal sealed record ComputePairBindingDefinition(string FirstName,string SecondName,string SecondResource);
+internal sealed record ComputePairBindingDefinition(string FirstName,string SecondName,string SecondResource)
+{
+    internal RenderComputeOutputInspection[] Extras { get; init; } = [];
+    internal RenderComputeOutputInspection[] Ordered(string firstResource) => [new(FirstName, firstResource), new(SecondName, SecondResource), ..Extras];
+    internal IEnumerable<string> OtherResources() => Extras.Select(extra => extra.Resource).Prepend(SecondResource);
+}
 internal sealed record ColorHistoryDefinition(string Id,string Resource,string NextResource,string Source,ShaderSemantic Space,Vector4 Initial)
 {public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;public RenderHistoryResetScope ResetScope {get;init;}public RenderHistoryAppearanceScope AppearanceScope {get;init;}public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;}
 public sealed record ColorPassInspection(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
@@ -140,8 +145,8 @@ internal sealed record ColorPassDefinition(string Id, string Kind, string Input,
     internal RenderPremultipliedLayerDefinition? PremultipliedLayer {get;init;} internal RenderSortedAlphaLayerDefinition? SortedAlphaLayer {get;init;}
     internal string[] HistoryClockUniforms {get;init;}=[];
     internal string[] NumericHistoryInputUniforms {get;init;}=[];
-    internal string[] OutputResources=>ComputePair is {} pair?[Output,pair.SecondResource]:[Output];
-    internal bool Writes(string resource)=>Output==resource||ComputePair?.SecondResource==resource;
+    internal string[] OutputResources=>ComputePair is {} pair?[Output, ..pair.OtherResources()]:[Output];
+    internal bool Writes(string resource)=>Output==resource||ComputePair?.OtherResources().Contains(resource,StringComparer.Ordinal)==true;
     internal bool ReadsDepth => SortedAlphaLayer is not null || PremultipliedLayer is not null || Shader is not null&&(RenderViewInputs.RequiresImplicitDepth(Shader.Program)||Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")) || Samples.Values.Any(s=>s.Kind is "depth2D" or RenderMotionSampling.Kind);
     internal bool ReadsIdentity => Samples.Values.Any(s=>s.Kind==RenderIdentitySampling.Kind);
     internal bool ReadsSurface => Samples.Values.Any(s=>RenderSurfaceSampling.IsSurfaceResource(s.Kind));
@@ -225,7 +230,7 @@ public sealed partial class ColorPipelinePlan
     public ColorPassInspection[] Inspect() => passes.Select(p => new ColorPassInspection(p.Id, p.Kind, p.Kind=="compute"?string.Empty:p.Input, p.AuxiliaryInput,
         p.Output, p.OutputSpace, p.Shader?.Manifest.CacheKey, p.ReadsDepth, p.Uniforms.ToDictionary(v => v.Key, v => v.Value.ToArray(), StringComparer.Ordinal))
         { PremultipliedObjectIds=p.PremultipliedLayer?.Selection.ObjectIds.ToArray(),Samples=p.Samples.Select(s=>new ColorSampleInspection(s.Key,s.Value.Kind,s.Value.Resource,s.Value.Semantic,s.Value.ContentSha256,s.Value.Filter,s.Value.Address)).ToArray(),ViewInputs=p.Shader?.Program.Parameters.Where(v=>v.Kind=="input"&&RenderViewInputs.IsViewInput(v.Name)).Select(v=>v.Name).ToArray()??[],ReadsSurface=p.ReadsSurface,
-            ViewOperations=p.Shader?.Program.NodeData.ToArray().Where(n=>RenderViewShader.IsOperation(n.Operation)).Select(n=>n.Operation.ToString()).Distinct(StringComparer.Ordinal).ToArray()??[],ViewUniformFloats=p.Shader is null?0:RenderViewInputs.RequiredUniformFloatCount(p.Shader.Program),ReadsMotion=p.ReadsMotion,UpdateMode=p.UpdateMode,ComputeOutputs=p.ComputePair is {} pair?[new(pair.FirstName,p.Output),new(pair.SecondName,pair.SecondResource)]:null,HistoryClockUniforms=p.HistoryClockUniforms.Length==0?null:p.HistoryClockUniforms.ToArray(),NumericHistoryInputUniforms=p.NumericHistoryInputUniforms.Length==0?null:p.NumericHistoryInputUniforms.ToArray() }).ToArray();
+            ViewOperations=p.Shader?.Program.NodeData.ToArray().Where(n=>RenderViewShader.IsOperation(n.Operation)).Select(n=>n.Operation.ToString()).Distinct(StringComparer.Ordinal).ToArray()??[],ViewUniformFloats=p.Shader is null?0:RenderViewInputs.RequiredUniformFloatCount(p.Shader.Program),ReadsMotion=p.ReadsMotion,UpdateMode=p.UpdateMode,ComputeOutputs=p.ComputePair?.Ordered(p.Output),HistoryClockUniforms=p.HistoryClockUniforms.Length==0?null:p.HistoryClockUniforms.ToArray(),NumericHistoryInputUniforms=p.NumericHistoryInputUniforms.Length==0?null:p.NumericHistoryInputUniforms.ToArray() }).ToArray();
 }
 /// <summary>Compose built-in and authored color passes without modifying the renderer's private pass list.</summary>
 public sealed partial class ColorPipelineBuilder
@@ -471,9 +476,10 @@ public sealed partial class ColorPipelineBuilder
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int combined=checked(passes.Count+images.Count+histories.Count+geometryInputs.Count*3);
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=geometryInputs.Any(g=>g.PreviousWorld is not null)?1:0;
+        int extraOutputs=passes.Sum(pass=>pass.ComputePair?.Extras.Length??0);
         int surface=passes.Any(p=>p.ReadsSurface)?1:0,motion=passes.Any(p=>p.ReadsMotion)?1:0;
         int fixedResources=RenderResourceLimits.FixedResourceReservation(ResourceProfile);
-        int estimatedResources=checked(fixedResources+passes.Count+pairs+images.Count*2+shaders+2*histories.Count+textures+geometryInputs.Count*3+previousWorld+surface+motion);
+        int estimatedResources=checked(fixedResources+passes.Count+pairs+extraOutputs+images.Count*2+shaders+2*histories.Count+textures+geometryInputs.Count*3+previousWorld+surface+motion);
         if(combined>CombinedCapacity||estimatedResources>RenderResourceLimits.GraphResources(ResourceProfile))
         {
             var error=new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");

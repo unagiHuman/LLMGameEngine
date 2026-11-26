@@ -53,12 +53,15 @@ public static class ShaderEvaluator
             value=value with{Temporal=new(point,values[temporal.Valid].X!=0,identity,reactive)};}
         return value;
     }
-    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false,ShaderGraphFunction? function=null)
+    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false,ShaderGraphFunction? function=null,ShaderGlslControl.Invocation? invocation=null)
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(parameters);
         if (function is null) ShaderValidation.Program(program);
         var activeNodes = function is null ? program.NodeData.ToArray() : function.NodeData.ToArray();
         var values = new Vector4[activeNodes.Length];
+        if (invocation is null && program.UsesGlslRuntimeControl) invocation = new();
+        var control = invocation is not null && activeNodes.Any(ShaderGlslControl.IsOperation)
+            ? new ShaderGlslControl.Interpreter(activeNodes, values, invocation) : null;
         bool sampled=program.ResourceData.Length>0,view=RenderViewInputs.RequiresView(program),surface=program.SurfaceOutputs is not null;
         var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
         void EvaluateOne(ShaderNode node)
@@ -120,6 +123,7 @@ public static class ShaderEvaluator
             }
             else result = node.Operation switch
             {
+                ShaderOperation.GlslTypedNumeric when invocation is not null => ShaderGlslTypedNumeric.EvaluateControlInteger(node, activeNodes, values),
                 ShaderOperation.GlslTypedNumeric => throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC", "Use GPU Capture to evaluate typed GLSL numerical operations.", node),
                 ShaderOperation.Constant => Constant(node),
                 ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent => throw ShaderErrors.Fail("SHADER_REFERENCE_BUFFER_TEXEL", "Raw buffer texel loads require GPU Capture or a dedicated raw-texel reference; a normalized sampler does not provide the resolved resource extent.", node),
@@ -192,7 +196,7 @@ public static class ShaderEvaluator
                 var names = target.Parameters;
                 var arguments = new Dictionary<string, Vector4>(StringComparer.Ordinal);
                 for (int i = 0; i < names.Length; i++) arguments.Add(names[i].Name, A(i));
-                return EvaluateNodes(program, arguments, sampler, cameraView, depthWidth, depthHeight, allowFoldForTest, target)[target.OutputNodeId];
+                return EvaluateNodes(program, arguments, sampler, cameraView, depthWidth, depthHeight, allowFoldForTest, target, invocation)[target.OutputNodeId];
             }
         }
         var scopeProgram = function?.ScopeProgram() ?? program;
@@ -232,6 +236,7 @@ public static class ShaderEvaluator
                         i=node.Id;continue;
                     }
                     if(nodes[i].Operation is ShaderOperation.Input or ShaderOperation.Uniform)continue;
+                    if (control?.Step(ref i) == true) continue;
                     EvaluateOne(nodes[i]);
                 }
             }
@@ -239,7 +244,15 @@ public static class ShaderEvaluator
         }
         else if(!scopeProgram.UsesConditionalRegions)
         {
-            foreach(var node in activeNodes)EvaluateOne(node);
+            if (control is null) foreach(var node in activeNodes)EvaluateOne(node);
+            else
+            {
+                foreach (var node in activeNodes)
+                    if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) EvaluateOne(node);
+                for (int index = 0; index < activeNodes.Length; index++)
+                    if (activeNodes[index].Operation is not (ShaderOperation.Input or ShaderOperation.Uniform) && !control.Step(ref index))
+                        EvaluateOne(activeNodes[index]);
+            }
         }
         else
         {
@@ -265,6 +278,7 @@ public static class ShaderEvaluator
                         values[node.Id]=result;i=node.Id;continue;
                     }
                     if(nodes[i].Operation is ShaderOperation.Input or ShaderOperation.Uniform)continue;
+                    if (control?.Step(ref i) == true) continue;
                     EvaluateOne(nodes[i]);
                 }
             }

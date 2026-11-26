@@ -1,0 +1,37 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var compiler = GlslInputs.Post(graph);
+        var rgba = compiler.CompilePost("""
+            struct Band { vec3 color; float weight; };
+            uniform float iTime;
+            uniform sampler2D iChannel0;
+            uniform vec3 iResolution;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec2 uv = pixel / iResolution.xy;
+                vec3 scene = texture(iChannel0,uv).rgb;
+                Band bands[3];
+                bands[0] = Band(vec3(0.05,0.08,0.20),0.6);
+                bands[1] = Band(vec3(0.90,0.30,0.04),0.7);
+                bands[2] = Band(vec3(0.06,0.55,0.80),0.9);
+                float weight = 0.0;
+                int index = 0;
+                while (index <= int(pixel.y * 2.99 / iResolution.y)) {
+                    weight += bands[index].weight;
+                    index++;
+                }
+                mat4 tint = mat4(0.8,0.0,0.0,0.0, 0.0,0.9,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0);
+                float exposure = 0.8 + 0.2 * sin(iTime);
+                color = tint * vec4(mix(scene,bands[index-1].color,weight * 0.28) * exposure,1.0);
+            }
+            """, "RuntimeAggregatesPost.glsl");
+        return graph.Build("glslColor", GlslOutputs.Color(graph, rgba));
+    }
+}

@@ -409,6 +409,9 @@ public sealed partial class ShaderGraphBuilder
     private ShaderProgram Build(string entry, ShaderExpr<ShaderFloat4> output,ShaderStage stage,ColorOutputEncoding encoding)
     {
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(stage); Identifier(entry); ShaderNode node = Own(output);
+        if (glslFragmentDepths.ContainsKey(node.Id))
+            throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_ENTRY", "Authored fragment depth requires an opaque material surface.", source: node.Source,
+                hint: "Build the shader with BuildSurface and GlslOutputs.Material.");
         RequireNumericScope("single " + stage + " output node " + node.Id, stage == ShaderStage.Compute && glslOutputs.Contains(node.Id));
         if(displayColorOutput is {} declared){if(declared!=node.Id||encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_DECLARATION_MISMATCH");encoding=ColorOutputEncoding.DisplaySrgb;}
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
@@ -519,6 +522,7 @@ public sealed partial class ShaderGraphBuilder
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
+        if (surface.GlslFragmentDepth is { } depth) outputs = outputs with { FragmentDepth = Own(depth).Id };
         var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.Where(resource=>!MaterialSceneSampling.IsResource(resource.Kind)||
             nodes.Any(node=>node.Operation==ShaderOperation.Sample2D&&node.Name==resource.Name)).ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
         ShaderValidation.Program(program);frozen=true;return program;
@@ -526,16 +530,30 @@ public sealed partial class ShaderGraphBuilder
 
     /// <summary>Build two named Float4/None outputs from one graph. Their declared order is retained in IR and bindings.</summary>
     public ShaderProgram BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
+        => BuildComputePairCore(entry, [first, second], null);
+
+    internal ShaderProgram BuildGlslComputeOutputs(string entry, ShaderComputeOutput[] outputs)
     {
-        Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(ShaderStage.Compute); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
+        var origin = glslPassOutputs.GetValueOrDefault(outputs[0].Value.NodeId);
+        if (origin is null || outputs.Any(output => glslPassOutputs.GetValueOrDefault(output.Value.NodeId)?.File != origin.File))
+            throw ShaderErrors.Fail("SHADER_GLSL_PASS_OUTPUT", "All numerical outputs must belong to the same CompilePassOutputs entry.");
+        return BuildComputePairCore(entry, outputs, origin);
+    }
+
+    private ShaderProgram BuildComputePairCore(string entry, ShaderComputeOutput[] values, ShaderSourceSpan? origin)
+    {
+        Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(ShaderStage.Compute); Identifier(entry);
+        foreach (var value in values) Identifier(value.Name);
         RequireNumericScope("Compute pair");
         if(displayColorOutput is not null)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_COLOR_REQUIRED");
-        if (first.Name == second.Name) throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Compute output names must be distinct.");
+        if (values.Select(value => value.Name).Distinct(StringComparer.Ordinal).Count() != values.Length)
+            throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Compute output names must be distinct.");
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
-        var outputs = new ShaderComputePairOutputs(new(first.Name, Own(first.Value).Id), new(second.Name, Own(second.Value).Id));
+        var roots = values.Select(value => new ShaderComputeOutputNode(value.Name, Own(value.Value).Id)).ToArray();
+        var outputs = new ShaderComputePairOutputs(roots[0], roots[1]) { Third = roots.ElementAtOrDefault(2), Fourth = roots.ElementAtOrDefault(3) };
         var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
             functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
-            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray());
+            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),glslPassSource:origin,numericChecks:origin is null?ShaderNumericChecks.PerNode:NumericChecks);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 

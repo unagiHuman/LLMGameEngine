@@ -1510,7 +1510,7 @@
       "category": "Unavailable: post and target",
       "name": "raster MRT / WebGLMultipleRenderTargets",
       "engine": "無し",
-      "difference": "ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。",
+      "difference": "ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
@@ -1520,6 +1520,39 @@
         "layout(location)",
         "drawBuffers"
       ]
+    },
+    {
+      "category": "Post and target",
+      "name": "Compute MRT / layout(location)",
+      "engine": "ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs",
+      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。",
+      "example": "var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\nvar pair = shader.BuildGlslPassPair(\"pair\", \"layout(location=0) out vec4 positions; layout(location=1) out vec4 velocities; void main(){ positions=vec4(vUv,0.0,1.0); velocities=vec4(0.0); }\");",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.RenderShaderBuilder", "T:Engine.Rendering.Vulkan.RenderAuthoringComposer"],
+      "noEquivalent": false,
+      "searchTerms": ["MRT", "multiple render targets", "CompilePassOutputs", "ComputeOutputs", "CompilePassPair", "ComputePair"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
+    },
+    {
+      "category": "Post and target",
+      "name": "gl_FragDepth",
+      "engine": "ShaderGlslCompiler.CompileMaterial / CompileLitMaterial",
+      "difference": "Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial(\"void main(){ gl_FragColor=vec4(0.0,1.0,0.0,1.0); gl_FragDepth=0.125; }\");\n_ = graph.BuildSurface(\"frontDepth\", GlslOutputs.Material(graph, rgba));",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.GlslOutputs"],
+      "noEquivalent": false,
+      "searchTerms": ["gl_FragDepth", "early depth", "SV_Depth"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-fragment-depth"
+    },
+    {
+      "category": "Post and target",
+      "name": "GPUComputationRenderer / compute() substeps",
+      "engine": "RenderAuthoringComposer.ComputeGlslSteps",
+      "difference": "Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nSystem.Action<RenderAuthoringComposer> configure = composer => {\n    var target = composer.Resources.GlslTarget(\"position\", 8, 8, previousFrame: \"previousPosition\");\n    var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\n    var glsl = GlslInputs.Pass(shader.Graph);\n    glsl.BindResource(\"previousPosition\", shader.NumericHistory(\"previousPosition\", target.PreviousFrame!));\n    var next = glsl.CompilePass(\"uniform sampler2D previousPosition; void main(){ gl_FragColor=texture(previousPosition,vUv)+vec4(0.125,0.0,0.0,0.0); }\");\n    composer.ComputeGlslSteps(\"advance\", target, shader.Build(\"advance\", next), 4);\n};",
+      "refs": ["T:Engine.Rendering.Vulkan.RenderAuthoringComposer", "T:Engine.Rendering.Vulkan.ColorPipelineBuilder"],
+      "noEquivalent": false,
+      "searchTerms": ["GPUComputationRenderer", "ping pong", "ComputeGlslSteps"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
     },
     {
       "category": "Unavailable: texture format",
@@ -1550,21 +1583,20 @@
       "examplePath": "examples/threejs-discoverability/README.md#texture"
     },
     {
-      "category": "Unavailable: texture format",
+      "category": "Texture and geometry",
       "name": "DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D",
-      "engine": "無し",
-      "difference": "2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G5",
+      "engine": "Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture",
+      "difference": "線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nSystem.Action<RenderAuthoringComposer> configure = composer => {\n    var asset = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 1, 1, 1 }]);\n    var data = composer.Resources.DataTexture(\"fog\", asset);\n    var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\n    var glsl = GlslInputs.Pass(shader.Graph);\n    shader.BindGlslDataTexture(glsl, \"fog\", data);\n    var rgba = glsl.CompilePass(\"uniform sampler3D fog; void main(){ gl_FragColor=texture(fog,vec3(vUv,0.5)); }\");\n    composer.Compute(\"fog\", composer.Resources.GlslTarget(\"fogValue\", 8, 8), shader.Build(\"fog\", rgba));\n};",
+      "refs": ["T:Engine.Rendering.Texture2DArrayAsset", "T:Engine.Rendering.Texture3DAsset", "T:Engine.Rendering.Vulkan.RenderShaderBuilder"],
+      "noEquivalent": false,
       "searchTerms": [
         "Texture2DArray",
         "Texture3D",
-        "WebGLArrayRenderTarget",
-        "WebGL3DRenderTarget"
+        "texelFetch",
+        "textureSize"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#particles"
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
     },
     {
       "category": "Texture and geometry",
@@ -1735,6 +1767,28 @@
       "noEquivalent": false,
       "searchTerms": ["uint", "intBitsToFloat", "floatBitsToUint", "bitwise"],
       "examplePath": "examples/glsl-shader/README.md#integer-hash"
+    },
+    {
+      "category": "Shaders",
+      "name": "GLSL while / do / dynamic for",
+      "engine": "ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex",
+      "difference": "Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Pass(graph);\nglsl.RuntimeLoopIterationLimit = 64;\nvar color = glsl.CompilePass(\"void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}\");\nvar shader = graph.Build(\"boundedLoop\", color);",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.GlslInputs"],
+      "noEquivalent": false,
+      "searchTerms": ["while", "do while", "dynamic for", "runtime loop", "engineLoopLimitReached"],
+      "examplePath": "examples/glsl-shader/README.md#bounded-runtime-loops"
+    },
+    {
+      "category": "Shaders",
+      "name": "GLSL struct / arrays / mat4 / inverse",
+      "engine": "ShaderGlslCompiler.BindArray / BindMatrix / CompilePass",
+      "difference": "固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Pass(graph);\nglsl.BindArray(\"weights\", graph.Uniform<ShaderFloat>(\"first\"), graph.Uniform<ShaderFloat>(\"second\"));\nvar color = glsl.CompilePass(\"uniform float weights[2]; struct Light { float weight; }; void main(){Light light=Light(weights[1]); mat4 m=inverse(mat4(2.0)); gl_FragColor=vec4(light.weight*m[0][0],0.0,0.0,1.0);}\");\nvar shader = graph.Build(\"aggregates\", color);",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.GlslInputs"],
+      "noEquivalent": false,
+      "searchTerms": ["struct", "array", "mat4", "inverse", "BindArray", "BindMatrix"],
+      "examplePath": "examples/glsl-shader/README.md#arrays-structs-and-square-matrices"
     }
   ]
 }

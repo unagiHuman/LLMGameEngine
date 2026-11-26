@@ -71,3 +71,56 @@ The default adapter draws opaque base color (including a UV0 base-color map) and
 ## Resolution
 
 `resolution` in [Effects.cs](Effects.cs) sets the GPU presentation render extent to 960×540 and output extent to 1920×1080. It exercises Bilinear, EdgeAware, FSR1 and NIS, and captures FSR1. These explicit filters require the GPU presentation path. Check `ForwardRenderer.QueryExtentLimits` for the chosen renderer before selecting dimensions.
+
+## GLSL numerical targets
+
+Inside a Windows Vulkan composition callback, register a data texture, declare its GLSL sampler, and write a retained history target. `ComputeGlslSteps` advances that target four times for each frame without recording the intermediate results to frame history.
+
+```csharp
+var density = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 0, 0, 1 }]);
+var volume = composer.Resources.DataTexture("density", density);
+var target = composer.Resources.GlslTarget("accum", 32, 16, previousFrame: "prior");
+var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+var glsl = GlslInputs.Pass(shader.Graph);
+shader.BindGlslDataTexture(glsl, "density", volume);
+glsl.BindResource("prior", shader.NumericHistory("prior", target.PreviousFrame!));
+var color = glsl.CompilePass("""
+    uniform sampler3D density;
+    uniform sampler2D prior;
+    void main() {
+        float value = texture(density, vec3(vUv, 0.5)).r;
+        gl_FragColor = vec4(texture(prior, vUv).r * 0.5 + value, 0.0, 0.0, 1.0);
+    }
+    """);
+composer.ComputeGlslSteps("integrate", target, shader.Build("integrateDensity", color), 4);
+```
+
+Use `Texture2DArrayAsset` with `uniform sampler2DArray` for discrete layers. The declarations do not add a general raster MRT or create writable volume images.
+
+```csharp
+var buffers = Enumerable.Range(0, 3).Select(index => composer.Resources.GlslTarget($"record{index}", 32, 16)).ToArray();
+var mrt = new RenderShaderBuilder(RenderShaderKind.Compute).BuildGlslPassOutputs("records", """
+    layout(location=0) out vec4 positionOut;
+    layout(location=1) out vec4 velocityOut;
+    layout(location=2) out vec4 colorOut;
+    void main(){ positionOut=vec4(vUv,0.0,1.0); velocityOut=vec4(0.0); colorOut=vec4(1.0); }
+    """);
+composer.ComputeOutputs("records", mrt, [new("positionOut", buffers[0]), new("velocityOut", buffers[1]), new("colorOut", buffers[2])]);
+```
+
+## GLSL fragment depth
+
+Use `BuildSurface` for an opaque Windows Forward material. The depth assignment redirects only those fragments that execute it; for all others the raster depth is retained. Supply device depth, not linear view distance.
+
+```csharp
+var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+var graph = shader.Graph;
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+var color = glsl.CompileMaterial("""
+    void main(){
+        gl_FragColor=vec4(0.0,1.0,0.0,1.0);
+        if(vUv.x < 0.5) gl_FragDepth=0.125;
+    }
+    """);
+var binding = composer.Material("frontDepth", shader.BuildSurface("frontDepthMain", GlslOutputs.Material(graph, color)));
+```

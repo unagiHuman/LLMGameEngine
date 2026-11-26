@@ -181,12 +181,16 @@ public sealed partial class RenderAuthoringComposer
         foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
     }
     public void ComputePair(string id,RenderShaderDefinition shader,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame)
+        => ComputeOutputs(id, shader, [first, second], updateMode);
+
+    /// <summary>Link a numerical MRT program to all of its ordered RGBA32Float destinations.</summary>
+    public void ComputeOutputs(string id, RenderShaderDefinition shader, IReadOnlyList<RenderComputeOutputBinding> outputs, RenderComputeUpdateMode updateMode = RenderComputeUpdateMode.EveryFrame)
     {
-        Subject="pass:user-"+id;ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
+        Subject="pass:user-"+id;ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(outputs);
         CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package=cooker.Cook(shader,RenderBufferFormat.Rgba32Float,cancellation).Package;
-        Resources.ComputePair(id,package,first,second,updateMode,shader.Uniforms,shader.Samples);
+        Resources.ComputeOutputs(id,package,outputs,updateMode,shader.Uniforms,shader.Samples);
         foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
         foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
     }

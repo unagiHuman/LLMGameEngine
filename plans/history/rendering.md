@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-26：[Three.js G5 の再開3](../engine-threejs-glsl-range-progress.md#区切り-4a52026-11-26)。型付き有界ループと配列・構造体・行列、2〜4出力GLSL、層／3Dデータ、不透明材質の深度、A5。GPU比較、SDK検証、統合・公開は[専用報告](../../artifacts/threejs-glsl-range/report.md#再開-3)を参照。
+
 2026-11-26：[Three.js G5 の区切り1](../engine-threejs-glsl-range-progress.md#区切り-1)。型付き32ビット整数とビット演算、組み込みと小さな文法を追加。整数ハッシュの画素比較、既存生成物、SDK 公開は専用報告を参照。
 
 2026-11-25：[Three.js G7 の画面分割と小窓](../engine-threejs-render-views-progress.md#区切り-4)。共通出力へのカメラ別 viewport、scissor と深度・ID の撮影を接続した。実 GPU、比較画像、公開結果は専用報告を参照。

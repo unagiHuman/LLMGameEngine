@@ -75,7 +75,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         _transientPhysicalBuffers=slots.Count;
         foreach(var pass in _pipelinePaths!.ColorPipeline!.Passes.Where(p=>p.ComputePair is not null))
-            if(_pipelineBuffers[pass.Output].Handle.Handle==_pipelineBuffers[pass.ComputePair!.SecondResource].Handle.Handle)throw new RenderContractException("RENDER_COMPUTE_PAIR_NATIVE_ALIAS");
+            if(pass.OutputResources.Select(resource=>_pipelineBuffers[resource].Handle.Handle).Distinct().Count()!=pass.OutputResources.Length)throw new RenderContractException("RENDER_COMPUTE_PAIR_NATIVE_ALIAS");
         // Only outputs that will be overwritten need an inline scan. The final occupant
         // remains available to the explicit complete candidate validator after the frame.
         foreach(var slot in slots)

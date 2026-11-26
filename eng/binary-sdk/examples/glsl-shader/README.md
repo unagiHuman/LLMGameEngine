@@ -4,7 +4,7 @@ These two module files use the existing author shader workflow. Copy them to a g
 
 The Material example explicitly binds time 0. The Post example uses `GlslInputs.Post(graph)` to request SceneColor, the active output extent and simulation time in seconds (tick / 64); each input is declared only when used. `GlslInputs.Post` also has an overload accepting caller-owned time, extent and optional SceneColor. `fragCoord` uses a lower-left origin. Mipmapped RGBA8 images and numerical textures with declared mips use implicit LOD in Windows Forward material fragments. Other implicit reads use LOD 0. The material-only `textureGrad` takes explicit UV gradients. Material output uses zero BaseColor and RGB Emission; opaque alpha must be 1. The supplied post result is linear Color. Branches, returns and breaks are eager; they do not promise early GPU exit. Loop diagnostics report FoldRange or expansion. Existing graph budgets, finite checks, resource ownership and product loading remain authoritative.
 
-The subset reports diagnostics for `while`, `do`, recursive functions, arrays, structs, general matrix4 operations, matrix-matrix multiplication, `iFrame`, `iMouse`, and channels after `iChannel0`. Opaque material fragments can use `discard` in `main`.
+The subset reports diagnostics for recursive functions, non-square matrices, `iFrame`, `iMouse`, and channels after `iChannel0`. Opaque material fragments can use `discard` in `main`, outside runtime loops.
 
 ## Integer hash
 
@@ -16,13 +16,25 @@ See [GLSL vertex water](../glsl-vertex-water/README.md) for local mesh displacem
 
 [GLSL translucent water](../glsl-translucent-water/README.md) uses Forward scene color and view depth for refraction and absorption.
 
+## Bounded runtime loops
+
+Use `while`, `do` or a varying `for` bound in Windows Vulkan. Set `RuntimeLoopIterationLimit` before compiling if the default of 256 is not appropriate. Test `engineLoopLimitReached` after the loop to show truncated pixels rather than silently using a partial result. The [Three.js map](../../docs/threejs-map.md) has a minimal `CompilePass` example; use `find-api.ps1 -ThreeJs while` to find it. WebGPU returns `TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED`.
+
+### Arrays, structs and square matrices
+
+Declare the fixed length at the variable and the constructor (`float weights[2] = float[2](0.25, 0.75);`). Arrays may contain structs, which use a constructor in field order. Pass structs by value and return them from functions. Bind a uniform array with `BindArray` and a square matrix with `BindMatrix`, passing owned graph expressions in element or column order. Use `m[column][row]`, `inverse(m)` for non-singular matrices, or `m * n` for equal-size square matrices. A fixed out-of-range index is rejected; a dynamic one clamps to the end elements. Browse examples via `find-api.ps1 -ThreeJs struct` or `find-api.ps1 -ThreeJs mat4`.
+
 ## Large GLSL and ray marching
 
 `RaymarchPostModule.cs.txt` is a small full-screen example. Copy it as `AuthorShaders/PostModule.cs.txt`. The default `Standard` capacity allows 4,096 nodes. Use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget)` to explicitly select the input budget, which defaults to and cannot exceed 2 MiB. Roughly ten thousand nodes can fit, depending on their declarations (the larger B-2 example uses 8,396 nodes); this is not a node guarantee. The budget also applies to other declaration data.
 
 For an independent capture, generate a `scene-window` game, copy `Program.cs` into it, build it, and run the product with three arguments: the SDK root, a new output directory, and the path to `RaymarchPostModule.cs.txt`. The program reads the same GLSL from that module, cooks it with a DeviceBudget Color builder and writes `raymarch.ppm` at 256×256.
 
-Post Compute loops can use a single `FoldRange` when their carried values, return value and control flags fit in four floats, and there is no nested loop. Reconstruct the position as `ro + rd * t` on each iteration and carry only `t` and the break flag, as in the example. Material-stage loops and ineligible loops are unrolled; function calls are expanded at each call site. `SHADER_GLSL_LOOP_UNROLLED` states the reason. Avoid heavy calls inside unrolled loops; move reusable work to uniforms, textures or another pass.
+Pass `--stats` as the third argument instead to run a paired `ComputeGlslSteps` example. The position and velocity targets advance four times in one frame; the example checks both readbacks and prints one GPU time per dispatch. `inspect.csv` joins `PipelineFrameCapture.PassTimings` to the corresponding `Graph.Passes` resource accesses. Keep pass IDs distinct and use `GlslTarget` with named previous-frame inputs so the first step reads History and the intermediate steps do not overwrite it.
+
+Copy `RuntimeAggregatesPostModule.cs.txt` to `AuthorShaders/PostModule.cs.txt` to try a live `while` over an array of `struct` values with a `mat4` color transform. This uses the stock Post module boundary without changing the scene or simulation.
+
+Compatible constant `for` loops can use a single `FoldRange` when their carried values, return value and control flags fit in four floats and there is no nested loop. Other compatible constant `for` loops may still unroll. `while`, `do` and dynamic `for` use bounded runtime control flow. `SHADER_GLSL_LOOP_RUNTIME`, `SHADER_GLSL_LOOP_FOLD` and `SHADER_GLSL_LOOP_UNROLLED` distinguish the paths. Use `engineLoopLimitReached` to diagnose a runtime loop that hit its cap.
 
 After each compile, inspect `ShaderGlslCompiler.LastCost` for node totals and inclusive function and loop costs, including partial work after failure. `SHADER_GLSL_COST` reports successful usage: node count against 4,096 for Standard, or declaration bytes against the input budget for DeviceBudget. Function totals include callees and overlap; loop totals include their bodies. On a limit error, read `Expected`, `Actual`, `Source` and `Hint`, plus the largest functions and unrolled loops in the message. A failed compile mutates its candidate graph: discard it.
 

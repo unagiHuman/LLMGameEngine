@@ -15,6 +15,7 @@ internal static partial class ShaderGlslSyntax
     internal sealed record Conditional(Token Operator, Expression Condition, Expression Yes, Expression No) : Expression(Operator.Span);
     internal sealed record Call(Token Identifier, Expression[] Arguments) : Expression(Identifier.Span);
     internal sealed record Member(Token Identifier, Expression Target) : Expression(Identifier.Span);
+    internal sealed record Subscript(Token Open, Expression Target, Expression Index) : Expression(Open.Span);
     internal abstract record Statement(ShaderSourceSpan Span);
     internal sealed record Block(Token Open, Statement[] Statements) : Statement(Open.Span);
     internal sealed record Sequence(Token Origin, Statement[] Statements) : Statement(Origin.Span);
@@ -23,10 +24,15 @@ internal static partial class ShaderGlslSyntax
     internal sealed record ExpressionStatement(Expression Value) : Statement(Value.Span);
     internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
     internal sealed record For(Token Keyword, Statement Initial, Expression Condition, Statement Increment, Statement Body) : Statement(Keyword.Span);
+    internal sealed record While(Token Keyword, Expression Condition, Statement Body, bool TestAfterBody) : Statement(Keyword.Span);
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
     internal sealed record Discard(Token Keyword) : Statement(Keyword.Span);
-    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
+    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null)
+    {
+        internal int? OutputLocation { get; init; }
+    }
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
+    internal sealed record Structure(Token Identifier, (Token Type, Token Identifier)[] Fields);
     internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body)
     {
         internal bool Library { get; init; }
@@ -34,12 +40,24 @@ internal static partial class ShaderGlslSyntax
     internal sealed record Unit(Declaration[] Declarations, Function[] Functions)
     {
         internal int TokenCount { get; init; }
+        internal ShaderSourceSpan? FragmentDepthSource { get; init; }
+        internal string[] DerivedPostInputs { get; init; } = [];
+        internal Structure[] Structures { get; init; } = [];
     }
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube", "sampler2DArray", "sampler3D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
-        { "while", "do", "struct", "mat4", "inverse", "transpose", "iFrame", "iMouse" };
+        { "iFrame", "iMouse" };
+    internal const int MaximumArrayLength = 16;
+    internal static bool MatrixType(string type) => type is "mat2" or "mat3" or "mat4";
+    internal static bool ArrayType(string type, out string element, out int length)
+    {
+        int bracket = type.IndexOf('[');
+        if (bracket >= 0 && type.EndsWith(']') && int.TryParse(type.AsSpan(bracket + 1, type.Length - bracket - 2), NumberStyles.None, CultureInfo.InvariantCulture, out length))
+        { element = type[..bracket]; return true; }
+        length = 0; element = ""; return false;
+    }
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
         && text.Length > 8 && text != "iChannel0";
     private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
@@ -53,7 +71,13 @@ internal static partial class ShaderGlslSyntax
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
         var tokens = Lex(source, file, vertex);
-        return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1 };
+        return new Parser(tokens, vertex || linkedMaterial).Parse() with
+        {
+            TokenCount = tokens.Count - 1,
+            FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span,
+            DerivedPostInputs = tokens.Where(token => token.Text is "fragCoord" or "iResolution" or "cameraPosition")
+                .Select(token => token.Text).Distinct(StringComparer.Ordinal).ToArray()
+        };
     }
 
     private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true,
@@ -169,7 +193,7 @@ internal static partial class ShaderGlslSyntax
 
     private static void ValidateToken(Token token, bool vertex)
     {
-        if (Unsupported(token.Text) && !(vertex && token.Text == "mat4") || token.Text is "[" or "]")
+        if (Unsupported(token.Text))
             throw UnsupportedError(token);
     }
 
@@ -186,24 +210,61 @@ internal static partial class ShaderGlslSyntax
     private sealed class Parser(List<Token> tokens,bool varyingContract)
     {
         private int p, depth;
+        private readonly HashSet<string> structureNames = new(StringComparer.Ordinal);
         private Token Current => tokens[Math.Min(p,tokens.Count-1)];
         private Token Next(){var t=Current;if(p<tokens.Count-1)p++;return t;}
         private bool Take(string text){if(Current.Text!=text)return false;Next();return true;}
         private Token Expect(string text){if(Current.Text!=text)throw Error("SHADER_GLSL_SYNTAX",Current,"Expected '"+text+"'.");return Next();}
         private Token Identifier(){var t=Current;if(t.Text.Length is <1 or >64 || !(char.IsAsciiLetter(t.Text[0]) || t.Text[0]=='_') || t.Text.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='_'))throw Error("SHADER_GLSL_SYNTAX",t,"Expected an identifier.");return Next();}
-        private Token Type(){var t=Current;if(!types.Contains(t.Text))throw Error("SHADER_GLSL_TYPE",t,"Expected a supported GLSL type.");return Next();}
+        private bool KnownType(string name) => types.Contains(name) || structureNames.Contains(name);
+        private Token Type(){var t=Current;if(!KnownType(t.Text))throw Error("SHADER_GLSL_TYPE",t,"Expected a supported GLSL type.");return Next();}
+        private Token ArraySuffix(Token type)
+        {
+            if (!Take("[")) return type;
+            var bound = Current;
+            if (!int.TryParse(bound.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int length) || length < 1 || length > MaximumArrayLength)
+                throw Error("SHADER_GLSL_ARRAY_BOUND", bound, $"Array size must be a decimal integer in 1..{MaximumArrayLength}.", "Use a fixed-size array or separate buffers and textures for larger collections.");
+            Next(); Expect("]");
+            if (Current.Text == "[") throw Error("SHADER_GLSL_ARRAY_BOUND", Current, "Nested array dimensions are not supported.", "Use a single flattened array.");
+            return type with { Text = $"{type.Text}[{length.ToString(CultureInfo.InvariantCulture)}]" };
+        }
         private void Enter(){if(++depth>128)throw Error("SHADER_GLSL_SYNTAX",Current,"GLSL nesting exceeds 128.");}
         private void Leave()=>depth--;
         internal Unit Parse()
         {
-            var declarations=new List<Declaration>();var functions=new List<Function>();
+            var declarations=new List<Declaration>();var functions=new List<Function>();var structures=new List<Structure>();
             Token? includeNoise = null;
             while(Current.Text!="")
             {
                 if (Current.Text == ShaderGlslLibrary.Path) { includeNoise ??= Current; Next(); continue; }
+                if (Take("struct"))
+                {
+                    var structureName = Identifier();
+                    if (KnownType(structureName.Text) || structures.Count >= 16) throw Error("SHADER_GLSL_STRUCT", structureName, "Duplicate struct type or more than 16 struct declarations.", "Declare distinct types and keep at most 16 structs.");
+                    Expect("{"); var fields = new List<(Token Type, Token Identifier)>();
+                    do
+                    {
+                        var type = Type();
+                        do
+                        {
+                            var field = Identifier(); var fieldType = ArraySuffix(type);
+                            if (fields.Count >= 16 || fields.Any(existing => existing.Identifier.Text == field.Text) || fieldType.Text == "void" || fieldType.Text.StartsWith("sampler", StringComparison.Ordinal))
+                                throw Error("SHADER_GLSL_STRUCT", field, "Struct requires unique non-resource fields, up to 16.", "Use a distinct numeric, matrix or previously declared aggregate field.");
+                            fields.Add((fieldType, field));
+                        } while (Take(","));
+                        Expect(";");
+                    } while (Current.Text != "}");
+                    Expect("}"); Expect(";"); structures.Add(new(structureName, [.. fields])); structureNames.Add(structureName.Text);
+                    continue;
+                }
                 if(Take("precision")){Identifier();Type();Expect(";");continue;}
                 Token? layout=null;
-                if(Current.Text=="layout"){layout=Next();Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                int? locationIndex = null;
+                if(Current.Text=="layout")
+                {
+                    layout=Next();Expect("(");Expect("location");Expect("=");var index=Number();Expect(")");
+                    if (int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int location)) locationIndex = location;
+                }
                 if(varyingContract)
                 {
                     if(Current.Text is "flat" or "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
@@ -219,7 +280,7 @@ internal static partial class ShaderGlslSyntax
                 if(Current.Text=="const")
                 {
                     var q=Next();var t=Type();
-                    do {var id=Identifier();Expect("=");declarations.Add(new(q,t,id,Expression()));}while(Take(","));
+                    do {var id=Identifier();var type=ArraySuffix(t);Expect("=");declarations.Add(new(q,type,id,Expression()));}while(Take(","));
                     Expect(";");continue;
                 }
                 if(Current.Text is "uniform" or "varying" or "in" or "out" or "attribute")
@@ -227,27 +288,33 @@ internal static partial class ShaderGlslSyntax
                     var q=Next();
                     if(varyingContract&&q.Text=="varying"&&Current.Text is "highp" or "mediump" or "lowp" or "flat" or "centroid" or "sample" or "noperspective" or "smooth")
                         throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"Use varying or smooth varying with an unqualified float or vector type.");
-                    var t=Type();var id=Identifier();declarations.Add(new(q,t,id));
-                    while(Take(","))declarations.Add(new(q,t,Identifier()));Expect(";");continue;
+                    var t=Type();
+                    do
+                    {
+                        var id=Identifier();
+                        if (q.Text == "out" && layout is not null && locationIndex is null)
+                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=n) with consecutive integer values starting at zero.");
+                        declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null });
+                    } while(Take(","));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();
-                if (layout is null && Current.Text is "=" or "," or ";")
+                if (layout is null && Current.Text is "=" or "," or ";" or "[")
                 {
                     var qualifier = new Token("private", returnType.Span);
-                    declarations.Add(new(qualifier, returnType, name, Take("=") ? Expression() : null));
-                    while (Take(",")) declarations.Add(new(qualifier, returnType, Identifier(), Take("=") ? Expression() : null));
+                    declarations.Add(new(qualifier, ArraySuffix(returnType), name, Take("=") ? Expression() : null));
+                    while (Take(",")) {var identifier=Identifier();declarations.Add(new(qualifier, ArraySuffix(returnType), identifier, Take("=") ? Expression() : null));}
                     Expect(";");
                     continue;
                 }
                 Expect("(");var parameters=new List<Parameter>();
                 if(!Take(")"))
                 {
-                    do {var q=Current.Text is "in" or "out" or "inout"?Next():new Token("in",Current.Span);var type=Type();var id=Identifier();parameters.Add(new(q,type,id));}while(Take(","));Expect(")");
+                    do {var q=Current.Text is "in" or "out" or "inout"?Next():new Token("in",Current.Span);var type=Type();var id=Identifier();parameters.Add(new(q,ArraySuffix(type),id));}while(Take(","));Expect(")");
                 }
                 functions.Add(new(returnType,name,parameters.ToArray(),Block()));
             }
             return new(declarations.ToArray(), includeNoise is { } include
-                ? ShaderGlslLibrary.WithNoise(functions, tokens.Count - 2, include.Span) : functions.ToArray());
+                ? ShaderGlslLibrary.WithNoise(functions, tokens.Count - 2, include.Span) : functions.ToArray()) { Structures = [.. structures] };
         }
         private Token Number(bool allowIntegerBits = false)
         {
@@ -270,11 +337,26 @@ internal static partial class ShaderGlslSyntax
         {Enter();try{return StatementCore();}finally{Leave();}}
         private Statement StatementCore()
         {
+            if (Current.Text == ";") return new Sequence(Next(), []);
             if(Current.Text=="{")return Block();
             if(Current.Text=="if") {var k=Next();Expect("(");var condition=Expression();Expect(")");var yes=Statement();var no=Take("else")?Statement():null;return new If(k,condition,yes,no);}
             if(Current.Text=="for")
             {
-                var k=Next();Expect("(");var init=Simple();Expect(";");var condition=Expression();Expect(";");var increment=Simple();Expect(")");return new For(k,init,condition,increment,Statement());
+                var k=Next();Expect("(");
+                var init=Current.Text==";"?new Sequence(k,[]):Simple();Expect(";");
+                var condition=Current.Text==";"?new Name(new("true",k.Span)):Expression();Expect(";");
+                var increment=Current.Text==")"?new Sequence(k,[]):Simple();Expect(")");
+                return new For(k,init,condition,increment,Statement());
+            }
+            if(Current.Text=="while")
+            {
+                var keyword=Next();Expect("(");var condition=Expression();Expect(")");
+                return new While(keyword,condition,Statement(),false);
+            }
+            if(Current.Text=="do")
+            {
+                var keyword=Next();var body=Statement();Expect("while");Expect("(");var condition=Expression();Expect(")");Expect(";");
+                return new While(keyword,condition,body,true);
             }
             if(Current.Text is "break" or "continue" or "return") {var k=Next();Expression? value=k.Text=="return"&&Current.Text!=";"?Expression():null;Expect(";");return new Jump(k,value);}
             if(Current.Text=="discard") {var keyword=Next();Expect(";");return new Discard(keyword);}
@@ -282,11 +364,11 @@ internal static partial class ShaderGlslSyntax
         }
         private Statement Simple()
         {
-            if(Current.Text == "const" || types.Contains(Current.Text))
+            if(Current.Text == "const" || KnownType(Current.Text) && (char.IsAsciiLetter(tokens[p + 1].Text.FirstOrDefault()) || tokens[p + 1].Text.StartsWith('_')))
             {
                 bool constant = Take("const");
-                var t=Type();var first=Identifier();var list=new List<Statement>{new Variable(t,first,Take("=")?Expression():null,constant)};
-                while(Take(",")){var id=Identifier();list.Add(new Variable(t,id,Take("=")?Expression():null,constant));}
+                var t=Type();var list=new List<Statement>();
+                do {var id=Identifier();var type=ArraySuffix(t);list.Add(new Variable(type,id,Take("=")?Expression():null,constant));} while(Take(","));
                 return list.Count==1?list[0]:new Sequence(t,list.ToArray());
             }
             var left=Expression();
@@ -305,10 +387,15 @@ internal static partial class ShaderGlslSyntax
                 else
                 {
                     var id=Identifier();
+                    if (KnownType(id.Text) && Current.Text == "[") id = ArraySuffix(id);
                     if(Take("(")){var args=new List<Expression>();if(!Take(")")){do{args.Add(Expression());}while(Take(","));Expect(")");}left=new Call(id,args.ToArray());}
                     else left=new Name(id);
                 }
-                while(Take("."))left=new Member(Identifier(),left);
+                while (Current.Text is "." or "[")
+                {
+                    if (Take(".")) left = new Member(Identifier(), left);
+                    else { var open = Next(); var index = Expression(); Expect("]"); left = new Subscript(open, left, index); }
+                }
                 if (Current.Text is "++" or "--") left = new Postfix(Next(), left);
                 while(true)
                 {

@@ -11,7 +11,10 @@ internal static class ShaderJson
         writer.WriteStartObject("computePairOutputs");
         void Output(string field, ShaderComputeOutputNode output)
         {writer.WriteStartObject(field);writer.WriteString("name",output.Name);writer.WriteNumber("nodeId",output.NodeId);writer.WriteEndObject();}
-        Output("first",pair.First);Output("second",pair.Second);writer.WriteEndObject();
+        Output("first",pair.First);Output("second",pair.Second);
+        if (pair.Third is { } third) Output("third", third);
+        if (pair.Fourth is { } fourth) Output("fourth", fourth);
+        writer.WriteEndObject();
     }
     private static string Json(Action<Utf8JsonWriter> write)
     {
@@ -21,12 +24,23 @@ internal static class ShaderJson
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
+        => program.SurfaceOutputs?.FragmentDepth is { } depth ? Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", 55);
+            writer.WriteNumber("fragmentDepth", depth);
+            writer.WritePropertyName("program");
+            writer.WriteRawValue(WriteNumeric(program));
+            writer.WriteEndObject();
+        }) : WriteNumeric(program);
+
+    private static string WriteNumeric(ShaderProgram program)
     {
-        if (!program.UsesGlslTypedNumeric) return WriteLegacyFormat(program);
+        if (!program.UsesGlslTypedNumeric && !program.UsesGlslRuntimeControl) return WriteLegacyFormat(program);
         return Json(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion", ShaderGlslTypedNumeric.SchemaVersion);
+            writer.WriteNumber("schemaVersion", program.UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : ShaderGlslTypedNumeric.SchemaVersion);
             writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
             writer.WritePropertyName("program");
             writer.WriteRawValue(WriteLegacyFormat(program));
@@ -288,7 +302,20 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
-            if (schema == ShaderGlslTypedNumeric.SchemaVersion)
+            if (schema == 55)
+            {
+                if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Authored fragment depth requires its outer schema.");
+                Keys(root, "schemaVersion", "fragmentDepth", "program");
+                var payload = root.GetProperty("program");
+                if (payload.GetProperty("schemaVersion").GetInt32() == 55) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Nested authored fragment depth is invalid.");
+                var inner = Read(payload.GetRawText());
+                if (inner.Stage != ShaderStage.Fragment || inner.SurfaceOutputs is null || inner.SurfaceOutputs.FragmentDepth is not null)
+                    throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_ENTRY", "Use authored fragment depth only for an opaque Forward Surface.");
+                var depthProgram = inner.WithGlslFragmentDepth(root.GetProperty("fragmentDepth").GetInt32());
+                ShaderValidation.Program(depthProgram);
+                return depthProgram;
+            }
+            if (schema is ShaderGlslTypedNumeric.SchemaVersion or ShaderGlslControl.SchemaVersion)
             {
                 if (!topLevel || !typedNumericEnvelope)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations require their outer shader schema.");
@@ -296,7 +323,8 @@ internal static class ShaderJson
                 var inner = ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes,
                     allowSceneEnvelope:true, allowExtentEnvelope:true, allowPassEnvelope:true, allowPostViewEnvelope:true,
                     allowNumericEnvelope:true, typedNumericEnvelope:true);
-                if (!inner.UsesGlslTypedNumeric || String(root, "stage") != inner.Stage.ToString().ToLowerInvariant())
+                if ((schema == ShaderGlslControl.SchemaVersion ? !inner.UsesGlslRuntimeControl : inner.UsesGlslRuntimeControl || !inner.UsesGlslTypedNumeric)
+                    || String(root, "stage") != inner.Stage.ToString().ToLowerInvariant())
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations and the stage must match the outer schema.");
                 return inner;
             }
@@ -603,10 +631,12 @@ internal static class ShaderJson
             ShaderComputePairOutputs? pair=null;
             if(schema==19||schema is 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36&&root.TryGetProperty("computePairOutputs",out _))
             {
-                var p=root.GetProperty("computePairOutputs");Keys(p,"first","second");
+                var p=root.GetProperty("computePairOutputs");
+                bool third = p.TryGetProperty("third", out _), fourth = p.TryGetProperty("fourth", out _);
+                Keys(p, fourth && third ? ["first", "second", "third", "fourth"] : third ? ["first", "second", "third"] : ["first", "second"]);
                 ShaderComputeOutputNode Output(string name)
                 {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
-                pair=new(Output("first"),Output("second"));
+                pair=new(Output("first"),Output("second")) { Third = third ? Output("third") : null, Fourth = fourth ? Output("fourth") : null };
             }
             var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions,vertexNormalNodeId:root.TryGetProperty("vertexNormalNodeId",out var vertexNormal)?vertexNormal.GetInt32():null);
             if(sceneEnvelope!=MaterialSceneSampling.UsesScene(result))
@@ -652,8 +682,8 @@ internal static class ShaderJson
             if(schema!=22&&(schema==21)!=RenderPreviousViewShader.RequiresPreviousView(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Previous completed View projection requires schema 21, and schema 21 requires that operation.");
             if((schema==22)!=RenderShadowSampling.RequiresInterpolated(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Interpolated shadow resources require schema 22, and schema 22 requires an interpolated shadow resource.");
             }
-            if (result.UsesGlslTypedNumeric && (!typedNumericEnvelope || topLevel))
-                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric operations require their outer shader schema.");
+            if ((result.UsesGlslTypedNumeric || result.UsesGlslRuntimeControl) && (!typedNumericEnvelope || topLevel))
+                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Typed GLSL numeric and control operations require their outer shader schema.");
             return result;
         }
         catch (ShaderBuildException) { throw; }
@@ -666,7 +696,7 @@ internal static class ShaderJson
         writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
         writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
         writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
-        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}writer.WriteEndObject();}
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);writer.WriteEndObject();}
         if(manifest.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
         { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }

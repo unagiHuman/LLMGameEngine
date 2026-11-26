@@ -13,7 +13,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 ## 対応範囲
 
-`float`、`vec2`／`vec3`／`vec4`、`bool`、ループ添字・定数としての `int`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、定数境界の `for (int i=C0; i<C1; i++)`、`break`／`continue`、非再帰関数と `return`。添字を数値演算へ使うときは `float(i)` とする。ループは最大256回、入れ子2段。`#define NAME 値` はobject-likeな置換。
+`float`、`vec2`／`vec3`／`vec4`、`bool`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、`for`／`while`／`do`、`break`／`continue`、非再帰関数と `return`。`#define NAME 値` はobject-likeな置換。
 
 局所・大域の `const` は、リテラル、先行する可視の定数、数値演算と対応する組込みを初期化に使える。大域変数の宣言には定数式の初期値または既定のゼロを使う。大域変数と局所変数は、複合代入や前置・後置の `++`／`--` で更新できる。通常関数の `out` と `inout` には宣言型と同じ可変変数または swizzle を渡す。関数内の値を呼び出し元へ引数の宣言順で書き戻す。書き戻される範囲が重なる引数は避ける。費用診断の `parameter-writeback` と `LastCost.Functions` にインライン化の理由、呼び出し数、生成ノード数が出る。
 
@@ -27,11 +27,19 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は材質フラグメントの mip 付き数値資源で暗黙 LOD を使う。その他の経路では LOD 0。`textureLod` で段を明示できる。
 
-`if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
+従来の `for (int i=C0; i<C1; i++)` は256回・2段まで既存の展開経路を使う。Compute で既存の条件に合えば FoldRange を使う。これらのループとランタイムループの外では、分岐に従来のマスク選択を使う。
+
+変数を境界に使う `for`、`<=`・`+=`・`--` を使う `for`、`while`／`do` は、Windows Vulkan の型付きループに下ろす。ループ内の `if` は実分岐で、`break`、`continue`、`return` は選択した経路だけを実行する。`continue` 後は `for` の更新または `do` の条件へ進む。既定はループごとに256回、`RuntimeLoopIterationLimit` で1〜2048回を指定できる。ランタイムループは16段まで、1シェーダー呼び出しのループ本体は合計8192回まで。限界で次の本体を実行しなかった場合、読み取り専用の `engineLoopLimitReached` が真になる。`SHADER_GLSL_LOOP_RUNTIME` と `LastCost.Loops` に設定上限を出す。
+
+ランタイム制御を含む IR だけ schema 54 を使う。既存 IR と Graph 予算は変えない。WebGPU は `TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED` を返す。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 
 `discard` は `CompileMaterial` または `CompileLitMaterial` の不透明 fragment の `main` に置く。半透明・頂点・Compute や別関数内では stage または scope の診断を返す。
 
-`while`、`do`、再帰、配列、struct、頂点の所定の位置変換以外での `mat4`、行列同士の積、`inverse`／`transpose`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
+再帰、ランタイムループ内の `discard`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
+
+局所・`const`・uniform の固定長配列、構造体の定義・構築・フィールド・値引数・戻り値・配列を使える。配列は `float weights[2]` のように長さを10進リテラルで明示し、構築は `float[2](1.0, 2.0)`。長さは1〜16、構造体は16個、1構造体は16フィールド、1集約値は128グラフ値まで。入れ子の配列次元は未対応。`int`／`uint` 添字の定数範囲外は `SHADER_GLSL_INDEX_BOUND`、動的範囲外は端へ丸める（読み書きとも。GLSL の未定義動作とは異なる）。代入先の添字で副作用は起こせない。
+
+`mat2`／`mat3`／`mat4` は列順。正方行列の積、`m[i]`／`m[i][j]`、`inverse`、`transpose`、`determinant`、`outerProduct`、`matrixCompMult` を使える。`inverse` の入力は非特異であること。C# の `BindArray` はスカラー・ベクトル・bool、`BindMatrix` は列の float ベクトルを受ける。同じビルダーの uniform 等を別々の既存パラメーターに載せるため、公開の保存形式と GPU の uniform ABI に集約の記憶形式は増やさない。構造体 uniform は未対応。動的添字の整数とランタイムループは既存の WebGPU 診断の対象。
 
 ### SDK の GLSL include
 
@@ -140,6 +148,22 @@ composer.Compute("update-wave-field", target, shader.Build("waveField", rgba));
 別の GLSL ターゲットや DataTexture は `BindResource` と `RenderShaderBuilder.Buffer`／`DataTexture` で接続できる。対象の Compute は依存順に raster より前に実行する。material の vertex／fragment と GLSL post は同じフレームの結果を読む。数値を texel 単位で照合する時は nearest を指定する。標準 skeleton の post は `AuthorShaderComposition.Create` の `configureTargets` で登録したターゲットの ID を数値 sampler 名として使う。`GlslTarget(id, width, height, filter, address)` で nearest／linear、clamp／repeat を選べる。省略時は nearest／clamp。material が History を直接読むと既存の field 診断になり、pass で `opaqueColor`、`opaqueViewDepth`、`iChannel0` を宣言すると `SHADER_GLSL_PASS_SCENE_INPUT` を返す。
 
 Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 本。複数の値を RGBA の成分に詰められる。DeviceBudget では既存の対応範囲で宣言バイト数と実機の上限を使う。Forward の field は GPU1。Windows Vulkan の composition で使用し、GLSL pass を含む場合だけ IR schema 45 と plan schema 39 を使う。
+
+### 数値出力とサブステップ
+
+`CompilePassOutputs`（composition では `RenderShaderBuilder.BuildGlslPassOutputs` と `ComputeOutputs`）は、`layout(location=n) out vec4` の2〜4変数を一回の Windows Vulkan GPU dispatch で書く。location は0から連続し、`RenderComputeOutputBinding` は location 順。宣言順は問わない。異なる同寸・同寿命の RGBA32F target が必要で、出力を同じパスの入力にはできない。3・4出力だけは専用 binding ABI を使い、追加資源を予算に含める。`CompilePassPair` と `ComputePair` は引き続き2出力専用。材質の raster MRT は `SHADER_GLSL_RASTER_MRT_UNSUPPORTED`。
+
+### 不透明材質の深度
+
+Windows Vulkan Forward の `CompileMaterial` と `CompileLitMaterial` で `gl_FragDepth` にデバイス深度 `[0,1]` を書ける。書かなかった分岐では raster 深度を使う。一定の範囲外値は診断し、実行時の非有限／範囲外の値は無効な材質結果とする。標準の早期深度棄却を前提にせず、重なりの多い場面では GPU 時間を測る。translucent、post、vertex、数値 pass、Deferred G-buffer、WebGPU、および同じ材質での `discard` との併用は未対応。深度を使う材質は IR schema 55 で区別する。
+
+`ComputeGlslSteps` は明示的に1〜8回実行する。1回は既存と同じ経路。初回は target ごとの `NumericHistory`、2回目以後は直前の出力を読み、フレーム間へ保存するのは最後の出力だけ。各回は既存の pass 予算に数え、中間資源は単一出力で N−1 個、2出力で 2×(N−1) 個分を計上する。複数回では mipmap と自動 frame-history uniform は使わない。DPV の復元はトポロジと初期値の復元でありシミュレーション途中のスナップショットではない。
+
+### 配列・3D データテクスチャ
+
+`Texture2DArrayAsset` と `Texture3DAsset` は x→y→layer/slice 順の線形 RGBA32F 配列をコピーして保持する。`composer.Resources.DataTexture(id, asset)` と `shader.BindGlslDataTexture(glsl, name, handle)` で、`uniform sampler2DArray` または `uniform sampler3D` と接続する。レベル0から順に供給した mip を所有数値バッファへ詰め、データとサンプル座標のグラフを既存の保存・Cook・予算に含める。ネイティブ image view、render target、各層への書き込みは提供しない。
+
+`texture` はレベル0、`textureLod` は最寄りの mip、`texelFetch` と `textureSize` は整数 mip。mip／texel 範囲外は端へ clamp。線形フィルターは2D配列で層を混ぜずに面内補間、3Dでは隣接slice間も補間する。無指定の mip 生成、暗黙派生の LOD と `textureGrad`、repeat と shader sampler の配列は未対応。基底各辺は1〜512、個別の詰めたデータは最大128 MiB。既存の実機予算と Standard（詰めた資源の各辺512）を超える候補は拒否する。
 ## 標準作者moduleへの接続
 
 `AuthorShaderComposition.Create` は使用された標準Post資源・uniformだけを束縛し、実行時にtickと実出力寸法を更新する。従来の入力を要求しないShaderは同じ経路を使う。旧形式のpackage・画像の比較と新入力を使う開発／製品経路の確認は進捗・報告に記録する。

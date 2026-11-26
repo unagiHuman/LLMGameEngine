@@ -101,7 +101,7 @@ internal static class ShaderFoldRanges
             }
         }
         void Root(int id){if(Scope(id)>=0)throw ShaderErrors.Fail("SHADER_FOLD_SCOPE","A program root cannot be an internal control-flow value.",nodes[id]);}
-        Root(program.OutputNodeId);if(program.VertexNormalNodeId is {} normal)Root(normal);if(program.ComputePairOutputs is {} pair){Root(pair.First.NodeId);Root(pair.Second.NodeId);}
+        Root(program.OutputNodeId);if(program.VertexNormalNodeId is {} normal)Root(normal);if(program.ComputePairOutputs is {} pair)foreach(var output in pair.Ordered())Root(output.NodeId);
         if(program.HasGlslVertex)
             foreach(var varying in program.GlslVaryingData)
                 if(varying.NodeId is {} id)Root(id);
