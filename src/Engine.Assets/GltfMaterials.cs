@@ -14,10 +14,13 @@ internal sealed partial class GltfReader
     internal const string TransmissionExtension = "KHR_materials_transmission";
     internal const string VolumeExtension = "KHR_materials_volume";
     internal const string SheenExtension = "KHR_materials_sheen";
+    internal const string AnisotropyExtension = "KHR_materials_anisotropy";
+    internal const string IridescenceExtension = "KHR_materials_iridescence";
     internal const string ClearcoatExtension = "KHR_materials_clearcoat";
     internal const string BasisTextureExtension = "KHR_texture_basisu";
 
-    internal static ForwardClearcoat? ReadClearcoat(JsonElement extensions, string path, bool requireForwardFactors = false)
+    internal static ForwardClearcoat? ReadClearcoat(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
     {
         if (!extensions.TryGetProperty(ClearcoatExtension, out var value)) return null;
         string coatPath = path + ".extensions." + ClearcoatExtension;
@@ -27,14 +30,20 @@ internal sealed partial class GltfReader
         float roughness = Number(value, "clearcoatRoughnessFactor", 0);
         if (amount is < 0 or > 1 || roughness is < 0 or > 1)
             Fail("GLTF_MATERIAL_CLEARCOAT", coatPath, "Factors must be in [0,1].");
-        if (requireForwardFactors && (value.TryGetProperty("clearcoatTexture", out _) ||
-            value.TryGetProperty("clearcoatRoughnessTexture", out _) || value.TryGetProperty("clearcoatNormalTexture", out _)))
-            Fail("GLTF_FORWARD_CLEARCOAT_MAP_UNSUPPORTED", coatPath,
-                "The standard Forward adapter supports the factors. Supply a materialFactory to handle the clearcoat maps.");
-        return new(amount, roughness);
+        var amountTexture = map is null ? null : ReadTextureInfo(value, "clearcoatTexture", textureCount);
+        var roughnessTexture = map is null ? null : ReadTextureInfo(value, "clearcoatRoughnessTexture", textureCount);
+        var normalTexture = map is null ? null : ReadTextureInfo(value, "clearcoatNormalTexture", textureCount, "scale");
+        return new(amount, roughness)
+        {
+            AmountMap = map?.Invoke(amountTexture, "clearcoat", TextureColorSpace.Data),
+            RoughnessMap = map?.Invoke(roughnessTexture, "clearcoatRoughness", TextureColorSpace.Data),
+            NormalMap = map?.Invoke(normalTexture, "clearcoatNormal", TextureColorSpace.Data),
+            NormalScale = normalTexture is null ? null : new Vector2(normalTexture.Scale)
+        };
     }
 
-    internal static ForwardDielectricSpecular? ReadDielectricSpecular(JsonElement extensions, string path)
+    internal static ForwardDielectricSpecular? ReadDielectricSpecular(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
     {
         bool hasIor = extensions.TryGetProperty(IorExtension, out var iorValue);
         bool hasSpecular = extensions.TryGetProperty(SpecularExtension, out var specular);
@@ -50,15 +59,14 @@ internal sealed partial class GltfReader
         if (ior < 1) Fail("GLTF_MATERIAL_IOR", path + ".extensions." + IorExtension + ".ior", "IOR must be at least one.");
         if (intensity is < 0 or > 1 || color.Any(value => value is < 0 or > 1))
             Fail("GLTF_MATERIAL_SPECULAR", specularPath, "Factors must be in [0,1].");
-        return new() { Ior = ior, Intensity = intensity, ColorLinear = new(color[0], color[1], color[2]) };
-    }
-
-    internal static void RequireForwardSpecularFactors(JsonElement extensions, string path)
-    {
-        if (extensions.TryGetProperty(SpecularExtension, out var specular) &&
-            (specular.TryGetProperty("specularTexture", out _) || specular.TryGetProperty("specularColorTexture", out _)))
-            Fail("GLTF_FORWARD_SPECULAR_MAP_UNSUPPORTED", path + ".extensions." + SpecularExtension,
-                "The standard Forward adapter supports the factors. Supply a materialFactory to handle specularTexture or specularColorTexture.");
+        var intensityTexture = map is not null && hasSpecular ? ReadTextureInfo(specular, "specularTexture", textureCount) : null;
+        var colorTexture = map is not null && hasSpecular ? ReadTextureInfo(specular, "specularColorTexture", textureCount) : null;
+        return new()
+        {
+            Ior = ior, Intensity = intensity, ColorLinear = new(color[0], color[1], color[2]),
+            IntensityMap = map?.Invoke(intensityTexture, "specularIntensity", TextureColorSpace.Data),
+            ColorMap = map?.Invoke(colorTexture, "specularColor", TextureColorSpace.Srgb)
+        };
     }
 
     internal static ForwardTransmission? ReadTransmission(JsonElement extensions, string path,
@@ -109,6 +117,43 @@ internal sealed partial class GltfReader
         {
             ColorMap = map?.Invoke(colorMap, "sheenColor", TextureColorSpace.Srgb),
             RoughnessMap = map?.Invoke(roughnessMap, "sheenRoughness", TextureColorSpace.Data)
+        };
+    }
+
+    internal static ForwardAnisotropy? ReadAnisotropy(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
+    {
+        if (!extensions.TryGetProperty(AnisotropyExtension, out var value)) return null;
+        string extensionPath = path + ".extensions." + AnisotropyExtension;
+        if (value.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_ANISOTROPY", extensionPath, "Expected an object.");
+        float strength = Number(value, "anisotropyStrength", 0);
+        float rotation = Number(value, "anisotropyRotation", 0);
+        if (strength is < 0 or > 1)
+            Fail("GLTF_MATERIAL_ANISOTROPY", extensionPath, "Strength must be in [0,1].");
+        var texture = map is null ? null : ReadTextureInfo(value, "anisotropyTexture", textureCount);
+        return new(strength, rotation) { Map = map?.Invoke(texture, "anisotropy", TextureColorSpace.Data) };
+    }
+
+    internal static ForwardIridescence? ReadIridescence(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
+    {
+        if (!extensions.TryGetProperty(IridescenceExtension, out var value)) return null;
+        string extensionPath = path + ".extensions." + IridescenceExtension;
+        if (value.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_IRIDESCENCE", extensionPath, "Expected an object.");
+        float amount = Number(value, "iridescenceFactor", 0);
+        float ior = Number(value, "iridescenceIor", 1.3f);
+        float minimum = Number(value, "iridescenceThicknessMinimum", 100);
+        float maximum = Number(value, "iridescenceThicknessMaximum", 400);
+        if (amount is < 0 or > 1 || ior < 1 || minimum < 0 || maximum < minimum)
+            Fail("GLTF_MATERIAL_IRIDESCENCE", extensionPath, "Expected an amount in [0,1], IOR >= 1 and ordered nonnegative thicknesses.");
+        var amountTexture = map is null ? null : ReadTextureInfo(value, "iridescenceTexture", textureCount);
+        var thicknessTexture = map is null ? null : ReadTextureInfo(value, "iridescenceThicknessTexture", textureCount);
+        return new(amount, ior, minimum, maximum)
+        {
+            AmountMap = map?.Invoke(amountTexture, "iridescence", TextureColorSpace.Data),
+            ThicknessMap = map?.Invoke(thicknessTexture, "iridescenceThickness", TextureColorSpace.Data)
         };
     }
 
@@ -196,10 +241,12 @@ internal sealed partial class GltfReader
                 Fail("GLTF_MATERIAL_UNLIT", $"materials[{i}].extensions.{UnlitExtension}", "Expected an object.");
             if (extensions.ValueKind == JsonValueKind.Object)
             {
-                _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
-                _ = ReadClearcoat(extensions, $"materials[{i}]");
+                _ = ReadDielectricSpecular(extensions, $"materials[{i}]", null, textures.Length);
+                _ = ReadClearcoat(extensions, $"materials[{i}]", null, textures.Length);
                 _ = ReadTransmission(extensions, $"materials[{i}]", null, textures.Length);
                 _ = ReadSheen(extensions, $"materials[{i}]", null, textures.Length);
+                _ = ReadAnisotropy(extensions, $"materials[{i}]", null, textures.Length);
+                _ = ReadIridescence(extensions, $"materials[{i}]", null, textures.Length);
             }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)

@@ -72,3 +72,64 @@ var fabric = opaqueMaterial with
 ~~~
 
 find-api.ps1 -ThreeJs KHR_materials_sheen で C# と glTF の入口を確認できる。
+
+## ヘアラインの異方性
+
+スケルトンの `Describe` で、UV0 を持つ円柱などの材質を作るときに追加する。接線データを持つメッシュも使える。`Map` を指定する場合は Data 画像の RG で接線空間の方向、B で強さを設定する。
+
+~~~csharp
+var brushedMetal = opaqueMaterial with
+{
+    Metallic = 1,
+    Roughness = .29f,
+    PbrMaps = (opaqueMaterial.PbrMaps ?? new ForwardPbrMaps()) with
+    {
+        Anisotropy = new ForwardAnisotropy(.8f, MathF.PI / 2)
+    }
+};
+~~~
+
+`find-api.ps1 -ThreeJs KHR_materials_anisotropy` で公開 API と作例を確認できる。
+
+## 薄膜干渉
+
+スケルトンの `Describe` で球の材質に `Iridescence` を追加する。シャボン玉など透ける物は HDR Forward で `Transmission` と組み合わせる。厚さは nm 単位で、厚さマップが無い場合は最大値を使う。
+
+~~~csharp
+var bubble = opaqueMaterial with
+{
+    Metallic = 0,
+    Roughness = .11f,
+    PbrMaps = new ForwardPbrMaps
+    {
+        DielectricSpecular = new ForwardDielectricSpecular { Ior = 1.36f },
+        Iridescence = new ForwardIridescence(1, 1.3f, 170, 460),
+        Transmission = new ForwardTransmission(.97f)
+    }
+};
+~~~
+
+`find-api.ps1 -ThreeJs KHR_materials_iridescence` で設定を確認できる。
+
+## クリアコートと鏡面反射の画像
+
+スケルトンの `Describe` で車の塗装などに `ForwardClearcoat` と `ForwardDielectricSpecular` を設定する。同じ UV0 変換の契約を使い、法線画像はコートだけに作用する。
+
+~~~csharp
+var paint = opaqueMaterial with
+{
+    Roughness = .32f,
+    PbrMaps = new ForwardPbrMaps
+    {
+        Clearcoat = new ForwardClearcoat(1, .36f)
+        {
+            AmountMap = new(coatDataTexture), RoughnessMap = new(coatDataTexture),
+            NormalMap = new(coatNormalTexture), NormalScale = new(.2f)
+        },
+        DielectricSpecular = new ForwardDielectricSpecular
+        {
+            Intensity = .94f, IntensityMap = new(specularDataTexture), ColorMap = new(specularSrgbTexture)
+        }
+    }
+};
+~~~

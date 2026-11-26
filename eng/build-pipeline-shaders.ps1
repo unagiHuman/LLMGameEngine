@@ -68,20 +68,23 @@ $pbrShaders += @(
     @{name='standard-transmission-hdr-lights.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment';defines=$transmission + $lightDefines},
     @{name='standard-transmission-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$transmission + $facingLightDefines}
 )
-foreach ($sheen in @(
+foreach ($physical in @(
     @{prefix='standard-pbr-sheen-hdr';tag='Hdr';defines=@()},
     @{prefix='standard-pbr-sheen-ldr';tag='Ldr';defines=@()},
-    @{prefix='standard-transmission-sheen-hdr';tag='Hdr';defines=$transmission}
+    @{prefix='standard-transmission-sheen-hdr';tag='Hdr';defines=$transmission},
+    @{prefix='standard-pbr-extras-hdr';tag='Hdr';defines=@('-DENGINE_STANDARD_EXTRAS=1')},
+    @{prefix='standard-pbr-extras-ldr';tag='Ldr';defines=@('-DENGINE_STANDARD_EXTRAS=1')},
+    @{prefix='standard-transmission-extras-hdr';tag='Hdr';defines=$transmission + '-DENGINE_STANDARD_EXTRAS=1'}
 )) {
-    $sf = @('-DENGINE_STANDARD_SHEEN=1') + $sheen.defines
+    $sf = @('-DENGINE_STANDARD_SHEEN=1') + $physical.defines
     foreach ($variant in @(
         @{suffix='';facing=$false;defines=@()},
         @{suffix='-facing';facing=$true;defines=@('-DENGINE_FORWARD_FACING=1')},
         @{suffix='-lights';facing=$false;defines=$lightDefines},
         @{suffix='-facing-lights';facing=$true;defines=$facingLightDefines}
     )) {
-        $entry = 'pbr' + $sheen.tag + $(if ($variant.facing) { 'Facing' }) + 'Fragment'
-        $pbrShaders += @{name=($sheen.prefix+$variant.suffix+'.frag.spv');source=$pbrSource;entry=$entry;stage='fragment';defines=$sf+$variant.defines}
+        $entry = 'pbr' + $physical.tag + $(if ($variant.facing) { 'Facing' }) + 'Fragment'
+        $pbrShaders += @{name=($physical.prefix+$variant.suffix+'.frag.spv');source=$pbrSource;entry=$entry;stage='fragment';defines=$sf+$variant.defines}
     }
 }
 $pbrShaders += $cubeFilterShaders

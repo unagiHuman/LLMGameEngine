@@ -283,7 +283,7 @@ public sealed unsafe partial class ForwardRenderer
         var target = _materials[material.Id];
         if (target.Pbr is not null)
         {
-            BindPbrMaskShadow(target, frame, cutoff, StandardVertexColors(material), material.PbrMaps?.UsesSheen == true, material.RasterState, mirrored);
+            BindPbrMaskShadow(target, frame, cutoff, StandardVertexColors(material), material.PbrMaps?.UsesSheen == true, material.PbrMaps?.UsesExtras == true, material.RasterState, mirrored);
             return true;
         }
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, RasterPipeline(_sceneEnvironmentMaskShadowPipeline, material.RasterState, shadow: true, mirrored: mirrored));

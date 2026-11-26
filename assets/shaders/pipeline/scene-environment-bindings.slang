@@ -81,6 +81,15 @@ float physicalFresnelWeight(float cosine)
     return exp2((-5.55473 * cosine - 6.98316) * cosine);
 }
 
+#ifdef ENGINE_STANDARD_EXTRAS
+#include "forward-physical-extras.slang"
+#define FORWARD_EXTRAS_PARAMETER , ForwardPhysicalExtras extras = {}
+#define FORWARD_EXTRAS_ARGUMENT , extras
+#else
+#define FORWARD_EXTRAS_PARAMETER
+#define FORWARD_EXTRAS_ARGUMENT
+#endif
+
 float physicalGgx(float rough, float nh, float nl, float nv)
 {
     float alpha = rough * rough, a2 = alpha * alpha;
@@ -121,11 +130,15 @@ float3 coatIndirect(ForwardCoat coat, float3 view)
         * (.04 * dfg.x + dfg.y) * (coat.amount * sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 
-float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1, float4 sheen = float4(0))
+float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1, float4 sheen = float4(0) FORWARD_EXTRAS_PARAMETER)
 {
     float yaw = sceneEnvironment.lighting.y;
     float3 diffuse = sceneEnvironmentDiffuse.SampleLevel(sceneEnvironmentSampler, environmentRotateY(n, yaw), 0).rgb;
-    float3 bent = environmentBentReflection(reflect(-v, n), n, rough);
+    float3 reflectionNormal = n;
+#ifdef ENGINE_STANDARD_EXTRAS
+    reflectionNormal = anisotropicReflectionNormal(n, v, rough, extras);
+#endif
+    float3 bent = environmentBentReflection(reflect(-v, reflectionNormal), reflectionNormal, rough);
     float3 reflected = environmentRotateY(environmentSafeDirection(bent, n), yaw);
     float maxMip = sceneEnvironment.lighting.z;
     float lod = sceneEnvironment.lighting.w > 0 ? environmentPerceptualLod(rough, maxMip) : rough * maxMip;
@@ -135,6 +148,15 @@ float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n
     float missing = environmentMissingEnergy(dfg);
     float3 f0 = lerp(dielectricF0, base, metal);
     float f90 = lerp(intensity, 1, metal);
+#ifdef ENGINE_STANDARD_EXTRAS
+    if (extras.iridescence > 0)
+    {
+        float nv = saturate(dot(n, v));
+        float3 filmedMetal = lerp(base, thinFilmF0(extras.filmMetallic, nv), extras.iridescence);
+        dielectricF0 = lerp(dielectricF0, thinFilmF0(extras.filmDielectric, nv), extras.iridescence);
+        f0 = lerp(dielectricF0, filmedMetal, metal);
+    }
+#endif
     float3 single = f0 * dfg.x + f90 * dfg.y;
     float3 multiple = environmentMultiScatter(single, f0 + (f90 - f0) / 21, missing);
     float3 singleDielectric = dielectricF0 * dfg.x + f90 * dfg.y;

@@ -174,9 +174,11 @@ public static partial class MaterialShaderAuthoring
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         string sceneLights = localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value;
-        if (ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
+        bool physical = fragment.SurfaceOutputs!.Physical is not null;
+        if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
+        string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
         return WrapSurface(fragment, vertex, forward, hdr, facing)
-            .Replace(GlslLitEnvironmentSource.Value, sceneLights, StringComparison.Ordinal);
+            .Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
@@ -235,6 +237,7 @@ public static partial class MaterialShaderAuthoring
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
         bool lit = IsGlslLit(fragment);
+        bool physical = fragment.SurfaceOutputs!.Physical is not null;
         var classic = ClassicLightingModel(fragment);
         string? classicHelpers = classic is { } model ? ClassicLightingSource(fragment, model) : null;
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
@@ -263,9 +266,11 @@ public static partial class MaterialShaderAuthoring
                 if (start < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
                 int end = source.IndexOf(")*frame.eyeExposure.w;", start, StringComparison.Ordinal);
                 if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-                string forwardLight = classic is null
-                    ? ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission"
-                    : ClassicLightingExpression(fragment, vertex, classic.Value);
+                string forwardLight = physical
+                    ? GlslPhysicalFragment.Replace("INVALID_PHYSICAL_FRAGMENT", invalid, StringComparison.Ordinal)
+                    : classic is { } classicModel
+                        ? ClassicLightingExpression(fragment, vertex, classicModel)
+                        : ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission";
                 source = source[..start] + forwardLight + source[end..];
             }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
@@ -313,13 +318,50 @@ public static partial class MaterialShaderAuthoring
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
             if (lit) hdr = Once(hdr, "#define visibility(position)",
-                GlslLitEnvironmentSource.Value + "\n" + (classicHelpers is null ? "" : classicHelpers + "\n") + "#define visibility(position)");
+                LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical) + "\n" + (classicHelpers is null ? "" : classicHelpers + "\n") + "#define visibility(position)");
             result+=Body(hdr,true);
         }
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
         result=WrapTemporalSurface(result,fragment);
         return RequiresOpaqueDepth(fragment)||MaterialSceneSampling.ReadsDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }
+    private const string GlslPhysicalFragment = """
+        ;
+        float4 coatAnisotropy = _engineAuthoredSurface.coatAnisotropy;
+        float3 coatNormal = _engineAuthoredSurface.coatNormal;
+        float4 film = _engineAuthoredSurface.film;
+        float4 specular = _engineAuthoredSurface.specular;
+        float4 sheen = _engineAuthoredSurface.sheen;
+        float ior = _engineAuthoredSurface.ior;
+        if (!_engineSurfaceFinite(coatAnisotropy) || !_engineSurfaceFinite(coatNormal) ||
+            !_engineSurfaceFinite(film) || !_engineSurfaceFinite(specular) ||
+            !_engineSurfaceFinite(ior) || !_engineSurfaceFinite(sheen) ||
+            any(coatAnisotropy.xyz < 0) || any(coatAnisotropy.xyz > 1) ||
+            (coatAnisotropy.x > 0 && (!_engineSurfaceFinite(dot(coatNormal, coatNormal)) || dot(coatNormal, coatNormal) < 1e-8)) ||
+            film.x < 0 || film.x > 1 || film.y < 1 || film.z < 0 || ior < 1 ||
+            any(specular < 0) || any(specular > 1) || any(sheen < 0) || any(sheen > 1))
+        { INVALID_PHYSICAL_FRAGMENT }
+        float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, n)
+            : normalizedOr(frame.eyeExposure.xyz - i.world, n);
+        float3 gradient = max(abs(ddx(geometricNormal)), abs(ddy(geometricNormal)));
+        ForwardCoat coat = { coatAnisotropy.x, min(1, max(.045, coatAnisotropy.y) + max(gradient.x, max(gradient.y, gradient.z))),
+            normalizedOr(coatNormal, geometricNormal) };
+        float2 anisoDirection = float2(cos(coatAnisotropy.w), sin(coatAnisotropy.w));
+        ForwardPhysicalExtras physical = anisotropyFrame(geometricNormal, float4(0), i.world, i.uv, anisoDirection, coatAnisotropy.z);
+        float ratio = (ior - 1) / (ior + 1);
+        float3 f0 = specular.rgb * (ratio * ratio * specular.w);
+        prepareThinFilm(physical, film.x, film.y, film.z, saturate(dot(n, view)), f0, base);
+        sheen.w = max(sheen.w, .0001);
+        float3 linear = (forwardDielectricSurface(base, metallic, rough, n, i.world, engineHdrPlane, 1, f0,
+            specular.w, coat, 1, sheen, physical) + _engineAuthoredSurface.emission * coatTransmission(coat, view)
+        """;
+
+    private static string LitEnvironmentSource(string source, bool physical) => physical
+        ? "#define ENGINE_STANDARD_PHYSICAL 1\n#define ENGINE_STANDARD_EXTRAS 1\n#define ENGINE_STANDARD_SHEEN 1\n"
+            + source.Replace("#include \"forward-physical-extras.slang\"",
+                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang"), StringComparison.Ordinal)
+        : source;
+
     private static readonly Lazy<string> GlslLitEnvironmentSource = new(() =>
         "#define ENGINE_SCENE_ENVIRONMENT_SET 3\n#define ENGINE_GLSL_LIT_SURFACE 1\n" +
         MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-bindings.slang")

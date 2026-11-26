@@ -24,7 +24,15 @@ internal static class ShaderJson
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
-        => program.SurfaceOutputs?.FragmentDepth is { } depth ? Json(writer =>
+        => program.SurfaceOutputs?.Physical is { } physical ? Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", ShaderPhysicalSurfaceOutputs.Schema);
+            WritePhysical(writer, physical);
+            writer.WritePropertyName("program");
+            writer.WriteRawValue(WriteNumeric(program));
+            writer.WriteEndObject();
+        }) : program.SurfaceOutputs?.FragmentDepth is { } depth ? Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteNumber("schemaVersion", 55);
@@ -33,6 +41,18 @@ internal static class ShaderJson
             writer.WriteRawValue(WriteNumeric(program));
             writer.WriteEndObject();
         }) : WriteNumeric(program);
+
+    private static void WritePhysical(Utf8JsonWriter writer, ShaderPhysicalSurfaceOutputs physical)
+    {
+        writer.WriteStartObject("physical");
+        writer.WriteNumber("coatAnisotropy", physical.CoatAnisotropy);
+        writer.WriteNumber("coatNormal", physical.CoatNormal);
+        writer.WriteNumber("film", physical.Film);
+        writer.WriteNumber("specular", physical.Specular);
+        writer.WriteNumber("ior", physical.Ior);
+        writer.WriteNumber("sheen", physical.Sheen);
+        writer.WriteEndObject();
+    }
 
     private static string WriteNumeric(ShaderProgram program)
     {
@@ -303,12 +323,30 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == ShaderPhysicalSurfaceOutputs.Schema)
+            {
+                if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Physical GLSL fields require their outer schema.");
+                Keys(root, "schemaVersion", "physical", "program");
+                var fields = root.GetProperty("physical");
+                Keys(fields, "coatAnisotropy", "coatNormal", "film", "specular", "ior", "sheen");
+                int Node(string name) => fields.GetProperty(name).GetInt32();
+                var payload = root.GetProperty("program");
+                if (payload.GetProperty("schemaVersion").GetInt32() is 55 or ShaderPhysicalSurfaceOutputs.Schema)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Physical GLSL fields cannot wrap another physical or authored depth schema.");
+                var inner = Read(payload.GetRawText());
+                if (!MaterialShaderAuthoring.IsGlslLit(inner))
+                    throw ShaderErrors.Fail("SHADER_GLSL_PHYSICAL_ENTRY", "Physical fields require a lit GLSL Forward Surface.");
+                var physical = inner.WithGlslPhysical(new(Node("coatAnisotropy"), Node("coatNormal"), Node("film"),
+                    Node("specular"), Node("ior"), Node("sheen")));
+                ShaderValidation.Program(physical);
+                return physical;
+            }
             if (schema == 55)
             {
                 if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Authored fragment depth requires its outer schema.");
                 Keys(root, "schemaVersion", "fragmentDepth", "program");
                 var payload = root.GetProperty("program");
-                if (payload.GetProperty("schemaVersion").GetInt32() == 55) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Nested authored fragment depth is invalid.");
+                if (payload.GetProperty("schemaVersion").GetInt32() is 55 or ShaderPhysicalSurfaceOutputs.Schema) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Nested authored fragment depth is invalid.");
                 var inner = Read(payload.GetRawText());
                 if (inner.Stage != ShaderStage.Fragment || inner.SurfaceOutputs is null || inner.SurfaceOutputs.FragmentDepth is not null)
                     throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_ENTRY", "Use authored fragment depth only for an opaque Forward Surface.");
@@ -700,7 +738,7 @@ internal static class ShaderJson
         writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
         writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
         writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
-        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);writer.WriteEndObject();}
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);if(s.Physical is {} physical)WritePhysical(writer,physical);writer.WriteEndObject();}
         if(manifest.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
         { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }

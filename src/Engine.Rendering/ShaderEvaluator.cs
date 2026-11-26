@@ -51,6 +51,25 @@ public static class ShaderEvaluator
         if(s.Temporal is {} temporal){var point=Three(temporal.PreviousWorldPosition);float identity=values[temporal.Identity].X,reactive=values[temporal.Reactive].X;
             if(!RenderMath.Finite(point)||!float.IsFinite(identity)||identity is <1 or >16777216||identity!=MathF.Floor(identity)||!float.IsFinite(reactive)||reactive is <0 or >1)throw ShaderErrors.Fail("SHADER_TEMPORAL_SURFACE_VALUE","Previous point must be finite; identity is exact1..16777216 and reactive is unit.");
             value=value with{Temporal=new(point,values[temporal.Valid].X!=0,identity,reactive)};}
+        if (s.Physical is { } physical)
+        {
+            var coat = values[physical.CoatAnisotropy];
+            var coatNormal = Three(physical.CoatNormal);
+            float coatLengthSquared = coatNormal.LengthSquared();
+            var film = values[physical.Film];
+            var specular = values[physical.Specular];
+            var sheen = values[physical.Sheen];
+            float ior = values[physical.Ior].X;
+            static bool InUnitInterval(Vector4 v) =>
+                RenderMath.Finite(v) && Vector4.Clamp(v, Vector4.Zero, Vector4.One) == v;
+            if (!RenderMath.Finite(coat) || !InUnitInterval(new(coat.X, coat.Y, coat.Z, 0)) ||
+                !RenderMath.Finite(coatNormal) || coat.X > 0 && (!float.IsFinite(coatLengthSquared) || coatLengthSquared < 1e-8f) ||
+                !RenderMath.Finite(film) || film.X is < 0 or > 1 || film.Y < 1 || film.Z < 0 ||
+                !float.IsFinite(ior) || ior < 1 || !InUnitInterval(specular) || !InUnitInterval(sheen))
+                throw ShaderErrors.Fail("SHADER_SURFACE_PHYSICAL_VALUE", "Physical outputs require finite normal and rotation, valid unit factors, nonnegative film thickness and IOR >= 1.");
+            value = value with { Physical = new(coat.X, coat.Y, coatNormal, coat.Z, coat.W, film.X, film.Y, film.Z,
+                ior, Three(physical.Specular), specular.W, Three(physical.Sheen), sheen.W) };
+        }
         return value;
     }
     private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false,ShaderGraphFunction? function=null,ShaderGlslControl.Invocation? invocation=null)

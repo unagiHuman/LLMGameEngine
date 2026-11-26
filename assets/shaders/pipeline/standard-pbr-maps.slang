@@ -24,6 +24,12 @@ struct StandardMapParameters
     float4 sheenFlags;
     float4 sheenUvRows[4];
 #endif
+#ifdef ENGINE_STANDARD_EXTRAS
+    float4 anisotropy;
+    float4 extraFlags;
+    float4 iridescence;
+    float4 extraUvRows[16];
+#endif
 };
 
 [[vk::binding(0,2)]] ConstantBuffer<StandardMapParameters> standardMaps;
@@ -50,6 +56,31 @@ float2 sheenUv(float2 uv, uint slot)
 {
     return float2(dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2].xyz),
         dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2 + 1].xyz));
+}
+#endif
+
+#ifdef ENGINE_STANDARD_EXTRAS
+[[vk::binding(19,2)]] Texture2D<float4> anisotropyMap;
+[[vk::binding(20,2)]] SamplerState anisotropySampler;
+[[vk::binding(21,2)]] Texture2D<float4> iridescenceMap;
+[[vk::binding(22,2)]] SamplerState iridescenceSampler;
+[[vk::binding(23,2)]] Texture2D<float4> filmThicknessMap;
+[[vk::binding(24,2)]] SamplerState filmThicknessSampler;
+[[vk::binding(25,2)]] Texture2D<float4> coatAmountMap;
+[[vk::binding(26,2)]] SamplerState coatAmountSampler;
+[[vk::binding(27,2)]] Texture2D<float4> coatRoughnessMap;
+[[vk::binding(28,2)]] SamplerState coatRoughnessSampler;
+[[vk::binding(29,2)]] Texture2D<float4> coatNormalMap;
+[[vk::binding(30,2)]] SamplerState coatNormalSampler;
+[[vk::binding(31,2)]] Texture2D<float4> specularIntensityMap;
+[[vk::binding(32,2)]] SamplerState specularIntensitySampler;
+[[vk::binding(33,2)]] Texture2D<float4> specularColorMap;
+[[vk::binding(34,2)]] SamplerState specularColorSampler;
+
+float2 extraUv(float2 uv, uint slot)
+{
+    return float2(dot(float3(uv, 1), standardMaps.extraUvRows[slot * 2].xyz),
+        dot(float3(uv, 1), standardMaps.extraUvRows[slot * 2 + 1].xyz));
 }
 #endif
 
@@ -107,10 +138,8 @@ float2 standardUv(float2 uv, uint map)
         dot(coordinate, standardMaps.uvRows[2 * map + 1].xyz));
 }
 
-float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
+float3 mappedNormal(float3 n, float4 tangent, float3 position, float2 uv, float3 mapped)
 {
-    float3 mapped = pbrNormal.Sample(pbrNormalSampler, uv).xyz * 2 - 1;
-    mapped.xy *= standardMaps.normalScaleOcclusionFlags.xy;
     if (abs(tangent.w) > .5)
     {
         float3 t = normalizedOr(tangent.xyz - n * dot(tangent.xyz, n), float3(0));
@@ -127,6 +156,13 @@ float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
     float sign = dot(cross(dx, dy), n) < 0 ? -1 : 1;
     // glTF normal maps use +Y toward decreasing V, while texture UVs have a top-left origin.
     return normalizedOr((t * mapped.x - b * mapped.y) * (sign * rsqrt(greatest)) + n * mapped.z, n);
+}
+
+float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
+{
+    float3 mapped = pbrNormal.Sample(pbrNormalSampler, uv).xyz * 2 - 1;
+    mapped.xy *= standardMaps.normalScaleOcclusionFlags.xy;
+    return mappedNormal(n, tangent, position, uv, mapped);
 }
 
 FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
@@ -154,6 +190,41 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
 #ifdef ENGINE_FORWARD_FACING
     normal *= faceSign;
     coatNormal *= faceSign;
+#endif
+#ifdef ENGINE_STANDARD_EXTRAS
+    ForwardPhysicalExtras extras = {};
+    uint extraFlags = uint(standardMaps.extraFlags.x);
+    float3 mappedCoatNormal = coatNormal;
+    if ((extraFlags & 32) != 0 && standardMaps.uvRows[4].w > 0)
+    {
+        float2 coatUv = extraUv(i.uv, 5);
+        float3 mapped = coatNormalMap.Sample(coatNormalSampler, coatUv).rgb * 2 - 1;
+        mapped.xy *= standardMaps.extraFlags.yz;
+#ifdef ENGINE_FORWARD_FACING
+        mappedCoatNormal = mappedNormal(coatNormal * faceSign, i.tangent, i.world, coatUv, mapped) * faceSign;
+#else
+        mappedCoatNormal = mappedNormal(coatNormal, i.tangent, i.world, coatUv, mapped);
+#endif
+    }
+    // Compute the derivative basis before the alpha-test discard.
+    if (standardMaps.anisotropy.x > 0)
+    {
+        float2 direction = standardMaps.anisotropy.yz;
+        float strength = standardMaps.anisotropy.x;
+        if ((extraFlags & 1) != 0)
+        {
+            float3 mapped = anisotropyMap.Sample(anisotropySampler, extraUv(i.uv, 0)).rgb;
+            float2 polar = mapped.rg * 2 - 1;
+            float magnitude = length(polar);
+            polar = magnitude > 1e-5 ? polar / magnitude : float2(1, 0);
+            direction = float2(direction.x * polar.x - direction.y * polar.y, direction.y * polar.x + direction.x * polar.y);
+            strength *= mapped.b;
+        }
+        float2 basisUv = i.uv;
+        if ((flags & 1) != 0) basisUv = standardUv(i.uv, 1);
+        else if ((extraFlags & 32) != 0) basisUv = extraUv(i.uv, 5);
+        extras = anisotropyFrame(normalizedOr(i.normal, float3(0, 0, 1)), i.tangent, i.world, basisUv, direction, strength);
+    }
 #endif
     float metallic = i.material.x, roughness = i.material.y;
     if ((flags & 2) != 0)
@@ -185,13 +256,39 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         {
             dielectricF0 = float3(standardMaps.uvRows[0].w, standardMaps.uvRows[1].w, standardMaps.uvRows[2].w);
             intensity = standardMaps.uvRows[3].w;
+#ifdef ENGINE_STANDARD_EXTRAS
+            if ((extraFlags & 64) != 0)
+            {
+                float specularIntensity = specularIntensityMap.Sample(specularIntensitySampler, extraUv(i.uv, 6)).a;
+                intensity *= specularIntensity;
+                dielectricF0 *= specularIntensity;
+            }
+            if ((extraFlags & 128) != 0)
+                dielectricF0 *= specularColorMap.Sample(specularColorSampler, extraUv(i.uv, 7)).rgb;
+#endif
         }
         float3 gradient = max(abs(ddx(coatNormal)), abs(ddy(coatNormal)));
         float geometryRoughness = max(gradient.x, max(gradient.y, gradient.z));
-        ForwardCoat coat = { standardMaps.uvRows[4].w,
-            min(1, max(.045, standardMaps.uvRows[5].w) + geometryRoughness), coatNormal };
+        float coatAmount = standardMaps.uvRows[4].w;
+        float coatRoughness = standardMaps.uvRows[5].w;
+#ifdef ENGINE_STANDARD_EXTRAS
+        if ((extraFlags & 8) != 0) coatAmount *= coatAmountMap.Sample(coatAmountSampler, extraUv(i.uv, 3)).r;
+        if ((extraFlags & 16) != 0) coatRoughness *= coatRoughnessMap.Sample(coatRoughnessSampler, extraUv(i.uv, 4)).g;
+        coatNormal = mappedCoatNormal;
+#endif
+        ForwardCoat coat = { coatAmount, min(1, max(.045, coatRoughness) + geometryRoughness), coatNormal };
         float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, normal)
             : normalizedOr(frame.eyeExposure.xyz - i.world, normal);
+#ifdef ENGINE_STANDARD_EXTRAS
+        float4 film = standardMaps.iridescence;
+        if (film.x > 0)
+        {
+            if ((extraFlags & 2) != 0) film.x *= iridescenceMap.Sample(iridescenceSampler, extraUv(i.uv, 1)).r;
+            if ((extraFlags & 4) != 0)
+                film.w = lerp(film.z, film.w, filmThicknessMap.Sample(filmThicknessSampler, extraUv(i.uv, 2)).g);
+            prepareThinFilm(extras, film.x, film.y, film.w, saturate(dot(normal, view)), dielectricF0, base);
+        }
+#endif
         float diffuseScale = 1;
 #ifdef ENGINE_STANDARD_TRANSMISSION
         uint volumeFlags = uint(standardMaps.attenuationColorFlags.w);
@@ -213,7 +310,7 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         if ((sheenFlags & 2) != 0) sheen.w *= sheenRoughnessMap.Sample(sheenRoughnessSampler, sheenUv(i.uv, 1)).a;
         sheen.w = max(.0001, sheen.w);
 #endif
-        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen);
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen FORWARD_EXTRAS_ARGUMENT);
         emission *= coatTransmission(coat, view);
     }
 #if !defined(ENGINE_STANDARD_TRANSMISSION) && !defined(ENGINE_STANDARD_SHEEN)

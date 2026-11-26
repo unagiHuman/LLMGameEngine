@@ -17,13 +17,13 @@
       "category": "Material",
       "name": "MeshPhysicalMaterial",
       "engine": "ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular",
-      "difference": "Windows Forward で IOR・鏡面反射の強度と色・clearcoat の量と粗さの係数を指定できる。",
+      "difference": "Windows Forward で IOR、鏡面反射の強度と色、clearcoat の量と粗さ、独立したコート法線を指定できる。",
       "example": "using Engine.Rendering;\n_ = new ForwardMaterial(\"mat\", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), \"SpecularExample\") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };",
       "refs": [
         "P:Engine.Rendering.ForwardPbrMaps.DielectricSpecular",
         "T:Engine.Rendering.ForwardDielectricSpecular"
       ],
-      "searchTerms": ["ior", "specular", "specularIntensity", "specularColor", "KHR_materials_ior", "KHR_materials_specular"],
+      "searchTerms": ["ior", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
       "noEquivalent": false,
       "examplePath": "examples/standard-pbr-maps/README.md"
     },
@@ -733,7 +733,7 @@
       "category": "Import and animation",
       "name": "GLTFLoader",
       "engine": "GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular と KHR_materials_clearcoat の係数に対応。transmission、拡張の画像、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
@@ -1346,28 +1346,35 @@
       "examplePath": "examples/standard-pbr-maps/README.md#布の-sheen"
     },
     {
-      "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.iridescence / anisotropy",
-      "engine": "無し",
-      "difference": "薄膜干渉と異方性 GGX は未対応。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
-      "searchTerms": [
-        "iridescenceIOR",
-        "anisotropy",
-        "MeshPhysicalMaterial.iridescence"
-      ]
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.anisotropy / KHR_materials_anisotropy",
+      "engine": "ForwardPbrMaps.Anisotropy / ForwardAnisotropy",
+      "difference": "Windows Forward の異方性 GGX。強さ、ラジアンの回転、方向 RG と強さ B の Data マップを使う。接線が無い場合は UV0 の微分から基底を作る。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Anisotropy = new(.86f, .37f) };",
+      "refs": ["P:Engine.Rendering.ForwardPbrMaps.Anisotropy", "T:Engine.Rendering.ForwardAnisotropy"],
+      "noEquivalent": false,
+      "searchTerms": ["anisotropy", "anisotropyRotation", "anisotropyMap", "KHR_materials_anisotropy"],
+      "examplePath": "examples/standard-pbr-maps/README.md#ヘアラインの異方性"
+    },
+    {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.iridescence / KHR_materials_iridescence",
+      "engine": "ForwardPbrMaps.Iridescence / ForwardIridescence",
+      "difference": "Windows Forward の薄膜干渉。屈折率、厚さ範囲（nm）、強さの R と厚さの G の Data マップを使う。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Iridescence = new(1, 1.3f, 170, 460) };",
+      "refs": ["P:Engine.Rendering.ForwardPbrMaps.Iridescence", "T:Engine.Rendering.ForwardIridescence"],
+      "noEquivalent": false,
+      "searchTerms": ["iridescence", "iridescenceIOR", "iridescenceThicknessRange", "iridescenceMap", "iridescenceThicknessMap", "KHR_materials_iridescence"],
+      "examplePath": "examples/standard-pbr-maps/README.md#薄膜干渉"
     },
     {
       "category": "Material",
       "name": "MeshPhysicalMaterial.clearcoat",
       "engine": "ForwardPbrMaps.Clearcoat / ForwardClearcoat",
-      "difference": "Windows Forward の二層 GGX。量と粗さの係数を指定できる。clearcoat の法線と画像マップは未対応。",
+      "difference": "Windows Forward の二層 GGX。量 R、粗さ G、独立した法線 RGB の Data マップを指定できる。",
       "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Clearcoat = new(.8f, .15f) };",
       "refs": ["P:Engine.Rendering.ForwardPbrMaps.Clearcoat", "T:Engine.Rendering.ForwardClearcoat"],
-      "searchTerms": ["clearcoat", "clearcoatRoughness", "KHR_materials_clearcoat"],
+      "searchTerms": ["clearcoat", "clearcoatRoughness", "clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap", "KHR_materials_clearcoat"],
       "noEquivalent": false,
       "examplePath": "examples/standard-pbr-maps/README.md"
     },
@@ -1384,16 +1391,19 @@
     {
       "category": "Shader",
       "name": "ShaderMaterial lighting / lit GLSL",
-      "engine": "ShaderGlslCompiler.CompileLitMaterial",
-      "difference": "名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; }\"));",
+      "engine": "ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial",
+      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitPhysicalMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }\"));",
       "refs": [
-        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitPhysicalMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
       ],
       "noEquivalent": false,
       "searchTerms": [
         "ShaderMaterial.lights",
-        "RawShaderMaterial lighting"
+        "RawShaderMaterial lighting",
+        "CompileLitPhysicalMaterial",
+        "MeshPhysicalMaterial GLSL"
       ],
       "examplePath": "examples/glsl-lit-material/README.md"
     },

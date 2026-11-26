@@ -76,7 +76,7 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float3 normal, float3 view, float3 world, float occlusion
 #ifdef ENGINE_STANDARD_PHYSICAL
     , bool physical = false, float3 dielectricF0 = float3(.04), float intensity = 1,
-    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }, float diffuseScale = 1, float4 sheen = float4(0)
+    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }, float diffuseScale = 1, float4 sheen = float4(0) FORWARD_EXTRAS_PARAMETER
 #endif
 )
 {
@@ -197,7 +197,14 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
 #ifdef ENGINE_STANDARD_PHYSICAL
         if (physical)
         {
-            float3 brdf = diffuse * (1 - diffuseFresnel) + fresnel * compensation * (distribution * visibility);
+            float specular = distribution * visibility;
+#ifdef ENGINE_STANDARD_EXTRAS
+            if (extras.anisotropy > 0)
+                specular = anisotropicGgx(roughness, nh, nl, nv, view, lightDirection, halfway, extras);
+            if (extras.iridescence > 0)
+                fresnel = lerp(fresnel, lerp(extras.filmDielectric, extras.filmMetallic, metalness), extras.iridescence);
+#endif
+            float3 brdf = diffuse * (1 - diffuseFresnel) + fresnel * compensation * specular;
 #ifdef ENGINE_STANDARD_SHEEN
             brdf = brdf * sheenRemainingEnergy(sheen, max(fabricAlbedo, sheenAlbedo(nl, sheen.w)))
                 + sheenDirect(sheen, nv, nl, nh);

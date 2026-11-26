@@ -114,7 +114,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline SceneRasterBase(ForwardScene scene, ForwardMaterial material, MaterialTarget target, bool tangents)
     {
         if (target.Pbr is not null)
-            return _pbrPipelines[(material.Blend, tangents, StandardVertexColors(material), material.PbrMaps?.UsesTransmission == true, material.PbrMaps?.UsesSheen == true)];
+            return _pbrPipelines[(material.Blend, tangents, StandardVertexColors(material), material.PbrMaps?.UsesTransmission == true, material.PbrMaps?.UsesSheen == true, material.PbrMaps?.UsesExtras == true)];
         if (scene.Environment is not null && HasStandardEnvironmentSurface(material))
             return _sceneEnvironmentPipelines[material.Blend];
         return MaterialForwardPipeline(target);
@@ -123,7 +123,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline ShadowRasterBase(ForwardMaterial material, MaterialTarget target)
     {
         if (material.AlphaCutoff is not null)
-            return target.Pbr is null ? _sceneEnvironmentMaskShadowPipeline : PbrShadowPipeline(StandardVertexColors(material), material.PbrMaps?.UsesSheen == true);
+            return target.Pbr is null ? _sceneEnvironmentMaskShadowPipeline : PbrShadowPipeline(StandardVertexColors(material), material.PbrMaps?.UsesSheen == true, material.PbrMaps?.UsesExtras == true);
         return target.Program?.Shadow ?? _shadowPipeline;
     }
 
