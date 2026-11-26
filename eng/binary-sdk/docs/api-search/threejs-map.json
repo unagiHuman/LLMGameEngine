@@ -1302,10 +1302,33 @@
       "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
     },
     {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.transmission / KHR_materials_volume",
+      "engine": "ForwardPbrMaps.Transmission / ForwardTransmission",
+      "difference": "Windows 単一 View の HDR Forward。不透明 HDR 色の mip を線形補間し、IOR・ローカル厚さ・Beer–Lambert 吸収を適用。glTF の transmission・volume の係数とマップを読める。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Transmission = new(.95f, .2f) { AttenuationDistance = .8f, AttenuationColorLinear = new(.75f, .9f, 1) } };",
+      "refs": [
+        "P:Engine.Rendering.ForwardPbrMaps.Transmission",
+        "T:Engine.Rendering.ForwardTransmission"
+      ],
+      "noEquivalent": false,
+      "searchTerms": [
+        "transmission",
+        "transmissionMap",
+        "thickness",
+        "thicknessMap",
+        "attenuationColor",
+        "attenuationDistance",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "examplePath": "examples/standard-pbr-maps/README.md#透過と厚さ"
+    },
+    {
       "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.transmission / sheen / iridescence / anisotropy",
+      "name": "MeshPhysicalMaterial.sheen / iridescence / anisotropy",
       "engine": "無し",
-      "difference": "専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。",
+      "difference": "布の sheen、薄膜干渉、異方性 GGX は未対応。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
@@ -1314,12 +1337,9 @@
         "sheenColor",
         "iridescenceIOR",
         "anisotropy",
-        "KHR_materials_transmission",
-        "MeshPhysicalMaterial.transmission",
         "MeshPhysicalMaterial.sheen",
         "MeshPhysicalMaterial.iridescence"
-      ],
-      "examplePath": "examples/glsl-translucent-water/README.md"
+      ]
     },
     {
       "category": "Material",

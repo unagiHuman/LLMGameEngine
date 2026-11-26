@@ -103,13 +103,15 @@ public sealed class GltfRenderBinding : IDisposable
         bool unlit = false;
         ForwardDielectricSpecular? dielectric = null;
         ForwardClearcoat? clearcoat = null;
+        ForwardTransmission? transmission = null;
         if (material.ExtensionsJson != "{}")
         {
             using var extensions = JsonDocument.Parse(material.ExtensionsJson);
             foreach (var extension in extensions.RootElement.EnumerateObject())
             {
                 if (extension.NameEquals(GltfReader.UnlitExtension)) unlit = true;
-                else if (extension.Name is not (GltfReader.EmissiveStrengthExtension or GltfReader.IorExtension or GltfReader.SpecularExtension or GltfReader.ClearcoatExtension))
+                else if (extension.Name is not (GltfReader.EmissiveStrengthExtension or GltfReader.IorExtension or GltfReader.SpecularExtension or GltfReader.ClearcoatExtension
+                    or GltfReader.TransmissionExtension or GltfReader.VolumeExtension))
                     throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
                         $"Unsupported material extension '{extension.Name}'. Supply an explicit materialFactory for the retained inputs.");
             }
@@ -118,6 +120,7 @@ public sealed class GltfRenderBinding : IDisposable
                 dielectric = GltfReader.ReadDielectricSpecular(extensions.RootElement, path);
                 GltfReader.RequireForwardSpecularFactors(extensions.RootElement, path);
                 clearcoat = GltfReader.ReadClearcoat(extensions.RootElement, path, requireForwardFactors: true);
+                transmission = GltfReader.ReadTransmission(extensions.RootElement, path, Map, asset.Textures.Count);
             }
         }
 
@@ -126,13 +129,14 @@ public sealed class GltfRenderBinding : IDisposable
         if (opaque) color.W = 1;
         if (mask && material.AlphaCutoff > 1) color.W = 0;
         var texture = Image(material.BaseColorTexture, "baseColor", TextureColorSpace.Srgb, ignoreAlpha: opaque);
-        bool mapped = unlit || dielectric is not null || clearcoat is not null || !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
+        bool mapped = unlit || dielectric is not null || clearcoat is not null || transmission is not null || !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
             || material.MetallicRoughnessTexture is not null || material.OcclusionTexture is not null
             || material.EmissiveTexture is not null || material.Emissive != Vector3.Zero;
         ForwardPbrMaps? maps = unlit ? new() { Unlit = true, BaseTransform = material.BaseColorTexture?.Transform } : mapped ? new()
         {
             DielectricSpecular = dielectric,
             Clearcoat = clearcoat,
+            Transmission = transmission,
             BaseTransform = material.BaseColorTexture?.Transform,
             Normal = Map(material.NormalTexture, "normal", TextureColorSpace.Data),
             NormalScale = new(material.NormalTexture?.Scale ?? 1),

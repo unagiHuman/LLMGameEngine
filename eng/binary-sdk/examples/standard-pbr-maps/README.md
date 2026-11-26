@@ -33,3 +33,25 @@ v = p.y + o.y + repeat.y * (-s * d.x + c * d.y)
 ```
 
 均一な `repeat` なら、同じ角度を `TextureUvTransform.Rotation` に渡し、上式に `uv = (0,0)` を代入した値を `Offset` に渡すと一致します。回転と非均一な `repeat` を併用する場合は、上式を GLSL でサンプルに適用するか、同じ UV を使うマップ向けに頂点 UV へ焼き込みます。glTF の `KHR_texture_transform` は拡大→回転→オフセットの順なので、標準マップへ各値を直接渡せます。
+
+## 透過と厚さ
+
+スケルトンの Windows HDR Forward シーンで材質の `PbrMaps` に次の値を設定する。glTF から作る場合は `GltfRenderBinding` の既定アダプターが同じ材質を作る。床や背景など、透過色に写す不透明面を同じ View に置く。
+
+~~~csharp
+var glass = opaqueMaterial with
+{
+    Roughness = .18f,
+    PbrMaps = new ForwardPbrMaps
+    {
+        DielectricSpecular = new ForwardDielectricSpecular { Ior = 1.5f },
+        Transmission = new ForwardTransmission(.95f, .22f)
+        {
+            AttenuationDistance = .8f,
+            AttenuationColorLinear = new(.75f, .9f, 1f)
+        }
+    }
+};
+~~~
+
+`find-api.ps1 -ThreeJs KHR_materials_volume` で型と関連作例を確認できる。

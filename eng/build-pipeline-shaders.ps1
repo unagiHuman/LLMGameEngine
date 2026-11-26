@@ -25,6 +25,15 @@ $pbrShaders = @(
     @{name='standard-pbr-color-mask.vert.spv';source=$colorSource;entry='pbrColorMaskVertex';stage='vertex'},
     @{name='standard-pbr-color-mask.frag.spv';source=$colorSource;entry='pbrColorMaskFragment';stage='fragment'}
 )
+$transmission = @('-DENGINE_STANDARD_TRANSMISSION=1')
+$pbrShaders += @(
+    @{name='standard-transmission.vert.spv';source=$pbrSource;entry='pbrVertex';stage='vertex';defines=$transmission},
+    @{name='standard-transmission-tangent.vert.spv';source=$pbrSource;entry='pbrTangentVertex';stage='vertex';defines=$transmission},
+    @{name='standard-transmission-color.vert.spv';source=$colorSource;entry='pbrColorVertex';stage='vertex';defines=$transmission},
+    @{name='standard-transmission-color-tangent.vert.spv';source=$colorSource;entry='pbrColorTangentVertex';stage='vertex';defines=$transmission},
+    @{name='standard-transmission-hdr.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment';defines=$transmission},
+    @{name='standard-transmission-hdr-facing.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$transmission + '-DENGINE_FORWARD_FACING=1'}
+)
 $facingSource = 'assets/shaders/pipeline/forward-facing.slang'
 $pbrShaders += @(
     @{name='forward-facing.frag.spv';source=$facingSource;entry='forwardFacingFragment';stage='fragment'},
@@ -54,6 +63,10 @@ $pbrShaders += @(
     @{name='standard-pbr-ldr-lights.frag.spv';source=$pbrSource;entry='pbrLdrFragment';stage='fragment';defines=$lightDefines},
     @{name='standard-pbr-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$facingLightDefines},
     @{name='standard-pbr-ldr-facing-lights.frag.spv';source=$pbrSource;entry='pbrLdrFacingFragment';stage='fragment';defines=$facingLightDefines}
+)
+$pbrShaders += @(
+    @{name='standard-transmission-hdr-lights.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment';defines=$transmission + $lightDefines},
+    @{name='standard-transmission-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$transmission + $facingLightDefines}
 )
 $pbrShaders += $cubeFilterShaders
 $shadowShaders = foreach ($shader in $pbrShaders | Where-Object { $_.name.EndsWith('-lights.frag.spv') }) {

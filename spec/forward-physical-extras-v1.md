@@ -13,3 +13,13 @@ glTF の `KHR_materials_ior` と `KHR_materials_specular` の係数は既定ア�
 `ForwardPbrMaps.Clearcoat` は F0 = 0.04、F90 = 1 の GGX ローブを上に重ねる。粗さは 0.045 以上とし、幾何法線の画面微分で補正する。ベース層と発光に `1 − 量 × Fresnel(N·V)` を掛ける。ベースマップの法線を使わず、コートには幾何法線を使う。直接光のコートはその光源の影と減衰を受け、環境光のコートは同じプリフィルターと DFG を使う。Scene JSON では `pbr.clearcoat` に保存する。
 
 `KHR_materials_clearcoat` の係数は既定アダプターで描ける。画像を指定すると `GLTF_FORWARD_CLEARCOAT_MAP_UNSUPPORTED` を返す。
+
+## 透過と体積
+
+`ForwardPbrMaps.Transmission` を選ぶと、Windows の単一 View・HDR Forward が不透明色と背景を描き、線形 HDR 色の Vulkan mip を生成する。透過面の描画時には不透明 Depth の読み取りを維持し、物体単位で奥から描く。透明面の ObjectId・Depth の追加出力や、透過による影色は扱わない。透過面は通常の影を受ける。
+
+r187 と同様に、屈折方向をローカル厚さと軸別モデル倍率で延ばし、投影した座標でサンプルする。mip の選択は粗さと IOR を使う。参照の bicubic に対し、エンジンは clamp 付き trilinear を使う。反射・透過の配分はエンジンの DFG を使う。不透明スナップショットは露出適用済みで、再度露出を掛けず合成する。体積の吸収はチャンネルごとに attenuationColor の「距離 ÷ attenuationDistance」乗。距離が 0 または attenuationDistance が無限大なら吸収は 0。
+
+glTF の transmissionTexture の R、thicknessTexture の G をデータ画像として受理する。UV0 と KHR_texture_transform を利用できる。IOR は既存の KHR_materials_ior と共有する。Scene JSON の transmission で任意の拡張を保存し、無限大の減衰距離は null で表す。
+
+MSAA、複数 View、Temporal、Deferred、および独自材質の透明レイヤーは MATERIAL_TRANSMISSION_TARGET。透過以外の透明面との混在や透過面の明示的な Depth 書き込みは MATERIAL_TRANSMISSION_MIXED_LAYER。画像形式が線形 blit とサンプリングを満たさなければ MATERIAL_TRANSMISSION_MIP_FORMAT。画像・マップは既存の Vulkan リソース所有と予算検査に従う。WebGPU は TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED。

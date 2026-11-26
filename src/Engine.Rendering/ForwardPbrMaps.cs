@@ -43,6 +43,12 @@ public sealed record ForwardPbrMaps
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardClearcoat? Clearcoat { get; init; }
 
+    /// <summary>Transmission and volume. The IOR shares DielectricSpecular.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardTransmission? Transmission { get; init; }
+
+    internal bool UsesTransmission => Transmission is { Amount: > 0 };
+
     /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
     public TextureUvTransform? BaseTransform { get; init; }
     /// <summary>Linear tangent-space XYZ in RGB, decoded from [0,1] to [-1,1]. The derived frame uses positive Y toward decreasing V for top-left UVs.</summary>
@@ -62,8 +68,9 @@ public sealed record ForwardPbrMaps
     /// <summary>Nonnegative multiplier for emitted light.</summary>
     public float EmissionStrength { get; init; } = 1;
 
-    internal long TextureBytes => (long)(Normal?.Texture?.LogicalBytes ?? 0) + (MetallicRoughness?.Texture?.LogicalBytes ?? 0)
-        + (Occlusion?.Texture?.LogicalBytes ?? 0) + (Emission?.Texture?.LogicalBytes ?? 0);
+    internal long TextureBytes => Images().Sum(image => (long)(image.Map.Texture?.LogicalBytes ?? 0));
+
+    internal ForwardMaterialMap?[] TransmissionSlots() => [Transmission?.AmountMap, Transmission?.ThicknessMap];
 
     internal ForwardMaterialMap?[] MapSlots() => [Normal, MetallicRoughness, Occlusion, Emission];
 
@@ -73,12 +80,14 @@ public sealed record ForwardPbrMaps
         if (MetallicRoughness is { } metallicRoughness) yield return ("metallicRoughness", metallicRoughness);
         if (Occlusion is { } occlusion) yield return ("occlusion", occlusion);
         if (Emission is { } emission) yield return ("emission", emission);
+        if (Transmission?.AmountMap is { } amount) yield return ("transmission", amount);
+        if (Transmission?.ThicknessMap is { } thickness) yield return ("thickness", thickness);
     }
 
     internal Vector4[] Parameters()
     {
         var slots = MapSlots();
-        var data = new Vector4[12];
+        var data = new Vector4[UsesTransmission ? 18 : 12];
         int flags = Unlit ? 16 : 0;
         (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
         for (int i = 0; i < slots.Length; i++)
@@ -105,6 +114,19 @@ public sealed record ForwardPbrMaps
             data[5].W = coat.Roughness;
             data[10].W = (int)data[10].W | 64;
         }
+        if (UsesTransmission)
+        {
+            var transmission = Transmission!;
+            data[12] = new(transmission.Amount, transmission.Thickness, DielectricSpecular?.Ior ?? 1.5f,
+                float.IsPositiveInfinity(transmission.AttenuationDistance) ? 0 : transmission.AttenuationDistance);
+            data[13] = new(transmission.AttenuationColorLinear, 0);
+            var maps = TransmissionSlots();
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (maps[i] is not null) data[13].W += 1 << i;
+                (data[14 + 2 * i], data[15 + 2 * i]) = (maps[i]?.Transform ?? TextureUvTransform.Identity).Rows();
+            }
+        }
         return data;
     }
 
@@ -123,10 +145,13 @@ public sealed record ForwardPbrMaps
     {
         BaseTransform?.Validate("baseColor");
         if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
-            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null))
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null))
             throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
         DielectricSpecular?.Validate();
         Clearcoat?.Validate();
+        Transmission?.Validate();
+        ValidateMap(Transmission?.AmountMap, "transmission", TextureColorSpace.Data);
+        ValidateMap(Transmission?.ThicknessMap, "thickness", TextureColorSpace.Data);
         ValidateMap(Normal, "normal", TextureColorSpace.Data);
         ValidateMap(MetallicRoughness, "metallicRoughness", TextureColorSpace.Data);
         ValidateMap(Occlusion, "occlusion", TextureColorSpace.Data);

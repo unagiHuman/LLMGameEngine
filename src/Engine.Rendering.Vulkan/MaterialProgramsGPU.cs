@@ -107,6 +107,7 @@ public sealed unsafe partial class ForwardRenderer
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
         if(scene.LodCrossfadeEnabled&&(!IsDeferred||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.UsesDeformationMotion||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("LOD_CROSSFADE_PIPELINE");
+        ValidateTransmissionScene(scene);
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {

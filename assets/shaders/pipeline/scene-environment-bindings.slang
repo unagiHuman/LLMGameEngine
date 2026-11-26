@@ -97,7 +97,7 @@ float3 coatIndirect(ForwardCoat coat, float3 view)
         * (.04 * dfg.x + dfg.y) * (coat.amount * sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 
-float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity)
+float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1)
 {
     float yaw = sceneEnvironment.lighting.y;
     float3 diffuse = sceneEnvironmentDiffuse.SampleLevel(sceneEnvironmentSampler, environmentRotateY(n, yaw), 0).rgb;
@@ -115,7 +115,7 @@ float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n
     float3 multiple = environmentMultiScatter(single, f0 + (f90 - f0) / 21, missing);
     float3 singleDielectric = dielectricF0 * dfg.x + f90 * dfg.y;
     float3 multipleDielectric = environmentMultiScatter(singleDielectric, dielectricF0 + (f90 - dielectricF0) / 21, missing);
-    float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multipleDielectric);
+    float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multipleDielectric) * diffuseScale;
     return (specular * single + diffuse * (multiple + albedo)) * (sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 #endif

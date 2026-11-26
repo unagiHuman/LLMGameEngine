@@ -76,12 +76,15 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float3 normal, float3 view, float3 world, float occlusion
 #ifdef ENGINE_STANDARD_PHYSICAL
     , bool physical = false, float3 dielectricF0 = float3(.04), float intensity = 1,
-    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }
+    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }, float diffuseScale = 1
 #endif
 )
 {
     const float inversePi = .3183098861837907;
     float3 diffuse = base * (1 - metalness) * inversePi;
+#ifdef ENGINE_STANDARD_PHYSICAL
+    diffuse *= diffuseScale;
+#endif
     float3 baseReflectance = lerp(float3(.04), base, metalness);
     float nv = saturate(dot(normal, view));
     float3 gradient = max(abs(ddx(normal)), abs(ddy(normal)));

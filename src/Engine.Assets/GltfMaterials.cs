@@ -11,6 +11,8 @@ internal sealed partial class GltfReader
     internal const string UnlitExtension = "KHR_materials_unlit";
     internal const string IorExtension = "KHR_materials_ior";
     internal const string SpecularExtension = "KHR_materials_specular";
+    internal const string TransmissionExtension = "KHR_materials_transmission";
+    internal const string VolumeExtension = "KHR_materials_volume";
     internal const string ClearcoatExtension = "KHR_materials_clearcoat";
     internal const string BasisTextureExtension = "KHR_texture_basisu";
 
@@ -56,6 +58,37 @@ internal sealed partial class GltfReader
             (specular.TryGetProperty("specularTexture", out _) || specular.TryGetProperty("specularColorTexture", out _)))
             Fail("GLTF_FORWARD_SPECULAR_MAP_UNSUPPORTED", path + ".extensions." + SpecularExtension,
                 "The standard Forward adapter supports the factors. Supply a materialFactory to handle specularTexture or specularColorTexture.");
+    }
+
+    internal static ForwardTransmission? ReadTransmission(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
+    {
+        bool hasAmount = extensions.TryGetProperty(TransmissionExtension, out var transmission);
+        bool hasVolume = extensions.TryGetProperty(VolumeExtension, out var volume);
+        if (!hasAmount && !hasVolume) return null;
+        string transmissionPath = path + ".extensions." + TransmissionExtension;
+        string volumePath = path + ".extensions." + VolumeExtension;
+        if (hasAmount && transmission.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_TRANSMISSION", transmissionPath, "Expected an object.");
+        if (hasVolume && volume.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_VOLUME", volumePath, "Expected an object.");
+        float amount = hasAmount ? Number(transmission, "transmissionFactor", 0) : 0;
+        if (amount is < 0 or > 1)
+            Fail("GLTF_MATERIAL_TRANSMISSION", transmissionPath, "Factor must be in [0,1].");
+        float thickness = hasVolume ? Number(volume, "thicknessFactor", 0) : 0;
+        float distance = hasVolume ? Number(volume, "attenuationDistance", float.PositiveInfinity) : float.PositiveInfinity;
+        float[] color = hasVolume ? Vector(volume, "attenuationColor", 3, [1, 1, 1]) : [1, 1, 1];
+        if (thickness < 0 || distance <= 0 || color.Any(channel => channel is < 0 or > 1))
+            Fail("GLTF_MATERIAL_VOLUME", volumePath, "Expected nonnegative thickness, positive distance and color in [0,1].");
+        var amountMap = hasAmount ? ReadTextureInfo(transmission, "transmissionTexture", textureCount) : null;
+        var thicknessMap = hasVolume ? ReadTextureInfo(volume, "thicknessTexture", textureCount) : null;
+        return new(amount, thickness)
+        {
+            AttenuationDistance = distance,
+            AttenuationColorLinear = new(color[0], color[1], color[2]),
+            AmountMap = map?.Invoke(amountMap, "transmission", TextureColorSpace.Data),
+            ThicknessMap = map?.Invoke(thicknessMap, "thickness", TextureColorSpace.Data)
+        };
     }
 
     private GltfTextureAsset[] ReadTextures()
@@ -144,6 +177,7 @@ internal sealed partial class GltfReader
             {
                 _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
                 _ = ReadClearcoat(extensions, $"materials[{i}]");
+                _ = ReadTransmission(extensions, $"materials[{i}]", null, textures.Length);
             }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
@@ -153,10 +187,13 @@ internal sealed partial class GltfReader
         return result;
         static bool colorOut(Vector4 c) => c.X is < 0 or > 1 || c.Y is < 0 or > 1 || c.Z is < 0 or > 1 || c.W is < 0 or > 1;
     }
-    private GltfTextureInfo? TextureInfo(JsonElement material, string property, string? multiplier = null)
+    private GltfTextureInfo? TextureInfo(JsonElement material, string property, string? multiplier = null) =>
+        ReadTextureInfo(material, property, textures.Length, multiplier);
+
+    internal static GltfTextureInfo? ReadTextureInfo(JsonElement material, string property, int textureCount, string? multiplier = null)
     {
         if (!material.TryGetProperty(property, out var value)) return null;
-        int index = Integer(value, "index", 0, textures.Length - 1);
+        int index = Integer(value, "index", 0, textureCount - 1);
         int coord = OptionalInt(value, "texCoord", 0);
         if (coord < 0) Fail("GLTF_TEXCOORD", property);
         TextureUvTransform? transform = null;

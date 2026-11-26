@@ -18,9 +18,9 @@ public static class RenderSceneTransparency
         return SortValidated(scene, scene.Instances);
     }
 
-    internal static ForwardInstance[] SortValidated(ForwardScene scene, IEnumerable<ForwardInstance> instances)
+    internal static ForwardInstance[] SortValidated(ForwardScene scene, IEnumerable<ForwardInstance> instances, bool transmission = false)
     {
-        var rows=instances.Where(i=>IsSorted(scene.Materials[i.MaterialIndex].Blend)).Select(i=>(Instance:i,Depth:Depth(scene,i))).ToArray();
+        var rows=instances.Where(i => transmission ? scene.Materials[i.MaterialIndex].PbrMaps?.UsesTransmission == true : IsSorted(scene.Materials[i.MaterialIndex].Blend)).Select(i=>(Instance:i,Depth:Depth(scene,i))).ToArray();
         Array.Sort(rows, (a, b) =>
         {
             int order = a.Instance.RenderOrder.CompareTo(b.Instance.RenderOrder);

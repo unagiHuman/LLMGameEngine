@@ -139,8 +139,8 @@ const scene={
 glb('mapped',structuredClone(scene));
 for(const [name,change] of [
   ['flat-tangents',model=>delete model.meshes[0].primitives[0].attributes.NORMAL],
-  ['unknown-required',model=>model.extensionsRequired.push('KHR_materials_transmission')],
-  ['optional-transmission',model=>model.materials[0].extensions.KHR_materials_transmission={transmissionFactor:.52}],
+  ['unknown-required',model=>model.extensionsRequired.push('KHR_materials_dispersion')],
+  ['optional-dispersion',model=>model.materials[0].extensions.KHR_materials_dispersion={dispersion:.52}],
   ['double-sided',model=>model.materials[0].doubleSided=true],
   ['uv1',model=>model.materials[0].normalTexture.extensions[transformName].texCoord=1]
 ]){

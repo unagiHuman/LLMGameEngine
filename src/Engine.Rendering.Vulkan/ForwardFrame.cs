@@ -253,7 +253,7 @@ public sealed unsafe partial class ForwardRenderer
         if (input.ShadowEnabled || extent is not null)
             for (int i = 0; i < instances.Count; i++)
             {
-                if (!instances[i].CastShadow) continue;
+                if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
                 var material = input.Scene.Materials[instances[i].MaterialIndex];
                 bool mirrored = UsesMirroredFaces(material, instances[i]);
                 bool restoreBase = boundMask;
@@ -335,7 +335,8 @@ public sealed unsafe partial class ForwardRenderer
         if (input.Scene.Instances.Any(instance => instance.RenderOrder != 0))
         {
             foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
-                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend)
+                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
+                    input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
                 .OrderBy(i => instances[i].RenderOrder))
                 DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws);
             return;
@@ -345,7 +346,7 @@ public sealed unsafe partial class ForwardRenderer
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored&&instances[i+count].ReceiveShadow==instances[i].ReceiveShadow)count++;
-            if(authoredMaterial.Blend!=blend){i+=count;continue;}
+            if(authoredMaterial.Blend!=blend||authoredMaterial.PbrMaps?.UsesTransmission==true){i+=count;continue;}
             DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws);
             if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;
             i+=count;
@@ -474,7 +475,7 @@ public sealed unsafe partial class ForwardRenderer
             }
         }
         if(_opaqueDepth is{} snapshot)bindings.Add(new("opaque-depth","same-view-opaque-depth-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+snapshot.Width+":"+snapshot.Height)),snapshot.Handle.Handle,snapshot.View.Handle,0,0,(ulong)snapshot.Width*snapshot.Height*DepthBytes));
-        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height)),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,(ulong)colorCopy.Width*colorCopy.Height*16));
+        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,colorCopy.MipLevels > 1 ? TransmissionMipBytes(colorCopy) : (ulong)colorCopy.Width*colorCopy.Height*16));
         return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)
