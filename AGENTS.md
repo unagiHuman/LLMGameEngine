@@ -1,3 +1,5 @@
+2026-11-27：[G10a-4 の実行時テクスチャ](plans/engine-threejs-physical-extras-4-progress.md)。Windows Forward の RGBA8 全体・矩形転送と Media Foundation 動画。比較、検証、SDK 公開は専用報告を参照。
+
 2026-11-26：[Three.js G9 再開 1](plans/engine-threejs-common-gaps-progress.md#再開-1)。材質単位の霧と七つの材質、PCF の画質改善、平行光 PCF・spot cookie。比較と検証は専用報告を参照。
 
 2026-11-26：[既知の失敗 6 件](artifacts/known-failures/report.md)。色出力・Gravity Gate・開発テクスチャの期待値、歩行ランチャー、Deferred CLI と GPU 検査、glTF 作例の診断照合を修正。検証・統合・公開の結果は専用報告を参照。
