@@ -124,8 +124,8 @@ using (var instance = binding.Instantiate("model", firstObjectId: 2))
     long revision = staticScene.Revision;
     Reject(() => GltfSceneImporter.ImportFile(Fixture("unknown-required")), "GLTF_EXTENSION_REQUIRED", "extensionsRequired", "KHR_materials_transmission");
     Reject(() => GltfSceneImporter.ImportFile(Fixture("uv1")), "GLTF_UV_SET_UNSUPPORTED", "meshes[0].primitives[0]", "TEXCOORD_1");
-    Reject(() => GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("clearcoat")), staticScene, "refused"),
-        "GLTF_FORWARD_MATERIAL_CAPABILITY", "materials[0]", "KHR_materials_clearcoat");
+    Reject(() => GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("optional-transmission")), staticScene, "refused"),
+        "GLTF_FORWARD_MATERIAL_CAPABILITY", "materials[0]", "KHR_materials_transmission");
     Require(staticScene.Revision == revision && renderer.CapturePipeline(Frame(staticScene)).ColorRgba.AsSpan().SequenceEqual(accepted.ColorRgba),
         "Rejected glTF asset changed the previous Forward frame.");
     Console.WriteLine("Three rejected imports preserved the prior revision and all RGBA bytes.");
