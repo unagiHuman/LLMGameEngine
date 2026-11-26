@@ -7,6 +7,40 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private Sampler _transmissionSampler;
+    private NativeImage? _transmissionDepth;
+
+    private void PrepareTransmissionDepthPhase()
+    {
+        const ImageUsageFlags usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.DepthStencilAttachmentBit;
+        var query = _vk.GetPhysicalDeviceImageFormatProperties(_physical, _depthFormat, ImageType.Type2D,
+            ImageTiling.Optimal, usage, 0, out var limits);
+        if (query != Result.Success || limits.MaxExtent.Width < _renderWidth || limits.MaxExtent.Height < _renderHeight)
+            throw new RenderContractException("MATERIAL_TRANSMISSION_DEPTH_FORMAT", "A writable copy of the opaque depth attachment is required.");
+        var depth = Image(_renderWidth, _renderHeight, _depthFormat, usage, ImageAspectFlags.DepthBit);
+        try
+        {
+            CreateTransparentLoadPass(depth);
+            _transmissionDepth = depth;
+        }
+        catch
+        {
+            DestroyTransparentLoadPass();
+            Free(depth);
+            throw;
+        }
+    }
+
+    private void RecordTransmissionDepthSnapshot()
+    {
+        var copy = new ImageCopy
+        {
+            SrcSubresource = new(ImageAspectFlags.DepthBit, 0, 0, 1),
+            DstSubresource = new(ImageAspectFlags.DepthBit, 0, 0, 1),
+            Extent = new(_renderWidth, _renderHeight, 1)
+        };
+        _vk.CmdCopyImage(_command, _depth.Handle, ImageLayout.TransferSrcOptimal, _transmissionDepth!.Handle,
+            ImageLayout.TransferDstOptimal, 1, in copy);
+    }
 
     private bool CanUseStandardTransmission => _pipelineSettings is not null && !IsDeferred &&
         !UsesForwardSurfaceData && !UsesOpaqueDepthPhase && !UsesPremultipliedLayer && !UsesSortedAlphaLayer &&
@@ -23,7 +57,7 @@ public sealed unsafe partial class ForwardRenderer
                 ? material.RasterState.DepthWrite == true
                 : material.Blend != ForwardMaterialBlend.Opaque))
             throw new RenderContractException("MATERIAL_TRANSMISSION_MIXED_LAYER",
-                "The transmission phase uses read-only opaque depth and supports opaque and transmissive queues.");
+                "The transmission phase supports opaque and transmissive queues and derives depth writes from the material blend mode.");
     }
 
     private NativeImage CreateTransmissionSnapshot()

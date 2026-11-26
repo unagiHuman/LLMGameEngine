@@ -119,11 +119,7 @@ public sealed unsafe partial class ForwardRenderer
             bool sheen = material.PbrMaps?.UsesSheen == true;
             var key = (material.Blend, tangents, colors, transmission, sheen);
             if (_pbrPipelines.ContainsKey(key)) continue;
-            if (transmission && _transparentPass.Handle == 0)
-            {
-                try { CreateTransparentLoadPass(); }
-                catch { DestroyTransparentLoadPass(); throw; }
-            }
+            if (transmission && _transparentPass.Handle == 0) PrepareTransmissionDepthPhase();
             string stem = (transmission ? "standard-transmission" : "standard-pbr") + (colors ? "-color" : "");
             var vertex = ReadSceneEnvironmentShader(stem + (tangents ? "-tangent.vert.spv" : ".vert.spv"), 0);
             string fragmentStem = (transmission ? "standard-transmission" : "standard-pbr") +
@@ -131,7 +127,7 @@ public sealed unsafe partial class ForwardRenderer
             var fragment = ReadSceneEnvironmentShader(fragmentStem + ".frag.spv", 4);
             _pbrPipelines.Add(key, Pipeline(vertex, fragment, transmission ? _transparentPass : _forwardPass,
                 CreatePbrLayout(colors, transmission || sheen), false, false, true,
-                materialBlend: transmission ? ForwardMaterialBlend.AlphaBlend : material.Blend,
+                materialBlend: material.Blend,
                 tangentInput: tangents, attributeOffsets: colors, facingFragment: fragmentStem + "-facing.frag.spv"));
         }
         foreach (var material in scene.Materials)

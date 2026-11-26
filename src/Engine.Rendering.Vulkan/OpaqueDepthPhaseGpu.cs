@@ -14,9 +14,9 @@ public sealed unsafe partial class ForwardRenderer
     private bool _mayReadOpaqueColor,_mayReadOpaqueViewDepth,_mayUseSceneReadParameters;
     private bool _activeSceneReadColor,_activeSceneReadDepth,_activeTransmission;
     private readonly float[] _sceneReadParameters=new float[MaterialSceneSampling.FrameBytes/sizeof(float)];
-    private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth),CompiledRenderGraph>> _sceneReadGraphs=new();
+    private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth,bool Transmission),CompiledRenderGraph>> _sceneReadGraphs=new();
     private static PushConstantRange SceneReadPushRange=>new(ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes);
-    private int SceneReadExtraPasses => _mayReadOpaqueColor || CanUseStandardTransmission ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
+    private int SceneReadExtraPasses => CanUseStandardTransmission ? 3 : _mayReadOpaqueColor ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
 
     private void InitializeOpaqueSceneReads()
     {
@@ -48,21 +48,22 @@ public sealed unsafe partial class ForwardRenderer
         CreateTransparentLoadPass();
     }
 
-    private void CreateTransparentLoadPass()
+    private void CreateTransparentLoadPass(NativeImage? writableDepth = null)
     {
         if(Msaa!=RenderMsaaSamples.Disabled){CreateMultisampleTransparentPass();return;}
         uint count=ForwardColorAttachmentCount+1,depthIndex=count-1;
+        var depthLayout = writableDepth is null ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.DepthStencilAttachmentOptimal;
         AttachmentDescription* attachments=stackalloc AttachmentDescription[8];
-        attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,ImageLayout.DepthStencilReadOnlyOptimal);
+        attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,depthLayout);
         if(UsesForwardSurfaceData)attachments[2]=Attachment(_surfaceData!.Format,ImageLayout.ColorAttachmentOptimal);
         if(UsesTransparentTemporal){attachments[3]=Attachment(_transparentMotion!.Format,ImageLayout.ColorAttachmentOptimal);attachments[4]=Attachment(_transparentGuide!.Format,ImageLayout.ColorAttachmentOptimal);attachments[5]=Attachment(_transparentCoverage!.Format,ImageLayout.ColorAttachmentOptimal);attachments[6]=Attachment(_transparentColor!.Format,ImageLayout.ColorAttachmentOptimal);}
         for(int i=0;i<count;i++)attachments[i].LoadOp=UsesTransparentTemporal&&i is >=3 and <=6?AttachmentLoadOp.Clear:AttachmentLoadOp.Load;
         AttachmentReference* colors=stackalloc AttachmentReference[7];for(uint i=0;i<count-1;i++)colors[i]=new(i,ImageLayout.ColorAttachmentOptimal);
-        var depth=new AttachmentReference(depthIndex,ImageLayout.DepthStencilReadOnlyOptimal);
+        var depth=new AttachmentReference(depthIndex,depthLayout);
         var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=count-1,PColorAttachments=colors,PDepthStencilAttachment=&depth};
         var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};
         Check(_vk.CreateRenderPass(_device,in create,null,out _transparentPass),"CreateTransparentLoadPass");Created();
-        ImageView* views=stackalloc ImageView[8];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=_depth.View;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;
+        ImageView* views=stackalloc ImageView[8];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=(writableDepth ?? _depth).View;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;
         if(UsesTransparentTemporal){views[3]=_transparentMotion!.View;views[4]=_transparentGuide!.View;views[5]=_transparentCoverage!.View;views[6]=_transparentColor!.View;}
         var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_transparentPass,AttachmentCount=count,PAttachments=views,Width=_renderWidth,Height=_renderHeight,Layers=1};
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out _transparentFramebuffer),"CreateTransparentLoadFramebuffer");Created();
@@ -82,7 +83,8 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph PrepareOpaqueSceneReads(ForwardScene scene,List<ForwardInstance> instances,bool diagnostics,bool gpuOnly)
     {
         var graph=(gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!;
-        bool transmission = CanUseStandardTransmission && scene.Materials.Any(m => m.PbrMaps?.UsesTransmission == true);
+        bool transmission = _transmissionDepth is not null &&
+            Enumerable.Range(0, ForwardGeometryVisibleCount).Any(index => scene.Materials[instances[index].MaterialIndex].PbrMaps?.UsesTransmission == true);
         if(!transmission&&!_activeTransmission&&!_mayReadOpaqueColor&&!_mayReadOpaqueViewDepth&&!_mayUseSceneReadParameters)return graph;
         bool color=transmission,depth=false,parameters=false;
         for(int i=0;i<ForwardGeometryVisibleCount;i++)
@@ -96,10 +98,10 @@ public sealed unsafe partial class ForwardRenderer
         if(color||(depth&&!UsesOpaqueDepthPhase))
         {
             var variants=_sceneReadGraphs.GetOrCreateValue(graph);
-            var key=(Color:color, Depth:depth&&!UsesOpaqueDepthPhase);
+            var key=(Color:color, Depth:depth&&!UsesOpaqueDepthPhase, Transmission:transmission);
             if(!variants.TryGetValue(key,out var variant))
             {
-                variant=BuildPipelineGraph(diagnostics,gpuOnly,key.Color,key.Depth);
+                variant=BuildPipelineGraph(diagnostics,gpuOnly,key.Color,key.Depth,key.Transmission);
                 variant=AddGeometrySourceGraphInputs(AddMaterialProgramGraphInputs(variant));
                 variants.Add(key,variant);
             }
@@ -184,7 +186,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth)
+    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth,bool transmission)
     {
         bool copyDepth=UsesOpaqueDepthPhase||readDepth;
         if(!copyDepth&&!readColor)return;
@@ -196,7 +198,9 @@ public sealed unsafe partial class ForwardRenderer
         string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":"Linear HDR opaque GGX before Color snapshot";
         passes[index]=opaque with{Label=label,Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
         var reads=opaque.Accesses.Where(a=>a.ResourceId is not("color" or "depth" or "objectId" or "surface-data")).ToList();
-        reads.Add(new("color","color-write"));reads.Add(new("depth","sampled-read"));
+        reads.Add(new("color","color-write"));
+        if (transmission) reads.Add(new("transmission-depth", "depth-write"));
+        else reads.Add(new("depth","sampled-read"));
         var after=new List<string>(2);
         if(copyDepth)
         {
@@ -212,7 +216,20 @@ public sealed unsafe partial class ForwardRenderer
             passes.Insert(++index,new("opaque-color-snapshot","Same View opaque linear HDR GPU copy",[new("opaque-color","transfer-read"),new("opaque-color-copy","transfer-write")],["forward-pass"],"ForwardRenderer.RecordOpaqueColorSnapshot",""));
             after.Add("opaque-color-snapshot");
         }
-        passes.Insert(index+1,new("transparent-pass","LOAD opaque HDR; premultiplied then additive; preserve opaque guides",reads.ToArray(),after.ToArray(),"ForwardRenderer.RecordTransparentForward",string.Join(":",_materialProgramLibrary?.Programs.Values.Where(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment)).Select(p=>p.Manifest.CacheKey)??Array.Empty<string>())));
+        if (transmission)
+        {
+            string depthFormat = _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM";
+            // The copy and the writable attachment are ordered versions of the same native image.
+            resources.Add(new("transmission-depth-copy", "depth", depthFormat, false, null));
+            resources.Add(new("transmission-depth", "depth", depthFormat, true, null) { InitialAccess = "transfer-write" });
+            passes.Insert(++index, new("transmission-depth-snapshot", "Duplicate opaque depth for the transmissive surface phase",
+                [new("depth", "transfer-read"), new("transmission-depth-copy", "transfer-write")], ["forward-pass"],
+                "ForwardRenderer.RecordTransmissionDepthSnapshot", ""));
+            after.Add("transmission-depth-snapshot");
+        }
+        string transparentLabel = transmission ? "Same View physical transmission; preserve opaque guides"
+            : "LOAD opaque HDR; premultiplied then additive; preserve opaque guides";
+        passes.Insert(index+1,new("transparent-pass",transparentLabel,reads.ToArray(),after.ToArray(),"ForwardRenderer.RecordTransparentForward",string.Join(":",_materialProgramLibrary?.Programs.Values.Where(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment)).Select(p=>p.Manifest.CacheKey)??Array.Empty<string>())));
     }
 
     private void RecordOpaqueDepthSnapshot()
@@ -268,6 +285,7 @@ public sealed unsafe partial class ForwardRenderer
     private void DestroyOpaqueDepthPhase()
     {
         DestroyTransparentLoadPass();
+        if (_transmissionDepth is not null) { Free(_transmissionDepth); _transmissionDepth = null; }
         if (_transmissionSampler.Handle != 0) { _vk.DestroySampler(_device, _transmissionSampler, null); Destroyed(); }
         if(_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
         if(_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
