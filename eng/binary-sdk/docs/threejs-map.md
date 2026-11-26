@@ -1333,7 +1333,10 @@ var pair = shader.BuildGlslPassPair("pair", "layout(location=0) out vec4 positio
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#glsl-fragment-depth)
 
 ```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
 var rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial("void main(){ gl_FragColor=vec4(0.0,1.0,0.0,1.0); gl_FragDepth=0.125; }");
+_ = graph.BuildSurface("frontDepth", GlslOutputs.Material(graph, rgba));
 ```
 
 ## Example 103
@@ -1343,7 +1346,16 @@ var rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial("void 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#glsl-numerical-targets)
 
 ```csharp
-composer.ComputeGlslSteps("advance", target, shader, 4);
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+System.Action<RenderAuthoringComposer> configure = composer => {
+    var target = composer.Resources.GlslTarget("position", 8, 8, previousFrame: "previousPosition");
+    var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+    var glsl = GlslInputs.Pass(shader.Graph);
+    glsl.BindResource("previousPosition", shader.NumericHistory("previousPosition", target.PreviousFrame!));
+    var next = glsl.CompilePass("uniform sampler2D previousPosition; void main(){ gl_FragColor=texture(previousPosition,vUv)+vec4(0.125,0.0,0.0,0.0); }");
+    composer.ComputeGlslSteps("advance", target, shader.Build("advance", next), 4);
+};
 ```
 
 ## Example 104
@@ -1367,9 +1379,17 @@ composer.ComputeGlslSteps("advance", target, shader, 4);
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#glsl-numerical-targets)
 
 ```csharp
-var asset = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 1, 1, 1 }]);
-var data = composer.Resources.DataTexture("fog", asset);
-shader.BindGlslDataTexture(glsl, "fog", data);
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+System.Action<RenderAuthoringComposer> configure = composer => {
+    var asset = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 1, 1, 1 }]);
+    var data = composer.Resources.DataTexture("fog", asset);
+    var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+    var glsl = GlslInputs.Pass(shader.Graph);
+    shader.BindGlslDataTexture(glsl, "fog", data);
+    var rgba = glsl.CompilePass("uniform sampler3D fog; void main(){ gl_FragColor=texture(fog,vec3(vUv,0.5)); }");
+    composer.Compute("fog", composer.Resources.GlslTarget("fogValue", 8, 8), shader.Build("fog", rgba));
+};
 ```
 
 ## Example 107
