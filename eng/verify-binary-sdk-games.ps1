@@ -66,9 +66,9 @@ function Invoke-BinaryGame {
     if($taskExit -ne 0 -or $taskStartFailure){throw ($Name+' failed; see '+$taskOutPath+' and '+$taskErrorPath)}
     return $taskRecord
 }
-function Run-BinaryGame([string]$Name,[string]$Program,[string[]]$Arguments){
-    if($Program.EndsWith('.dll',[StringComparison]::OrdinalIgnoreCase)){Invoke-BinaryGame $Name $Dotnet (@($Program)+$Arguments) ([IO.Path]::GetDirectoryName($Program))}
-    else{Invoke-BinaryGame $Name $Program $Arguments ([IO.Path]::GetDirectoryName($Program))}
+function Run-BinaryGame([string]$Name,[string]$Program,[string[]]$Arguments,[int]$TimeoutMilliseconds=600000){
+    if($Program.EndsWith('.dll',[StringComparison]::OrdinalIgnoreCase)){Invoke-BinaryGame $Name $Dotnet (@($Program)+$Arguments) ([IO.Path]::GetDirectoryName($Program)) $TimeoutMilliseconds}
+    else{Invoke-BinaryGame $Name $Program $Arguments ([IO.Path]::GetDirectoryName($Program)) $TimeoutMilliseconds}
 }
 function Read-BinaryGameReport([string]$Name,[string]$Directory,[string]$ExpectedRuntime,$Command){
     $taskPath=Join-Path $Directory 'report.json';$taskReport=Get-Content -LiteralPath $taskPath -Raw | ConvertFrom-Json -Depth 100
@@ -161,7 +161,11 @@ function Invoke-BinaryGameCpu([string]$Name,[string]$Directory,[int]$Schema,[str
     $taskMain=Join-Path $Directory 'cpu';$taskArguments=@('--output',$taskMain)
     if($Schema -le 2){$taskArguments=@('--headless','--input',$Tape,'--ticks','112','--saveAt','64')+$taskArguments}
     elseif($Schema -in @(3,8)){$taskArguments=@('--verify')+$taskArguments}else{$taskArguments=@('--development-verify')+$taskArguments}
-    $taskCommand=Run-BinaryGame ($Name+'-cpu') $Program $taskArguments
+    # Schema 4 replays full development snapshots for both walk domains. An
+    # intact run took up to 2,213 seconds. Keep a finite 45-minute producer
+    # deadline and leave the separate resume and other command limits at 600s.
+    $taskProducerTimeout=if($Schema -eq 4){2700000}else{600000}
+    $taskCommand=Run-BinaryGame ($Name+'-cpu') $Program $taskArguments $taskProducerTimeout
     $taskMainReport=Read-BinaryGameReport ($Name+'-cpu') $taskMain $ExpectedRuntime $taskCommand
     $taskMainPid=$taskCommand.processId
     $taskRuns[$Name]=$taskMain;$taskMainReports[$Name]=$taskMainReport
