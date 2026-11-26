@@ -233,6 +233,20 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program is { } program && RenderViewShader.RequiresMatrix(program)))
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_POST_CAMERA_MATRIX_UNSUPPORTED", "These post camera matrix inputs require Windows Vulkan.",
+                    "target", "Windows Vulkan", "WebGPU");
+            }
+            if (request.Passes.Any(pass => pass.Program?.EntryPoint is
+                "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
+                "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve"))
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED", "This Forward post effect is available on Windows Vulkan.",
+                    "target", "Windows Vulkan", "WebGPU");
+            }
             if (request.Passes.Any(pass => pass.Program?.ComputePairOutputs is { Third: not null }))
             {
                 executable = false; shaderCompatible = false;

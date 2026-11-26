@@ -82,3 +82,8 @@ Scene Cameraは元Cameraから`CameraJitter.ApplyPixels`で更新する。通常
 API探索は`eng/shader.ps1 catalog --id pipeline.history`。IR / Shader製品 / Passの出所と実Tensorは既存のCapture / Inspectへ接続し、前frame metadataは`InspectRenderMotion()`で所有copyとして取得する。
 
 確認入口は`eng/verify-temporal.ps1 -OutputDirectory <new> -Gpu`。今回のConsole / SDK / 1080p共有Present、安定60FPS、他Target、広範囲の動画画質 / LLM制作効果は別の工程である。
+## Forward TAA の選択
+
+`RenderTargetProfile.WindowsForwardTaa` には `RenderAuthoringComposer.TemporalAntialiasing` の resolve 1 件を接続する。骨組みは `SkeletonPostSettings.TemporalAntialiasing` を指定すると同じパスを追加する。HDR の tone 前に Halton 8 jitter と剛体・カメラ再投影を使い、前フレームの深度と画面内条件で履歴を拒否する。採用する色は現在の 3×3 の RGB 範囲に収める。深度と色の履歴は既存形式で保存する。
+
+Forward の透過は背後の不透明面の動きで評価される。変形の motion に opt-in していない物では、剛体の対応しか得られない場合がある。FXAA・MSAA との併用や追加ビューは診断で拒否する。WebGPU は `TARGET_WEBGPU_TAA_UNSUPPORTED`。

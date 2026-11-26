@@ -81,6 +81,8 @@ public sealed class RenderTargetProfile
     /// <summary>Explicit multisampling selected by this profile. The executing device checks every attachment.</summary>
     public RenderMsaaSamples Msaa { get; }
     internal string? MsaaImplementation => Msaa == RenderMsaaSamples.Disabled ? null : MsaaName(Msaa);
+    internal bool HasForwardTaa => Id == "windows-forward-taa" &&
+        implementations.Contains(ForwardTemporalAntialiasing.Implementation, StringComparer.Ordinal);
     public RenderTargetProfile(string id,int version,string target,IEnumerable<string> implementations,
         string backend="vulkan-forward-v1",IEnumerable<string>? requiredFeatures=null)
     {
@@ -105,6 +107,8 @@ public sealed class RenderTargetProfile
     public static RenderTargetProfile WindowsStandard=>new("windows-standard",1,"windows",["forward-v1","bloom-v1","fxaa-v1"]);
     public static RenderTargetProfile WindowsLight=>new("windows-light",1,"windows",["forward-v1"]);
     public static RenderTargetProfile WindowsForwardFxaa=>new("windows-forward-fxaa",1,"windows",["forward-v1","fxaa-v1"]);
+    /// <summary>Windows Forward with a declared TemporalAntialiasing resolve in place of FXAA.</summary>
+    public static RenderTargetProfile WindowsForwardTaa => new("windows-forward-taa", 1, "windows", ["forward-v1", ForwardTemporalAntialiasing.Implementation]);
     public static RenderTargetProfile WindowsDeferred=>new("windows-deferred",1,"windows",["deferred-surface-v1","bloom-v1","fxaa-v1"]);
 
     /// <summary>Select multisampling in place of any FXAA implementation on this profile.</summary>
@@ -187,7 +191,7 @@ public sealed class RenderCompositionDeclaration
         else if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
         else if(targetTone.Kind=="shader"&&targetTone.Shader is {} toneShader)
         {
-            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
+            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,"targetAgxV1"=>ToneMapOperator.AgX,"targetNeutralV1"=>ToneMapOperator.Neutral,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
             var nodes=toneShader.Program.Nodes;
             if(nodes.Length<3||nodes[2].Operation!="Constant"||nodes[2].Values.Length!=1||targetTone.Uniforms.Count!=0||targetTone.Samples.Count!=0||targetTone.AuxiliaryInput is not null)
                 throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
@@ -409,12 +413,16 @@ public sealed class RenderCompositionDeclaration
         if(!requests.Any(r=>r.Id=="geometry"&&r.Required))throw new RenderContractException(geometryKind=="forward"?"TARGET_FORWARD_REQUIRED":"TARGET_DEFERRED_REQUIRED");
         var supported=caps.Implementations;var enabled=profile.Implementations;
         var msaa=profile.MsaaImplementation;
-        foreach(var implementation in enabled)if(implementation!=msaa && implementation is not("forward-v1" or "deferred-surface-v1" or "bloom-v1" or "fxaa-v1"))throw new RenderContractException("TARGET_IMPLEMENTATION_UNSUPPORTED: profile="+profile.Id+" implementation="+implementation);
+        var taa = profile.HasForwardTaa ? ForwardTemporalAntialiasing.Implementation : null;
+        if (taa is not null && profile.Target != "windows") throw new RenderContractException("TARGET_WEBGPU_TAA_UNSUPPORTED");
+        if (taa is not null && (geometryKind != "forward" || msaa is not null || enabled.Contains("fxaa-v1", StringComparer.Ordinal)))
+            throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
+        foreach(var implementation in enabled)if(implementation!=msaa && implementation!=taa && implementation is not("forward-v1" or "deferred-surface-v1" or "bloom-v1" or "fxaa-v1"))throw new RenderContractException("TARGET_IMPLEMENTATION_UNSUPPORTED: profile="+profile.Id+" implementation="+implementation);
         var result=new List<RenderSelection>();
         foreach(var r in requests)
         {
-            string[] available=r.Id switch{"geometry"=>[geometry],"bloom"=>["bloom-v1"],"anti-aliasing"=>[msaa??"fxaa-v1"],_=>[]};
-            string? picked=r.AllowedImplementations.FirstOrDefault(i=>i!="omit"&&available.Contains(i,StringComparer.Ordinal)&&enabled.Contains(i,StringComparer.Ordinal)&&(i==msaa||supported.Contains(i,StringComparer.Ordinal)));
+            string[] available=r.Id switch{"geometry"=>[geometry],"bloom"=>["bloom-v1"],"anti-aliasing"=>[taa??msaa??"fxaa-v1"],_=>[]};
+            string? picked=r.AllowedImplementations.FirstOrDefault(i=>i!="omit"&&available.Contains(i,StringComparer.Ordinal)&&enabled.Contains(i,StringComparer.Ordinal)&&(i==msaa||i==taa||supported.Contains(i,StringComparer.Ordinal)));
             if(picked is null)
             {
                 if(r.Required||!r.AllowedImplementations.Contains("omit",StringComparer.Ordinal))throw new RenderContractException("TARGET_REQUIREMENT_UNSATISFIED: profile="+profile.Id+" requirement="+r.Id+" allowed="+string.Join(',',r.AllowedImplementations));
@@ -429,6 +437,15 @@ public sealed class RenderCompositionDeclaration
     }
     private void ValidatePlan(ColorPipelinePlan plan)
     {
+        int taaPasses = plan.Passes.Count(p => p.Shader?.Program.EntryPoint == ForwardTemporalAntialiasing.ResolveEntry);
+        bool taa = selections.Any(s => s.Requirement == "anti-aliasing" && s.Selected == ForwardTemporalAntialiasing.Implementation);
+        if (taaPasses > 0 && Profile.Target != "windows") throw new RenderContractException("TARGET_WEBGPU_TAA_UNSUPPORTED");
+        if (Profile.HasForwardTaa != taa || taaPasses != (taa ? 1 : 0))
+            throw new RenderContractException("FORWARD_TAA_RESOLVE_REQUIRED", "Pair one TemporalAntialiasing resolve with WindowsForwardTaa.");
+        if (Profile.Target == "webgpu" && plan.Passes.Any(pass => pass.Shader?.Program.EntryPoint is
+            "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
+            "forwardBokeh" or ForwardSelectionOutline.EntryPoint or "forwardColorLut" or "forwardMotionBlur"))
+            throw new RenderContractException("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED");
         if(DisplaySrgbOutput&&Profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
         if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
             || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
@@ -518,6 +535,18 @@ public sealed class RenderTargetCompositionBuilder
         var program=RenderToneMapping.WithExposure(toneOperator,exposure);
         explicitTone=cooker.Cook(program,RenderShaderKind.Color).Package;
     }
+
+    /// <summary>Produce encoded sRGB for an authored display pass before profile FXAA.
+    /// Finish with a DisplaySrgb shader and pass that output to Compile.</summary>
+    public RenderColor ToneMapForDisplay(string id, RenderColor input, ShaderDevelopmentCooker cooker,
+        ToneMapOperator? toneOperator = null, float exposure = 1f)
+    {
+        ArgumentNullException.ThrowIfNull(cooker);
+        if (explicitTone is not null) throw new RenderContractException("TONEMAP_ALREADY_SELECTED");
+        return toneOperator is { } selected
+            ? Colors.Shader(id, input, cooker.Cook(RenderToneMapping.WithExposure(selected, exposure), RenderShaderKind.Color).Package)
+            : Colors.ToneMap(id, input);
+    }
     private string? forward,scene,view;
     private RenderDeferredPipelineDefinition? deferred;
     public RenderForwardOutputs Forward(string id,string sceneId,string viewId)
@@ -537,7 +566,9 @@ public sealed class RenderTargetCompositionBuilder
     public ColorPipelinePlan Compile(RenderColor linearOutput,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,IEnumerable<RenderRequirement>? requirements=null)
     {
         if(forward is null)throw new RenderContractException("TARGET_FORWARD_REQUIRED");ArgumentNullException.ThrowIfNull(profile);ArgumentNullException.ThrowIfNull(capabilities);
-        var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,[profile.MsaaImplementation??"fxaa-v1","omit"])];
+        var aa = profile.HasForwardTaa ? new RenderRequirement("anti-aliasing", true, [ForwardTemporalAntialiasing.Implementation])
+            : new RenderRequirement("anti-aliasing", false, [profile.MsaaImplementation ?? "fxaa-v1", "omit"]);
+        var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),aa];
         var original=Colors.BuildLinear(linearOutput);
         if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=deferred};
         return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested,explicitTone);

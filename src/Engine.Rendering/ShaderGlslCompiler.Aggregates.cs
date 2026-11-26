@@ -31,6 +31,42 @@ public sealed partial class ShaderGlslCompiler
         AddAggregateBinding(name, $"mat{size}", $"vec{size}", columns);
     }
 
+    /// <summary>Bind an author uniform matrix as independently validated float vector columns.
+    /// A mat4 named transform uses transform0 through transform3 in the pass's uniform dictionary.</summary>
+    public void BindUniformMatrix(string name, int size)
+    {
+        if (!ShaderTypes.Identifier(name) || size is < 2 or > 4)
+            throw ShaderErrors.Fail("SHADER_GLSL_MATRIX_UNIFORM", "Use an identifier and a square matrix of size 2, 3 or 4.");
+        string type = $"vec{size}";
+        var columns = Enumerable.Range(0, size).Select(index =>
+        {
+            var uniformName = FormattableString.Invariant($"{name}{index}");
+            ShaderValue? value = null;
+            return new Bound(type, () => value ??= size switch
+            {
+                2 => ShaderValue.From(graph.Uniform<ShaderFloat2>(uniformName)),
+                3 => ShaderValue.From(graph.Uniform<ShaderFloat3>(uniformName)),
+                _ => ShaderValue.From(graph.Uniform<ShaderFloat4>(uniformName))
+            });
+        }).ToArray();
+        if (!bindings.TryAdd(name, new($"mat{size}", null, Elements: columns)))
+            throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
+    }
+
+    internal void BindCameraMatrix(string name, bool inverse)
+    {
+        var columns = Enumerable.Range(0, 4).Select(column =>
+        {
+            ShaderValue? value = null;
+            return new Bound("vec4", () =>
+            {
+                graph.NoteGlslPostView();
+                return value ??= ShaderValue.From(RenderViewShader.MatrixColumn(graph, column, inverse));
+            });
+        }).ToArray();
+        bindings.Add(name, new("mat4", null, Elements: columns));
+    }
+
     private void AddAggregateBinding<T>(string name, string type, string elementType, ShaderExpr<T>[] elements) where T : struct
     {
         if (!ShaderTypes.Identifier(name)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);

@@ -1553,6 +1553,14 @@ public sealed partial class ShaderGlslCompiler
                     else
                         lod = graph.TextureFootprintLod(resource, uv, at);
                 }
+                if (resource.Binding.Kind == RenderSurfaceSampling.NormalKind)
+                {
+                    const string pack = "glslPostPackWorldNormal";
+                    graph.EnsureNative(new(pack, ShaderValueType.Float4, ShaderSemantic.None,
+                        [new("value", ShaderValueType.Float3, ShaderSemantic.WorldNormal)], "float4(value,0)", [ShaderStage.Compute], []));
+                    var normal = graph.SampleNormal(resource, uv, at);
+                    return new("vec4", ShaderGlslArithmetic.From(graph.Call<ShaderFloat4>(pack, at, ShaderValue.From(normal))));
+                }
                 var sample = ReferenceEquals(resource, postViewDepth)
                     ? ShaderGlslPostView.Sample(graph, resource, uv, lod, at)
                     : graph.Sample(resource, uv, lod, at);

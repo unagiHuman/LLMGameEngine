@@ -91,3 +91,6 @@ AO / SSRを別Computeへ出し、公開Buffer / Copy / Color Passへ接続する
 `eng/shader.ps1 catalog --id screen-space.effects`から入力、Stage、上限、例へ辿れる。公開Plan Inspectは各PassのView操作とUniform float数、Surface reads、資源・Shader製品を示す。GPU Capture / Tensor取得は必要時に行い、通常Drawは画像readbackを要求しない。失敗候補では旧Renderer / Revision / 表示を保持し、候補資源を回収する。
 
 Hi-Z、binary refinement、denoise、blur、Temporal / Motion / 再投影、複数View、offscreen / ray-traced反射、GI、一般BSDF合成は後続。今回の構成のConsole / SDK / 1080p共有Present、安定60FPS、他Target実機、LLM制作効果は別の確認範囲である。
+## Forward SSAO の接続
+
+`ForwardAmbientOcclusion.Add` と `RenderAuthoringComposer.AmbientOcclusion` は、同じ深度・world 法線から可視率を作り、HDR 色全体に適用する。半解像度設定では可視率バッファだけを縮小する。任意の blur は中心と上下左右を平均する。可視率表示と他のシェーディングを組み合わせるときは既存の `ScreenSpaceAmbientOcclusion.Visibility` も利用できる。サンプル数は 8～32。GTAO の指定は `FORWARD_GTAO_UNSUPPORTED`。

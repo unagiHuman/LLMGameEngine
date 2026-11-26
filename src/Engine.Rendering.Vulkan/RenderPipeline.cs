@@ -374,6 +374,14 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("pipeline-frame-isolation");
 
         if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
+        if (_pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true)
+        {
+            if (input.Scene.Views is not null) throw new RenderContractException("FORWARD_TAA_SINGLE_VIEW_REQUIRED");
+            var index = _scheduledTemporalValid ? _scheduledHistoryFrames : _historyFrames;
+            var camera = CameraJitter.ApplyPixels(input.Scene.Camera, CameraJitter.Halton8(index),
+                _pipelineSettings.RenderWidth, _pipelineSettings.RenderHeight);
+            input = input with { Scene = input.Scene with { Camera = camera } };
+        }
         ValidateRenderViews(input.Scene);
         if (input.Scene.Views is not null) _renderViewProgramBindings = RenderViewProgramBindings(input.Scene);
         ProfileMark("pipeline-frame-contract-validation");

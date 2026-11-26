@@ -2,6 +2,19 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>Resources and initial uniforms for the skeleton's final author pass.</summary>
+public sealed record SkeletonPostPass(RenderColor Input, IReadOnlyDictionary<string, float[]>? Uniforms = null,
+    IReadOnlyDictionary<string, ColorSampleBinding>? Samples = null);
+
+/// <summary>Explicit skeleton output settings. Null ToneMap keeps the legacy tone settings.</summary>
+public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float Exposure = 1f, bool AfterToneMap = false)
+{
+    /// <summary>Select Forward TAA in place of FXAA with a single-sampled render target.</summary>
+    public ForwardTemporalAntialiasingSettings? TemporalAntialiasing { get; init; }
+    /// <summary>Apply motion blur in HDR after the optional TAA resolve and before tone mapping.</summary>
+    public ForwardMotionBlurSettings? MotionBlur { get; init; }
+}
+
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
 public sealed partial class AuthorShaderComposition
 {
@@ -78,43 +91,105 @@ public sealed partial class AuthorShaderComposition
     public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
         IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
         RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa)
+        => BuildPlanCore(post, dataTextures, configureTargets, deviceBudget, enableFxaa, msaa, null, null, null);
+
+    /// <summary>Compose skeleton Forward with explicit author post settings and bindings.</summary>
+    public static ColorPipelinePlan BuildPostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
+        SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
+        RenderBudgetPolicy? deviceBudget = null, bool enableFxaa = true, RenderMsaaSamples msaa = RenderMsaaSamples.Disabled)
     {
+        ArgumentNullException.ThrowIfNull(cooker);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(configurePost);
+        return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, cooker, settings, configurePost);
+    }
+
+    private static ColorPipelinePlan BuildPlanCore(PostShaderPackage post,
+        IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa,
+        ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost)
+    {
+        var temporal = settings?.TemporalAntialiasing;
+        var motionBlur = settings?.MotionBlur;
+        if (temporal is not null)
+        {
+            if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
+            enableFxaa = false;
+        }
         if(msaa!=RenderMsaaSamples.Disabled&&enableFxaa)
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit FXAA when selecting MSAA.");
         var target = new RenderTargetCompositionBuilder();
         if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
         target.Forward("geometry", SceneId, "main");
         configureTargets?.Invoke(target.Colors);
+        var author = configurePost?.Invoke(target.Colors);
+        if (configurePost is not null && author is null) throw new RenderContractException("SKELETON_POST_PASS_REQUIRED");
+        var input = author?.Input ?? target.Colors.SceneColor;
+        if (settings is { ToneMap: null, Exposure: not 1f })
+            throw new RenderContractException("SKELETON_TONEMAP_EXPOSURE_OPERATOR", "Select a tone operator to set its exposure.");
+        if (settings?.AfterToneMap == true)
+        {
+            if(post.Program.ColorOutputEncoding != ColorOutputEncoding.DisplaySrgb)
+                throw new RenderContractException("SKELETON_DISPLAY_OUTPUT_REQUIRED", "Declare DisplaySrgb output for a post pass after tone mapping.");
+            if (temporal is not null)
+                input = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", input, temporal);
+            if (motionBlur is not null)
+                input = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", input, motionBlur);
+            input = target.ToneMapForDisplay("post-tone", input, cooker!, settings.ToneMap, settings.Exposure);
+        }
+        else if (settings?.ToneMap is { } tone)
+            target.SetToneMap(tone, settings.Exposure, cooker!);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);
-        var other=post.Program.Parameters.Where(p=>p.Kind=="uniform"&&!(p.Name=="glslTime"&&p.Type==ShaderValueType.Float)&&!(p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2)).Select(p=>p.Name).ToArray();
+        var uniforms = author?.Uniforms?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            ?? new(StringComparer.Ordinal);
+        if (usesTime && !uniforms.TryAdd("glslTime", [0f]) || usesResolution && !uniforms.TryAdd("glslResolution", [1920f,1080f]))
+            throw new RenderContractException("SKELETON_POST_RESERVED_UNIFORM", "glslTime and glslResolution are supplied by the skeleton.");
+        var other=post.Program.Parameters.Where(p=>p.Kind=="uniform"&&!uniforms.ContainsKey(p.Name)).Select(p=>p.Name).ToArray();
         if(other.Length!=0)throw new RenderContractException("COLOR_PLAN_UNIFORMS",
             $"the final post shader declares uniforms {string.Join(", ",other)}. The game-skeleton post pass supplies only glslTime (float) and glslResolution (vec2). "
             +"For other per-frame values, add a pass with ColorPipelineBuilder.Compute(id, program, target, initialValues) in PostModule, set it with SceneDraw.SetShaderValue(id, name, value) and sample its target in the post shader; "
             +"or use a material program uniform (SceneDraw.SetMaterialShaderValue).");
-        var uniforms=new Dictionary<string,float[]>(StringComparer.Ordinal);
-        if(usesTime)uniforms.Add("glslTime",[0f]);
-        if(usesResolution)uniforms.Add("glslResolution",[1920f,1080f]);
-        var samples=new Dictionary<string,ColorSampleBinding>(StringComparer.Ordinal);
+        var samples = author?.Samples?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            ?? new(StringComparer.Ordinal);
+        RenderHistory? history = null;
         foreach(var resource in post.Program.Resources)
-            if(resource.Name=="glslSceneColor"&&resource.Kind=="colorBuffer"&&resource.Semantic==ShaderSemantic.LinearColor)
-                samples.Add(resource.Name,ColorSampleBinding.Color(target.Colors.SceneColor));
+        {
+            if (samples.ContainsKey(resource.Name)) continue;
+            if(resource.Name=="glslSceneColor"&&resource.Kind=="colorBuffer"&&resource.Semantic==input.ColorSpace)
+                samples.Add(resource.Name,ColorSampleBinding.Color(input));
+            else if(author is not null && resource.Name=="sceneWorldNormal"&&resource.Kind==RenderSurfaceSampling.NormalKind)
+                samples.Add(resource.Name,ColorSampleBinding.Normal(target.Colors.SceneNormal));
+            else if(author is not null && resource.Name=="sceneMotion"&&resource.Kind==RenderMotionSampling.Kind)
+                samples.Add(resource.Name,ColorSampleBinding.Motion(target.Colors.SceneMotion));
+            else if(author is not null && resource.Name=="previousSceneColor"&&resource.Kind=="colorBuffer"&&resource.Semantic==ShaderSemantic.LinearColor)
+            {
+                history = target.Colors.History("post-scene-color");
+                samples.Add(resource.Name,ColorSampleBinding.History(history));
+            }
             else if(resource.Kind=="storageBuffer"&&dataTextures?.TryGetValue(resource.Name,out var data)==true)
                 samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.MipFilter,data.Filter,data.Address,data.Format)));
             else if (resource.Kind == "storageBuffer" && target.Colors.FindGlslPostSample(resource.Name) is {} sample)
                 samples.Add(resource.Name, sample);
+        }
         if(dataTextures is not null)
             foreach(var name in dataTextures.Keys)
                 if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))
                     throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
-        var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
-        var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+        var output = target.Colors.Shader("post", input, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
+        if (history is not null) target.Colors.StoreHistory(history, target.Colors.SceneColor);
+        if (temporal is not null && settings?.AfterToneMap != true)
+            output = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", output, temporal);
+        if (motionBlur is not null && settings?.AfterToneMap != true)
+            output = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", output, motionBlur);
+        var profile = temporal is not null ? RenderTargetProfile.WindowsForwardTaa
+            : enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
         if(msaa!=RenderMsaaSamples.Disabled) profile=profile.WithMsaa(msaa);
         if (target.Colors.HasMaterialFieldDeclarations)
             profile = new(profile.Id, profile.Version, profile.Target, profile.Implementations,
                 profile.Backend, [ColorPipelinePlan.ForwardMaterialFieldCapability]);
         RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
-        string? antialiasing=enableFxaa?"fxaa-v1":profile.MsaaImplementation;
+        string? antialiasing=temporal is not null?ForwardTemporalAntialiasing.Implementation:enableFxaa?"fxaa-v1":profile.MsaaImplementation;
         RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
         return target.Compile(output, profile, SkeletonCapabilities(), requirements);
     }

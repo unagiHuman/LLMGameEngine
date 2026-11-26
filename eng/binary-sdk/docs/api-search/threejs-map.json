@@ -364,7 +364,7 @@
       "category": "Post-processing",
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
-      "difference": "線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通または最終 FXAA。",
+      "difference": "線形 HDR から Reinhard、AgX、Neutral などで sRGB へ。ToneMapForDisplay で後続の DisplaySrgb 作者パスを FXAA の前に接続する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar configure = (RenderAuthoringComposer c) => c.SetToneMap(ToneMapOperator.None, 1f);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
@@ -378,7 +378,7 @@
       "category": "Tone and color",
       "name": "toneMapping ACES / Reinhard / NoToneMapping",
       "engine": "ToneMapOperator",
-      "difference": "既定は Reinhard。None は線形色を clamp して sRGB に符号化。転送曲線は独立。",
+      "difference": "既定は Reinhard。None は線形色を clamp して sRGB に符号化。ACES は Narkowicz の近似。",
       "example": "using Engine.Rendering;\nvar noToneMapping = ToneMapOperator.None;\n_ = noToneMapping;",
       "refs": [
         "T:Engine.Rendering.ToneMapOperator",
@@ -386,6 +386,24 @@
         "F:Engine.Rendering.ToneMapOperator.AcesFilmic",
         "F:Engine.Rendering.ToneMapOperator.Reinhard"
       ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "AgXToneMapping",
+      "engine": "ToneMapOperator.AgX",
+      "difference": "r187 の Rec.2020 変換と既定のコントラスト曲線。骨組みは SkeletonPostSettings の ToneMap で選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar settings = new SkeletonPostSettings(ToneMapOperator.AgX);",
+      "refs": ["F:Engine.Rendering.ToneMapOperator.AgX", "T:Engine.Rendering.Vulkan.SkeletonPostSettings"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "NeutralToneMapping",
+      "engine": "ToneMapOperator.Neutral",
+      "difference": "Khronos PBR Neutral の暗部オフセットとハイライト圧縮・脱彩度。骨組みは SkeletonPostSettings の ToneMap で選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar settings = new SkeletonPostSettings(ToneMapOperator.Neutral);",
+      "refs": ["F:Engine.Rendering.ToneMapOperator.Neutral", "T:Engine.Rendering.Vulkan.SkeletonPostSettings"],
       "noEquivalent": false
     },
     {
@@ -1433,58 +1451,111 @@
       "examplePath": "examples/forward-msaa/README.md"
     },
     {
+      "category": "Post-processing",
+      "name": "TAARenderPass",
+      "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing",
+      "difference": "Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。",
+      "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
+      "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
+      "noEquivalent": true,
+      "searchTerms": ["TAA", "TemporalAA"],
+      "examplePath": "examples/tonemap/README.md#forward-taa"
+    },
+    {
       "category": "Unavailable: post and target",
-      "name": "SMAAPass / TAARenderPass",
+      "name": "SMAAPass",
       "engine": "無し",
-      "difference": "専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。",
+      "difference": "smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G8",
       "searchTerms": [
-        "SMAA",
-        "TAA",
-        "TemporalAA"
+        "SMAA"
       ]
     },
     {
-      "category": "Unavailable: post and target",
-      "name": "SSAOPass / GTAOPass (game-skeleton)",
-      "engine": "無し",
-      "difference": "通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。",
-      "example": "using Engine.Rendering.Vulkan;\nvar ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 0, Temporal = false };",
+      "category": "Post-processing",
+      "name": "SSAOPass",
+      "engine": "ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
+      "difference": "Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。",
+      "example": "using Engine.Rendering.Vulkan;\nvar ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);",
       "refs": [
-        "T:Engine.Rendering.Vulkan.ScreenSpaceEffectsAuthoring",
-        "T:Engine.Rendering.Vulkan.ScreenSpaceEffectsOptions"
+        "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusion",
+        "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusionSettings"
       ],
       "noEquivalent": true,
-      "plannedGroup": "G8",
       "searchTerms": [
         "SSAO",
-        "GTAO",
         "ambient occlusion",
         "Forward SSAO"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#forward-ao"
+      "examplePath": "examples/tonemap/README.md#forward-ssao"
     },
     {
       "category": "Unavailable: post and target",
-      "name": "BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping",
+      "name": "GTAOPass",
       "engine": "無し",
-      "difference": "被写界深度、輪郭線、LUT、motion blur、AgX の組み込み実装は無し。AgX の代替トーン演算子として ACES/Reinhard を選べる。ほかの専用効果は未確認。",
+      "difference": "FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G8",
-      "searchTerms": [
-        "DOF",
-        "depth of field",
-        "outline",
-        "LUT",
-        "motion blur",
-        "AgX"
-      ],
-      "examplePath": "examples/tonemap/README.md"
+      "searchTerms": ["GTAO"]
+    },
+    {
+      "category": "Post-processing",
+      "name": "BokehPass / DepthOfField",
+      "engine": "ForwardLensEffects.Bokeh / RenderAuthoringComposer.Bokeh",
+      "difference": "r187 と同じ 41 タップと focus・aperture・maxblur の意味。Windows Forward の主カメラ深度を使う。",
+      "example": "using Engine.Rendering.Vulkan;\nvar bokeh = new ForwardBokehSettings(4f, .025f, .01f);",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardBokehSettings", "T:Engine.Rendering.Vulkan.ForwardLensEffects"],
+      "noEquivalent": true,
+      "searchTerms": ["BokehPass", "DOF", "depth of field"],
+      "examplePath": "examples/tonemap/README.md#forward-lens-effects"
+    },
+    {
+      "category": "Post-processing",
+      "name": "OutlinePass",
+      "engine": "ForwardSelectionOutline / RenderAuthoringComposer.SelectionOutline",
+      "difference": "選択した ID を同じカメラの別 Forward ビューに描き、深度の mask から外側の輪郭と遮蔽色を合成する。太さ、強さ、脈動を指定できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar views = ForwardSelectionOutline.SelectionView(\"outline\", ForwardCamera.Game, 1920, 1080, new uint[] { 1 });",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardSelectionOutline"],
+      "noEquivalent": true,
+      "examplePath": "examples/tonemap/README.md#forward-lens-effects"
+    },
+    {
+      "category": "Post-processing",
+      "name": "LUTPass / LUTCubeLoader",
+      "engine": "ForwardColorLut / ColorLut.Cook / RenderAuthoringComposer.ColorLut",
+      "difference": "3D の .cube を Cook し、Texture3DAsset または縦並びの 2D で同じ線形補間を行う。DOMAIN_MIN・DOMAIN_MAX を適用する。",
+      "example": "using Engine.Rendering.Vulkan;\nSystem.Func<string, ColorLut> cook = ColorLut.Cook;\n_ = ColorLutLayout.Stacked2D;",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardColorLut", "T:Engine.Rendering.Vulkan.ColorLut", "M:Engine.Rendering.Vulkan.ColorLut.Cook(System.String)"],
+      "noEquivalent": true,
+      "searchTerms": ["LUTPass", "LUTCubeLoader", "LUT", ".cube"],
+      "examplePath": "examples/tonemap/README.md#forward-lens-effects"
+    },
+    {
+      "category": "Post-processing",
+      "name": "MotionBlurPass",
+      "engine": "ForwardLensEffects.MotionBlur / RenderAuthoringComposer.MotionBlur",
+      "difference": "Windows Forward の剛体・カメラの動きで HDR 色を採取する。TAA を使う場合はその後に合成する。",
+      "example": "using Engine.Rendering.Vulkan;\nvar blur = new ForwardMotionBlurSettings(Strength: .5f, Samples: 8);",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardMotionBlurSettings"],
+      "noEquivalent": true,
+      "searchTerms": ["motion blur"],
+      "examplePath": "examples/tonemap/README.md#forward-lens-effects"
+    },
+    {
+      "category": "Post-processing",
+      "name": "vignette / chromatic aberration / film grain",
+      "engine": "GlslInputs.ScreenPost",
+      "difference": "GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。",
+      "example": "using Engine.Rendering;\nvar glsl = GlslInputs.ScreenPost(new ShaderGraphBuilder(), displayColor: true);",
+      "refs": ["T:Engine.Rendering.GlslInputs", "M:Engine.Rendering.GlslInputs.ScreenPost(Engine.Rendering.ShaderGraphBuilder,System.Boolean)"],
+      "noEquivalent": true,
+      "searchTerms": ["vignette", "chromatic aberration", "film grain"],
+      "examplePath": "examples/tonemap/README.md#glsl-display"
     },
     {
       "category": "Unavailable: post and target",

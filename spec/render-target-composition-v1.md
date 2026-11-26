@@ -167,3 +167,8 @@ pwsh eng/pipeline.ps1 inspect --payload artifacts/new-light-pipeline/pipeline.dp
 この公開producer／Resource／要求／Profile／候補交換の枠へ、Normal／Roughness／Motion等の画面入力、Tangent／Normal map、一般Lightを接続する。先に専用効果だけを増やして固定Pass列へ制作を戻さない。一般Native Pass／Backend拡張、Clustered／Deferred／Visibility Buffer、GI／反射／Volume、Quest／他Targetは追加能力と受入をこの共通契約上で版付けする。初回Profileの存在を、それらの実装完了や長期性能の証拠にしない。
 
 関連契約: [公開描画構築](render-composition-v1.md)、[View入力](render-view-inputs-v1.md)、[Sampling](shader-sampling-v1.md)、[Material Program](material-program-bindings-v3.md)、[History保存](development-history-v1.md)、[長期描画設計](llm-rendering-development-architecture.md)。
+## Windows Forward の後処理
+
+AgX・Neutral、SSAO、TAA、Bokeh、選択輪郭、LUT、motion blur は明示されたパスで実行する。GPU 中間資源と履歴バッファには通常の Color plan と DeviceBudget の検査を適用する。WebGPU は新しい既製効果を `TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED`（TAA の専用 profile は `TARGET_WEBGPU_TAA_UNSUPPORTED`）で拒否する。
+
+Bokeh は 41 タップを等加重し、フォーカス前後の色が混ざる。選択輪郭は別 Forward ビューの深度を必要とし、未接続は `FORWARD_OUTLINE_VIEW_REQUIRED`。輪郭処理で読む深度は同じカメラ、同じ render extent のものを使う。LUT は赤が最速で変化する .cube の RGB 行を 2～64³、16 MiB 以下で読み、有限性と domain の順序を検査する。motion blur は 2～32 サンプルで、骨組みでは HDR の TAA 後と tone 前に適用する。

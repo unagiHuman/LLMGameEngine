@@ -16,7 +16,14 @@ public static class GlslInputs
     }
     /// <summary>Bind the skeleton's runtime clock, output size and SceneColor on demand.
     /// Unused inputs are not declared in the resulting program.</summary>
-    public static ShaderGlslCompiler Post(ShaderGraphBuilder graph)
+    public static ShaderGlslCompiler Post(ShaderGraphBuilder graph) => PostCore(graph, false, false);
+
+    /// <summary>Extend Post with sceneWorldNormal, sceneMotion and previousSceneColor on demand.
+    /// With displayColor, iChannel0 samples encoded sRGB for an authored DisplaySrgb pass.</summary>
+    public static ShaderGlslCompiler ScreenPost(ShaderGraphBuilder graph, bool displayColor = false)
+        => PostCore(graph, true, displayColor);
+
+    private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor)
     {
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         ShaderExpr<ShaderFloat2>? uv=null,extent=null,coord=null,resolution=null;
@@ -30,8 +37,18 @@ public static class GlslInputs
         compiler.BindDeferred("uv",Uv);compiler.BindDeferred("vUv",Uv);compiler.BindDeferred("fragCoord",Coord);
         compiler.BindDeferred("resolution",Resolution);compiler.BindDeferred("iResolution",Resolution3);
         compiler.BindDeferred("time",Time);compiler.BindDeferred("iTime",Time);
-        compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor"));
+        compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor",
+            displayColor ? ShaderSemantic.SrgbColor : ShaderSemantic.LinearColor));
         BindPostView(graph, compiler);
+        if (screenPost)
+        {
+            ShaderSampled2D? normal = null, motion = null, history = null;
+            compiler.BindResourceDeferred("sceneWorldNormal", () => normal ??= graph.Normal2D("sceneWorldNormal"));
+            compiler.BindResourceDeferred("sceneMotion", () => motion ??= graph.Motion2D("sceneMotion"));
+            compiler.BindResourceDeferred("previousSceneColor", () => history ??= graph.ColorBuffer("previousSceneColor"));
+            compiler.BindCameraMatrix("cameraViewProjection", false);
+            compiler.BindCameraMatrix("cameraInverseViewProjection", true);
+        }
         return compiler;
     }
     /// <summary>Bind fullscreen texel centers, dispatch dimensions and the live glslTime uniform on demand.</summary>
