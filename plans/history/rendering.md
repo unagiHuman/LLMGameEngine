@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-27：[G9 の残り](../engine-threejs-common-gaps-progress.md#g9-の残り)。関節パレットによる Vulkan スキニングと前姿勢の参照、複数 emitter の粒子効果の明示予算と加算合成を追加。比較・動作・SDK 公開の結果は専用報告を参照。
+
 2026-11-27：[Forward SSAO の修正](../../artifacts/ssao-fix/report.md)。試行点と遮蔽物の線形視深度差で可視率を推定。Three.js r187 と等倍で比較し、接地・開放面・平面の検査を追加した。
 
 2026-11-26：[Three.js G9 再開 1](../engine-threejs-common-gaps-progress.md#再開-1)。名前付き材質の霧・旧型照明・面法線、受光面ごとの PCF 比較、平行光 PCF と spot cookie。実 GPU と r187 の比較画像は専用報告を参照。
