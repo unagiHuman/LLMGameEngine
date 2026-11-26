@@ -818,7 +818,7 @@
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
       "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128 まで。任意 point 配列の GL_POINTS 描画とは異なる。",
+      "difference": "GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
       "example": "using Engine.Rendering.Vulkan;\nvar billboard = new GpuBillboardParticleOptions();\nbillboard.Validate();\n// See the game example for the atlas, clock, compute geometry and transparent material.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
@@ -832,7 +832,7 @@
       "category": "Texture and geometry",
       "name": "Line / LineBasicMaterial (ribbon)",
       "engine": "RenderLineDefinition.CreateMesh / Material",
-      "difference": "CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。色勾配・端・角を選べる。",
+      "difference": "CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。既定 1,024 点。大きな mesh には RenderLineOptions.DeviceBudget と DeviceBudget のシーンが必要。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar line = new RenderLineDefinition([new(0,0,0), new(1,1,0)], new() { Width = .1f });\nvar mesh = line.CreateMesh(\"line\", ForwardCamera.Game);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderLineDefinition",
@@ -1221,6 +1221,26 @@
     },
     {
       "category": "Unavailable: lighting and material",
+      "name": "SpotLight.map / spot cookie",
+      "engine": "無し",
+      "difference": "spot の光色に投影テクスチャを適用する経路は未対応。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
+    },
+    {
+      "category": "Unavailable: lighting and material",
+      "name": "flatShading / MeshMatcapMaterial / MeshNormalMaterial / MeshDepthMaterial",
+      "engine": "無し",
+      "difference": "材質設定での面法線とこれらのプリセットは未対応。flat varying は頂点出力の補間方法で、面法線の生成は作者側で行う。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
+    },
+    {
+      "category": "Unavailable: lighting and material",
       "name": "MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence",
       "engine": "無し",
       "difference": "専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。",
@@ -1247,7 +1267,7 @@
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G3",
+      "plannedGroup": "G9",
       "examplePath": "examples/threejs-discoverability/README.md#environment"
     },
     {
@@ -1385,36 +1405,51 @@
       "examplePath": "examples/primitive-surfaces/README.md"
     },
     {
-      "category": "Unavailable: geometry",
-      "name": "Line / LineSegments / LineLoop (GL_LINES)",
-      "engine": "無し",
-      "difference": "専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。",
-      "example": "",
+      "category": "Texture and geometry",
+      "name": "Line2 / LineSegments / LineLoop",
+      "engine": "RenderLineDefinition.CreatePixelMesh",
+      "difference": "指定 viewport の pixel 幅で三角形を生成。disconnected は点の組を描き、Loop は点列を閉じる。継ぎ目は独立した butt 端。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar line = new RenderLineDefinition([new(-1,0,0), new(1,0,0)]);\n_ = line.CreatePixelMesh(\"line\", ForwardCamera.Game, 1920, 1080, widthPixels: 3);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderLineDefinition"
       ],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "noEquivalent": false,
       "searchTerms": [
-        "Line2",
         "LineMaterial"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#line"
     },
     {
-      "category": "Unavailable: geometry",
+      "category": "Texture and geometry",
+      "name": "LineDashedMaterial / dashSize / gapSize",
+      "engine": "RenderLineOptions.Dash",
+      "difference": "世界距離で描く破線。加算または premultiplied の ribbon 材質で使用。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = new RenderLineOptions { Dash = new(.8f,.3f) };",
+      "refs": ["P:Engine.Rendering.Vulkan.RenderLineOptions.Dash", "T:Engine.Rendering.Vulkan.RenderLineDash"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Texture and geometry",
       "name": "Sprite / SpriteMaterial",
-      "engine": "無し",
-      "difference": "単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "engine": "ForwardGeometry.Sprite",
+      "difference": "指定 camera を向く一枚の quad。回転と sizeAttenuation を指定し、カメラ移動時は作者が mesh を再生成する。材質は既存の unlit を指定。",
+      "example": "using Engine.Rendering;\n_ = ForwardGeometry.Sprite(\"sign\", ForwardCamera.Game, new(0,1,0), new(2,1), rotationRadians: .2f);",
+      "refs": ["T:Engine.Rendering.ForwardGeometry"],
+      "noEquivalent": false,
       "searchTerms": [
         "THREE.Sprite",
         "billboard"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#particles"
+    },
+    {
+      "category": "Environment and post",
+      "name": "SSR / SSRPass",
+      "engine": "ForwardScreenSpaceReflection.Add / SkeletonPostSettings.ScreenSpaceReflection",
+      "difference": "色・深度・法線・粗さから同じ視点で反射を探索し、HDR に加算。ReflectionOnly は反射の寄与だけ出す。Windows Forward。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { ScreenSpaceReflection = new() };",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardScreenSpaceReflection", "P:Engine.Rendering.Vulkan.SkeletonPostSettings.ScreenSpaceReflection"],
+      "noEquivalent": false
     },
     {
       "category": "Draw state",
@@ -1459,7 +1494,7 @@
       "name": "flat varying",
       "engine": "ShaderGlslVarying.Flat",
       "difference": "Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\n_ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex(\"flat varying float value; void main() { value = uv.x; }\"));",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\n_ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex(\"flat varying float value; void main() { value = uv.x; }\", 0f));",
       "refs": ["P:Engine.Rendering.ShaderGlslVarying.Flat"],
       "noEquivalent": false
     },

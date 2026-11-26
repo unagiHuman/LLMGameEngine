@@ -29,4 +29,41 @@ public static class ForwardGeometry
         for(uint row=0;row<rows;row++)for(uint column=0;column<columns;column++){uint a=row*(columns+1)+column,b=a+(columns+1);indices.AddRange([a,b,a+1,a+1,b,b+1]);}
         return Mesh(id,v.ToArray(),indices.ToArray());
     }
+
+    /// <summary>Create a camera-facing quad in world space. Rebuild after camera moves, and use an unlit material.</summary>
+    public static ForwardMesh Sprite(string id, ForwardCamera camera, Vector3 center, Vector2 size,
+        float rotationRadians = 0, bool sizeAttenuation = true)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        camera.Validate();
+        if (!RenderMath.Finite(center) || !float.IsFinite(size.X) || !float.IsFinite(size.Y) ||
+            size.X <= 0 || size.Y <= 0 || !float.IsFinite(rotationRadians))
+            throw new RenderContractException("SPRITE_SETTINGS");
+        Matrix4x4.Invert(camera.ViewProjection, out var inverse);
+        var clip = Vector4.Transform(new Vector4(center, 1), camera.ViewProjection);
+        if (!RenderMath.Finite(clip) || clip.W <= 1e-6f)
+            throw new RenderContractException("SPRITE_VIEW_DEPTH", "Sprite centre must be in front of the camera.");
+        var ndc = clip / clip.W;
+        Vector3 World(Vector4 point)
+        {
+            var world = Vector4.Transform(point, inverse);
+            return new Vector3(world.X, world.Y, world.Z) / world.W;
+        }
+        var right = Vector3.Normalize(World(ndc + Vector4.UnitX * .25f) - center);
+        var up = World(ndc - Vector4.UnitY * .25f) - center;
+        up = Vector3.Normalize(up - right * Vector3.Dot(up, right));
+        var normal = Vector3.Normalize(camera.ViewDirection);
+        if (Vector3.Dot(Vector3.Cross(right, up), normal) < 0) up = -up;
+        if (!sizeAttenuation && !camera.Orthographic)
+            size *= Vector3.Dot(camera.Eye - center, normal);
+        var (sine, cosine) = MathF.SinCos(rotationRadians);
+        var axisX = (cosine * right + sine * up) * (size.X * .5f);
+        var axisY = (-sine * right + cosine * up) * (size.Y * .5f);
+        var mesh = Mesh(id,
+            [new(center - axisX - axisY, normal, new(0, 0)), new(center + axisX - axisY, normal, new(1, 0)),
+             new(center + axisX + axisY, normal, new(1, 1)), new(center - axisX + axisY, normal, new(0, 1))],
+            [0, 1, 2, 0, 2, 3]);
+        mesh.Validate();
+        return mesh;
+    }
 }

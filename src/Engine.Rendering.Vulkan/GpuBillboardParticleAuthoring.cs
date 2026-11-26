@@ -266,12 +266,28 @@ public static class GpuBillboardParticleAuthoring
     }
     /// <summary>Unlit tint and sampled coverage. RGB is unassociated here; the explicit material ABI premultiplies once.</summary>
     public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas,Vector3 tint,float opacity=.35f,float softDeviceDepth=.002f)
+        => SpriteMaterial(atlas, tint, ForwardMaterialBlend.Premultiplied, opacity, softDeviceDepth);
+
+    /// <summary>Build the basic billboard surface for the matching premultiplied or additive Forward draw.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, ForwardMaterialBlend blend,
+        float opacity = .35f, float softDeviceDepth = .002f)
     {
+        if (blend is not (ForwardMaterialBlend.Premultiplied or ForwardMaterialBlend.Additive))
+            throw new RenderContractException("GPU_SPRITE_BLEND_UNSUPPORTED");
         if(atlas is null||atlas.ColorSpace!=TextureColorSpace.Data||!GpuParticleEmitterOptions.Finite(tint)
             ||tint.X is <0 or >1||tint.Y is <0 or >1||tint.Z is <0 or >1||!float.IsFinite(opacity)||opacity is <0 or >1
             ||!float.IsFinite(softDeviceDepth)||softDeviceDepth is <.000001f or >1)throw new RenderContractException("GPU_SPRITE_MATERIAL");
         var b=new RenderShaderBuilder(RenderShaderKind.Material);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");
         var sample=g.Sample(b.Texture("spriteAtlas",atlas),uv,g.Constant(0f));
+        if (blend == ForwardMaterialBlend.Additive)
+        {
+            var coverage = g.Scale(g.Component(sample, 3), g.Constant(opacity));
+            var tintLinear = g.Constant(tint, ShaderSemantic.LinearColor);
+            var zero = g.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
+            return b.BuildSurface("spriteAdditiveSurface", new(g.Compose(zero, g.Constant(1f)), g.Constant(0f),
+                g.Constant(1f), g.Scale(tintLinear, coverage), g.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
+            { LightingRadiance = zero });
+        }
         Native(g,"spriteCoverage",ShaderValueType.Float,[P("sample",ShaderValueType.Float4),P("opacity",ShaderValueType.Float),P("opaqueDepth",ShaderValueType.Float),P("fragmentDepth",ShaderValueType.Float),P("softness",ShaderValueType.Float)],
             "saturate(sample.w)*opacity*saturate((opaqueDepth-fragmentDepth)/softness)",stage:ShaderStage.Fragment);
         var alpha=g.Call<ShaderFloat>("spriteCoverage",Source,ShaderValue.From(sample),ShaderValue.From(g.Constant(opacity)),

@@ -184,6 +184,11 @@ internal static partial class Program
             try { return ForwardShadowFiltersProbe(args[1], args[2]); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if(args.Length==4&&args[0]=="forward-reflection-probe")
+        {
+            try { return ForwardReflectionProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if(args.Length==3&&args[0]=="glsl-vertex-a2-old-reader")return GlslVertexA2OldReader(args[1],args[2]);
         if(args.Length>0&&args[0]=="color-output-gpu-probe")return ColorOutputGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="color-output-legacy-gpu-probe")return ColorOutputLegacyGpuRun(args[1..]);
