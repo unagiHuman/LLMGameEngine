@@ -170,6 +170,16 @@ internal static partial class Program
             try { return ForwardMaterialPresetsProbe(args[1], args[2], args[3]); }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        if(args.Length==4&&args[0]=="forward-material-showcase")
+        {
+            try { return ForwardMaterialShowcaseProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+        if(args.Length==4&&args[0]=="forward-fog-surfaces")
+        {
+            try { return ForwardFogSurfacesProbe(args[1], args[2], args[3]); }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
         if(args.Length==4&&args[0]=="glsl-post-view-probe")return GlslPostViewProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-render-target-probe")return GlslRenderTargetProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-data-texture-probe")return GlslDataTextureProbe(args[1],args[2],args[3]);

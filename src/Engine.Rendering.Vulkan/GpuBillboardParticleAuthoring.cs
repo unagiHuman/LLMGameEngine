@@ -271,6 +271,11 @@ public static class GpuBillboardParticleAuthoring
     /// <summary>Build the basic billboard surface for the matching premultiplied or additive Forward draw.</summary>
     public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, ForwardMaterialBlend blend,
         float opacity = .35f, float softDeviceDepth = .002f)
+        => SpriteMaterial(atlas, tint, blend, opacity, softDeviceDepth, null);
+
+    /// <summary>Opt a basic billboard into fog at its own fragment depth, before opacity is applied.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, ForwardMaterialBlend blend,
+        float opacity, float softDeviceDepth, ForwardDepthFogSettings? fog)
     {
         if (blend is not (ForwardMaterialBlend.Premultiplied or ForwardMaterialBlend.Additive))
             throw new RenderContractException("GPU_SPRITE_BLEND_UNSUPPORTED");
@@ -283,6 +288,7 @@ public static class GpuBillboardParticleAuthoring
         {
             var coverage = g.Scale(g.Component(sample, 3), g.Constant(opacity));
             var tintLinear = g.Constant(tint, ShaderSemantic.LinearColor);
+            if (fog is not null) tintLinear = MaterialFragmentFog.Apply(g, tintLinear, fog);
             var zero = g.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
             return b.BuildSurface("spriteAdditiveSurface", new(g.Compose(zero, g.Constant(1f)), g.Constant(0f),
                 g.Constant(1f), g.Scale(tintLinear, coverage), g.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
@@ -292,7 +298,9 @@ public static class GpuBillboardParticleAuthoring
             "saturate(sample.w)*opacity*saturate((opaqueDepth-fragmentDepth)/softness)",stage:ShaderStage.Fragment);
         var alpha=g.Call<ShaderFloat>("spriteCoverage",Source,ShaderValue.From(sample),ShaderValue.From(g.Constant(opacity)),
             ShaderValue.From(b.MaterialOpaqueDeviceDepth()),ShaderValue.From(b.MaterialFragmentDeviceDepth()),ShaderValue.From(g.Constant(softDeviceDepth)));
-        var color=g.Constant(tint,ShaderSemantic.LinearColor);var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
+        var color=g.Constant(tint,ShaderSemantic.LinearColor);
+        if (fog is not null) color = MaterialFragmentFog.Apply(g, color, fog);
+        var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
         return b.BuildPremultipliedSurface("spriteSurface",new(g.Compose(color,alpha),g.Constant(0f),g.Constant(1f),g.Constant(Vector3.Zero,ShaderSemantic.LinearColor),normal){LightingRadiance=color});
     }
     /// <summary>Same-owner field-backed continuous appearance. Two atlas frames are sampled within half-texel tile borders.
@@ -301,6 +309,12 @@ public static class GpuBillboardParticleAuthoring
     public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas,Vector3 tint,GpuBillboardParticleOptions options,
         RenderStorageBuffer centers,RenderStorageBuffer sortedSlots,float opacity=.35f,float softDistanceMetres=.15f,
         RenderStorageBuffer? previousShape=null,RenderStorageBuffer? correspondence=null)
+        => SpriteMaterial(atlas, tint, options, centers, sortedSlots, opacity, softDistanceMetres, previousShape, correspondence, null);
+
+    /// <summary>Opt interpolated billboard radiance into fog before opacity is applied.</summary>
+    public static RenderShaderDefinition SpriteMaterial(Texture2DAsset atlas, Vector3 tint, GpuBillboardParticleOptions options,
+        RenderStorageBuffer centers, RenderStorageBuffer sortedSlots, float opacity, float softDistanceMetres,
+        RenderStorageBuffer? previousShape, RenderStorageBuffer? correspondence, ForwardDepthFogSettings? fog)
     {
         options.Validate();
         if(options.Shape is not null)throw new RenderContractException("GPU_SPRITE_SHAPE_MATERIAL_REQUIRED");
@@ -338,6 +352,7 @@ public static class GpuBillboardParticleAuthoring
         Native(g,"spriteInterpolatedTint",ShaderValueType.Float3,[P("first",ShaderValueType.Float4),P("second",ShaderValueType.Float4),P("data",ShaderValueType.Float4),P("atlas",ShaderValueType.Float4),P("tint",ShaderValueType.Float3,ShaderSemantic.LinearColor)],
             "lerp(first.rgb,second.rgb,frac(saturate(data.w)*(atlas.x*atlas.y-1.0)))*tint",ShaderSemantic.LinearColor,ShaderStage.Fragment);
         var color=g.Call<ShaderFloat3>("spriteInterpolatedTint",Source,ShaderValue.From(firstFrame),ShaderValue.From(secondFrame),ShaderValue.From(data),ShaderValue.From(layout),ShaderValue.From(g.Constant(tint,ShaderSemantic.LinearColor)));
+        if (fog is not null) color = MaterialFragmentFog.Apply(g, color, fog);
         var normal=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
         var surface=new ShaderMaterialSurface(g.Compose(color,alpha),g.Constant(0f),g.Constant(1f),g.Constant(Vector3.Zero,ShaderSemantic.LinearColor),normal){LightingRadiance=color};
         if(!options.TemporalAppearance)return b.BuildPremultipliedSurface("spriteInterpolatedSurface",surface);

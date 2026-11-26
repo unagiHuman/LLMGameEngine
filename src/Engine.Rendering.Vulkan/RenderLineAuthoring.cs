@@ -284,6 +284,10 @@ public sealed class RenderLineDefinition
     /// Premultiplied leaves emission unmultiplied and uses the existing backend alpha contract. Opaque ignores
     /// alpha/feather. Structural gradient/appearance changes require Cook; positions and total UV length do not.</summary>
     public RenderShaderDefinition Material(string entry = "lineSurface", ForwardMaterialBlend blend = ForwardMaterialBlend.Additive)
+        => Material(entry, blend, null);
+
+    /// <summary>Opt the line's own fragments into scene-linear depth fog.</summary>
+    public RenderShaderDefinition Material(string entry, ForwardMaterialBlend blend, ForwardDepthFogSettings? fog)
     {
         if (!Enum.IsDefined(blend)) throw new RenderContractException("LINE_MATERIAL_BLEND");
         if (Options.Dash is not null && blend is not (ForwardMaterialBlend.Additive or ForwardMaterialBlend.Premultiplied))
@@ -313,22 +317,32 @@ public sealed class RenderLineDefinition
                 [new("uv", ShaderValueType.Float2), new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("dash", ShaderValueType.Float)],
                 "color.w*" + edge + "*dash");
             var coverageValue = graph.Call<ShaderFloat>("lineCoverage", Source, ShaderValue.From(uv), ShaderValue.From(color), ShaderValue.From(dashCoverage));
-            return BuildMaterial(builder, entry, blend, color, coverageValue);
+            return BuildMaterial(builder, entry, blend, color, coverageValue, fog);
         }
         Native(graph, "lineCoverage", ShaderValueType.Float, ShaderSemantic.None,
             [new("uv", ShaderValueType.Float2), new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor)], blend == ForwardMaterialBlend.Opaque ? "1.0" : "color.w*" + edge);
         var coverage = graph.Call<ShaderFloat>("lineCoverage", Source, ShaderValue.From(uv), ShaderValue.From(color));
-        return BuildMaterial(builder, entry, blend, color, coverage);
+        return BuildMaterial(builder, entry, blend, color, coverage, fog);
     }
 
     private RenderShaderDefinition BuildMaterial(RenderShaderBuilder builder, string entry, ForwardMaterialBlend blend,
-        ShaderExpr<ShaderFloat4> color, ShaderExpr<ShaderFloat> coverage)
+        ShaderExpr<ShaderFloat4> color, ShaderExpr<ShaderFloat> coverage, ForwardDepthFogSettings? fog)
     {
         var graph = builder.Graph;
-        Native(graph, "lineEmission", ShaderValueType.Float3, ShaderSemantic.LinearColor,
-            [new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("coverage", ShaderValueType.Float)],
-            "color.rgb*" + Number(Options.EmissionScale) + (blend == ForwardMaterialBlend.Additive ? "*coverage" : ""));
-        var emission = graph.Call<ShaderFloat3>("lineEmission", Source, ShaderValue.From(color), ShaderValue.From(coverage));
+        ShaderExpr<ShaderFloat3> emission;
+        if (fog is null)
+        {
+            Native(graph, "lineEmission", ShaderValueType.Float3, ShaderSemantic.LinearColor,
+                [new("color", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("coverage", ShaderValueType.Float)],
+                "color.rgb*" + Number(Options.EmissionScale) + (blend == ForwardMaterialBlend.Additive ? "*coverage" : ""));
+            emission = graph.Call<ShaderFloat3>("lineEmission", Source, ShaderValue.From(color), ShaderValue.From(coverage));
+        }
+        else
+        {
+            var radiance = graph.Scale(graph.Rgb(color), graph.Constant(Options.EmissionScale));
+            emission = MaterialFragmentFog.Apply(graph, radiance, fog);
+            if (blend == ForwardMaterialBlend.Additive) emission = graph.Scale(emission, coverage);
+        }
         var surface = new ShaderMaterialSurface(graph.Compose(graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor), blend == ForwardMaterialBlend.Premultiplied ? coverage : graph.Constant(1f)),
             graph.Constant(0f), graph.Constant(1f), emission, graph.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
         { LightingRadiance = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
