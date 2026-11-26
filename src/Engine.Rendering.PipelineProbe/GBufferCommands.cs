@@ -67,7 +67,7 @@ internal static partial class ShaderCommands
             writer.WriteString("scope", "Owned lighting-free opaque Surface Raster product. Deferred lighting, ColorPlan/DPV/Console integration and actual device compatibility are separate.");
             writer.WritePropertyName("layout"); layout.WriteTo(writer);
             writer.WriteStartArray("fields");
-            foreach (var channel in Enum.GetValues<RenderGBufferChannel>().Where(c => c != RenderGBufferChannel.Zero))
+            foreach (var channel in GBufferLayoutChannels(layout))
             {
                 var location = layout.Find(channel); writer.WriteStartObject(); writer.WriteString("channel", channel.ToString()); writer.WriteString("meaning", RenderGBufferLayout.Meaning(channel));
                 writer.WriteString("surfaceAttribute", GBufferFieldAttribute(channel));
@@ -104,6 +104,10 @@ internal static partial class ShaderCommands
         if (stream.Length >= 32768) throw new RenderContractException("GBUFFER_CLI_CONTEXT_SIZE");
         Console.WriteLine(Encoding.UTF8.GetString(stream.ToArray()));
     }
+    private static IEnumerable<RenderGBufferChannel> GBufferLayoutChannels(RenderGBufferLayout layout) =>
+        layout.Attachments.SelectMany(attachment => attachment.Channels)
+            .Where(channel => channel != RenderGBufferChannel.Zero).Order();
+
     private static int? GBufferFieldNode(ShaderSurfaceOutputs surface, RenderGBufferChannel channel) => channel switch
     {
         RenderGBufferChannel.BaseColorR or RenderGBufferChannel.BaseColorG or RenderGBufferChannel.BaseColorB => surface.BaseColor,
@@ -120,6 +124,10 @@ internal static partial class ShaderCommands
         RenderGBufferChannel.NormalX or RenderGBufferChannel.NormalY or RenderGBufferChannel.NormalZ => "Normal",
         RenderGBufferChannel.Roughness => "Roughness",
         RenderGBufferChannel.EmissionR or RenderGBufferChannel.EmissionG or RenderGBufferChannel.EmissionB => "Emission",
-        _ => "producer-Coverage"
+        RenderGBufferChannel.Coverage => "producer-Coverage",
+        RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY => "raster-SurfaceUv",
+        RenderGBufferChannel.PreviousWorldX or RenderGBufferChannel.PreviousWorldY or RenderGBufferChannel.PreviousWorldZ => "raster-PreviousWorldPosition",
+        RenderGBufferChannel.DeformationValid => "raster-DeformationValid",
+        _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
 }
