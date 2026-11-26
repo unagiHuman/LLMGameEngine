@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-26：[Three.js G9 再開 1](../engine-threejs-common-gaps-progress.md#再開-1)。名前付き材質の霧・旧型照明・面法線、受光面ごとの PCF 比較、平行光 PCF と spot cookie。実 GPU と r187 の比較画像は専用報告を参照。
+
 2026-11-26：[G9 の作業経過](../engine-threejs-common-gaps-progress.md)。奥行き霧、wireframe、局所光 PCF、CPU 骨格拡張、線・Sprite・SSR の限定実装と検証を記録。
 
 2026-11-26：[Three.js G8 後処理](../../artifacts/threejs-postfx/report.md)。Windows Forward の骨組みと Composer に、tone 前後の作者パス、AgX・Neutral、SSAO、TAA、Bokeh、選択輪郭、LUT、motion blur を追加した。比較、検証と公開結果は専用報告を参照。

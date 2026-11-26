@@ -16,7 +16,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     internal void Validate(RenderLight light)
     {
         if (Filter == ForwardLocalShadowFilter.Variance)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED", "Variance shadow maps require a moments producer and are unavailable for local shadows.");
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED", "Variance shadow maps require a moments producer and filter passes unavailable in the Forward shadow array.");
         if (!Enum.IsDefined(Filter))
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_FILTER");
         if (light.Type == RenderLightType.Directional)

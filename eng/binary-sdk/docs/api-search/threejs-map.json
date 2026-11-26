@@ -117,10 +117,11 @@
     {
       "category": "Material",
       "name": "MeshBasicMaterial",
-      "engine": "MaterialShaderAuthoring.UnlitSurface",
-      "difference": "不透明の unlit。ベーステクスチャに線形色を乗算。環境マップ、透過と材質別 fog はこのプリセットの範囲外。",
-      "example": "using Engine.Rendering;\n_ = MaterialShaderAuthoring.UnlitSurface();",
+      "engine": "ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface",
+      "difference": "不透明の unlit。ベースマップ・線形色と材質別の fog を指定できる。環境マップと透過はプリセットの範囲外。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = ForwardUnlitMaterials.Basic(\"matte\", new(.45f,.3f,.15f), fog: new(new(.15f,.22f,.33f), Near: 4, Far: 25));",
       "refs": [
+        "T:Engine.Rendering.Vulkan.ForwardUnlitMaterials",
         "M:Engine.Rendering.MaterialShaderAuthoring.UnlitSurface(System.String)"
       ],
       "noEquivalent": false
@@ -532,8 +533,22 @@
     {
       "category": "Background and fog",
       "name": "Fog / FogExp2",
+      "engine": "ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog",
+      "difference": "Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar fog = new ForwardDepthFogSettings(new(.15f,.24f,.35f), ForwardDepthFogMode.ExponentialSquared, Density: .045f);\n_ = ForwardMaterialFog.Standard(\"fogged\", fog);\n_ = ForwardMaterialFog.Standard(\"clear\", null);",
+      "refs": [
+        "T:Engine.Rendering.ForwardDepthFogSettings",
+        "T:Engine.Rendering.Vulkan.ForwardMaterialFog",
+        "T:Engine.Rendering.GlslMaterialFog"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
+    },
+    {
+      "category": "Background and fog",
+      "name": "Depth fog post effect",
       "engine": "ForwardDepthFog.Add / SkeletonPostSettings.DepthFog",
-      "difference": "Windows Forward の奥行き後処理。Fog は near/far の smoothstep、FogExp2 は指数二乗。背景は保持。半透明も手前の不透明深度を使い、材質単位の切り替えは未対応。",
+      "difference": "Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { DepthFog = new(new(.15f,.24f,.35f), Near: 8, Far: 40) };",
       "refs": [
         "T:Engine.Rendering.ForwardDepthFogSettings",
@@ -1186,7 +1201,7 @@
       "category": "Light and shadow",
       "name": "PointLight.shadow / SpotLight.shadow",
       "engine": "ForwardLightShadow",
-      "difference": "Windows Forward。点光源の6面、spot の透視1面。2種合わせて最大4灯。",
+      "difference": "Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。配列で最大4灯。",
       "example": "using Engine.Rendering;\n_ = new ForwardLightShadow(MapSize: 1024, NormalBias: .02f, Radius: 2);",
       "refs": ["T:Engine.Rendering.ForwardLightShadow"],
       "noEquivalent": false,
@@ -1204,16 +1219,17 @@
       "category": "Light and shadow",
       "name": "PCFShadowMap / PCFSoftShadowMap",
       "engine": "ForwardLightShadow.Filter",
-      "difference": "Windows Forward の点・spot。5点の円盤と双線形比較。r187 と同様に PCFSoft は PCF の別名。回転はシャドウマップのテクセルに固定。",
-      "example": "using Engine.Rendering;\n_ = new ForwardLightShadow(Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf };",
+      "difference": "Windows Forward の平行・点・spot。5点の円盤と受光面深度の双線形比較を使う。r187 と同様に PCFSoft は PCF の別名。半径は0〜8 texel。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar projection = Matrix4x4.CreateLookAt(new(0,6,0), Vector3.Zero, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(12,12,.2f,20);\n_ = new ForwardLightShadow(NormalBias: .02f, Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf, DirectionalProjection = projection };",
       "refs": ["P:Engine.Rendering.ForwardLightShadow.Filter", "T:Engine.Rendering.ForwardLocalShadowFilter"],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Unavailable: lighting and material",
       "name": "VSMShadowMap",
       "engine": "無し",
-      "difference": "局所光の Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。方向光の moments 生成とぼかしは未対応。",
+      "difference": "Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。深度のモーメントと blurSamples のパスは未対応。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
@@ -1221,23 +1237,33 @@
     },
     {
       "category": "Unavailable: lighting and material",
+      "name": "PCSS",
+      "engine": "無し",
+      "difference": "遮蔽物までの距離に応じて半影を変える blocker search は未対応。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
+    },
+    {
+      "category": "Light and shadow",
       "name": "SpotLight.map / spot cookie",
-      "engine": "無し",
-      "difference": "spot の光色に投影テクスチャを適用する経路は未対応。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G9"
+      "engine": "ForwardSceneLighting.SpotCookies",
+      "difference": "影と同じ spot 投影で RGBA8 画像の線形 RGB を照度に乗算する。影なしでも使用可能。Windows Forward。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nusing System.Collections.Generic;\nvar spot = RenderLight.Spot(\"window\", new(0,4,2), -Vector3.UnitY, Vector3.One, 45, 20, .3f, .6f);\nvar map = new Texture2DAsset(2,1,[255,210,170,255,0,0,0,255], filter: TextureFilter.Linear);\n_ = new ForwardSceneLighting(new RenderLighting([spot]), null, null, null, new Dictionary<string,Texture2DAsset> { [\"window\"] = map });",
+      "refs": ["P:Engine.Rendering.ForwardSceneLighting.SpotCookies"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Material",
       "name": "flatShading / MeshMatcapMaterial / MeshNormalMaterial / MeshDepthMaterial",
-      "engine": "無し",
-      "difference": "材質設定での面法線とこれらのプリセットは未対応。flat varying は頂点出力の補間方法で、面法線の生成は作者側で行う。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G9"
+      "engine": "GlslInputs.FlatMaterial / ForwardUnlitMaterials.Matcap / ForwardUnlitMaterials.Normal / ForwardUnlitMaterials.Depth",
+      "difference": "Windows Forward。面法線はワールド位置の偏微分。Normal はビュー法線、Depth は BasicDepthPacking の階調、Matcap はビュー基準の円板を使う。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = ForwardUnlitMaterials.Normal(\"faceted\", flatShading: true);\n_ = ForwardUnlitMaterials.Depth(\"depth\");\n_ = ForwardUnlitMaterials.Matcap(\"clay\", new(.5f,.22f,.14f));",
+      "refs": ["T:Engine.Rendering.GlslInputs", "T:Engine.Rendering.Vulkan.ForwardUnlitMaterials"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
     },
     {
       "category": "Unavailable: lighting and material",
@@ -1260,15 +1286,14 @@
       "examplePath": "examples/glsl-translucent-water/README.md"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Material",
       "name": "MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial",
-      "engine": "無し",
-      "difference": "組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G9",
-      "examplePath": "examples/threejs-discoverability/README.md#environment"
+      "engine": "ForwardClassicMaterials.Lambert / Phong / Toon",
+      "difference": "Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar ramp = new Texture2DAsset(3,1,[40,0,0,255,138,0,0,255,255,0,0,255], TextureColorSpace.Data);\n_ = ForwardClassicMaterials.Toon(\"toon\", new(.6f,.24f,.1f), ramp);\n_ = ForwardClassicMaterials.Lambert(\"lambert\", new(.6f,.24f,.1f));\n_ = ForwardClassicMaterials.Phong(\"phong\", new(.6f,.24f,.1f), new(.4f), shininess: 36);",
+      "refs": ["T:Engine.Rendering.Vulkan.ForwardClassicMaterials"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#材質の霧と旧型照明"
     },
     {
       "category": "Shader",

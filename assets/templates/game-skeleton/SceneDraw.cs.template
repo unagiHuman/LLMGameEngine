@@ -86,13 +86,22 @@ public sealed class SceneDraw
     private List<RenderLight>? directLights;
     private Dictionary<string, ForwardLightFalloff>? lightFalloff;
     private Dictionary<string, ForwardLightShadow>? lightShadows;
+    private Dictionary<string, Texture2DAsset>? spotCookies;
     private RenderHemisphereLight? hemisphere;
     internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null ? null
-        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows);
+        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies);
 
     /// <summary>Add a linear directional light alongside the camera light.</summary>
     public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, float intensity = 1)
         => (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity));
+
+    /// <summary>Add a directional light with an explicitly projected PCF shadow.</summary>
+    public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, ForwardLightShadow shadow, float intensity = 1)
+    {
+        ArgumentNullException.ThrowIfNull(shadow);
+        (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity, castShadow: true));
+        (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
+    }
 
     /// <summary>Add a point light in candela. A distance of zero removes the distance cutoff.</summary>
     public void PointLight(string id, Vector3 position, Vector3 color, float intensity = 1, float distance = 0, float decay = 2, ForwardLightShadow? shadow = null)
@@ -109,6 +118,15 @@ public sealed class SceneDraw
         (directLights ??= []).Add(RenderLight.Spot(id, position, direction, color, intensity, distance > 0 ? distance : 1, 0, angle));
         (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay, penumbra);
         if (shadow is not null) (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
+    }
+
+    /// <summary>Add a spot light with an RGBA8 projected color map, optionally sharing the shadow projection.</summary>
+    public void SpotLight(string id, Vector3 position, Vector3 direction, Vector3 color, Texture2DAsset cookie,
+        float intensity = 1, float distance = 0, float decay = 2, float angle = MathF.PI / 3, float penumbra = 0, ForwardLightShadow? shadow = null)
+    {
+        ArgumentNullException.ThrowIfNull(cookie);
+        SpotLight(id, position, direction, color, intensity, distance, decay, angle, penumbra, shadow);
+        (spotCookies ??= new(StringComparer.Ordinal)).Add(id, cookie);
     }
 
     /// <summary>Declare one sky and ground irradiance pair for this frame.</summary>

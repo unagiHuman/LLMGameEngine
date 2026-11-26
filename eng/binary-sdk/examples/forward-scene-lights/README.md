@@ -25,7 +25,38 @@ draw.Plane("floor", 10, 8);
 draw.Plane("panel", 3, 2, new(2, .01f, 1), receiveShadow: false);
 ```
 
-`ForwardSceneLighting` の第4引数は光の ID から `ForwardLightShadow` への辞書です。点光源は6層、spot は1層を使い、合わせて4灯までをカメラの平行光と併用できます。`ReceiveShadow` の既定値は `true` です。GLSL 照明付き材質の製品を単独で Cook する場合は `UseLocalShadows` を有効にします。Windows Forward の経路です。
+`ForwardSceneLighting` の第4引数は光の ID から `ForwardLightShadow` への辞書です。点光源は6層、spot と平行光は各1層を使い、合わせて4灯までをカメラの平行光と併用できます。`ReceiveShadow` の既定値は `true` です。GLSL 照明付き材質の製品を単独で Cook する場合は `UseLocalShadows` を有効にします。Windows Forward の経路です。
 
 `CompileLitMaterial` に書くのは材質値です。`RenderAuthoringJob.TryApply` は候補の場面に追加光があれば対応する製品を Cook します。先に別途 Cook する経路では `RenderAuthoringComposer.UseSceneLighting` または `CookMaterial` の `sceneLighting` を有効にします。
 点光源・spot の `shadow:` に `new ForwardLightShadow(Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf }` を渡すと、5点の円盤サンプルで影を比較する。既定の `Legacy` は従来と同じ 3×3。`PcfSoft` は `Pcf` と同じ動作をする。
+
+平行光の新しい PCF は、光に向くカメラの正射影行列を渡します。spot の cookie は `Texture2DAsset` の RGB を照度に掛けます。描画対象のテクスチャはゲーム所有の `Texture2DAsset` として保持します。
+
+```csharp
+var target = Vector3.Zero;
+var lightEye = new Vector3(-4, 6, 2);
+var lens = Matrix4x4.CreateOrthographic(12, 12, .2f, 20);
+lens.M22 = -lens.M22;
+draw.DirectionalLight("sun", Vector3.Normalize(lightEye - target), Vector3.One,
+    new ForwardLightShadow(NormalBias: .02f, Radius: 4)
+    {
+        Filter = ForwardLocalShadowFilter.Pcf,
+        DirectionalProjection = Matrix4x4.CreateLookAt(lightEye, target, Vector3.UnitY) * lens
+    }, intensity: 2);
+
+var window = new Texture2DAsset(2, 1, [255,219,170,255,0,0,0,255], filter: TextureFilter.Linear);
+draw.SpotLight("window", new(2,5,2), new(-.3f,-1,-.4f), Vector3.One,
+    cookie: window, intensity: 70, angle: .65f);
+```
+
+## 材質の霧と旧型照明
+
+骨組みの `MaterialModule` で `ISkeletonMaterialPrograms` を実装し、作った定義の `Program` と `Uniforms` を登録します。この例は既定の2段トゥーンと指数二乗の霧を使用します。`fog: null` の材質は自身の霧を持ちません。
+
+```csharp
+var fog = new ForwardDepthFogSettings(new(.12f,.24f,.38f), ForwardDepthFogMode.ExponentialSquared, Density: .09f);
+var clay = ForwardClassicMaterials.Toon("clay", new(.6f,.24f,.1f), fog: fog);
+return [new SkeletonMaterialProgram("clay", clay.Program, InitialUniforms: clay.Uniforms)];
+```
+
+`ForwardMaterialFog.Standard` は名前付きの標準 PBR Surface に同じ霧を付けます。GLSL では `GlslMaterialFog.Functions` を連結し、`vMaterialViewDepth` を渡すと RGB の霧を自分で適用できます。`ForwardMaterialFog.BuildSurface` は照明済みの RGB に適用し、premultiplied の alpha は保持します。線や billboard の材質を作るときは `Material(..., fog)` や `SpriteMaterial(..., fog)` を選べます。
