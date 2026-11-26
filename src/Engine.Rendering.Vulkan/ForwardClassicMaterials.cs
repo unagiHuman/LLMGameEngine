@@ -29,9 +29,7 @@ public static class ForwardClassicMaterials
         if (specular is not null && model != ForwardClassicLighting.Phong ||
             shininess != 30 && model != ForwardClassicLighting.Phong)
             throw new RenderContractException("MATERIAL_CLASSIC_PHONG_SETTINGS");
-        if (gradientMap is not null && (model != ForwardClassicLighting.Toon || gradientMap.Height != 1 ||
-            gradientMap.ColorSpace != TextureColorSpace.Data || gradientMap.GenerateMips ||
-            !gradientMap.HasLegacySampler || gradientMap.Address != TextureAddress.Clamp))
+        if (gradientMap is not null && (model != ForwardClassicLighting.Toon || !MaterialShaderAuthoring.ValidClassicGradient(gradientMap)))
             throw new RenderContractException("MATERIAL_CLASSIC_TOON_GRADIENT", "Supply a one-row data texture with a nearest or linear clamp sampler.");
         if (model == ForwardClassicLighting.Phong)
         {

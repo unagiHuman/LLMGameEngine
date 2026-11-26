@@ -16,6 +16,21 @@ public static partial class MaterialShaderAuthoring
         program.EntryPoint.StartsWith("engineGlslClassicPhong_", StringComparison.Ordinal) ? ForwardClassicLighting.Phong :
         program.EntryPoint.StartsWith("engineGlslClassicToon_", StringComparison.Ordinal) ? ForwardClassicLighting.Toon : null;
 
+    private static void ValidateClassicLightingValues(ShaderProgram program, IReadOnlyDictionary<string, float[]> values,
+        IReadOnlyDictionary<string, Texture2DAsset> textures)
+    {
+        var model = ClassicLightingModel(program);
+        if (model == ForwardClassicLighting.Phong &&
+            (!values.TryGetValue(ClassicSpecularUniform, out var color) || color.Length != 3 || color.Any(channel => channel is < 0 or > 1) ||
+             !values.TryGetValue(ClassicShininessUniform, out var shininess) || shininess.Length != 1 || shininess[0] < 0))
+            throw new RenderContractException("MATERIAL_CLASSIC_PHONG_SETTINGS");
+        if (model == ForwardClassicLighting.Toon && textures.TryGetValue(ClassicGradientMap, out var gradient) && !ValidClassicGradient(gradient))
+            throw new RenderContractException("MATERIAL_CLASSIC_TOON_GRADIENT", "Supply a one-row data texture with a nearest or linear clamp sampler.");
+    }
+
+    internal static bool ValidClassicGradient(Texture2DAsset gradient) => gradient.Height == 1 && gradient.ColorSpace == TextureColorSpace.Data &&
+        !gradient.GenerateMips && gradient.HasLegacySampler && gradient.Address == TextureAddress.Clamp;
+
     private static string ClassicLightingExpression(ShaderProgram fragment, ShaderProgram vertex, ForwardClassicLighting model)
     {
         string Uniform(string name, ShaderValueType type)

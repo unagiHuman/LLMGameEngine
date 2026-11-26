@@ -34,6 +34,18 @@ public static partial class MaterialShaderAuthoring
     private static bool HasOutputFog(ShaderProgram program) => program.EntryPoint.EndsWith(OutputFogSuffix, StringComparison.Ordinal)
         && program.Parameters.Any(p => p.Name == OutputFogColor || p.Name == OutputFogSettings);
 
+    private static void ValidateOutputFogValues(ShaderProgram program, IReadOnlyDictionary<string, float[]> values)
+    {
+        if (!HasOutputFog(program)) return;
+        if (!values.TryGetValue(OutputFogColor, out var color) || color.Length != 3 || color.Any(channel => channel < 0) ||
+            !values.TryGetValue(OutputFogSettings, out var settings) || settings.Length != 4 || settings[0] is not (0 or 1))
+            throw new RenderContractException("FORWARD_DEPTH_FOG_SETTINGS");
+        if (settings[0] == 0 && (settings[1] < 0 || settings[2] <= settings[1]))
+            throw new RenderContractException("FORWARD_DEPTH_FOG_RANGE");
+        if (settings[0] == 1 && settings[3] < 0)
+            throw new RenderContractException("FORWARD_DEPTH_FOG_DENSITY");
+    }
+
     private static string OutputFogExpression(ShaderProgram fragment, ShaderProgram vertex)
     {
         if (!HasOutputFog(fragment)) return "";

@@ -20,6 +20,7 @@ public static class ForwardMaterialFog
         ForwardDepthFogSettings? fog, bool premultiplied = false)
     {
         ArgumentNullException.ThrowIfNull(author);
+        ArgumentNullException.ThrowIfNull(surface);
         if (fog is not null)
         {
             fog.Validate();
