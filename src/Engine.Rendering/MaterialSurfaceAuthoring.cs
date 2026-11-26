@@ -174,8 +174,8 @@ public static partial class MaterialShaderAuthoring
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         string sceneLights = localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value;
-        if (ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
+        if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
         return WrapSurface(fragment, vertex, forward, hdr, facing)
             .Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
