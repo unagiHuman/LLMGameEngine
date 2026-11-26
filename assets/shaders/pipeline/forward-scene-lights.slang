@@ -48,6 +48,12 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float3 baseReflectance = lerp(float3(.04), base, metalness);
     float nv = saturate(dot(normal, view));
     float3 gradient = max(abs(ddx(normal)), abs(ddy(normal)));
+#ifdef ENGINE_FORWARD_LOCAL_SHADOWS
+    // Evaluate derivatives before branching on the light or the pixel's attenuation.
+    float3 receiverPlane = normalizedOr(cross(ddx(world), ddy(world)), normal);
+    // On meshes with explicit face normals, use the equivalent stable plane for shallow light angles.
+    if (abs(dot(receiverPlane, normal)) > .9999999) receiverPlane = normal;
+#endif
     roughness = min(1, roughness + max(gradient.x, max(gradient.y, gradient.z)));
     float2 dfg = forwardLightDfgSample(roughness, nv);
     float energy = max(dfg.x + dfg.y, 1e-5);
@@ -104,7 +110,7 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         float visibility = .5 / max(gv + gl, 1e-6);
 #ifdef ENGINE_FORWARD_LOCAL_SHADOWS
         uint shadow = uint(forwardLightData[offset + 3].z);
-        if (shadow != 0) attenuation *= forwardLocalShadow(shadow, source.xyz, world, normal, source.w == 1);
+        if (shadow != 0) attenuation *= forwardLocalShadow(shadow, source.xyz, world, normal, receiverPlane, source.w == 1);
 #endif
         reflected += radiance.rgb * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
             + fresnel * compensation * (distribution * visibility));

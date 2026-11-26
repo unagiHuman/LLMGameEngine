@@ -6,7 +6,7 @@ public enum ForwardLocalShadowFilter { Legacy, Pcf, PcfSoft, Variance }
 public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float NormalBias = 0,
     float Radius = 1, float Near = .5f, float Far = 500)
 {
-    /// <summary>PCF uses a rotated five-sample disk with bilinear comparisons. PcfSoft is its r187 alias.</summary>
+    /// <summary>PCF uses a five-sample disk with bilinear, receiver-plane comparisons. PcfSoft is its r187 alias.</summary>
     public ForwardLocalShadowFilter Filter { get; init; }
 
     internal void Validate(RenderLight light)
