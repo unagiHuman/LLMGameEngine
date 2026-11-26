@@ -7,7 +7,11 @@ public sealed record SkeletonPostPass(RenderColor Input, IReadOnlyDictionary<str
     IReadOnlyDictionary<string, ColorSampleBinding>? Samples = null);
 
 /// <summary>Explicit skeleton output settings. Null ToneMap keeps the legacy tone settings.</summary>
-public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float Exposure = 1f, bool AfterToneMap = false);
+public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float Exposure = 1f, bool AfterToneMap = false)
+{
+    /// <summary>Select Forward TAA in place of FXAA with a single-sampled render target.</summary>
+    public ForwardTemporalAntialiasingSettings? TemporalAntialiasing { get; init; }
+}
 
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
 public sealed partial class AuthorShaderComposition
@@ -103,6 +107,12 @@ public sealed partial class AuthorShaderComposition
         RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa,
         ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost)
     {
+        var temporal = settings?.TemporalAntialiasing;
+        if (temporal is not null)
+        {
+            if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
+            enableFxaa = false;
+        }
         if(msaa!=RenderMsaaSamples.Disabled&&enableFxaa)
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit FXAA when selecting MSAA.");
         var target = new RenderTargetCompositionBuilder();
@@ -118,6 +128,8 @@ public sealed partial class AuthorShaderComposition
         {
             if(post.Program.ColorOutputEncoding != ColorOutputEncoding.DisplaySrgb)
                 throw new RenderContractException("SKELETON_DISPLAY_OUTPUT_REQUIRED", "Declare DisplaySrgb output for a post pass after tone mapping.");
+            if (temporal is not null)
+                input = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", input, temporal);
             input = target.ToneMapForDisplay("post-tone", input, cooker!, settings.ToneMap, settings.Exposure);
         }
         else if (settings?.ToneMap is { } tone)
@@ -161,13 +173,16 @@ public sealed partial class AuthorShaderComposition
                     throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", input, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
         if (history is not null) target.Colors.StoreHistory(history, target.Colors.SceneColor);
-        var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+        if (temporal is not null && settings?.AfterToneMap != true)
+            output = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", output, temporal);
+        var profile = temporal is not null ? RenderTargetProfile.WindowsForwardTaa
+            : enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
         if(msaa!=RenderMsaaSamples.Disabled) profile=profile.WithMsaa(msaa);
         if (target.Colors.HasMaterialFieldDeclarations)
             profile = new(profile.Id, profile.Version, profile.Target, profile.Implementations,
                 profile.Backend, [ColorPipelinePlan.ForwardMaterialFieldCapability]);
         RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
-        string? antialiasing=enableFxaa?"fxaa-v1":profile.MsaaImplementation;
+        string? antialiasing=temporal is not null?ForwardTemporalAntialiasing.Implementation:enableFxaa?"fxaa-v1":profile.MsaaImplementation;
         RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
         return target.Compile(output, profile, SkeletonCapabilities(), requirements);
     }

@@ -49,8 +49,8 @@ static class PostFxGpu
         var caps = new RenderDeviceCapabilities("postfx", "1.3", true, true, true, true, true, 8,
             128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
         var profile = RenderTargetProfile.WindowsForwardFxaa;
-        ColorPipelinePlan Plan(Func<RenderAuthoringComposer, RenderColor> recipe)
-            => job.Build(recipe, profile, caps).RequirePlan();
+        ColorPipelinePlan Plan(Func<RenderAuthoringComposer, RenderColor> recipe, RenderTargetProfile? selected = null)
+            => job.Build(recipe, selected ?? profile, caps).RequirePlan();
 
         var plans = new Dictionary<string, ColorPipelinePlan>();
         if (stage == "1")
@@ -71,6 +71,19 @@ static class PostFxGpu
                     c.AmbientOcclusion("ao", c.Forward("geometry", "world", "view").Color,
                         new(HalfResolution: half, VisibilityOnly: visibility))));
         }
+        else if (stage == "3")
+        {
+            plans.Add("fxaa", Plan(c => c.Forward("geometry", "world", "view").Color));
+            plans.Add("msaa", Plan(c => c.Forward("geometry", "world", "view").Color, profile.WithMsaa(RenderMsaaSamples.Four)));
+            plans.Add("taa", Plan(c => c.TemporalAntialiasing("taa", c.Forward("geometry", "world", "view").Color),
+                RenderTargetProfile.WindowsForwardTaa));
+            var saved = Path.Combine(output, "taa.plan.json");
+            File.WriteAllText(saved, ColorPipelineJson.Write(plans["taa"]));
+            var restored = ColorPipelineJson.Load(saved);
+            if (ColorPipelineJson.Write(restored) != File.ReadAllText(saved))
+                throw new InvalidOperationException("The saved TAA plan changed during restore.");
+            plans["taa"] = restored;
+        }
         else throw new ArgumentException("Unknown postfx stage.", nameof(stage));
 
         foreach (var (name, plan) in plans)
@@ -89,13 +102,18 @@ static class PostFxGpu
             var renderer = ForwardRenderer.CreatePipeline(materialPaths, settings, effects with { ColorPipeline = plan }, gpuPresentation: true);
             try
             {
-                for (int frame = 0; frame < (measure ? 5 : 2); frame++)
+                int count = measure ? 5 : stage == "3" ? 12 : 2;
+                for (int frame = 0; frame < count; frame++)
                 {
-                    var eye = frame == 1 && !measure ? new Vector3(1f, 1.38f, 2.45f) : new Vector3(3.5f, 2.7f, 4.7f);
-                    var capture = renderer.CapturePipeline(Scene(width, height, eye, frame));
-                    if (!measure)
+                    bool moving = !measure && stage == "3" && frame >= 8;
+                    int motionFrame = moving ? frame - 8 : 0;
+                    var eye = frame == 1 && !measure && stage != "3" ? new Vector3(1f, 1.38f, 2.45f)
+                        : new Vector3(3.5f + motionFrame * .075f, 2.7f, 4.7f);
+                    var capture = renderer.CapturePipeline(Scene(width, height, eye, measure ? frame : stage == "3" ? motionFrame : frame));
+                    if (!measure && (stage != "3" || frame >= 7))
                     {
-                        var file = Path.Combine(output, $"{name}-{(frame == 0 ? "wide" : "near")}.ppm");
+                        var view = moving ? $"move{motionFrame}" : frame == 1 ? "near" : "wide";
+                        var file = Path.Combine(output, $"{name}-{view}.ppm");
                         WritePpm(file, width, height, capture.ColorRgba);
                         Console.WriteLine($"{Path.GetFileName(file)} {Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)))}");
                     }

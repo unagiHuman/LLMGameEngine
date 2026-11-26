@@ -1451,18 +1451,27 @@
       "examplePath": "examples/forward-msaa/README.md"
     },
     {
+      "category": "Post-processing",
+      "name": "TAARenderPass",
+      "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing",
+      "difference": "Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。",
+      "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
+      "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
+      "noEquivalent": true,
+      "searchTerms": ["TAA", "TemporalAA"],
+      "examplePath": "examples/tonemap/README.md#forward-taa"
+    },
+    {
       "category": "Unavailable: post and target",
-      "name": "SMAAPass / TAARenderPass",
+      "name": "SMAAPass",
       "engine": "無し",
-      "difference": "専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。",
+      "difference": "smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G8",
       "searchTerms": [
-        "SMAA",
-        "TAA",
-        "TemporalAA"
+        "SMAA"
       ]
     },
     {

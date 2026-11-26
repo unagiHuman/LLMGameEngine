@@ -16,3 +16,6 @@ public SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelop
 ```
 
 Composer の場合は `c.AmbientOcclusion("room-ao", scene.Color)` を tone 前に配置する。`VisibilityOnly: true` で可視率を表示し、`Blur: false` でフィルタを外せる。
+## Forward TAA
+
+骨組みでは `ISkeletonPostProcessing.PostSettings` に `new SkeletonPostSettings { TemporalAntialiasing = new() }` を返す。Composer では `c.TemporalAntialiasing("taa", scene.Color)` をつなぎ、`RenderTargetProfile.WindowsForwardTaa` で Compile する。カメラは毎フレーム未 jitter の状態で渡す。
