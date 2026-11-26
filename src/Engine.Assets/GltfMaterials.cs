@@ -12,6 +12,7 @@ internal sealed partial class GltfReader
     internal const string IorExtension = "KHR_materials_ior";
     internal const string SpecularExtension = "KHR_materials_specular";
     internal const string ClearcoatExtension = "KHR_materials_clearcoat";
+    internal const string BasisTextureExtension = "KHR_texture_basisu";
 
     internal static ForwardClearcoat? ReadClearcoat(JsonElement extensions, string path, bool requireForwardFactors = false)
     {
@@ -59,9 +60,30 @@ internal sealed partial class GltfReader
 
     private GltfTextureAsset[] ReadTextures()
     {
-        var images = Array(root, "images", 128); var decoded = new ImageAsset[images.Length];
+        var images = Array(root, "images", 128);
+        var values = Array(root, "textures", 256);
+        var decoded = new ImageAsset[images.Length];
+        var sources = new int[values.Length];
+        var ignoredBasisImages = new HashSet<int>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            string path = $"textures[{i}]";
+            var texture = values[i];
+            if (texture.TryGetProperty("extensions", out var extensions) && extensions.TryGetProperty(BasisTextureExtension, out var basis))
+            {
+                string extensionPath = path + ".extensions." + BasisTextureExtension;
+                int basisImage = Integer(basis, "source", 0, images.Length - 1);
+                if (!texture.TryGetProperty("source", out _))
+                    Fail("GLTF_TEXTURE_BASISU_TRANSCODER_REQUIRED", extensionPath, "Supply a PNG or JPEG fallback or use a Basis Universal transcoder.");
+                ignoredBasisImages.Add(basisImage);
+                diagnostics.Add(new("GLTF_TEXTURE_BASISU_FALLBACK", extensionPath, $"Using the uncompressed source for {path}."));
+            }
+            sources[i] = Integer(texture, "source", 0, decoded.Length - 1);
+        }
+        ignoredBasisImages.ExceptWith(sources);
         for (int i = 0; i < images.Length; i++)
         {
+            if (ignoredBasisImages.Contains(i)) continue;
             byte[] bytes; string path = $"images[{i}]";
             bool uri = images[i].TryGetProperty("uri", out var uriJson), buffer = images[i].TryGetProperty("bufferView", out var viewJson);
             if (uri == buffer) Fail("GLTF_IMAGE_SOURCE", path);
@@ -77,10 +99,10 @@ internal sealed partial class GltfReader
             catch (AssetImportException error) { throw new AssetImportException(error.Code, path, error.Detail); }
             CookedBudget(decoded[i].Width * decoded[i].Height * 4L);
         }
-        var samplers = Array(root, "samplers", 256); var values = Array(root, "textures", 256); var result = new GltfTextureAsset[values.Length];
+        var samplers = Array(root, "samplers", 256); var result = new GltfTextureAsset[values.Length];
         for (int i = 0; i < values.Length; i++)
         {
-            int source = Integer(values[i], "source", 0, decoded.Length - 1);
+            int source = sources[i];
             int mag = 9729, min = 9987, s = 10497, t = 10497;
             if (values[i].TryGetProperty("sampler", out _))
             {

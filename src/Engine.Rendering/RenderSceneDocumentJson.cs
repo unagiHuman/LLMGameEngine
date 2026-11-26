@@ -389,6 +389,11 @@ public static partial class RenderSceneDocumentJson
     internal static void Texture(Utf8JsonWriter writer, string name, Texture2DAsset texture)
     {
         writer.WriteStartObject(name); writer.WriteNumber("width", texture.Width); writer.WriteNumber("height", texture.Height); writer.WriteString("colorSpace", texture.ColorSpace.ToString());
+        if (texture.IsBlockCompressed)
+        {
+            writer.WriteString("storageFormat", texture.StorageFormat.ToString());
+            writer.WriteBoolean("opaque", texture.Opaque);
+        }
         if(texture.HasLegacySampler){writer.WriteString("filter", texture.Filter.ToString()); writer.WriteString("address", texture.Address.ToString());}
         else
         {
@@ -407,24 +412,44 @@ public static partial class RenderSceneDocumentJson
     private static Texture2DAsset ReadTexture(JsonElement value,RenderBudgetPolicy? budget=null)
     {
         bool descriptor=value.TryGetProperty("sampler",out var sampler);
-        Fields(value, descriptor?["width", "height", "colorSpace", "sampler", "contentSha256", "mips"]:["width", "height", "colorSpace", "filter", "address", "contentSha256", "mips"]);
+        bool block = value.TryGetProperty("storageFormat", out _);
+        string[] fields = descriptor ? ["width", "height", "colorSpace", "sampler", "contentSha256", "mips"]
+            : ["width", "height", "colorSpace", "filter", "address", "contentSha256", "mips"];
+        Fields(value, block ? [..fields, "storageFormat", "opaque"] : fields);
         int width = value.GetProperty("width").GetInt32(), height = value.GetProperty("height").GetInt32();
-        RenderSceneBudget.TextureBytes(width,height,1,4,false,budget,1024);
-        var levels = Array(value, "mips", 1, budget is null?11:31); var level0 = Base64(levels[0], checked(width * height * 4));
-        Texture2DAsset texture;
+        if (!block) RenderSceneBudget.TextureBytes(width,height,1,4,false,budget,1024);
+        var levels = Array(value, "mips", 1, budget is null?11:31);
+        TextureSampler settings;
         if(descriptor)
         {
             bool versioned = sampler.TryGetProperty("version", out var version);
             Fields(sampler, versioned ? ["minFilter","magFilter","mipFilter","wrapU","wrapV","version","anisotropy"] : ["minFilter","magFilter","mipFilter","wrapU","wrapV"]);
             int anisotropy = versioned ? sampler.GetProperty("anisotropy").GetInt32() : 1;
             if (versioned && (version.GetInt32() != 2 || anisotropy == 1)) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
-            var settings = new TextureSampler(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
+            settings = new TextureSampler(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
                 EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")) { Anisotropy = anisotropy };
-            texture = new(width,height,level0,EnumValue<TextureColorSpace>(value,"colorSpace"),settings,budget);
-            if(texture.HasLegacySampler)throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
         }
-        else texture = new(width, height, level0, EnumValue<TextureColorSpace>(value, "colorSpace"), TextureSampler.Legacy(EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1),budget);
+        else settings = TextureSampler.Legacy(EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1);
+        var colorSpace = EnumValue<TextureColorSpace>(value, "colorSpace");
+        Texture2DAsset texture;
+        if (block)
+        {
+            var format = EnumValue<TextureStorageFormat>(value, "storageFormat");
+            int limit = budget is null ? 1024 : 4096;
+            if (width < 1 || width > limit || height < 1 || height > limit) throw new RenderContractException("TEXTURE_BLOCK_EXTENT");
+            int maxLevels = 1 + BitOperations.Log2((uint)Math.Max(width, height));
+            if (levels.Length > maxLevels) throw new RenderContractException("TEXTURE_BLOCK_MIPS");
+            var sizes = levels.Select((_, i) => Texture2DAsset.BlockMipBytes(format, Math.Max(1, width >> i), Math.Max(1, height >> i))).ToArray();
+            budget?.ValidateInput(sizes.Sum());
+            var blocks = levels.Select((level, i) => Base64(level, sizes[i])).ToArray();
+            bool opaque = value.GetProperty("opaque").GetBoolean();
+            texture = Texture2DAsset.FromBlockCompressed(width, height, format, colorSpace, settings, blocks, opaque, budget);
+            if (texture.Opaque != opaque) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_FORMAT");
+        }
+        else texture = new(width, height, Base64(levels[0], checked(width * height * 4)), colorSpace, settings, budget);
+        if(descriptor && texture.HasLegacySampler)throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
         if (texture.MipCount != levels.Length || texture.ContentSha256 != Text(value, "contentSha256")) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_HASH");
+        if (block) return texture;
         for (int i = 1; i < levels.Length; i++)
         { var extent = texture.Extent(i); if (!texture.Mip(i).SequenceEqual(Base64(levels[i], extent.Width * extent.Height * 4))) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_MIP"); }
         return texture;

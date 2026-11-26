@@ -114,6 +114,15 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
+            foreach (var material in scene.Materials)
+            {
+                if (material.BaseTexture?.IsBlockCompressed == true ||
+                    material.PbrMaps?.Images().Any(row => row.Map.Texture.IsBlockCompressed) == true ||
+                    material.ProgramBinding?.Textures.Values.Any(texture => texture.IsBlockCompressed) == true)
+                    Reject(coverage.CanonicalTarget == "webgpu" ? "TARGET_WEBGPU_BLOCK_TEXTURE_UNSUPPORTED" : "TARGET_BLOCK_TEXTURE_FORWARD",
+                        "Block-compressed textures require Windows Forward.", "material:" + material.Id, "Windows Forward", target);
+            }
         if (scene.Views is not null && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))
             Reject("TARGET_RENDER_VIEWS_FORWARD", "Additional render views require Windows Forward.", "scene:views", "Windows Forward", target);
         if (scene.Lighting is { Count: > 0 } && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))

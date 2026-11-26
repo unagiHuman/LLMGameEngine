@@ -103,7 +103,8 @@ public sealed unsafe partial class ForwardRenderer
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
         _wireframeSupported = selectedFeatures.FillModeNonSolid;
         bool textureAnisotropy = OperatingSystem.IsWindows() && selectedFeatures.SamplerAnisotropy;
-        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported};
+        _blockCompressionEnabled = OperatingSystem.IsWindows() && selectedFeatures.TextureCompressionBC;
+        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled};
         var deviceCreate = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures

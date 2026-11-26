@@ -170,9 +170,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-123) |
 | `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-124) |
 | **Unavailable: texture format** | | | |
-| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-125) |
-| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-126) |
+| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G10。 | [詳細](#example-125) |
 | **Texture and geometry** | | | |
+| `KTX2Loader / KTX2 / BasisTextureLoader` | `CompressedTextureImporter / Texture2DAsset.FromBlockCompressed` | Windows Forward で非 supercompression の KTX2 と DDS の BC1/3/4/5/7 を GPU でサンプルする。Basis Universal・Zstandard は診断。glTF の optional Basis は PNG/JPEG fallback の使用を Diagnostics に出す。 | [C#](#example-126) |
 | `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-127) |
 | `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-128) |
 | `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-129) |
@@ -1648,15 +1648,20 @@ System.Action<RenderAuthoringComposer> configure = composer => {
 
 `VideoTexture`
 
-無し。動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。
+無し。動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G10。
 
 ## Example 126
 
 `KTX2Loader / KTX2 / BasisTextureLoader`
 
-無し。KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。
-
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#texture)
+
+```csharp
+using Engine.Assets;
+using Engine.Rendering;
+// var texture = CompressedTextureImporter.ImportFile("assets/base.ktx2", opaque: true);
+_ = Texture2DAsset.FromBlockCompressed(4, 4, TextureStorageFormat.Bc1Rgb, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Repeat, false), [new byte[8]]);
+```
 
 ## Example 127
 

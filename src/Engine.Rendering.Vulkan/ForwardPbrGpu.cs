@@ -38,7 +38,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateTextureAnisotropy(asset, name);
         ValidateSceneTexture(asset.Width, asset.Height, false);
-        Format format = asset.ColorSpace == TextureColorSpace.Srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
+        Format format = TextureFormat(asset, asset.ColorSpace == TextureColorSpace.Srgb);
         _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
         var required = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
         if (asset.Sampler.UsesLinear) required |= FormatFeatureFlags.SampledImageFilterLinearBit;

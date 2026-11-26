@@ -116,7 +116,7 @@ public sealed class ForwardSceneLighting
             {
                 if (!byId.TryGetValue(id, out var spot) || spot.Type != RenderLightType.Spot || spot.OuterRadians >= MathF.PI / 2)
                     throw new RenderContractException("FORWARD_SPOT_COOKIE_LIGHT", $"Cookie '{id}' requires a spot light with an outer angle below 90 degrees.");
-                if (texture is null || !texture.HasLegacySampler || texture.Address != TextureAddress.Clamp || texture.GenerateMips)
+                if (texture is null || texture.IsBlockCompressed || !texture.HasLegacySampler || texture.Address != TextureAddress.Clamp || texture.GenerateMips)
                     throw new RenderContractException("FORWARD_SPOT_COOKIE_SAMPLER", $"Cookie '{id}' requires an RGBA8 nearest or linear clamp texture without mipmaps.");
                 vectors += 5 + (texture.LogicalBytes + 15L) / 16;
                 cookies.Add(id, texture);

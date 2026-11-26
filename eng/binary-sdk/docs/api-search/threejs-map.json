@@ -1783,23 +1783,24 @@
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G3",
+      "plannedGroup": "G10",
       "searchTerms": [
         "VideoFrameTexture"
       ]
     },
     {
-      "category": "Unavailable: texture format",
+      "category": "Texture and geometry",
       "name": "KTX2Loader / KTX2 / BasisTextureLoader",
-      "engine": "無し",
-      "difference": "KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G3",
+      "engine": "CompressedTextureImporter / Texture2DAsset.FromBlockCompressed",
+      "difference": "Windows Forward で非 supercompression の KTX2 と DDS の BC1/3/4/5/7 を GPU でサンプルする。Basis Universal・Zstandard は診断。glTF の optional Basis は PNG/JPEG fallback の使用を Diagnostics に出す。",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\n// var texture = CompressedTextureImporter.ImportFile(\"assets/base.ktx2\", opaque: true);\n_ = Texture2DAsset.FromBlockCompressed(4, 4, TextureStorageFormat.Bc1Rgb, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Repeat, false), [new byte[8]]);",
+      "refs": ["T:Engine.Assets.CompressedTextureImporter", "T:Engine.Rendering.TextureStorageFormat", "P:Engine.Assets.GltfSceneAsset.Diagnostics"],
+      "noEquivalent": false,
       "searchTerms": [
         "CompressedTexture",
-        "BasisU"
+        "BasisU",
+        "DDSLoader",
+        "KHR_texture_basisu"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#texture"
     },
