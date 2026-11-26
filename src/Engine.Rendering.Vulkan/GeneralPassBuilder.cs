@@ -169,6 +169,10 @@ public sealed partial class ColorPipelineBuilder
     }
     /// <summary>Atomically declare two named Float4/None outputs with the same RGBA32Float extent and lifetime.</summary>
     public void ComputePair(string id,PostShaderPackage package,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,ColorSampleBinding>? samples=null)
+        => ComputePairCore(id, package, first, second, updateMode, uniforms, samples, false);
+
+    private void ComputePairCore(string id, PostShaderPackage package, RenderComputeOutputBinding first, RenderComputeOutputBinding second,
+        RenderComputeUpdateMode updateMode, IReadOnlyDictionary<string,float[]>? uniforms, IReadOnlyDictionary<string,ColorSampleBinding>? samples, bool expandedHistoryStep)
     {
         ArgumentNullException.ThrowIfNull(package);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
         OwnBuffer(first.Buffer,RenderBufferUsage.StorageWrite);OwnBuffer(second.Buffer,RenderBufferUsage.StorageWrite);
@@ -177,9 +181,18 @@ public sealed partial class ColorPipelineBuilder
         if(first.Buffer.Format!=RenderBufferFormat.Rgba32Float||second.Buffer.Format!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_COMPUTE_PAIR_FORMAT");
         if(first.Buffer.Extent!=second.Buffer.Extent)throw new RenderContractException("RENDER_COMPUTE_PAIR_EXTENT");
         if(first.Buffer.Lifetime!=second.Buffer.Lifetime)throw new RenderContractException("RENDER_COMPUTE_PAIR_LIFETIME");
-        ComputeCore(id,package,first.Buffer,updateMode,uniforms,samples,new(first.Name,second.Name,second.Buffer.ResourceId));
+        if (package.Program.IsGlslPass)
+        {
+            RequireGlslTargetLayout(second.Buffer);
+            if (second.Buffer.NumericLayout != package.Program.NumericTarget || second.Buffer.PreviousFrameSampler is { } sampler && sampler == first.Buffer.PreviousFrameSampler)
+                throw new RenderContractException("GLSL_PASS_PAIR_TARGET", "Use two matching RGBA32F GLSL targets with distinct previous-frame sampler names.");
+            samples = GlslHistorySamples(package.Program, second.Buffer, samples, expandedHistoryStep);
+        }
+        else if (second.Buffer.IsDeclaredGlslTarget) throw new RenderContractException("GLSL_TARGET_PASS_REQUIRED", "Use CompilePassPair to write a paired GLSL target.");
+        ComputeCore(id,package,first.Buffer,updateMode,uniforms,samples,new(first.Name,second.Name,second.Buffer.ResourceId),expandedHistoryStep);
+        if (second.Buffer.PreviousFrame is { } previous) StoreHistory(previous, second.Buffer);
     }
-    private void ComputeCore(string id,PostShaderPackage package,RenderStorageBuffer output,RenderComputeUpdateMode updateMode,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,ColorSampleBinding>? samples,ComputePairBindingDefinition? pair)
+    private void ComputeCore(string id,PostShaderPackage package,RenderStorageBuffer output,RenderComputeUpdateMode updateMode,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,ColorSampleBinding>? samples,ComputePairBindingDefinition? pair,bool expandedHistoryStep = false)
     {
         OwnBuffer(output,RenderBufferUsage.StorageWrite);ArgumentNullException.ThrowIfNull(package);
         if(!Enum.IsDefined(updateMode))throw new RenderContractException("RENDER_COMPUTE_UPDATE_MODE");
@@ -189,22 +202,7 @@ public sealed partial class ColorPipelineBuilder
             RequireGlslTargetLayout(output);
             if (package.Program.NumericTarget != output.NumericLayout)
                 throw new RenderContractException("GLSL_TARGET_PROGRAM_LAYOUT", "Build an extended GLSL pass with the destination's BuildGlslPass.");
-            if (output.PreviousFrameSampler is {} name)
-            {
-                if (!package.Program.Resources.Any(r => r.Name == name))
-                    throw new RenderContractException("GLSL_PASS_PREVIOUS_SAMPLER_REQUIRED", "Bind and sample " + name + " in CompilePass.");
-                if (samples?.TryGetValue(name, out var binding) == true)
-                {
-                    if (!ReferenceEquals(binding?.HistoryHandle, output.PreviousFrame))
-                        throw new RenderContractException("GLSL_PASS_PREVIOUS_SAMPLER_OWNED", "The GLSL target owns the previous-frame binding " + name + ".");
-                }
-                else
-                {
-                    var supplied = samples?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
-                    supplied.Add(name, ColorSampleBinding.NumericHistory(output.PreviousFrame!));
-                    samples = supplied;
-                }
-            }
+            samples = GlslHistorySamples(package.Program, output, samples, expandedHistoryStep);
         }
         else if (output.IsDeclaredGlslTarget)
             throw new RenderContractException("GLSL_TARGET_PASS_REQUIRED", "Use CompilePass to write a GLSL target.");

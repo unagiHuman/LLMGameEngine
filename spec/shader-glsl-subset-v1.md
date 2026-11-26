@@ -148,6 +148,18 @@ composer.Compute("update-wave-field", target, shader.Build("waveField", rgba));
 別の GLSL ターゲットや DataTexture は `BindResource` と `RenderShaderBuilder.Buffer`／`DataTexture` で接続できる。対象の Compute は依存順に raster より前に実行する。material の vertex／fragment と GLSL post は同じフレームの結果を読む。数値を texel 単位で照合する時は nearest を指定する。標準 skeleton の post は `AuthorShaderComposition.Create` の `configureTargets` で登録したターゲットの ID を数値 sampler 名として使う。`GlslTarget(id, width, height, filter, address)` で nearest／linear、clamp／repeat を選べる。省略時は nearest／clamp。material が History を直接読むと既存の field 診断になり、pass で `opaqueColor`、`opaqueViewDepth`、`iChannel0` を宣言すると `SHADER_GLSL_PASS_SCENE_INPUT` を返す。
 
 Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 本。複数の値を RGBA の成分に詰められる。DeviceBudget では既存の対応範囲で宣言バイト数と実機の上限を使う。Forward の field は GPU1。Windows Vulkan の composition で使用し、GLSL pass を含む場合だけ IR schema 45 と plan schema 39 を使う。
+
+### 数値出力とサブステップ
+
+`CompilePassPair`（composition では `RenderShaderBuilder.BuildGlslPassPair`）は、`layout(location=0/1) out vec4` の2変数を既存の `ComputePair` に渡す。位置と速度など、異なる名前を持つ同じ寸法の RGBA32F target を、一回の GPU dispatch が書く。宣言の順序は問わず、`RenderComputeOutputBinding` の順序は location 順。3・4出力は未対応で、材質の raster MRT は `SHADER_GLSL_RASTER_MRT_UNSUPPORTED`。
+
+`ComputeGlslSteps` は明示的に1〜8回実行する。1回は既存と同じ経路。初回は target ごとの `NumericHistory`、2回目以後は直前の出力を読み、フレーム間へ保存するのは最後の出力だけ。各回は既存の pass 予算に数え、中間資源は単一出力で N−1 個、2出力で 2×(N−1) 個分を計上する。複数回では mipmap と自動 frame-history uniform は使わない。DPV の復元はトポロジと初期値の復元でありシミュレーション途中のスナップショットではない。
+
+### 配列・3D データテクスチャ
+
+`Texture2DArrayAsset` と `Texture3DAsset` は x→y→layer/slice 順の線形 RGBA32F 配列をコピーして保持する。`composer.Resources.DataTexture(id, asset)` と `shader.BindGlslDataTexture(glsl, name, handle)` で、`uniform sampler2DArray` または `uniform sampler3D` と接続する。レベル0から順に供給した mip を所有数値バッファへ詰め、データとサンプル座標のグラフを既存の保存・Cook・予算に含める。ネイティブ image view、render target、各層への書き込みは提供しない。
+
+`texture` はレベル0、`textureLod` は最寄りの mip、`texelFetch` と `textureSize` は整数 mip。mip／texel 範囲外は端へ clamp。線形フィルターは2D配列で層を混ぜずに面内補間、3Dでは隣接slice間も補間する。無指定の mip 生成、暗黙派生の LOD と `textureGrad`、repeat と shader sampler の配列は未対応。基底各辺は1〜512、個別の詰めたデータは最大128 MiB。既存の実機予算と Standard（詰めた資源の各辺512）を超える候補は拒否する。
 ## 標準作者moduleへの接続
 
 `AuthorShaderComposition.Create` は使用された標準Post資源・uniformだけを束縛し、実行時にtickと実出力寸法を更新する。従来の入力を要求しないShaderは同じ経路を使う。旧形式のpackage・画像の比較と新入力を使う開発／製品経路の確認は進捗・報告に記録する。

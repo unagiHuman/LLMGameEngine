@@ -526,6 +526,17 @@ public sealed partial class ShaderGraphBuilder
 
     /// <summary>Build two named Float4/None outputs from one graph. Their declared order is retained in IR and bindings.</summary>
     public ShaderProgram BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
+        => BuildComputePairCore(entry, first, second, null);
+
+    internal ShaderProgram BuildGlslComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
+    {
+        var origin = glslPassOutputs.GetValueOrDefault(first.Value.NodeId);
+        if (origin is null || glslPassOutputs.GetValueOrDefault(second.Value.NodeId)?.File != origin.File)
+            throw ShaderErrors.Fail("SHADER_GLSL_PASS_OUTPUT", "Both numerical outputs must belong to CompilePassPair.");
+        return BuildComputePairCore(entry, first, second, origin);
+    }
+
+    private ShaderProgram BuildComputePairCore(string entry, ShaderComputeOutput first, ShaderComputeOutput second, ShaderSourceSpan? origin)
     {
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(ShaderStage.Compute); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
         RequireNumericScope("Compute pair");
@@ -535,7 +546,7 @@ public sealed partial class ShaderGraphBuilder
         var outputs = new ShaderComputePairOutputs(new(first.Name, Own(first.Value).Id), new(second.Name, Own(second.Value).Id));
         var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
             functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
-            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray());
+            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),glslPassSource:origin,numericChecks:origin is null?ShaderNumericChecks.PerNode:NumericChecks);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 

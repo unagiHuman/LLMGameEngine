@@ -15,3 +15,7 @@ Windows CoreCLR の CPU 検査と Vulkan の `CompilePass` 代表で、結果・
 ## 区切り 3・途中記録（2026-11-26）
 
 固定長配列、名前付き構造体、正方行列を既存のグラフ値に分解する。定数添字の範囲外は診断、実行時添字は上下限に丸める。`BindArray`・`BindMatrix` は同じグラフが所有する uniform 等を要素・列順に結び、既存の IR 形式と binding ABI を維持する。CoreCLR CPU で構造体の受け渡し、配列の動的読み書き、正方行列の演算と uniform の接続を確認。GPU、Three.js 比較と SDK 確認は未受理。
+
+## 区切り 4・A5・途中記録（2026-11-26）
+
+`CompilePassPair` で2出力の GLSL を既存の Compute ABI に接続。`Texture2DArrayAsset` と `Texture3DAsset` を所有データに接続し、明示した mip を保存。`ComputeGlslSteps` の上限は8回。単一・2出力の4回、両次元の sampler と mip の代表を Windows Vulkan で確認。検証・残項目と比較画像は[専用報告](../artifacts/threejs-glsl-range/report.md#再開-3)を参照。3・4出力と `gl_FragDepth` は未実装。候補SDK全体の確認と統合・push・公開は未実施。

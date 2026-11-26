@@ -28,7 +28,7 @@ public sealed partial class ShaderGlslCompiler
     private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Bound> postViewBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null, Bound[]? Elements = null);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null, Bound[]? Elements = null, ShaderGlslVolumeLayout? Volume = null);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
@@ -124,6 +124,13 @@ public sealed partial class ShaderGlslCompiler
     public ShaderExpr<ShaderFloat4> CompilePass(string source,string module="<glsl-pass>")
         => Compile(source,module,false,pass:true);
 
+    /// <summary>Compile two numerical outputs by GLSL layout location, retaining their GLSL names.</summary>
+    public ShaderProgram CompilePassPair(string entry, string source, string module = "<glsl-pass-pair>")
+    {
+        var outputs = CompileFragment(source, module, false, pass: true, pair: true).Pair!;
+        return graph.BuildGlslComputePair(entry, outputs[0], outputs[1]);
+    }
+
     /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
     public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
     {
@@ -131,6 +138,7 @@ public sealed partial class ShaderGlslCompiler
         ValidateDisplacementBound(displacementBound,new(module,1,1));
         var parsed = ShaderGlslSyntax.Parse(source, module, true);
         ValidateCubeDeclarations(parsed, materialFragment: false);
+        ValidateVolumeDeclarations(parsed);
         var unit=PrepareVertex(parsed);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
         try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
@@ -158,12 +166,13 @@ public sealed partial class ShaderGlslCompiler
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false,bool pass=false)
         => CompileFragment(source, module, post, vertex, translucent, pass).Color;
 
-    private (ShaderExpr<ShaderFloat4> Color, ShaderMaterialSurface? Surface) CompileFragment(string source,string module,bool post,
-        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false)
+    private (ShaderExpr<ShaderFloat4> Color, ShaderMaterialSurface? Surface, ShaderComputeOutput[]? Pair) CompileFragment(string source,string module,bool post,
+        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,bool pair=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
         ValidateCubeDeclarations(unit, materialFragment: !post && !pass);
+        ValidateVolumeDeclarations(unit);
         if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
             throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
                 source:scene.Identifier.Span,actual:scene.Identifier.Text);
@@ -176,7 +185,7 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
         try
         {
-            var result=lower.Run(module,translucent,pass,lit);
+            var result=lower.Run(module,translucent,pass,lit,pair);
             linked?.Finish();
             var coverage = lower.Coverage();
             var surface = lower.LitSurface;
@@ -221,7 +230,8 @@ public sealed partial class ShaderGlslCompiler
             graph.NoteGlslOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
-            return (result, surface);
+            if (lower.PairedOutputs is { } outputs) graph.NoteGlslPassOutput(outputs[1].Value, module, lower.Current);
+            return (result, surface, lower.PairedOutputs);
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
         {
@@ -693,7 +703,9 @@ public sealed partial class ShaderGlslCompiler
             return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
-        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit)
+        internal ShaderComputeOutput[]? PairedOutputs { get; private set; }
+
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit,bool pair)
         {
             translucentMaterial=translucent;
             passEntry=pass;
@@ -730,6 +742,7 @@ public sealed partial class ShaderGlslCompiler
                 if(!functions.TryGetValue(entry,out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.",entry,"Define "+entry+" with the documented signature.");
                 if(function.Type.Text!="void")throw TypeError(function.Type.Span,"Entry must return void.");
                 Token output;
+                Token? secondary = null;
                 Push();scopeFloors.Push(scopes.Count-1);
                 if(post)
                 {
@@ -743,8 +756,20 @@ public sealed partial class ShaderGlslCompiler
                 {
                     if(function.Parameters.Length!=0)throw TypeError(function.Identifier.Span,"main takes no arguments.");
                     var outputs=unit.Declarations.Where(d=>d.Qualifier.Text=="out").ToArray();
-                    if(outputs.Length>1)throw TypeError(function.Identifier.Span,"Exactly one Material output is supported.");
-                    output=outputs.Length==1?outputs[0].Identifier:new Token("gl_FragColor",function.Identifier.Span);
+                    if (pair)
+                    {
+                        if (outputs.Length != 2 || outputs.Count(value => value.OutputLocation == 0) != 1 || outputs.Count(value => value.OutputLocation == 1) != 1)
+                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", function.Identifier.Span, "Paired Compute needs two outputs at distinct consecutive locations.", "MRT", "Declare layout(location=0) out vec4 and layout(location=1) out vec4.");
+                        output = outputs.Single(value => value.OutputLocation == 0).Identifier;
+                        secondary = outputs.Single(value => value.OutputLocation == 1).Identifier;
+                    }
+                    else
+                    {
+                        if (outputs.Length > 1)
+                            throw Error(pass ? "SHADER_GLSL_PASS_MRT_ENTRY" : "SHADER_GLSL_RASTER_MRT_UNSUPPORTED", function.Identifier.Span,
+                                "Multiple raster outputs are not supported in this entry.", "MRT", "Use CompilePassPair for a two-output numerical Compute pass.");
+                        output=outputs.Length==1?outputs[0].Identifier:new Token("gl_FragColor",function.Identifier.Span);
+                    }
                     if(outputs.Length==0&&!lit)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
                 }
                 frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();
@@ -755,6 +780,8 @@ public sealed partial class ShaderGlslCompiler
                 }
                 var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
+                if (secondary is { } other)
+                    PairedOutputs = [new(output.Text, outputValue), new(other.Text, math.As<ShaderFloat4>(Numeric(Lookup(other).Value, other.Span), other.Span))];
                 if(!post&&!translucent&&!pass&&discardSource is null)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
@@ -1421,6 +1448,10 @@ public sealed partial class ShaderGlslCompiler
                         math.Call("abs", [Derivative(value, false, at)], at), at)
                     : Derivative(value, name == "dFdx", at) };
             }
+            if ((name.StartsWith("texture", StringComparison.Ordinal) || name == "texelFetch")
+                && call.Arguments.FirstOrDefault() is Name volume
+                && bindings.TryGetValue(volume.Value.Text, out var volumeBinding) && volumeBinding.Volume is { } layout)
+                return SampleVolume(call, name, at, layout);
             if ((name.StartsWith("texture", StringComparison.Ordinal) || name == "texelFetch")
                 && call.Arguments.FirstOrDefault() is Name sampler
                 && bindings.TryGetValue(sampler.Value.Text, out var cubeBinding) && cubeBinding.Cube is not null)

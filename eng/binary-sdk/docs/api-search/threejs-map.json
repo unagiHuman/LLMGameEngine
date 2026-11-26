@@ -1510,7 +1510,7 @@
       "category": "Unavailable: post and target",
       "name": "raster MRT / WebGLMultipleRenderTargets",
       "engine": "無し",
-      "difference": "ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。",
+      "difference": "ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
@@ -1520,6 +1520,28 @@
         "layout(location)",
         "drawBuffers"
       ]
+    },
+    {
+      "category": "Post and target",
+      "name": "Compute MRT / layout(location)",
+      "engine": "ShaderGlslCompiler.CompilePassPair / RenderShaderBuilder.BuildGlslPassPair",
+      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2出力。一回の dispatch。3・4出力と一般 raster MRT は未対応。",
+      "example": "var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\nvar pair = shader.BuildGlslPassPair(\"pair\", \"layout(location=0) out vec4 positions; layout(location=1) out vec4 velocities; void main(){ positions=vec4(vUv,0.0,1.0); velocities=vec4(0.0); }\");",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.RenderShaderBuilder"],
+      "noEquivalent": false,
+      "searchTerms": ["MRT", "multiple render targets", "CompilePassPair", "ComputePair"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
+    },
+    {
+      "category": "Post and target",
+      "name": "GPUComputationRenderer / compute() substeps",
+      "engine": "RenderAuthoringComposer.ComputeGlslSteps",
+      "difference": "Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。",
+      "example": "composer.ComputeGlslSteps(\"advance\", target, shader, 4);",
+      "refs": ["T:Engine.Rendering.Vulkan.RenderAuthoringComposer", "T:Engine.Rendering.Vulkan.ColorPipelineBuilder"],
+      "noEquivalent": false,
+      "searchTerms": ["GPUComputationRenderer", "ping pong", "ComputeGlslSteps"],
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
     },
     {
       "category": "Unavailable: texture format",
@@ -1550,21 +1572,20 @@
       "examplePath": "examples/threejs-discoverability/README.md#texture"
     },
     {
-      "category": "Unavailable: texture format",
+      "category": "Texture and geometry",
       "name": "DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D",
-      "engine": "無し",
-      "difference": "2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G5",
+      "engine": "Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture",
+      "difference": "線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。",
+      "example": "var asset = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 1, 1, 1 }]);\nvar data = composer.Resources.DataTexture(\"fog\", asset);\nshader.BindGlslDataTexture(glsl, \"fog\", data);",
+      "refs": ["T:Engine.Rendering.Texture2DArrayAsset", "T:Engine.Rendering.Texture3DAsset", "T:Engine.Rendering.Vulkan.RenderShaderBuilder"],
+      "noEquivalent": false,
       "searchTerms": [
         "Texture2DArray",
         "Texture3D",
-        "WebGLArrayRenderTarget",
-        "WebGL3DRenderTarget"
+        "texelFetch",
+        "textureSize"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#particles"
+      "examplePath": "examples/threejs-discoverability/README.md#glsl-numerical-targets"
     },
     {
       "category": "Texture and geometry",

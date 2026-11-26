@@ -71,3 +71,28 @@ The default adapter draws opaque base color (including a UV0 base-color map) and
 ## Resolution
 
 `resolution` in [Effects.cs](Effects.cs) sets the GPU presentation render extent to 960×540 and output extent to 1920×1080. It exercises Bilinear, EdgeAware, FSR1 and NIS, and captures FSR1. These explicit filters require the GPU presentation path. Check `ForwardRenderer.QueryExtentLimits` for the chosen renderer before selecting dimensions.
+
+## GLSL numerical targets
+
+Inside a Windows Vulkan composition callback, register a data texture, declare its GLSL sampler, and write a retained history target. `ComputeGlslSteps` advances that target four times for each frame without recording the intermediate results to frame history.
+
+```csharp
+var density = new Texture3DAsset(1, 1, 2, [new float[] { 0, 0, 0, 1, 1, 0, 0, 1 }]);
+var volume = composer.Resources.DataTexture("density", density);
+var target = composer.Resources.GlslTarget("accum", 32, 16, previousFrame: "prior");
+var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+var glsl = GlslInputs.Pass(shader.Graph);
+shader.BindGlslDataTexture(glsl, "density", volume);
+glsl.BindResource("prior", shader.NumericHistory("prior", target.PreviousFrame!));
+var color = glsl.CompilePass("""
+    uniform sampler3D density;
+    uniform sampler2D prior;
+    void main() {
+        float value = texture(density, vec3(vUv, 0.5)).r;
+        gl_FragColor = vec4(texture(prior, vUv).r * 0.5 + value, 0.0, 0.0, 1.0);
+    }
+    """);
+composer.ComputeGlslSteps("integrate", target, shader.Build("integrateDensity", color), 4);
+```
+
+Use `Texture2DArrayAsset` with `uniform sampler2DArray` for discrete layers. For two outputs, use `BuildGlslPassPair` with explicit locations 0 and 1, and pass named `RenderComputeOutputBinding`s in that order to `ComputePair`. The matched targets must have the same fixed extent and RGBA32F storage. These declarations do not add a general raster MRT or create writable volume images.

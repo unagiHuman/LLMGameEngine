@@ -27,7 +27,10 @@ internal static partial class ShaderGlslSyntax
     internal sealed record While(Token Keyword, Expression Condition, Statement Body, bool TestAfterBody) : Statement(Keyword.Span);
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
     internal sealed record Discard(Token Keyword) : Statement(Keyword.Span);
-    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
+    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null)
+    {
+        internal int? OutputLocation { get; init; }
+    }
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
     internal sealed record Structure(Token Identifier, (Token Type, Token Identifier)[] Fields);
     internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body)
@@ -41,7 +44,7 @@ internal static partial class ShaderGlslSyntax
     }
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube", "sampler2DArray", "sampler3D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "iFrame", "iMouse" };
     internal const int MaximumArrayLength = 16;
@@ -248,7 +251,12 @@ internal static partial class ShaderGlslSyntax
                 }
                 if(Take("precision")){Identifier();Type();Expect(";");continue;}
                 Token? layout=null;
-                if(Current.Text=="layout"){layout=Next();Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                int? locationIndex = null;
+                if(Current.Text=="layout")
+                {
+                    layout=Next();Expect("(");Expect("location");Expect("=");var index=Number();Expect(")");
+                    if (int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int location)) locationIndex = location;
+                }
                 if(varyingContract)
                 {
                     if(Current.Text is "flat" or "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
@@ -273,7 +281,13 @@ internal static partial class ShaderGlslSyntax
                     if(varyingContract&&q.Text=="varying"&&Current.Text is "highp" or "mediump" or "lowp" or "flat" or "centroid" or "sample" or "noperspective" or "smooth")
                         throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"Use varying or smooth varying with an unqualified float or vector type.");
                     var t=Type();
-                    do {var id=Identifier();declarations.Add(new(q,ArraySuffix(t),id));}while(Take(","));Expect(";");continue;
+                    do
+                    {
+                        var id=Identifier();
+                        if (q.Text == "out" && layout is not null && locationIndex is null)
+                            throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=0) or layout(location=1).");
+                        declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null });
+                    } while(Take(","));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();
                 if (layout is null && Current.Text is "=" or "," or ";" or "[")

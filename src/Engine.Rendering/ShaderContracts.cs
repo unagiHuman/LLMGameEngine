@@ -294,8 +294,8 @@ public sealed class ShaderProgram
         if (numericTarget.IsExtended && !IsGlslPass)
             throw ShaderErrors.Fail("SHADER_NUMERIC_TARGET_STAGE", "An extended numerical target requires CompilePass.");
         if (IsGlslPass && (Stage != ShaderStage.Compute || OutputSemantic != ShaderSemantic.None ||
-            SurfaceOutputs is not null || ComputePairOutputs is not null || ColorOutputEncoding != ColorOutputEncoding.SceneLinear))
-            throw new RenderContractException("SHADER_GLSL_PASS_OUTPUT", "Build a single raw RGBA Compute result from CompilePass.");
+            SurfaceOutputs is not null || NumericTarget.IsExtended && ComputePairOutputs is not null || ColorOutputEncoding != ColorOutputEncoding.SceneLinear))
+            throw new RenderContractException("SHADER_GLSL_PASS_OUTPUT", "Build raw RGBA Compute results from CompilePass or CompilePassPair.");
         if (usesGlslPostView && (IsGlslPass || Stage != ShaderStage.Compute || ComputePairOutputs is not null ||
             OutputSemantic != ShaderSemantic.LinearColor || !RenderViewInputs.RequiresView(this)))
             throw ShaderErrors.Fail("SHADER_GLSL_POST_VIEW", "GLSL post view inputs require a Color output using current view coordinates.");

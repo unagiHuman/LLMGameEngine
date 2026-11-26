@@ -198,6 +198,13 @@ public sealed class RenderShaderBuilder
         var binding=ColorSampleBinding.DataTexture(texture);
         var resource=texture.Sampler(Graph,name);samples.Add(name,binding);return resource;
     }
+    /// <summary>Bind a declared 2D array or 3D texture to its matching GLSL uniform sampler.</summary>
+    public void BindGlslDataTexture(ShaderGlslCompiler compiler, string name, RenderLayeredDataTexture texture)
+    {
+        ArgumentNullException.ThrowIfNull(compiler);
+        ArgumentNullException.ThrowIfNull(texture);
+        compiler.BindVolume(name, DataTexture(name, texture.Storage), texture.Layout);
+    }
     public ShaderSampled2D Buffer(string name, RenderStorageBuffer buffer, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.Buffer(buffer, filter, address);
@@ -327,6 +334,15 @@ public sealed class RenderShaderBuilder
     {
         if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
         return new(owner, Kind, Graph.BuildComputePair(entry, first, second), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
+    }
+
+    /// <summary>Compile two GLSL numerical outputs with the builder's owned resources.</summary>
+    public RenderShaderDefinition BuildGlslPassPair(string entry, string source, string module = "<glsl-pass-pair>", Action<ShaderGlslCompiler>? bind = null)
+    {
+        if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var compiler = GlslInputs.Pass(Graph);
+        bind?.Invoke(compiler);
+        return new(owner, Kind, compiler.CompilePassPair(entry, source, module), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
     }
 }
 
