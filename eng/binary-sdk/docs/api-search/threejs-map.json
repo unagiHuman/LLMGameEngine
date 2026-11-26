@@ -866,7 +866,7 @@
       "name": "PointsMaterial AdditiveBlending",
       "engine": "GpuParticleEffectOptions.Blend / GpuParticleEffectAuthoring.Material / ForwardMaterialBlend.Additive",
       "difference": "Windows Forward。共有効果の色に coverage を掛けて HDR に加算する。効果の Blend と描画材質の Blend を揃える。加算ではソートを省略する。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nGpuParticleEffectOptions SparkEffect(GpuParticleEffectEmitter[] emitters, RenderBudgetPolicy budget) =>\n    new(emitters, null, budget, ForwardMaterialBlend.Additive);\n// Compose: UseDeviceBudget(budget), Build(...), Material(effect). Set the draw's Blend to Additive.",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar geometry = new GpuBillboardParticleOptions { Emitter = new() { Capacity = 64, PackStateHistory = true }, AtlasColumns = 1, AtlasRows = 1, InterpolatedAppearance = true, TemporalAppearance = true };\nvar atlas = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);\nvar recipe = new GpuParticleEffectEmitter(\"spark\", geometry, new(), atlas);\n_ = new GpuParticleEffectOptions([recipe], null, budget, ForwardMaterialBlend.Additive);\n// Compose: UseDeviceBudget(budget), Build(...), Material(effect). Set the draw's Blend to Additive.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",

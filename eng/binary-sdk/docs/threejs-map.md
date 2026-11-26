@@ -884,8 +884,11 @@ var mesh = GpuBillboardParticleAuthoring.CreateMesh("smoke", billboard);
 ```csharp
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
-GpuParticleEffectOptions SparkEffect(GpuParticleEffectEmitter[] emitters, RenderBudgetPolicy budget) =>
-    new(emitters, null, budget, ForwardMaterialBlend.Additive);
+var budget = new RenderBudgetPolicy();
+var geometry = new GpuBillboardParticleOptions { Emitter = new() { Capacity = 64, PackStateHistory = true }, AtlasColumns = 1, AtlasRows = 1, InterpolatedAppearance = true, TemporalAppearance = true };
+var atlas = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);
+var recipe = new GpuParticleEffectEmitter("spark", geometry, new(), atlas);
+_ = new GpuParticleEffectOptions([recipe], null, budget, ForwardMaterialBlend.Additive);
 // Compose: UseDeviceBudget(budget), Build(...), Material(effect). Set the draw's Blend to Additive.
 ```
 
