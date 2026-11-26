@@ -6,7 +6,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | --- | --- | --- | --- |
 | **Material** | | | |
 | `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | linear RGBA。metallic/roughness 既定 0/.5。 | [C#](#example-1) |
-| `MeshPhysicalMaterial` | `ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular` | Windows Forward で IOR・鏡面反射の強度と色・clearcoat の量と粗さの係数を指定できる。 | [C#](#example-2) |
+| `MeshPhysicalMaterial` | `ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular` | Windows Forward で IOR、鏡面反射の強度と色、clearcoat の量と粗さ、独立したコート法線を指定できる。 | [C#](#example-2) |
 | `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-5) |
@@ -68,7 +68,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-49) |
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-50) |
 | **Import and animation** | | | |
-| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular と KHR_materials_clearcoat の係数に対応。transmission、拡張の画像、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
+| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
 | `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning` | 既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。 | [C#](#example-52) |
 | `SkinnedMesh GPU skinning` | `GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning` | Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。 | [C#](#example-53) |
 | **Texture and geometry** | | | |
@@ -118,7 +118,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshPhysicalMaterial.sheen / KHR_materials_sheen` | `ForwardPbrMaps.Sheen / ForwardSheen` | Windows Forward の布用 Charlie ローブ。色の sRGB RGB と粗さ画像の A、環境光と複数光源を使用。glTF の既定アダプターから選べる。 | [C#](#example-90) |
 | `MeshPhysicalMaterial.anisotropy / KHR_materials_anisotropy` | `ForwardPbrMaps.Anisotropy / ForwardAnisotropy` | Windows Forward の異方性 GGX。強さ、ラジアンの回転、方向 RG と強さ B の Data マップを使う。接線が無い場合は UV0 の微分から基底を作る。 | [C#](#example-91) |
 | `MeshPhysicalMaterial.iridescence / KHR_materials_iridescence` | `ForwardPbrMaps.Iridescence / ForwardIridescence` | Windows Forward の薄膜干渉。屈折率、厚さ範囲（nm）、強さの R と厚さの G の Data マップを使う。 | [C#](#example-92) |
-| `MeshPhysicalMaterial.clearcoat` | `ForwardPbrMaps.Clearcoat / ForwardClearcoat` | Windows Forward の二層 GGX。量と粗さの係数を指定できる。clearcoat の法線と画像マップは未対応。 | [C#](#example-93) |
+| `MeshPhysicalMaterial.clearcoat` | `ForwardPbrMaps.Clearcoat / ForwardClearcoat` | Windows Forward の二層 GGX。量 R、粗さ G、独立した法線 RGB の Data マップを指定できる。 | [C#](#example-93) |
 | `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `ForwardClassicMaterials.Lambert / Phong / Toon` | Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。 | [C#](#example-94) |
 | **Shader** | | | |
 | `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial` | 名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。 | [C#](#example-95) |

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Engine.Rendering;
 
@@ -11,6 +12,15 @@ public sealed record ForwardDielectricSpecular
     public float Intensity { get; init; } = 1;
     /// <summary>Linear RGB tint in [0,1] for dielectric specular reflectance.</summary>
     public Vector3 ColorLinear { get; init; } = Vector3.One;
+
+    /// <summary>Data texture with the dielectric specular intensity multiplier in A.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardMaterialMap? IntensityMap { get; init; }
+    /// <summary>sRGB texture with the dielectric specular color multiplier in RGB.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardMaterialMap? ColorMap { get; init; }
+
+    internal bool HasMaps => IntensityMap is not null || ColorMap is not null;
 
     internal void Validate()
     {

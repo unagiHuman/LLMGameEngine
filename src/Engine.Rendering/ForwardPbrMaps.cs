@@ -59,7 +59,8 @@ public sealed record ForwardPbrMaps
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardIridescence? Iridescence { get; init; }
 
-    internal bool UsesExtras => Anisotropy is { Strength: > 0 } || Iridescence is { Amount: > 0, ThicknessMaximum: > 0 };
+    internal bool UsesExtras => Anisotropy is { Strength: > 0 } || Iridescence is { Amount: > 0, ThicknessMaximum: > 0 }
+        || DielectricSpecular?.HasMaps == true || Clearcoat is { Amount: > 0, HasMaps: true };
 
     internal bool UsesTransmission => Transmission is { Amount: > 0 };
     internal bool UsesSheen => Sheen?.Enabled == true;
@@ -89,8 +90,13 @@ public sealed record ForwardPbrMaps
 
     internal ForwardMaterialMap?[] SheenSlots() => [Sheen?.ColorMap, Sheen?.RoughnessMap];
 
-    internal const int ExtraMapCount = 3;
-    internal ForwardMaterialMap?[] ExtraSlots() => [Anisotropy?.Map, Iridescence?.AmountMap, Iridescence?.ThicknessMap];
+    internal const int ExtraMapCount = 8;
+    internal ForwardMaterialMap?[] ExtraSlots() =>
+    [
+        Anisotropy?.Map, Iridescence?.AmountMap, Iridescence?.ThicknessMap,
+        Clearcoat?.AmountMap, Clearcoat?.RoughnessMap, Clearcoat?.NormalMap,
+        DielectricSpecular?.IntensityMap, DielectricSpecular?.ColorMap
+    ];
 
     internal ForwardMaterialMap?[] MapSlots() => [Normal, MetallicRoughness, Occlusion, Emission];
 
@@ -107,6 +113,11 @@ public sealed record ForwardPbrMaps
         if (Anisotropy?.Map is { } anisotropy) yield return ("anisotropy", anisotropy);
         if (Iridescence?.AmountMap is { } filmAmount) yield return ("iridescence", filmAmount);
         if (Iridescence?.ThicknessMap is { } filmThickness) yield return ("iridescenceThickness", filmThickness);
+        if (Clearcoat?.AmountMap is { } coat) yield return ("clearcoat", coat);
+        if (Clearcoat?.RoughnessMap is { } coatRough) yield return ("clearcoatRoughness", coatRough);
+        if (Clearcoat?.NormalMap is { } coatNormal) yield return ("clearcoatNormal", coatNormal);
+        if (DielectricSpecular?.IntensityMap is { } specular) yield return ("specularIntensity", specular);
+        if (DielectricSpecular?.ColorMap is { } specularColor) yield return ("specularColor", specularColor);
     }
 
     internal Vector4[] Parameters()
@@ -169,6 +180,8 @@ public sealed record ForwardPbrMaps
                 data[24] = new(anisotropy.Strength, MathF.Cos(anisotropy.Rotation), MathF.Sin(anisotropy.Rotation), 0);
             if (Iridescence is { } film)
                 data[26] = new(film.Amount, film.Ior, film.ThicknessMinimum, film.ThicknessMaximum);
+            Vector2 coatScale = Clearcoat?.NormalScale ?? Vector2.One;
+            data[25] = new(0, coatScale.X, coatScale.Y, 0);
             var maps = ExtraSlots();
             for (int i = 0; i < maps.Length; i++)
             {
@@ -205,6 +218,11 @@ public sealed record ForwardPbrMaps
         Iridescence?.Validate();
         ValidateMap(Iridescence?.AmountMap, "iridescence", TextureColorSpace.Data);
         ValidateMap(Iridescence?.ThicknessMap, "iridescenceThickness", TextureColorSpace.Data);
+        ValidateMap(Clearcoat?.AmountMap, "clearcoat", TextureColorSpace.Data);
+        ValidateMap(Clearcoat?.RoughnessMap, "clearcoatRoughness", TextureColorSpace.Data);
+        ValidateMap(Clearcoat?.NormalMap, "clearcoatNormal", TextureColorSpace.Data);
+        ValidateMap(DielectricSpecular?.IntensityMap, "specularIntensity", TextureColorSpace.Data);
+        ValidateMap(DielectricSpecular?.ColorMap, "specularColor", TextureColorSpace.Srgb);
         ValidateMap(Sheen?.ColorMap, "sheenColor", TextureColorSpace.Srgb);
         ValidateMap(Sheen?.RoughnessMap, "sheenRoughness", TextureColorSpace.Data);
         ValidateMap(Transmission?.AmountMap, "transmission", TextureColorSpace.Data);

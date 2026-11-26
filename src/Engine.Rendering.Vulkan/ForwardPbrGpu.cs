@@ -65,6 +65,19 @@ public sealed unsafe partial class ForwardRenderer
             : ref (vertexColors ? ref _pbrColorPipelineLayout : ref _pbrPipelineLayout));
         ref var handle = ref (extras ? ref (vertexColors ? ref _pbrExtraColorPipelineLayout : ref _pbrExtraPipelineLayout) : ref legacyHandle);
         if (handle.Handle != 0) return handle;
+        if (extras)
+        {
+            _vk.GetPhysicalDeviceProperties(_physical, out var properties);
+            // The map set shares the fragment stage with frame, base texture and environment bindings.
+            uint mapDescriptors = 9 + ForwardPbrMaps.ExtraMapCount;
+            uint samplers = mapDescriptors + 3;
+            uint images = mapDescriptors + 6 + (_mayReadOpaqueViewDepth ? 1u : 0u) + (_mayReadOpaqueColor ? 1u : 0u);
+            var limits = properties.Limits;
+            if (samplers > limits.MaxPerStageDescriptorSamplers || samplers > limits.MaxDescriptorSetSamplers ||
+                images > limits.MaxPerStageDescriptorSampledImages || images > limits.MaxDescriptorSetSampledImages)
+                throw new RenderContractException("MATERIAL_PHYSICAL_DESCRIPTOR_LIMIT",
+                    $"Physical material pipeline requires {samplers} samplers and {images} sampled images before local shadows.");
+        }
         CreateSceneEnvironmentLayout();
         var stage = ShaderStageFlags.FragmentBit;
         ref var legacyMapLayout = ref (physicalMaps ? ref _pbrPhysicalMapLayout : ref _pbrMapLayout);

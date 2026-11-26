@@ -120,9 +120,8 @@ public sealed class GltfRenderBinding : IDisposable
             }
             if (!unlit)
             {
-                dielectric = GltfReader.ReadDielectricSpecular(extensions.RootElement, path);
-                GltfReader.RequireForwardSpecularFactors(extensions.RootElement, path);
-                clearcoat = GltfReader.ReadClearcoat(extensions.RootElement, path, requireForwardFactors: true);
+                dielectric = GltfReader.ReadDielectricSpecular(extensions.RootElement, path, Map, asset.Textures.Count);
+                clearcoat = GltfReader.ReadClearcoat(extensions.RootElement, path, Map, asset.Textures.Count);
                 transmission = GltfReader.ReadTransmission(extensions.RootElement, path, Map, asset.Textures.Count);
                 sheen = GltfReader.ReadSheen(extensions.RootElement, path, Map, asset.Textures.Count);
                 anisotropy = GltfReader.ReadAnisotropy(extensions.RootElement, path, Map, asset.Textures.Count);

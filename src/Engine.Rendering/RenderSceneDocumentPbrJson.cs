@@ -16,6 +16,13 @@ public static partial class RenderSceneDocumentJson
             writer.WriteNumber("ior", specular.Ior);
             writer.WriteNumber("intensity", specular.Intensity);
             Numbers(writer, "colorLinear", [specular.ColorLinear.X, specular.ColorLinear.Y, specular.ColorLinear.Z]);
+            if (specular.HasMaps)
+            {
+                writer.WriteStartObject("maps");
+                WriteMap("intensity", specular.IntensityMap);
+                WriteMap("color", specular.ColorMap);
+                writer.WriteEndObject();
+            }
             writer.WriteEndObject();
         }
         if (maps.Clearcoat is { } coat)
@@ -23,6 +30,16 @@ public static partial class RenderSceneDocumentJson
             writer.WriteStartObject("clearcoat");
             writer.WriteNumber("amount", coat.Amount);
             writer.WriteNumber("roughness", coat.Roughness);
+            if (coat.HasMaps || coat.NormalScale is not null)
+            {
+                writer.WriteStartObject("maps");
+                WriteMap("amount", coat.AmountMap);
+                WriteMap("roughness", coat.RoughnessMap);
+                WriteMap("normal", coat.NormalMap);
+                if (coat.NormalScale is { } scale) Numbers(writer, "normalScale", [scale.X, scale.Y]);
+                else writer.WriteNull("normalScale");
+                writer.WriteEndObject();
+            }
             writer.WriteEndObject();
         }
         if (maps.Transmission is { } transmission)
@@ -99,17 +116,36 @@ public static partial class RenderSceneDocumentJson
         if (value.TryGetProperty("dielectricSpecular", out var specularValue))
         {
             fields = [.. fields, "dielectricSpecular"];
-            Fields(specularValue, "ior", "intensity", "colorLinear");
+            bool hasMaps = specularValue.TryGetProperty("maps", out var specularMaps);
+            Fields(specularValue, hasMaps ? ["ior", "intensity", "colorLinear", "maps"] : ["ior", "intensity", "colorLinear"]);
+            if (hasMaps) Fields(specularMaps, "intensity", "color");
             float[] color = FloatArray(specularValue, "colorLinear", 3, 3);
-            specular = new() { Ior = Number(specularValue, "ior"), Intensity = Number(specularValue, "intensity"),
-                ColorLinear = new(color[0], color[1], color[2]) };
+            specular = new()
+            {
+                Ior = Number(specularValue, "ior"), Intensity = Number(specularValue, "intensity"),
+                ColorLinear = new(color[0], color[1], color[2]),
+                IntensityMap = hasMaps ? ReadMap("intensity", specularMaps) : null,
+                ColorMap = hasMaps ? ReadMap("color", specularMaps) : null
+            };
         }
         ForwardClearcoat? clearcoat = null;
         if (value.TryGetProperty("clearcoat", out var coat))
         {
             fields = [.. fields, "clearcoat"];
-            Fields(coat, "amount", "roughness");
+            bool hasMaps = coat.TryGetProperty("maps", out var coatMaps);
+            Fields(coat, hasMaps ? ["amount", "roughness", "maps"] : ["amount", "roughness"]);
             clearcoat = new(Number(coat, "amount"), Number(coat, "roughness"));
+            if (hasMaps)
+            {
+                Fields(coatMaps, "amount", "roughness", "normal", "normalScale");
+                float[]? scale = coatMaps.GetProperty("normalScale").ValueKind == JsonValueKind.Null
+                    ? null : FloatArray(coatMaps, "normalScale", 2, 2);
+                clearcoat = clearcoat with
+                {
+                    AmountMap = ReadMap("amount", coatMaps), RoughnessMap = ReadMap("roughness", coatMaps),
+                    NormalMap = ReadMap("normal", coatMaps), NormalScale = scale is null ? null : new(scale[0], scale[1])
+                };
+            }
         }
         ForwardTransmission? transmission = null;
         if (value.TryGetProperty("transmission", out var volume))

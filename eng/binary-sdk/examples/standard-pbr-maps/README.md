@@ -110,3 +110,26 @@ var bubble = opaqueMaterial with
 ~~~
 
 `find-api.ps1 -ThreeJs KHR_materials_iridescence` で設定を確認できる。
+
+## クリアコートと鏡面反射の画像
+
+スケルトンの `Describe` で車の塗装などに `ForwardClearcoat` と `ForwardDielectricSpecular` を設定する。同じ UV0 変換の契約を使い、法線画像はコートだけに作用する。
+
+~~~csharp
+var paint = opaqueMaterial with
+{
+    Roughness = .32f,
+    PbrMaps = new ForwardPbrMaps
+    {
+        Clearcoat = new ForwardClearcoat(1, .36f)
+        {
+            AmountMap = new(coatDataTexture), RoughnessMap = new(coatDataTexture),
+            NormalMap = new(coatNormalTexture), NormalScale = new(.2f)
+        },
+        DielectricSpecular = new ForwardDielectricSpecular
+        {
+            Intensity = .94f, IntensityMap = new(specularDataTexture), ColorMap = new(specularSrgbTexture)
+        }
+    }
+};
+~~~
