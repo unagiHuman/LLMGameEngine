@@ -123,7 +123,9 @@ public sealed partial class RenderSceneDocument
             foreach (var instance in scene.Instances.Where(instance => !instance.ReceiveShadow))
                 Reject("TARGET_FORWARD_RECEIVE_SHADOW", $"Instance '{instance.SourceEntityId}' opts out of shadow receiving.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.RasterState != default))
-                Reject("TARGET_MATERIAL_RASTER_STATE_FORWARD", $"Material '{material.Id}' uses explicit raster settings.", "material:" + material.Id, "Windows Forward", target);
+                Reject(material.RasterState.Wireframe && coverage.CanonicalTarget == "webgpu"
+                    ? "TARGET_WEBGPU_WIREFRAME_UNSUPPORTED" : "TARGET_MATERIAL_RASTER_STATE_FORWARD",
+                    $"Material '{material.Id}' uses explicit raster settings.", "material:" + material.Id, "Windows Forward", target);
             foreach (var instance in scene.Instances.Where(instance => instance.RenderOrder != 0))
                 Reject("TARGET_INSTANCE_RENDER_ORDER_FORWARD", $"Instance '{instance.SourceEntityId}' uses an explicit render order.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
         }

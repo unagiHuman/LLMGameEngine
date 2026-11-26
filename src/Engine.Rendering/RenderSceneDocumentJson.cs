@@ -308,7 +308,9 @@ public static partial class RenderSceneDocumentJson
     private static ForwardRasterState ReadRasterState(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Null) return default;
-        Fields(value, "side", "shadowSide", "depthTest", "depthWrite", "depthCompare", "polygonOffset", "forceSinglePass");
+        string[] fields = ["side", "shadowSide", "depthTest", "depthWrite", "depthCompare", "polygonOffset", "forceSinglePass"];
+        bool hasWireframe = value.TryGetProperty("wireframe", out var wireframe);
+        Fields(value, hasWireframe ? [.. fields, "wireframe"] : fields);
         var polygonOffset = value.GetProperty("polygonOffset");
         if (polygonOffset.ValueKind != JsonValueKind.Null) Fields(polygonOffset, "factor", "units");
         bool? Flag(string name) => value.GetProperty(name).ValueKind == JsonValueKind.Null ? null : value.GetProperty(name).GetBoolean();
@@ -319,7 +321,8 @@ public static partial class RenderSceneDocumentJson
             DepthTest = Flag("depthTest"), DepthWrite = Flag("depthWrite"),
             DepthCompare = EnumValue<ForwardDepthCompare>(value, "depthCompare"),
             PolygonOffset = polygonOffset.ValueKind == JsonValueKind.Null ? null : new(Number(polygonOffset, "factor"), Number(polygonOffset, "units")),
-            ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean()
+            ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean(),
+            Wireframe = hasWireframe && wireframe.GetBoolean()
         };
     }
 
@@ -341,6 +344,7 @@ public static partial class RenderSceneDocumentJson
         }
         else writer.WriteNull("polygonOffset");
         writer.WriteBoolean("forceSinglePass", state.ForceSinglePass);
+        if (state.Wireframe) writer.WriteBoolean("wireframe", true);
         writer.WriteEndObject();
     }
 

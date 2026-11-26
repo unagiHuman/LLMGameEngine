@@ -8,7 +8,7 @@ public sealed unsafe partial class ForwardRenderer
     private const int MaximumRasterVariants = 256;
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
-        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false);
+        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false);
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
@@ -59,12 +59,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         bool requestedLights = !shadow && _activeForwardLights is not null;
         if (material == default && !mirrored && !requestedLights) return basePipeline;
+        if (material.Wireframe && !_wireframeSupported)
+            throw new RenderContractException("FORWARD_WIREFRAME_DEVICE_UNSUPPORTED", "Wireframe requires Vulkan fillModeNonSolid.");
         bool sceneLights = requestedLights && _rasterRecipes.TryGetValue(basePipeline.Handle, out var lightRecipe)
             && (lightRecipe.FacingFragment is not null || lightRecipe.SceneLightShader is { HasSceneLights: true });
         var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
-        var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy)
+        var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy, Wireframe: material.Wireframe)
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
-                sceneLights && receiveShadow && _activeLocalShadows is not null);
+                sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;

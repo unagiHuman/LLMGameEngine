@@ -190,6 +190,7 @@ internal static class ShaderJson
             {
                 writer.WriteStartObject();writer.WriteString("name",varying.Name);writer.WriteString("type",varying.Type.ToString());
                 if(varying.NodeId is {} node)writer.WriteNumber("nodeId",node);else writer.WriteNull("nodeId");
+                if(varying.Flat) writer.WriteBoolean("flat", true);
                 writer.WritePropertyName("source");Source(writer,varying.Source);writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -425,10 +426,13 @@ internal static class ShaderJson
                 var varyings=new List<ShaderGlslVarying>();
                 foreach(var value in array.EnumerateArray())
                 {
-                    Keys(value,"name","type","nodeId","source");
+                    bool flat = value.TryGetProperty("flat", out var interpolation);
+                    if (flat) Keys(value,"name","type","nodeId","source","flat");
+                    else Keys(value,"name","type","nodeId","source");
                     var id=value.GetProperty("nodeId");
                     varyings.Add(new(String(value,"name"),EnumValue<ShaderValueType>(value,"type"),
-                        id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadGlslSpan(value.GetProperty("source"))));
+                        id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadGlslSpan(value.GetProperty("source")))
+                    { Flat = flat && interpolation.GetBoolean() });
                 }
                 var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
                     EnumValue<ShaderNumericChecks>(root,"numericChecks"),schema is 41 or 46?root.GetProperty("displacementBound").GetSingle():null);

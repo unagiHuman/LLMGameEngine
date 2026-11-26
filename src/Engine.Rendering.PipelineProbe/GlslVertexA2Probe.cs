@@ -45,11 +45,12 @@ internal static partial class Program
         return shader.BuildSurface("varyingSurface",GlslOutputs.Material(shader.Graph,rgba));
     }
 
-    private static RenderSceneFrame A2Scene(MaterialProgramBinding? binding)
+    private static RenderSceneFrame A2Scene(MaterialProgramBinding? binding, bool wireframe = false)
     {
         var input=Input(new string('a',64));
         return new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad())
-            .AddMaterial(input.Scene.Materials[0] with{Id="varyingMaterial",ProgramBinding=binding})
+            .AddMaterial(input.Scene.Materials[0] with{Id="varyingMaterial",ProgramBinding=binding,
+                RasterState = new() { Wireframe = wireframe }})
             .AddInstance("varyingMesh","quad","varyingMaterial",Matrix4x4.CreateScale(2,2,1),1,false)
             .AddCamera("view",ForwardCamera.Patch with{Ambient=0,LightIntensity=0,Exposure=1})
             .BuildFrame(input.Binding,"view",shadowEnabled:false);
@@ -192,9 +193,9 @@ internal static partial class Program
             Reject("missing","SHADER_GLSL_VARYING_MISMATCH",c=>Candidate(c,A2Vertex("void main(){}","missing.vert.glsl")));
             foreach(string name in new[]{"vUv","vNormal","vWorldPosition","vViewDirection"})
                 Reject("bound-"+name,"SHADER_GLSL_VARYING_NAME",c=>Candidate(c,A2Vertex($"varying vec3 {name};void main(){{}}","reserved.vert.glsl")));
-            foreach(string qualifier in new[]{"flat","noperspective","centroid","sample"})
+            foreach(string qualifier in new[]{"noperspective","centroid","sample"})
                 Reject("vertex-"+qualifier,"SHADER_GLSL_VARYING_QUALIFIER",c=>Candidate(c,A2Vertex($"{qualifier} varying float vHeight;void main(){{}}","qualifier.vert.glsl")));
-            Reject("fragment-flat","SHADER_GLSL_VARYING_QUALIFIER",c=>Candidate(c,vertex,VaryingFragment.Replace("smooth","flat",StringComparison.Ordinal)));
+            Reject("fragment-flat-with-smooth-vertex","SHADER_GLSL_VARYING_MISMATCH",c=>Candidate(c,vertex,VaryingFragment.Replace("smooth","flat",StringComparison.Ordinal)));
             string[] names=Enumerable.Range(0,ShaderGlslVaryings.MaximumCount+1).Select(i=>$"varying{i}").ToArray();
             string declarations=string.Join("\n",names.Select(n=>"varying vec4 "+n+";"));
             string assignments=string.Concat(names.Select(n=>n+"=vec4(0.125);"));
@@ -245,6 +246,45 @@ internal static partial class Program
                     module:module,line:6,candidateScene:invalidScene);
             }
             json.WriteEndArray();
+            const string flatMaterial = "flatVaryingProgram";
+            var flatVertex = A2Vertex(VaryingVertex.Replace("smooth", "flat", StringComparison.Ordinal), "flat.vert.glsl");
+            var flatFragment = A2Fragment(flatVertex, VaryingFragment.Replace("smooth", "flat", StringComparison.Ordinal), out _);
+            RenderColor ComposeFlat(RenderAuthoringComposer composer)
+            {
+                binding = composer.Material(flatMaterial, flatFragment, flatVertex, uniforms);
+                return composer.Forward("geometry", "world", "view").Color;
+            }
+            var flat = job.Build(ComposeFlat, windows, session.Capabilities);
+            if (!flat.Succeeded) throw new Exception("Flat varying cook: " + string.Join(", ", flat.Diagnostics));
+            var flatScene = A2Scene(binding);
+            var appliedFlat = session.TryApplyAuthoring(session.Revision, flat.RequirePlan(), settings, effects, flatScene, "world", flat.MaterialPrograms);
+            if (!appliedFlat.Applied) throw new Exception("Flat varying apply: " + string.Join(", ", appliedFlat.AuthoringDiagnostics));
+            var flatCapture = session.Capture(flatScene.ToForwardFrameInput());
+            var flatHdr = session.ReadPipelineTensor("extracted");
+            float FlatRed(int x, int y) => flatHdr[(y * VaryingExtent + x) * 4];
+            if (FlatRed(40, 12) != FlatRed(100, 12) || FlatRed(40, 12) != .25f ||
+                flatCapture.ColorRgba.SequenceEqual(capture.ColorRgba))
+                throw new Exception("Flat varying did not use the provoking vertex");
+            var flatSaved = DevelopmentPipelinePackage.Load(job.SaveCurrent(session)).MaterialPrograms!.Programs[flatMaterial];
+            if (!flatSaved.Vertex.GlslVaryings.Any(value => value.Flat) || !flatSaved.Fragment.GlslVaryings.Any(value => value.Flat))
+                throw new Exception("Flat varying did not survive save/restore");
+            PngCapture.Write(Path.Combine(output, "flat-varying.png"), flatCapture.ColorRgba, VaryingExtent, VaryingExtent);
+            json.WriteBoolean("flatVaryingGpuAndSave", true);
+            var wireScene = A2Scene(binding, wireframe: true);
+            var wireCapture = session.Capture(wireScene.ToForwardFrameInput());
+            if (wireCapture.ColorRgba.SequenceEqual(flatCapture.ColorRgba))
+                throw new Exception("Wireframe did not change the filled quad");
+            PngCapture.Write(Path.Combine(output, "wireframe.png"), wireCapture.ColorRgba, VaryingExtent, VaryingExtent);
+            var fog = job.Build(composer => composer.DepthFog("fog", ComposeFlat(composer), new(new(0, 0, .6f), Near: 0, Far: .5f)),
+                windows, session.Capabilities);
+            if (!fog.Succeeded) throw new Exception("Depth fog cook: " + string.Join(", ", fog.Diagnostics));
+            var appliedFog = session.TryApplyAuthoring(session.Revision, fog.RequirePlan(), settings, effects, flatScene, "world", fog.MaterialPrograms);
+            if (!appliedFog.Applied) throw new Exception("Depth fog apply: " + string.Join(", ", appliedFog.AuthoringDiagnostics));
+            var fogCapture = session.Capture(flatScene.ToForwardFrameInput());
+            if (fogCapture.ColorRgba.SequenceEqual(flatCapture.ColorRgba))
+                throw new Exception("Depth fog did not change the color of the quad");
+            PngCapture.Write(Path.Combine(output, "fog.png"), fogCapture.ColorRgba, VaryingExtent, VaryingExtent);
+            json.WriteBoolean("wireframeAndFogGpu", true);
             session.Dispose();var resources=session.Resources();A2Reclaimed(resources);
             json.WriteNumber("live",resources.Live);json.WriteNumber("allocationBytes",resources.AllocationBytes);json.WriteEndObject();
             Console.WriteLine($"passed: {sampled} equal HDR component values; saved/cold GPU; old image and state retained; {device.Name}");

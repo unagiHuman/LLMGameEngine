@@ -117,15 +117,13 @@
     {
       "category": "Material",
       "name": "MeshBasicMaterial",
-      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
-      "difference": "反射ゼロの base と線形 emission で unlit を近似。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = g.Constant(new Vector4(.4f,.1f,0,1));\nvar program = g.BuildSurface(\"unlit\", GlslOutputs.Material(g, rgba));",
+      "engine": "MaterialShaderAuthoring.UnlitSurface",
+      "difference": "不透明の unlit。ベーステクスチャに線形色を乗算。環境マップ、透過と材質別 fog はこのプリセットの範囲外。",
+      "example": "using Engine.Rendering;\n_ = MaterialShaderAuthoring.UnlitSurface();",
       "refs": [
-        "T:Engine.Rendering.ShaderMaterialSurface",
-        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor"
+        "M:Engine.Rendering.MaterialShaderAuthoring.UnlitSurface(System.String)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false
     },
     {
       "category": "Light and shadow",
@@ -534,6 +532,19 @@
     {
       "category": "Background and fog",
       "name": "Fog / FogExp2",
+      "engine": "ForwardDepthFog.Add / SkeletonPostSettings.DepthFog",
+      "difference": "Windows Forward の奥行き後処理。Fog は near/far の smoothstep、FogExp2 は指数二乗。背景は保持。半透明も手前の不透明深度を使い、材質単位の切り替えは未対応。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { DepthFog = new(new(.15f,.24f,.35f), Near: 8, Far: 40) };",
+      "refs": [
+        "T:Engine.Rendering.ForwardDepthFogSettings",
+        "T:Engine.Rendering.Vulkan.ForwardDepthFog",
+        "P:Engine.Rendering.Vulkan.SkeletonPostSettings.DepthFog"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Background and fog",
+      "name": "Volumetric fog",
       "engine": "VolumeFogAuthoring.Build",
       "difference": "volume medium と距離を指定。実行例 examples/outdoor-sky-fog。",
       "example": "using Engine.Rendering.Vulkan;\nvar fog = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input) =>\n    VolumeFogAuthoring.Build(c, v, input, \"fog\", new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = .012f }).Output;",
@@ -1408,17 +1419,25 @@
       "examplePath": "examples/forward-raster-state/README.md"
     },
     {
-      "category": "Unavailable: draw state",
+      "category": "Draw state",
       "name": "wireframe / WireframeGeometry",
-      "engine": "無し",
-      "difference": "組み込みの wireframe 描画は無し。代替は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G6",
+      "engine": "ForwardRasterState.Wireframe",
+      "difference": "Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { Wireframe = true };",
+      "refs": ["P:Engine.Rendering.ForwardRasterState.Wireframe"],
+      "noEquivalent": false,
       "searchTerms": [
         "wireframeLinewidth"
       ]
+    },
+    {
+      "category": "Shader",
+      "name": "flat varying",
+      "engine": "ShaderGlslVarying.Flat",
+      "difference": "Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\n_ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex(\"flat varying float value; void main() { value = uv.x; }\"));",
+      "refs": ["P:Engine.Rendering.ShaderGlslVarying.Flat"],
+      "noEquivalent": false
     },
     {
       "category": "Shader",

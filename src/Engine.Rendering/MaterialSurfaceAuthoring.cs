@@ -9,6 +9,20 @@ public static partial class MaterialShaderAuthoring
     internal const string FrontFacingInput = "materialFrontFacing";
     internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
 
+    /// <summary>Opaque unlit texture and base color, with neutral geometry data for other passes.</summary>
+    public static ShaderProgram UnlitSurface(string entry = "engineUnlitMaterial")
+    {
+        var graph = new ShaderGraphBuilder();
+        var sampled = graph.Input<ShaderFloat4>("sampled", ShaderSemantic.LinearColor);
+        var factor = graph.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor);
+        var color = graph.Rgb(graph.Multiply(sampled, factor));
+        var zero = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
+        return graph.BuildSurface(entry, new ShaderMaterialSurface(graph.Compose(zero, graph.Constant(1f)),
+            graph.Constant(0f), graph.Constant(1f), color,
+            graph.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal))
+        { LightingRadiance = zero });
+    }
+
     /// <summary>Opaque surface presets built through the same public multi-output API used by game-side authoring.</summary>
     public static ShaderProgram SurfaceFragment(string preset="surface-default")
     {

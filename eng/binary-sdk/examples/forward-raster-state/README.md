@@ -23,3 +23,6 @@ draw.Mesh("leaf", ForwardGeometry.Quad("leaf-mesh", 0), material, Matrix4x4.Iden
 名前付き GLSL 材質は `GlslInputs.Material` から `gl_FrontFacing` を読み、面ごとに値を選べます。面・深度の明示設定は Windows Forward で使い、WebGPU のターゲット検査では診断を確認できます。
 
 `CompileLitMaterial` の裏面の照明には、材質に指定した Back または Double の状態を `composer.Material(id, shader, rasterState)` にも渡します。低レベルの Cook を使う場合は `cooker.CookMaterial(fragment, rasterState)` で同じ製品を作れます。
+
+Windows Forward で `RasterState = new() { Wireframe = true }` を選ぶと、色と影の三角形を 1 px の辺として描画する。
+WebGPU の診断は `TARGET_WEBGPU_WIREFRAME_UNSUPPORTED`。Vulkan の `fillModeNonSolid` が無い場合は `FORWARD_WIREFRAME_DEVICE_UNSUPPORTED`。

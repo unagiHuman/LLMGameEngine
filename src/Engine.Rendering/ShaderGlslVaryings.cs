@@ -1,7 +1,11 @@
 namespace Engine.Rendering;
 
-/// <summary>A smooth GLSL interface value and the source declaration that introduced it.</summary>
-public sealed record ShaderGlslVarying(string Name, ShaderValueType Type, int? NodeId, ShaderSourceSpan Source);
+/// <summary>A GLSL interface value and the source declaration that introduced it.</summary>
+public sealed record ShaderGlslVarying(string Name, ShaderValueType Type, int? NodeId, ShaderSourceSpan Source)
+{
+    /// <summary>Use the provoking vertex value instead of perspective interpolation.</summary>
+    public bool Flat { get; init; }
+}
 
 internal static class ShaderGlslVaryings
 {
@@ -31,16 +35,17 @@ internal static class ShaderGlslVaryings
         "vec2" => ShaderValueType.Float2,
         "vec3" => ShaderValueType.Float3,
         "vec4" => ShaderValueType.Float4,
-        _ => throw ShaderErrors.Fail("SHADER_GLSL_VARYING_TYPE", "A smooth varying must be float, vec2, vec3 or vec4.", source: source, actual: type)
+        _ => throw ShaderErrors.Fail("SHADER_GLSL_VARYING_TYPE", "A varying must be float, vec2, vec3 or vec4.", source: source, actual: type)
     };
 
     internal static ShaderBuildException Mismatch(ShaderGlslVarying fragment, ShaderGlslVarying? vertex, ShaderSourceSpan source)
     {
+        static string Declaration(ShaderGlslVarying value) => (value.Flat ? "flat " : "") + GlslType(value.Type);
         string written = vertex is null ? "no vertex declaration" :
-            $"vertex {GlslType(vertex.Type)} at {vertex.Source.File}:{vertex.Source.Line}" + (vertex.NodeId is null ? " (not written)" : "");
+            $"vertex {Declaration(vertex)} at {vertex.Source.File}:{vertex.Source.Line}" + (vertex.NodeId is null ? " (not written)" : "");
         return ShaderErrors.Fail("SHADER_GLSL_VARYING_MISMATCH",
-            $"Varying '{fragment.Name}': fragment {GlslType(fragment.Type)} at {fragment.Source.File}:{fragment.Source.Line}, {written}.",
-            source: source, expected: GlslType(fragment.Type), actual: written);
+            $"Varying '{fragment.Name}': fragment {Declaration(fragment)} at {fragment.Source.File}:{fragment.Source.Line}, {written}.",
+            source: source, expected: Declaration(fragment), actual: written);
     }
 
     internal static void CheckCapacity(int count, ShaderSourceSpan source)

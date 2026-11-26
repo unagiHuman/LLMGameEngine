@@ -13,6 +13,8 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
     public ForwardTemporalAntialiasingSettings? TemporalAntialiasing { get; init; }
     /// <summary>Apply motion blur in HDR after the optional TAA resolve and before tone mapping.</summary>
     public ForwardMotionBlurSettings? MotionBlur { get; init; }
+    /// <summary>Optional view-depth fog before the skeleton's author post pass.</summary>
+    public ForwardDepthFogSettings? DepthFog { get; init; }
 }
 
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
@@ -125,6 +127,8 @@ public sealed partial class AuthorShaderComposition
         var author = configurePost?.Invoke(target.Colors);
         if (configurePost is not null && author is null) throw new RenderContractException("SKELETON_POST_PASS_REQUIRED");
         var input = author?.Input ?? target.Colors.SceneColor;
+        if (settings?.DepthFog is { } depthFog)
+            input = ForwardDepthFog.Add(target.Colors, cooker!, "post-depth-fog", input, depthFog);
         if (settings is { ToneMap: null, Exposure: not 1f })
             throw new RenderContractException("SKELETON_TONEMAP_EXPOSURE_OPERATOR", "Select a tone operator to set its exposure.");
         if (settings?.AfterToneMap == true)

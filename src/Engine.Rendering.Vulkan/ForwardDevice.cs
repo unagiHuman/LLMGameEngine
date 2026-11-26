@@ -6,6 +6,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private bool _independentBlendEnabled,_hdrBlendSupported;
+    private bool _wireframeSupported;
     private void CreateDevice()
     {
         uint loaderVersion = 0;
@@ -100,8 +101,9 @@ public sealed unsafe partial class ForwardRenderer
         };
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
+        _wireframeSupported = selectedFeatures.FillModeNonSolid;
         bool textureAnisotropy = OperatingSystem.IsWindows() && selectedFeatures.SamplerAnisotropy;
-        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy};
+        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported};
         var deviceCreate = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures

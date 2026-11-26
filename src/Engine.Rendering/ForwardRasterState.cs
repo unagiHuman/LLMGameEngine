@@ -21,6 +21,8 @@ public readonly record struct ForwardRasterState
     public ForwardDepthCompare DepthCompare { get; init; }
     public ForwardPolygonOffset? PolygonOffset { get; init; }
     public bool ForceSinglePass { get; init; }
+    /// <summary>Draw the triangle edges at a fixed width of one pixel in Windows Forward.</summary>
+    public bool Wireframe { get; init; }
 
     internal bool UsesFacingNormals => Side is ForwardSide.Back or ForwardSide.Double;
 
