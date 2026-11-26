@@ -1357,15 +1357,15 @@
       "examplePath": "examples/standard-pbr-maps/README.md#ヘアラインの異方性"
     },
     {
-      "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.iridescence",
-      "engine": "無し",
-      "difference": "薄膜干渉は未対応。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
-      "searchTerms": ["iridescenceIOR", "MeshPhysicalMaterial.iridescence"]
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.iridescence / KHR_materials_iridescence",
+      "engine": "ForwardPbrMaps.Iridescence / ForwardIridescence",
+      "difference": "Windows Forward の薄膜干渉。屈折率、厚さ範囲（nm）、強さの R と厚さの G の Data マップを使う。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Iridescence = new(1, 1.3f, 170, 460) };",
+      "refs": ["P:Engine.Rendering.ForwardPbrMaps.Iridescence", "T:Engine.Rendering.ForwardIridescence"],
+      "noEquivalent": false,
+      "searchTerms": ["iridescence", "iridescenceIOR", "iridescenceThicknessRange", "iridescenceMap", "iridescenceThicknessMap", "KHR_materials_iridescence"],
+      "examplePath": "examples/standard-pbr-maps/README.md#薄膜干渉"
     },
     {
       "category": "Material",

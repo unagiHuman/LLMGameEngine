@@ -27,7 +27,8 @@ struct StandardMapParameters
 #ifdef ENGINE_STANDARD_EXTRAS
     float4 anisotropy;
     float4 extraFlags;
-    float4 extraUvRows[2];
+    float4 iridescence;
+    float4 extraUvRows[6];
 #endif
 };
 
@@ -61,6 +62,10 @@ float2 sheenUv(float2 uv, uint slot)
 #ifdef ENGINE_STANDARD_EXTRAS
 [[vk::binding(19,2)]] Texture2D<float4> anisotropyMap;
 [[vk::binding(20,2)]] SamplerState anisotropySampler;
+[[vk::binding(21,2)]] Texture2D<float4> iridescenceMap;
+[[vk::binding(22,2)]] SamplerState iridescenceSampler;
+[[vk::binding(23,2)]] Texture2D<float4> filmThicknessMap;
+[[vk::binding(24,2)]] SamplerState filmThicknessSampler;
 
 float2 extraUv(float2 uv, uint slot)
 {
@@ -227,6 +232,17 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
             min(1, max(.045, standardMaps.uvRows[5].w) + geometryRoughness), coatNormal };
         float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, normal)
             : normalizedOr(frame.eyeExposure.xyz - i.world, normal);
+#ifdef ENGINE_STANDARD_EXTRAS
+        float4 film = standardMaps.iridescence;
+        uint extraFlags = uint(standardMaps.extraFlags.x);
+        if (film.x > 0)
+        {
+            if ((extraFlags & 2) != 0) film.x *= iridescenceMap.Sample(iridescenceSampler, extraUv(i.uv, 1)).r;
+            if ((extraFlags & 4) != 0)
+                film.w = lerp(film.z, film.w, filmThicknessMap.Sample(filmThicknessSampler, extraUv(i.uv, 2)).g);
+            prepareThinFilm(extras, film.x, film.y, film.w, saturate(dot(normal, view)), dielectricF0, base);
+        }
+#endif
         float diffuseScale = 1;
 #ifdef ENGINE_STANDARD_TRANSMISSION
         uint volumeFlags = uint(standardMaps.attenuationColorFlags.w);

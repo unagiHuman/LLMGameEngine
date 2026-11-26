@@ -90,3 +90,23 @@ var brushedMetal = opaqueMaterial with
 ~~~
 
 `find-api.ps1 -ThreeJs KHR_materials_anisotropy` で公開 API と作例を確認できる。
+
+## 薄膜干渉
+
+スケルトンの `Describe` で球の材質に `Iridescence` を追加する。シャボン玉など透ける物は HDR Forward で `Transmission` と組み合わせる。厚さは nm 単位で、厚さマップが無い場合は最大値を使う。
+
+~~~csharp
+var bubble = opaqueMaterial with
+{
+    Metallic = 0,
+    Roughness = .11f,
+    PbrMaps = new ForwardPbrMaps
+    {
+        DielectricSpecular = new ForwardDielectricSpecular { Ior = 1.36f },
+        Iridescence = new ForwardIridescence(1, 1.3f, 170, 460),
+        Transmission = new ForwardTransmission(.97f)
+    }
+};
+~~~
+
+`find-api.ps1 -ThreeJs KHR_materials_iridescence` で設定を確認できる。

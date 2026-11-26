@@ -41,6 +41,8 @@ float3 forwardDielectricCamera(float3 base, float metal, float rough, float3 n, 
 #ifdef ENGINE_STANDARD_EXTRAS
     if (extras.anisotropy > 0)
         specular = anisotropicGgx(rough, nh, nl, nv, v, l, h, extras);
+    if (extras.iridescence > 0)
+        f = lerp(f, lerp(extras.filmDielectric, extras.filmMetallic, metal), extras.iridescence);
 #endif
     float3 directBrdf = diffuse + specular * f;
 #ifdef ENGINE_STANDARD_SHEEN

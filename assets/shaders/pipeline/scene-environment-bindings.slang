@@ -45,15 +45,6 @@ float3 forwardEnvironmentRadiance(float3 base, float metal, float rough, float3 
 }
 
 #ifdef ENGINE_STANDARD_PHYSICAL
-#ifdef ENGINE_STANDARD_EXTRAS
-#include "forward-physical-extras.slang"
-#define FORWARD_EXTRAS_PARAMETER , ForwardPhysicalExtras extras = {}
-#define FORWARD_EXTRAS_ARGUMENT , extras
-#else
-#define FORWARD_EXTRAS_PARAMETER
-#define FORWARD_EXTRAS_ARGUMENT
-#endif
-
 struct ForwardCoat
 {
     float amount;
@@ -89,6 +80,15 @@ float physicalFresnelWeight(float cosine)
 {
     return exp2((-5.55473 * cosine - 6.98316) * cosine);
 }
+
+#ifdef ENGINE_STANDARD_EXTRAS
+#include "forward-physical-extras.slang"
+#define FORWARD_EXTRAS_PARAMETER , ForwardPhysicalExtras extras = {}
+#define FORWARD_EXTRAS_ARGUMENT , extras
+#else
+#define FORWARD_EXTRAS_PARAMETER
+#define FORWARD_EXTRAS_ARGUMENT
+#endif
 
 float physicalGgx(float rough, float nh, float nl, float nv)
 {
@@ -148,6 +148,15 @@ float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n
     float missing = environmentMissingEnergy(dfg);
     float3 f0 = lerp(dielectricF0, base, metal);
     float f90 = lerp(intensity, 1, metal);
+#ifdef ENGINE_STANDARD_EXTRAS
+    if (extras.iridescence > 0)
+    {
+        float nv = saturate(dot(n, v));
+        float3 filmedMetal = lerp(base, thinFilmF0(extras.filmMetallic, nv), extras.iridescence);
+        dielectricF0 = lerp(dielectricF0, thinFilmF0(extras.filmDielectric, nv), extras.iridescence);
+        f0 = lerp(dielectricF0, filmedMetal, metal);
+    }
+#endif
     float3 single = f0 * dfg.x + f90 * dfg.y;
     float3 multiple = environmentMultiScatter(single, f0 + (f90 - f0) / 21, missing);
     float3 singleDielectric = dielectricF0 * dfg.x + f90 * dfg.y;

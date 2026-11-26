@@ -117,9 +117,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshPhysicalMaterial.transmission / KHR_materials_volume` | `ForwardPbrMaps.Transmission / ForwardTransmission` | Windows 単一 View の HDR Forward。不透明 HDR 色の mip を線形補間し、IOR・ローカル厚さ・Beer–Lambert 吸収を適用。glTF の transmission・volume の係数とマップを読める。 | [C#](#example-89) |
 | `MeshPhysicalMaterial.sheen / KHR_materials_sheen` | `ForwardPbrMaps.Sheen / ForwardSheen` | Windows Forward の布用 Charlie ローブ。色の sRGB RGB と粗さ画像の A、環境光と複数光源を使用。glTF の既定アダプターから選べる。 | [C#](#example-90) |
 | `MeshPhysicalMaterial.anisotropy / KHR_materials_anisotropy` | `ForwardPbrMaps.Anisotropy / ForwardAnisotropy` | Windows Forward の異方性 GGX。強さ、ラジアンの回転、方向 RG と強さ B の Data マップを使う。接線が無い場合は UV0 の微分から基底を作る。 | [C#](#example-91) |
-| **Unavailable: lighting and material** | | | |
-| `MeshPhysicalMaterial.iridescence` | `無し` | 薄膜干渉は未対応。 計画 G10。 | [詳細](#example-92) |
-| **Material** | | | |
+| `MeshPhysicalMaterial.iridescence / KHR_materials_iridescence` | `ForwardPbrMaps.Iridescence / ForwardIridescence` | Windows Forward の薄膜干渉。屈折率、厚さ範囲（nm）、強さの R と厚さの G の Data マップを使う。 | [C#](#example-92) |
 | `MeshPhysicalMaterial.clearcoat` | `ForwardPbrMaps.Clearcoat / ForwardClearcoat` | Windows Forward の二層 GGX。量と粗さの係数を指定できる。clearcoat の法線と画像マップは未対応。 | [C#](#example-93) |
 | `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `ForwardClassicMaterials.Lambert / Phong / Toon` | Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。 | [C#](#example-94) |
 | **Shader** | | | |
@@ -1275,9 +1273,14 @@ _ = new ForwardPbrMaps { Anisotropy = new(.86f, .37f) };
 
 ## Example 92
 
-`MeshPhysicalMaterial.iridescence`
+`MeshPhysicalMaterial.iridescence / KHR_materials_iridescence`
 
-無し。薄膜干渉は未対応。 計画 G10。
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md#薄膜干渉)
+
+```csharp
+using Engine.Rendering;
+_ = new ForwardPbrMaps { Iridescence = new(1, 1.3f, 170, 460) };
+```
 
 ## Example 93
 

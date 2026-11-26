@@ -106,6 +106,7 @@ public sealed class GltfRenderBinding : IDisposable
         ForwardTransmission? transmission = null;
         ForwardSheen? sheen = null;
         ForwardAnisotropy? anisotropy = null;
+        ForwardIridescence? film = null;
         if (material.ExtensionsJson != "{}")
         {
             using var extensions = JsonDocument.Parse(material.ExtensionsJson);
@@ -113,7 +114,7 @@ public sealed class GltfRenderBinding : IDisposable
             {
                 if (extension.NameEquals(GltfReader.UnlitExtension)) unlit = true;
                 else if (extension.Name is not (GltfReader.EmissiveStrengthExtension or GltfReader.IorExtension or GltfReader.SpecularExtension or GltfReader.ClearcoatExtension
-                    or GltfReader.TransmissionExtension or GltfReader.VolumeExtension or GltfReader.SheenExtension or GltfReader.AnisotropyExtension))
+                    or GltfReader.TransmissionExtension or GltfReader.VolumeExtension or GltfReader.SheenExtension or GltfReader.AnisotropyExtension or GltfReader.IridescenceExtension))
                     throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
                         $"Unsupported material extension '{extension.Name}'. Supply an explicit materialFactory for the retained inputs.");
             }
@@ -125,6 +126,7 @@ public sealed class GltfRenderBinding : IDisposable
                 transmission = GltfReader.ReadTransmission(extensions.RootElement, path, Map, asset.Textures.Count);
                 sheen = GltfReader.ReadSheen(extensions.RootElement, path, Map, asset.Textures.Count);
                 anisotropy = GltfReader.ReadAnisotropy(extensions.RootElement, path, Map, asset.Textures.Count);
+                film = GltfReader.ReadIridescence(extensions.RootElement, path, Map, asset.Textures.Count);
             }
         }
 
@@ -133,7 +135,7 @@ public sealed class GltfRenderBinding : IDisposable
         if (opaque) color.W = 1;
         if (mask && material.AlphaCutoff > 1) color.W = 0;
         var texture = Image(material.BaseColorTexture, "baseColor", TextureColorSpace.Srgb, ignoreAlpha: opaque);
-        bool mapped = unlit || dielectric is not null || clearcoat is not null || transmission is not null || sheen is not null || anisotropy is not null || !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
+        bool mapped = unlit || dielectric is not null || clearcoat is not null || transmission is not null || sheen is not null || anisotropy is not null || film is not null || !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
             || material.MetallicRoughnessTexture is not null || material.OcclusionTexture is not null
             || material.EmissiveTexture is not null || material.Emissive != Vector3.Zero;
         ForwardPbrMaps? maps = unlit ? new() { Unlit = true, BaseTransform = material.BaseColorTexture?.Transform } : mapped ? new()
@@ -143,6 +145,7 @@ public sealed class GltfRenderBinding : IDisposable
             Transmission = transmission,
             Sheen = sheen,
             Anisotropy = anisotropy,
+            Iridescence = film,
             BaseTransform = material.BaseColorTexture?.Transform,
             Normal = Map(material.NormalTexture, "normal", TextureColorSpace.Data),
             NormalScale = new(material.NormalTexture?.Scale ?? 1),

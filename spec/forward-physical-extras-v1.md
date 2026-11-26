@@ -37,3 +37,9 @@ glTF の KHR_materials_sheen は係数を線形色と粗さに写し、sheenColo
 頂点接線があればその向きと符号を使う。接線が無い場合は UV0 と world 座標の画面微分から基底を作り、UV0 を持たず定数になる場合や縮退三角形では等方性を使う。法線マップがある場合は反射に使う法線に対して基底を直交化する。
 
 直接光は r187 と同じ接線・従接線の異方性 GGX 分布と Smith correlated visibility を使い、各光源の影を受ける。環境光は r187 と同じ従接線から反射法線を曲げ、エンジンのプリフィルターと DFG を使う。値が範囲外なら `MATERIAL_ANISOTROPY_FACTOR`。WebGPU は `TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED`。
+
+## 薄膜干渉
+
+`ForwardPbrMaps.Iridescence` は量、膜の IOR、厚さの範囲（nm）を指定する。厚さマップの G が範囲を補間し、マップ省略時は最大厚さを使う。量マップは R を乗算する。どちらも Data 画像で、`KHR_materials_iridescence` が既定でこの契約を使う。Scene JSON の `iridescence` に保存する。
+
+r187 と同じ Belcour 薄膜モデルを使う。Snell の法則で膜内の角度を求め、光路差に対する 2 次までのフーリエ項を線形 RGB に変換する。直接光はこの Fresnel を混ぜ、環境光は正面 Fresnel へ換算して既存の DFG に渡す。厚さ 0 は薄膜なし。`MATERIAL_IRIDESCENCE_FACTOR` は量、IOR、厚さの範囲の不正値を示す。WebGPU は `TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED`。

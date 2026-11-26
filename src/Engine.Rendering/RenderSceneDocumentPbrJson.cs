@@ -56,6 +56,17 @@ public static partial class RenderSceneDocumentJson
             WriteMap("map", anisotropy.Map);
             writer.WriteEndObject();
         }
+        if (maps.Iridescence is { } film)
+        {
+            writer.WriteStartObject("iridescence");
+            writer.WriteNumber("amount", film.Amount);
+            writer.WriteNumber("ior", film.Ior);
+            writer.WriteNumber("thicknessMinimum", film.ThicknessMinimum);
+            writer.WriteNumber("thicknessMaximum", film.ThicknessMaximum);
+            WriteMap("amountMap", film.AmountMap);
+            WriteMap("thicknessMap", film.ThicknessMap);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -136,6 +147,18 @@ public static partial class RenderSceneDocumentJson
                 Map = ReadMap("map", anisotropyValue)
             };
         }
+        ForwardIridescence? film = null;
+        if (value.TryGetProperty("iridescence", out var filmValue))
+        {
+            fields = [.. fields, "iridescence"];
+            Fields(filmValue, "amount", "ior", "thicknessMinimum", "thicknessMaximum", "amountMap", "thicknessMap");
+            film = new(Number(filmValue, "amount"), Number(filmValue, "ior"),
+                Number(filmValue, "thicknessMinimum"), Number(filmValue, "thicknessMaximum"))
+            {
+                AmountMap = ReadMap("amountMap", filmValue),
+                ThicknessMap = ReadMap("thicknessMap", filmValue)
+            };
+        }
         Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
@@ -147,6 +170,7 @@ public static partial class RenderSceneDocumentJson
             Transmission = transmission,
             Sheen = sheen,
             Anisotropy = anisotropy,
+            Iridescence = film,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),

@@ -201,6 +201,8 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
 #ifdef ENGINE_STANDARD_EXTRAS
             if (extras.anisotropy > 0)
                 specular = anisotropicGgx(roughness, nh, nl, nv, view, lightDirection, halfway, extras);
+            if (extras.iridescence > 0)
+                fresnel = lerp(fresnel, lerp(extras.filmDielectric, extras.filmMetallic, metalness), extras.iridescence);
 #endif
             float3 brdf = diffuse * (1 - diffuseFresnel) + fresnel * compensation * specular;
 #ifdef ENGINE_STANDARD_SHEEN

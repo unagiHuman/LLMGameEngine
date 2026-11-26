@@ -15,6 +15,7 @@ internal sealed partial class GltfReader
     internal const string VolumeExtension = "KHR_materials_volume";
     internal const string SheenExtension = "KHR_materials_sheen";
     internal const string AnisotropyExtension = "KHR_materials_anisotropy";
+    internal const string IridescenceExtension = "KHR_materials_iridescence";
     internal const string ClearcoatExtension = "KHR_materials_clearcoat";
     internal const string BasisTextureExtension = "KHR_texture_basisu";
 
@@ -128,6 +129,28 @@ internal sealed partial class GltfReader
         return new(strength, rotation) { Map = map?.Invoke(texture, "anisotropy", TextureColorSpace.Data) };
     }
 
+    internal static ForwardIridescence? ReadIridescence(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
+    {
+        if (!extensions.TryGetProperty(IridescenceExtension, out var value)) return null;
+        string extensionPath = path + ".extensions." + IridescenceExtension;
+        if (value.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_IRIDESCENCE", extensionPath, "Expected an object.");
+        float amount = Number(value, "iridescenceFactor", 0);
+        float ior = Number(value, "iridescenceIor", 1.3f);
+        float minimum = Number(value, "iridescenceThicknessMinimum", 100);
+        float maximum = Number(value, "iridescenceThicknessMaximum", 400);
+        if (amount is < 0 or > 1 || ior < 1 || minimum < 0 || maximum < minimum)
+            Fail("GLTF_MATERIAL_IRIDESCENCE", extensionPath, "Expected an amount in [0,1], IOR >= 1 and ordered nonnegative thicknesses.");
+        var amountTexture = ReadTextureInfo(value, "iridescenceTexture", textureCount);
+        var thicknessTexture = ReadTextureInfo(value, "iridescenceThicknessTexture", textureCount);
+        return new(amount, ior, minimum, maximum)
+        {
+            AmountMap = map?.Invoke(amountTexture, "iridescence", TextureColorSpace.Data),
+            ThicknessMap = map?.Invoke(thicknessTexture, "iridescenceThickness", TextureColorSpace.Data)
+        };
+    }
+
     private GltfTextureAsset[] ReadTextures()
     {
         var images = Array(root, "images", 128);
@@ -217,6 +240,7 @@ internal sealed partial class GltfReader
                 _ = ReadTransmission(extensions, $"materials[{i}]", null, textures.Length);
                 _ = ReadSheen(extensions, $"materials[{i}]", null, textures.Length);
                 _ = ReadAnisotropy(extensions, $"materials[{i}]", null, textures.Length);
+                _ = ReadIridescence(extensions, $"materials[{i}]", null, textures.Length);
             }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
