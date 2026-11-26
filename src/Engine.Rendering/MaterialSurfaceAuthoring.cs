@@ -14,7 +14,7 @@ public static partial class MaterialShaderAuthoring
     internal const string ViewDirectionInput = "materialViewDirection";
     internal const string DeviceDepthInput = "materialDeviceDepth";
     internal static bool ReadsForwardGeometry(ShaderProgram fragment) =>
-        fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput
+        HasOutputFog(fragment) || fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput
             or FlatViewNormalInput or ViewDirectionInput or DeviceDepthInput);
     internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
 
@@ -173,8 +173,10 @@ public static partial class MaterialShaderAuthoring
     internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing, bool localShadows)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
+        string sceneLights = localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value;
+        if (ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         return WrapSurface(fragment, vertex, forward, hdr, facing)
-            .Replace(GlslLitEnvironmentSource.Value, localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value, StringComparison.Ordinal);
+            .Replace(GlslLitEnvironmentSource.Value, sceneLights, StringComparison.Ordinal);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
@@ -233,6 +235,8 @@ public static partial class MaterialShaderAuthoring
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
         bool lit = IsGlslLit(fragment);
+        var classic = ClassicLightingModel(fragment);
+        string? classicHelpers = classic is { } model ? ClassicLightingSource(fragment, model) : null;
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
             : "_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal))";
         string face = orientFaces ? "float _engineFaceSign=_engineFrontFacing?1:-1;geometricNormal*=_engineFaceSign;" : "";
@@ -259,7 +263,9 @@ public static partial class MaterialShaderAuthoring
                 if (start < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
                 int end = source.IndexOf(")*frame.eyeExposure.w;", start, StringComparison.Ordinal);
                 if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-                const string forwardLight = ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission";
+                string forwardLight = classic is null
+                    ? ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission"
+                    : ClassicLightingExpression(fragment, vertex, classic.Value);
                 source = source[..start] + forwardLight + source[end..];
             }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
@@ -274,7 +280,7 @@ public static partial class MaterialShaderAuthoring
                     source = Once(source, "o.color=float4(encodeSrgb(mapped),1);", "o.color=float4(encodeSrgb(mapped),1);o.depth=_engineAuthoredSurface.deviceDepth;");
                 }
             }
-            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+(IsMasked(fragment)?" if(_engineAuthoredSurface.baseColor.w<.5)discard;\n":"")+output);
+            return Once(source,tail,OutputFogExpression(fragment, vertex)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+(IsMasked(fragment)?" if(_engineAuthoredSurface.baseColor.w<.5)discard;\n":"")+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
@@ -292,6 +298,7 @@ public static partial class MaterialShaderAuthoring
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
             ? MaterialViewHelpers + "\n" : "";
+        if (HasOutputFog(fragment)) view += OutputFogSource + "\n";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
         if(vertex.UsesGlslVertexFields||vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
         {
@@ -306,7 +313,7 @@ public static partial class MaterialShaderAuthoring
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
             if (lit) hdr = Once(hdr, "#define visibility(position)",
-                GlslLitEnvironmentSource.Value + "\n#define visibility(position)");
+                GlslLitEnvironmentSource.Value + "\n" + (classicHelpers is null ? "" : classicHelpers + "\n") + "#define visibility(position)");
             result+=Body(hdr,true);
         }
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));

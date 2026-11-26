@@ -96,6 +96,7 @@ public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,Sh
     public ShaderMaterialTemporalSurface? Temporal {get;init;}
     internal ShaderSourceSpan? GlslTranslucentSource {get;init;}
     internal bool GlslLit {get;init;}
+    internal ForwardClassicLighting? ClassicLighting { get; init; }
     internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
     internal ShaderExpr<ShaderFloat>? GlslFragmentDepth {get;init;}
 }

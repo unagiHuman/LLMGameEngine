@@ -265,6 +265,12 @@ public static class RenderTargetSupport
                 Diagnostic("TARGET_WEBGPU_MATERIAL_FORWARD_GEOMETRY", "Material flat normals and material view depth require Windows Forward.",
                     "target", "Windows Vulkan Forward", "WebGPU");
             }
+            if (authoringPlan?.InspectMaterialPrograms().Any(material => MaterialShaderAuthoring.ClassicLightingModel(material.Fragment) is not null) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_CLASSIC_MATERIAL_UNSUPPORTED", "Classic Lambert, Phong and Toon materials require Windows HDR Forward.",
+                    "target", "Windows HDR Forward", "WebGPU");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslRuntimeControl == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslRuntimeControl || material.Vertex.UsesGlslRuntimeControl) == true)
             {
