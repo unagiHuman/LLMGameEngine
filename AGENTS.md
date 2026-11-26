@@ -93,7 +93,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- Three.js G8：Windows Forward の骨組み・Composer に後処理を追加。実GPU撮影、Three.js比較、互換性検査とSDK反映の記録は[専用報告](artifacts/threejs-postfx/report.md)を参照。
+- Three.js G8：Forward SSAO を線形視深度差で判定し、接地と平面の検査を追加。比較画像・検証・SDK反映は[修正報告](artifacts/ssao-fix/report.md)、ほかの後処理は[G8報告](artifacts/threejs-postfx/report.md)を参照。
 
 - 描画 API：[G9 進捗](plans/engine-threejs-common-gaps-progress.md)。奥行き霧、wireframe、局所光 PCF、CPU 骨格、線・Sprite・SSR を限定実装。検証と残件は[専用報告](artifacts/threejs-common-gaps/report.md)。
 
