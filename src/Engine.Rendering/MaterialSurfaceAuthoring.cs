@@ -7,6 +7,15 @@ namespace Engine.Rendering;
 public static partial class MaterialShaderAuthoring
 {
     internal const string FrontFacingInput = "materialFrontFacing";
+    internal const string FlatNormalInput = "materialFlatNormal";
+    internal const string ViewDepthInput = "materialViewDepth";
+    internal const string ViewNormalInput = "materialViewNormal";
+    internal const string FlatViewNormalInput = "materialFlatViewNormal";
+    internal const string ViewDirectionInput = "materialViewDirection";
+    internal const string DeviceDepthInput = "materialDeviceDepth";
+    internal static bool ReadsForwardGeometry(ShaderProgram fragment) =>
+        fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput
+            or FlatViewNormalInput or ViewDirectionInput or DeviceDepthInput);
     internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
 
     /// <summary>Opaque unlit texture and base color, with neutral geometry data for other passes.</summary>
@@ -44,6 +53,8 @@ public static partial class MaterialShaderAuthoring
     private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex,bool checkLink=true)
     {
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
+        if (ReadsForwardGeometry(fragment) && CastsMaskedShadow(fragment))
+            throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Camera view and derivative material inputs cannot run during the shadow pass.");
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
         if(vertex.UsesGlslVertexFields&&!UsesDeviceAbi(fragment)&&FieldResources(fragment,vertex).Length>MaterialProgramBinding.MaximumFields)
@@ -66,6 +77,9 @@ public static partial class MaterialShaderAuthoring
                 "uv"=>p.Kind=="input"&&p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 "metallic" or "roughness"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
+                FlatNormalInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
+                ViewDepthInput or DeviceDepthInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
+                ViewNormalInput or FlatViewNormalInput or ViewDirectionInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.None,
                 FrontFacingInput=>p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "surfaceObserver"=>CastsMaskedShadow(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
@@ -183,6 +197,12 @@ public static partial class MaterialShaderAuthoring
         {
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
+            FlatNormalInput=>"_engineFlatNormal",
+            ViewDepthInput=>"max(dot(frame.eyeExposure.xyz-i.world,normalize(frame.viewDirectionOrtho.xyz)),0)",
+            ViewNormalInput=>"_engineMaterialToView(geometricNormal)",
+            FlatViewNormalInput=>"_engineMaterialToView(_engineFlatNormal)",
+            ViewDirectionInput=>"_engineMaterialToView(normalizedOr(frame.eyeExposure.xyz-i.world,frame.viewDirectionOrtho.xyz))",
+            DeviceDepthInput=>"i.position.z",
             "surfaceObserver"=>"frame.eyeExposure.xyz",
             FrontFacingInput=>"_engineFrontFacing",
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
@@ -216,8 +236,14 @@ public static partial class MaterialShaderAuthoring
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
             : "_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal))";
         string face = orientFaces ? "float _engineFaceSign=_engineFrontFacing?1:-1;geometricNormal*=_engineFaceSign;" : "";
+        string flat = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or FlatViewNormalInput)
+            ? "float3 _engineFlatNormal=normalizedOr(cross(ddy(i.world),ddx(i.world)),geometricNormal);"
+              + "if(dot(_engineFlatNormal,geometricNormal)<0)_engineFlatNormal=-_engineFlatNormal;"
+            : "";
         string basis = tangents ? TangentBasis + (orientFaces ? "_engineTangent*=_engineFaceSign;_engineBitangent*=_engineFaceSign;" : "") : "";
-        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+face+basis+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
+        string geometry = "_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+face+flat;
+        string authored=(flat.Length == 0 ? vertexInvalid + geometry : geometry + vertexInvalid)
+            +basis+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
         string Body(string source,bool hdr)
         {
             if (orientFaces || ReadsFrontFacing(fragment))
@@ -264,6 +290,8 @@ public static partial class MaterialShaderAuthoring
         forward=MaterialAttributeInputs.VertexSource(forward, vertex, fragment);
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
+        string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
+            ? MaterialViewHelpers + "\n" : "";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
         if(vertex.UsesGlslVertexFields||vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
         {
@@ -272,7 +300,7 @@ public static partial class MaterialShaderAuthoring
             forward=Once(forward,"[shader(\"vertex\")]\nVertexOutput vertexMain",declaration+"[shader(\"vertex\")]\nVertexOutput vertexMain");
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
-            +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+insertion);
+            +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
         string result=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)
         {
@@ -321,5 +349,14 @@ public static partial class MaterialShaderAuthoring
         if(!_engineSurfaceFinite(_engineTNorm)||!_engineSurfaceFinite(_engineHand)||_engineTNorm<1e-12||abs(_engineHand)<1e-12)_engineSurfaceInvalid=true;
         float3 _engineTangent=_engineProjectedT*rsqrt(max(_engineTNorm,1e-12));
         float3 _engineBitangent=cross(geometricNormal,_engineTangent)*sign(_engineHand);
+        """;
+    private const string MaterialViewHelpers = """
+        float3 _engineMaterialToView(float3 direction)
+        {
+            float3 back = normalize(frame.viewDirectionOrtho.xyz);
+            float3 right = normalize(float3(frame.viewRows[0].x,frame.viewRows[1].x,frame.viewRows[2].x));
+            float3 up = normalize(cross(back,right));
+            return float3(dot(direction,right),dot(direction,up),dot(direction,back));
+        }
         """;
 }
