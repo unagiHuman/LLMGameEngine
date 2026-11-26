@@ -1174,9 +1174,9 @@
     },
     {
       "category": "Environment and post",
-      "name": "TextGeometry / 3D label / CSS2DObject",
+      "name": "3D label / CSS2DObject / SDF text",
       "engine": "WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface",
-      "difference": "Windows で文字を RGBA の texture に rasterize。Data texture の alpha coverage を premultiplied 材質で読み、3D quad に貼る。押し出し文字とは異なる。",
+      "difference": "Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar quad = ForwardGeometry.Quad();\n// var text = WindowsTextRasterizer.Cook(\"World label\", new(FontSize: 36, Width: 256, Height: 64));\n// Read text.Texture alpha with a typed premultiplied surface on the quad.",
       "refs": [
         "T:Engine.Assets.WindowsTextRasterizer",
@@ -1185,10 +1185,20 @@
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#world-text",
       "searchTerms": [
-        "Text3D",
+        "troika-three-text",
         "CSS3DObject",
         "label"
       ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "TextGeometry / Text3D",
+      "engine": "WindowsTextRasterizer.Extrude / TextExtrudeOptions",
+      "difference": "Windows DirectWrite のインストール済みフォントを整形し、字形の輪郭と穴を通常の ForwardMesh にする。size・depth・bevel をワールド単位で指定する。",
+      "example": "using Engine.Assets;\nvar title = WindowsTextRasterizer.Extrude(\"title\", \"STUDIO\", new(FontFamily: \"Arial\", Size: .6f, Depth: .1f, BevelSize: .008f, BevelThickness: .01f));\n// Add title as a normal mesh or call SceneDraw.Mesh.",
+      "refs": ["T:Engine.Assets.WindowsTextRasterizer", "T:Engine.Assets.TextExtrudeOptions"],
+      "noEquivalent": false,
+      "examplePath": "examples/threejs-discoverability/README.md#extruded-text"
     },
     {
       "category": "Environment and post",

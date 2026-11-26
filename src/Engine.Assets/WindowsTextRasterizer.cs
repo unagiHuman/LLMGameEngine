@@ -95,27 +95,7 @@ public static unsafe partial class WindowsTextRasterizer
             if (count > 16_385) throw new TextAssetException("TEXT_LINE_LIMIT");
             lines = new LineMetrics[count];
             fixed (LineMetrics* data = lines) Check(((delegate* unmanaged[Stdcall]<nint, LineMetrics*, uint, uint*, int>)Table(layout)[59])(layout, data, count, &count));
-            var handle = GCHandle.Alloc(context);
-            try
-            {
-                nint* vtable = stackalloc nint[10];
-                vtable[0] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, Guid*, nint*, int>)&Query;
-                vtable[1] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, uint>)&AddRef;
-                vtable[2] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, uint>)&ReleaseRenderer;
-                vtable[3] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, int*, int>)&Snapping;
-                vtable[4] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, Matrix*, int>)&Transform;
-                vtable[5] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float*, int>)&Pixels;
-                vtable[6] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, uint, GlyphRun*, nint, nint, int>)&DrawGlyphs;
-                vtable[7] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, nint, nint, int>)&UnsupportedLine;
-                vtable[8] = vtable[7];
-                vtable[9] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, nint, int, int, nint, int>)&UnsupportedInline;
-                var renderer = new Renderer { Vtable = vtable, Context = GCHandle.ToIntPtr(handle), References = 1 };
-                int hr = ((delegate* unmanaged[Stdcall]<nint, nint, Renderer*, float, float, int>)Table(layout)[58])(layout, 0, &renderer, options.Padding, options.Padding);
-                if (context.Error is not null) throw context.Error;
-                Check(hr);
-                if (renderer.References != 1) throw new TextAssetException("TEXT_CALLBACK_REFERENCE_BALANCE");
-            }
-            finally { handle.Free(); }
+            DrawLayout(layout, context, options.Padding, options.Padding, &DrawGlyphs);
             clipped |= context.Clipped;
             if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "glyph coverage exceeds canvas");
             var publicLines = lines.Select(l => new TextLineMetrics(checked((int)l.Length), checked((int)l.Trailing), checked((int)l.Newline), l.Height, l.Baseline)).ToArray();
@@ -124,14 +104,41 @@ public static unsafe partial class WindowsTextRasterizer
         }
         finally { Close(layout); Close(format); Close(collection); Close(factory); }
     }
-    private sealed class DrawContext(int width, int height)
+
+    private static void DrawLayout(nint layout, LayoutDrawContext context, float x, float y,
+        delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, uint, GlyphRun*, nint, nint, int> glyphCallback)
+    {
+        var handle = GCHandle.Alloc(context);
+        try
+        {
+            nint* vtable = stackalloc nint[10];
+            vtable[0] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, Guid*, nint*, int>)&Query;
+            vtable[1] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, uint>)&AddRef;
+            vtable[2] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, uint>)&ReleaseRenderer;
+            vtable[3] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, int*, int>)&Snapping;
+            vtable[4] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, Matrix*, int>)&Transform;
+            vtable[5] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float*, int>)&Pixels;
+            vtable[6] = (nint)glyphCallback;
+            vtable[7] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, nint, nint, int>)&UnsupportedLine;
+            vtable[8] = vtable[7];
+            vtable[9] = (nint)(delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, nint, int, int, nint, int>)&UnsupportedInline;
+            var renderer = new Renderer { Vtable = vtable, Context = GCHandle.ToIntPtr(handle), References = 1 };
+            int result = ((delegate* unmanaged[Stdcall]<nint, nint, Renderer*, float, float, int>)Table(layout)[58])(layout, 0, &renderer, x, y);
+            if (context.Error is not null) throw context.Error;
+            Check(result);
+            if (renderer.References != 1) throw new TextAssetException("TEXT_CALLBACK_REFERENCE_BALANCE");
+        }
+        finally { handle.Free(); }
+    }
+
+    private abstract class LayoutDrawContext { internal Exception? Error; }
+    private sealed class DrawContext(int width, int height) : LayoutDrawContext
     {
         internal readonly int Width = width, Height = height;
         internal readonly byte[] Alpha = new byte[checked(width * height)];
         internal nint Factory;
         internal int Runs, Glyphs;
         internal bool Clipped;
-        internal Exception? Error;
     }
     [StructLayout(LayoutKind.Sequential)] private struct Renderer { internal nint* Vtable; internal nint Context; internal int References; }
     [StructLayout(LayoutKind.Sequential)] private struct Matrix { internal float M11, M12, M21, M22, Dx, Dy; }
