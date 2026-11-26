@@ -78,6 +78,8 @@ public sealed class GltfAnimatedInstance : IDisposable
     }
 
     public void ApplyClip(int clipIndex, double seconds) => ApplyPose(Asset.SampleAnimation(clipIndex, seconds));
+    /// <summary>Apply the current weights and times of up to eight ordinary glTF actions.</summary>
+    public void ApplyAnimations(ReadOnlySpan<GltfAnimationAction> actions) => ApplyPose(Asset.BlendWeightedAnimations(actions));
     public void ApplyPose(SceneGraph value)
     {
         Outside(); ArgumentNullException.ThrowIfNull(value);
@@ -100,7 +102,7 @@ public sealed class GltfAnimatedInstance : IDisposable
         {
             var at = Asset.Placements[i]; var primitive = Asset.Primitives[at.PrimitiveIndex]; var mesh = primitive.Mesh with { Id = id + "/mesh/" + i };
             if (at.SkinIndex is { } index)
-                mesh = GltfSceneAsset.SkinMesh(primitive, Asset.Skins[index], graph) with { Id = mesh.Id };
+                mesh = Asset.SkinMesh(primitive, Asset.Skins[index], graph) with { Id = mesh.Id };
             var material = materialValues[primitive.MaterialIndex];
             try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, material.Blend == ForwardMaterialBlend.Opaque, id)], ForwardCamera.Game).Validate(); }
             catch (RenderContractException error) { throw new AssetImportException("GLTF_ANIMATION_RENDER_REJECTED", "pose", error.Code); }

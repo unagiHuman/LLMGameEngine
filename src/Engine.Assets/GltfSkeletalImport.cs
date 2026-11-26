@@ -1,5 +1,6 @@
 using System.Numerics;
 using Engine.Gameplay;
+using Engine.Rendering;
 
 namespace Engine.Assets;
 
@@ -13,7 +14,10 @@ internal sealed partial class GltfReader
         var result = new GltfSkinAsset[entries.Length];
         for (int s = 0; s < entries.Length; s++)
         {
-            var skin = entries[s]; string path = $"skins[{s}]"; var joints = Array(skin, "joints", 32).Select(j => j.GetInt32()).ToArray();
+            var skin = entries[s]; string path = $"skins[{s}]";
+            int jointLimit = skinBudget is null ? CpuSkinning.DefaultMaximumJoints : CpuSkinning.BudgetedMaximumJoints;
+            var joints = Array(skin, "joints", jointLimit).Select(j => j.GetInt32()).ToArray();
+            SkinBudget(joints.Length * 192L, path);
             if (joints.Length == 0 || joints.Any(i => i < 0 || i >= nodes.Length) || joints.Distinct().Count() != joints.Length) Fail("GLTF_SKIN_JOINTS", path);
             bool Ancestor(int parent, int child) { for (int at = child; at >= 0; at = parents[at]) if (at == parent) return true; return false; }
             int common = joints[0]; while (common >= 0 && joints.Any(j => !Ancestor(common, j))) common = parents[common];

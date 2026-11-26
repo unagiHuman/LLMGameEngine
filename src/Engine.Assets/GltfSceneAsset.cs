@@ -53,6 +53,7 @@ public sealed record GltfPrimitivePlacement(string NodeId, int PrimitiveIndex, i
 public sealed partial class GltfSceneAsset
 {
     private readonly string hierarchyJson;
+    private readonly RenderBudgetPolicy? skinDeviceBudget;
     public string SourceSha256 { get; }
     public string ContentSha256 { get; }
     public int SceneIndex { get; }
@@ -65,9 +66,10 @@ public sealed partial class GltfSceneAsset
     public ReadOnlyCollection<GltfAnimationClip> Animations { get; }
     internal GltfSceneAsset(string sourceHash, int sceneIndex, SceneGraph hierarchy, AssetDependency[] dependencies,
         GltfPrimitiveAsset[] primitives, GltfMaterialAsset[] materials, GltfTextureAsset[] textures, GltfPrimitivePlacement[] placements,
-        GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null)
+        GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null, RenderBudgetPolicy? skinDeviceBudget = null)
     {
         SourceSha256 = sourceHash; SceneIndex = sceneIndex; hierarchyJson = hierarchy.ToJson();
+        this.skinDeviceBudget = skinDeviceBudget;
         Dependencies = Array.AsReadOnly(dependencies.OrderBy(d => d.Uri, StringComparer.Ordinal).ToArray());
         Primitives = Array.AsReadOnly(primitives.ToArray()); Materials = Array.AsReadOnly(materials.ToArray());
         Textures = Array.AsReadOnly(textures.ToArray()); Placements = Array.AsReadOnly(placements.ToArray());

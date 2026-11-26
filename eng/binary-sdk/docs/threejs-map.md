@@ -68,7 +68,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-49) |
 | **Import and animation** | | | |
 | `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で毎フレーム宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-50) |
-| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning` | CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。既定で標準 glTF PBR を描き、登録時の materialFactory または SetMaterial で各骨格付きインスタンスの材質を変更できる。 | [C#](#example-51) |
+| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning` | CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。既存 Mixer の crossfade に加え、ApplyAnimations は最大8個の通常 action の時刻と重みを受け取る。GPU skinning、additive と骨マスクは未対応。 | [C#](#example-51) |
 | **Texture and geometry** | | | |
 | `TextureLoader (PNG / JPG / JPEG)` | `GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture` | Windows で PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用し、保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-52) |
 | `LOD` | `RenderSceneLodGroup / RenderSceneLodCrossfadeState.Apply` | 距離閾値と任意の hysteresis を指定。Forward は RenderSceneLod.Apply 等で離散切替。作者のマイクロ秒時計による 2 mesh の ordered coverage crossfade は opaque Deferred 専用。deformation motion、生成 Geometry、Deferred の透明レイヤーとの併用は不可。 | [C#](#example-53) |
@@ -778,9 +778,8 @@ var options = new GltfImportOptions();
 
 ```csharp
 using Engine.Assets;
-using Engine.Gameplay.Scene;
-var options = new GltfImportOptions(IncludeSkinsAndAnimations: true);
-// Import with options; register GltfAnimatedInstance; Crossfade, Advance and Apply.
+var options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };
+var actions = new GltfAnimationAction[] { new(0, 0.2, .6f), new(1, .2, .4f), new(2, .1, 1) };
 ```
 
 ## Example 52

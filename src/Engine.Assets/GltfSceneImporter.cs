@@ -2,10 +2,15 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Text.Json;
 using Engine.Gameplay;
+using Engine.Rendering;
 
 namespace Engine.Assets;
 
-public sealed record GltfImportOptions(int? SceneIndex = null, bool IncludeSkinsAndAnimations = false);
+public sealed record GltfImportOptions(int? SceneIndex = null, bool IncludeSkinsAndAnimations = false)
+{
+    /// <summary>Opt into larger CPU skin palettes and a second set of glTF joint weights.</summary>
+    public RenderBudgetPolicy? SkinDeviceBudget { get; init; }
+}
 
 public static class GltfSceneImporter
 {
@@ -71,6 +76,8 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     private JsonElement[] views = [], accessors = [];
     private GltfTextureAsset[] textures = [];
     private bool includeAnimation;
+    private RenderBudgetPolicy? skinBudget;
+    private long skinBytes;
 
     internal GltfSceneAsset Read(string hash, GltfImportOptions options)
     {
@@ -87,6 +94,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
             }
         }
         includeAnimation = options.IncludeSkinsAndAnimations;
+        skinBudget = options.SkinDeviceBudget;
         if (!includeAnimation && (Array(root, "skins", 256).Length != 0 || Array(root, "animations", 256).Length != 0))
             Fail("GLTF_ANIMATION_UNSUPPORTED", "$", "Rig/clip import is the G5 stage; animated content cannot silently become static.");
         ReadBuffers(); views = Array(root, "bufferViews", 4096); accessors = Array(root, "accessors", 4096);
@@ -96,7 +104,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         var (graph, placements, selected) = ReadHierarchy(meshPrimitives, options);
         var skins = includeAnimation ? ReadSkins(graph, placements, primitives) : [];
         var clips = includeAnimation ? ReadAnimations() : [];
-        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips);
+        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget);
     }
     private void ReadBuffers()
     {
@@ -182,5 +190,13 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     {
         cookedBytes += bytes;
         if (cookedBytes > 64L * 1024 * 1024) Fail("GLTF_COOKED_BUDGET", "$", "Decoded image and geometry payload exceeds 64 MiB.");
+    }
+
+    private void SkinBudget(long bytes, string path)
+    {
+        if (skinBudget is null) return;
+        skinBytes += bytes;
+        try { skinBudget.ValidateInput(skinBytes); }
+        catch (RenderContractException error) { throw new AssetImportException(error.Code, path, error.Message); }
     }
 }
