@@ -1462,17 +1462,24 @@
       "examplePath": "examples/instanced-attributes/README.md"
     },
     {
-      "category": "Unavailable: geometry",
-      "name": "morphTarget / morphAttributes / morphTargetInfluences",
-      "engine": "無し",
-      "difference": "標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "category": "Geometry",
+      "name": "morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary",
+      "engine": "GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph",
+      "difference": "glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\nSystem.Action<GltfSceneAsset, RenderSceneBuilder, string, string> pose = (asset, scene, node, target) =>\n{\n    using var actor = GltfAnimatedInstance.Register(asset, scene, \"face\");\n    var index = actor.GetMorphTargetDictionary(node)[target];\n    actor.SetMorphWeight(node, target, .75f);\n    var influence = actor.GetMorphTargetInfluences(node)[index];\n    // Build and draw the scene before disposing the actor.\n};\n_ = pose;",
+      "refs": [
+        "T:Engine.Assets.GltfAnimatedInstance",
+        "T:Engine.Assets.GltfMorphTargets",
+        "T:Engine.Rendering.RenderGpuMorph",
+        "M:Engine.Assets.GltfAnimatedInstance.SetMorphWeight(System.String,System.String,System.Single)"
+      ],
       "searchTerms": [
         "morphTargets",
-        "blendshape"
+        "morphTargetInfluences",
+        "morphTargetDictionary",
+        "SetMorphWeight",
+        "blendshape",
+        "blend shape"
       ]
     },
     {
