@@ -127,9 +127,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Geometry** | | | |
 | `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-97) |
 | `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute` | Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。 | [C#](#example-98) |
-| **Unavailable: geometry** | | | |
-| `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-99) |
-| **Geometry** | | | |
+| `morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary` | `GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph` | glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。 | [C#](#example-99) |
 | `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-100) |
 | `CircleGeometry` | `PrimitiveFactory.Circle` | XY 平面の円板。正面は +Z。角度と分割を指定できる。 | [C#](#example-101) |
 | `CapsuleGeometry` | `PrimitiveFactory.Capsule` | float 版の height は直線部分。既存の Fix64 版は全高を取る。 | [C#](#example-102) |
@@ -1366,9 +1364,21 @@ var wave = new ShaderGraphBuilder().InstanceAttribute<ShaderFloat2>("wave");
 
 ## Example 99
 
-`morphTarget / morphAttributes / morphTargetInfluences`
+`morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary`
 
-無し。標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。
+```csharp
+using Engine.Assets;
+using Engine.Rendering;
+System.Action<GltfSceneAsset, RenderSceneBuilder, string, string> pose = (asset, scene, node, target) =>
+{
+    using var actor = GltfAnimatedInstance.Register(asset, scene, "face");
+    var index = actor.GetMorphTargetDictionary(node)[target];
+    actor.SetMorphWeight(node, target, .75f);
+    var influence = actor.GetMorphTargetInfluences(node)[index];
+    // Build and draw the scene before disposing the actor.
+};
+_ = pose;
+```
 
 ## Example 100
 

@@ -14,11 +14,11 @@ internal sealed partial class GltfReader
         for (int m = 0; m < meshes.Length; m++)
         {
             var entries = Array(meshes[m], "primitives", 128); var indices = new List<int>();
-            if (entries.Length == 0 || meshes[m].TryGetProperty("weights", out _)) Fail("GLTF_MESH_UNSUPPORTED", $"meshes[{m}]");
+            if (entries.Length == 0) Fail("GLTF_MESH_UNSUPPORTED", $"meshes[{m}]");
+            int targetCount = -1;
             for (int p = 0; p < entries.Length; p++)
             {
                 var primitive = entries[p]; string path = $"meshes[{m}].primitives[{p}]";
-                if (primitive.TryGetProperty("targets", out _)) Fail("GLTF_MORPH_UNSUPPORTED", path);
                 if (primitive.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any()) Fail("GLTF_PRIMITIVE_EXTENSION", path);
                 var attributes = primitive.GetProperty("attributes");
                 foreach (var attribute in attributes.EnumerateObject())
@@ -113,6 +113,11 @@ internal sealed partial class GltfReader
                     if (defaultMaterial < 0) { defaultMaterial = materials.Length; materials = [..materials, DefaultMaterial("Default")]; }
                     material = defaultMaterial;
                 }
+                var morph = ReadMorphTargets(meshes[m], primitive, position.Count, normals is not null,
+                    tangents is not null, path);
+                int countTargets = morph?.Names.Count ?? 0;
+                if (targetCount >= 0 && targetCount != countTargets) Fail("GLTF_MORPH_PRIMITIVE_COUNT", path);
+                targetCount = countTargets;
                 var materialInputs = materials[material];
                 foreach (var map in new[] { materialInputs.BaseColorTexture, materialInputs.MetallicRoughnessTexture,
                     materialInputs.NormalTexture, materialInputs.OcclusionTexture, materialInputs.EmissiveTexture })
@@ -135,7 +140,7 @@ internal sealed partial class GltfReader
                     mesh = mesh with { AssetSha256 = hasher.Compute(mesh) };
                 }
                 if (skin.Length > 0) CookedBudget(skin.Length * 32L);
-                indices.Add(primitives.Count); primitives.Add(new(mesh, material, colorData, skin, normals is null && tangentData.Length > 0 ? tangentData : null));
+                indices.Add(primitives.Count); primitives.Add(new(mesh, material, colorData, skin, normals is null && tangentData.Length > 0 ? tangentData : null, morph));
                 if (primitives.Count > 4096) Fail("GLTF_PRIMITIVE_BUDGET", "meshes");
             }
             result[m] = indices.ToArray();

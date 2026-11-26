@@ -156,6 +156,8 @@ public sealed unsafe partial class ForwardRenderer
         Own();var target=GBuffer(producer);ArgumentNullException.ThrowIfNull(scene);
         if(sceneId!=producer.SceneId||scene.CameraId!=producer.ViewId)throw new RenderContractException("GBUFFER_SCENE_VIEW");
         var input=scene.ToForwardFrameInput();
+        if(input.Scene.Meshes.Any(m=>m.GpuMorph is not null))
+            throw new RenderContractException("GPU_MORPH_PIPELINE_DRAW_REQUIRED");
         if(input.Scene.Meshes.Any(m=>m.GpuSkinning is not null))
             throw new RenderContractException("GPU_SKIN_PIPELINE_DRAW_REQUIRED");
         // Only the complete pipeline prepares the previous successful vertex stream.

@@ -611,7 +611,7 @@ public sealed class RenderSceneFrame
             {
                 var copy=scene.Meshes[i];var prior=original.Meshes[i];if(copy is null||prior is null){ForwardFrameValidation.Validate(candidate);return;}
                 bool same=proof.ReuseMesh(prior)&&copy.Id==prior.Id&&copy.AssetSha256==prior.AssetSha256
-                    &&copy.SourceSymbol==prior.SourceSymbol&&copy.FixedTopologyMotion==prior.FixedTopologyMotion&&ReferenceEquals(copy.GpuSkinning,prior.GpuSkinning)
+                    &&copy.SourceSymbol==prior.SourceSymbol&&copy.FixedTopologyMotion==prior.FixedTopologyMotion&&ReferenceEquals(copy.GpuSkinning,prior.GpuSkinning)&&ReferenceEquals(copy.GpuMorph,prior.GpuMorph)
                     &&copy.Vertices is not null&&copy.Indices is not null&&prior.Vertices is not null&&prior.Indices is not null
                     &&MemoryMarshal.AsBytes(copy.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(prior.Vertices.AsSpan()))
                     &&copy.Indices.AsSpan().SequenceEqual(prior.Indices.AsSpan());

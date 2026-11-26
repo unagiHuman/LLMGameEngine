@@ -24,6 +24,8 @@ public sealed class GltfRenderBinding : IDisposable
         Func<GltfMaterialAsset, string, ForwardMaterial>? materialFactory = null)
     {
         ArgumentNullException.ThrowIfNull(asset); ArgumentNullException.ThrowIfNull(builder);
+        if (asset.Placements.Any(p => p.MorphWeights.Count != 0))
+            throw new AssetImportException("GLTF_MORPH_BINDING_REQUIRED", "meshes", "Use GltfAnimatedInstance.");
         if (asset.Placements.Any(p => p.SkinIndex is not null)) throw new AssetImportException("GLTF_ANIMATED_BINDING_REQUIRED", "skins");
         if (string.IsNullOrWhiteSpace(assetId)) throw new AssetImportException("GLTF_BINDING_ID", "assetId");
         var geometry = new Dictionary<int, RenderGeometryHandle>(); var materials = new Dictionary<int, RenderMaterialHandle>();

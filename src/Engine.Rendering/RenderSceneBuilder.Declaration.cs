@@ -99,7 +99,7 @@ public sealed partial class RenderSceneBuilder
     {
         if (mesh.Vertices is null || mesh.Indices is null || owned.Vertices.Length != mesh.Vertices.Length || owned.Indices.Length != mesh.Indices.Length) return false;
         if (owned.Id != mesh.Id || owned.AssetSha256 != mesh.AssetSha256 || owned.SourceSymbol != mesh.SourceSymbol
-            || owned.FixedTopologyMotion != mesh.FixedTopologyMotion || !ReferenceEquals(owned.GpuSkinning, mesh.GpuSkinning)) return false;
+            || owned.FixedTopologyMotion != mesh.FixedTopologyMotion || !ReferenceEquals(owned.GpuSkinning, mesh.GpuSkinning) || !ReferenceEquals(owned.GpuMorph, mesh.GpuMorph)) return false;
         var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()); var indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
         bool same = vertices.SequenceEqual(MemoryMarshal.AsBytes(owned.Vertices.AsSpan())) && indices.SequenceEqual(MemoryMarshal.AsBytes(owned.Indices.AsSpan()))
             && MemoryMarshal.AsBytes(owned.TangentData).SequenceEqual(MemoryMarshal.AsBytes(mesh.TangentData))

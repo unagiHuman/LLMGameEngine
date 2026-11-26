@@ -40,6 +40,7 @@ public sealed partial class GltfSceneAsset
     {
         if (actions.Length > MaximumWeightedActions)
             throw new AssetImportException("GLTF_ANIMATION_ACTION_CAPACITY", "actions", $"At most {MaximumWeightedActions} actions can contribute to a pose.");
+        var morphTracks = new Dictionary<string, (float[] Values, float Weight)>(StringComparer.Ordinal);
         var tracks = new Dictionary<(string Node, GltfAnimationPath Path), (GltfAnimationTrack Track, Vector4 Value, float Weight)>();
         for (int i = 0; i < actions.Length; i++)
         {
@@ -52,6 +53,18 @@ public sealed partial class GltfSceneAsset
             foreach (var track in Animations[action.ClipIndex].Tracks)
             {
                 if (layer?.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                if (track.Path == GltfAnimationPath.Weights)
+                {
+                    var weights = track.SampleWeights(action.Seconds);
+                    float total = action.Weight;
+                    if (morphTracks.TryGetValue(track.NodeId, out var previous))
+                    {
+                        total += previous.Weight;
+                        GltfMorphPose.Lerp(previous.Values, weights, action.Weight / total, weights);
+                    }
+                    morphTracks[track.NodeId] = (weights, total);
+                    continue;
+                }
                 var key = (track.NodeId, track.Path);
                 var value = track.Sample(action.Seconds);
                 if (tracks.TryGetValue(key, out var prior))
@@ -62,6 +75,14 @@ public sealed partial class GltfSceneAsset
                 }
                 else tracks.Add(key, (track, value, action.Weight));
             }
+        }
+        var blendedMorphs = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        foreach (var (node, (values, weight)) in morphTracks)
+        {
+            var defaults = DefaultMorphWeights(node);
+            if (defaults is null) continue;
+            if (weight < 1) GltfMorphPose.Lerp(defaults, values, weight, values);
+            blendedMorphs.Add(node, values);
         }
         var blended = new Dictionary<string, LocalTrs>(StringComparer.Ordinal);
         foreach (var ((node, path), (track, value, weight)) in tracks)
@@ -83,6 +104,18 @@ public sealed partial class GltfSceneAsset
             foreach (var track in Animations[action.ClipIndex].Tracks)
             {
                 if (layer.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                if (track.Path == GltfAnimationPath.Weights)
+                {
+                    var defaults = DefaultMorphWeights(track.NodeId);
+                    if (defaults is null) continue;
+                    if (!blendedMorphs.TryGetValue(track.NodeId, out var weights))
+                        blendedMorphs.Add(track.NodeId, weights = defaults.ToArray());
+                    var sampleWeights = track.SampleWeights(action.Seconds);
+                    var referenceWeights = track.SampleWeights(reference);
+                    for (int i = 0; i < weights.Length; i++)
+                        weights[i] += (sampleWeights[i] - referenceWeights[i]) * action.Weight;
+                    continue;
+                }
                 if (!blended.TryGetValue(track.NodeId, out var trs)) trs = new(track.Translation, track.Rotation, track.Scale);
                 var sample = track.Sample(action.Seconds);
                 var baseline = track.Sample(reference);
@@ -102,11 +135,11 @@ public sealed partial class GltfSceneAsset
             }
         }
         var hierarchy = CreateHierarchy();
-        if (blended.Count == 0) return hierarchy;
+        if (blended.Count == 0 && blendedMorphs.Count == 0) return hierarchy;
         var pose = new SceneGraph();
         pose.AddNodes(hierarchy.Nodes.Select(node => new SceneNodeDefinition(node.Id, node.ParentId,
             blended.TryGetValue(node.Id, out var value) ? SceneTransform.Trs(value.Translation, value.Rotation, value.Scale) : node.LocalTransform,
-            node.Name, node.Components.ToArray())));
+            node.Name, GltfMorphPose.Components(node, blendedMorphs))));
         return pose;
 
         static LocalTrs SetComponent(LocalTrs trs, GltfAnimationPath path, Vector4 value) => path switch
@@ -135,12 +168,14 @@ public sealed partial class GltfSceneAsset
         if (weight == 1) return SampleAnimation(secondClip, secondSeconds);
         var first = Animations[firstClip]; var second = Animations[secondClip]; var rest = CreateHierarchy();
         var defaults = new Dictionary<string, LocalTrs>(StringComparer.Ordinal);
-        foreach (var track in first.Tracks.Concat(second.Tracks)) defaults.TryAdd(track.NodeId, new(track.Translation, track.Rotation, track.Scale));
+        foreach (var track in first.Tracks.Concat(second.Tracks))
+            if (track.Path != GltfAnimationPath.Weights) defaults.TryAdd(track.NodeId, new(track.Translation, track.Rotation, track.Scale));
         Dictionary<string, LocalTrs> Sample(GltfAnimationClip clip, double time)
         {
             var result = new Dictionary<string, LocalTrs>(defaults, StringComparer.Ordinal);
             foreach (var track in clip.Tracks)
             {
+                if (track.Path == GltfAnimationPath.Weights) continue;
                 var value = track.Sample(time); var trs = result[track.NodeId];
                 result[track.NodeId] = track.Path switch
                 {
@@ -151,6 +186,21 @@ public sealed partial class GltfSceneAsset
             }
             return result;
         }
+        var firstWeights = first.Tracks.Where(track => track.Path == GltfAnimationPath.Weights)
+            .ToDictionary(track => track.NodeId, track => track.SampleWeights(firstSeconds), StringComparer.Ordinal);
+        var secondWeights = second.Tracks.Where(track => track.Path == GltfAnimationPath.Weights)
+            .ToDictionary(track => track.NodeId, track => track.SampleWeights(secondSeconds), StringComparer.Ordinal);
+        var morphs = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        foreach (string node in firstWeights.Keys.Union(secondWeights.Keys))
+        {
+            var defaultsForNode = DefaultMorphWeights(node);
+            if (defaultsForNode is null) continue;
+            IReadOnlyList<float> x = firstWeights.GetValueOrDefault(node) ?? defaultsForNode;
+            IReadOnlyList<float> y = secondWeights.GetValueOrDefault(node) ?? defaultsForNode;
+            var weights = new float[x.Count];
+            GltfMorphPose.Lerp(x, y, weight, weights);
+            morphs.Add(node, weights);
+        }
         var a = Sample(first, firstSeconds); var b = Sample(second, secondSeconds); var pose = new SceneGraph();
         pose.AddNodes(rest.Nodes.Select(node =>
         {
@@ -160,7 +210,7 @@ public sealed partial class GltfSceneAsset
                 var y = b[node.Id]; matrix = SceneTransform.Trs(Vector3.Lerp(x.Translation, y.Translation, weight),
                     Quaternion.Normalize(Quaternion.Slerp(x.Rotation, y.Rotation, weight)), Vector3.Lerp(x.Scale, y.Scale, weight));
             }
-            return new SceneNodeDefinition(node.Id, node.ParentId, matrix, node.Name, node.Components.ToArray());
+            return new SceneNodeDefinition(node.Id, node.ParentId, matrix, node.Name, GltfMorphPose.Components(node, morphs));
         }));
         return pose;
     }

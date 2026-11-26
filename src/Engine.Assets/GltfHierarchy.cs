@@ -5,7 +5,7 @@ namespace Engine.Assets;
 
 internal sealed partial class GltfReader
 {
-    private (SceneGraph Graph, GltfPrimitivePlacement[] Placements, int SceneIndex) ReadHierarchy(int[][] meshes, GltfImportOptions options)
+    private (SceneGraph Graph, GltfPrimitivePlacement[] Placements, int SceneIndex) ReadHierarchy(int[][] meshes, GltfPrimitiveAsset[] primitives, GltfImportOptions options)
     {
         var nodes = Array(root, "nodes", SceneGraph.MaximumNodes - 1); int[] parents = Enumerable.Repeat(-1, nodes.Length).ToArray();
         var definitions = new SceneNodeDefinition[nodes.Length];
@@ -17,7 +17,9 @@ internal sealed partial class GltfReader
                 if (index < 0 || index >= nodes.Length || parents[index] != -1) Fail("GLTF_NODE_PARENT", $"nodes[{i}].children");
                 parents[index] = i;
             }
-            if ((!includeAnimation && nodes[i].TryGetProperty("skin", out _)) || nodes[i].TryGetProperty("weights", out _)) Fail("GLTF_NODE_SKIN_UNSUPPORTED", $"nodes[{i}]");
+            if (!includeAnimation && nodes[i].TryGetProperty("skin", out _)) Fail("GLTF_NODE_SKIN_UNSUPPORTED", $"nodes[{i}]");
+            if (nodes[i].TryGetProperty("weights", out _))
+                _ = NodeMorphWeights(nodes[i], meshes, primitives, $"nodes[{i}]");
             if (includeAnimation && nodes[i].TryGetProperty("skin", out _) && !nodes[i].TryGetProperty("mesh", out _)) Fail("GLTF_SKIN_MESH", $"nodes[{i}]");
         }
         for (int i = 0; i < nodes.Length; i++) definitions[i] = new("node/" + i, parents[i] < 0 ? null : "node/" + parents[i],
@@ -53,7 +55,9 @@ internal sealed partial class GltfReader
             {
                 int mesh = Integer(node, "mesh", 0, meshes.Length - 1);
                 int? skin = node.TryGetProperty("skin", out _) ? Integer(node, "skin", 0, Array(root, "skins", 32).Length - 1) : null;
-                foreach (int primitive in meshes[mesh]) placements.Add(new(definition.Id, primitive, skin));
+                var morphWeights = NodeMorphWeights(node, meshes, primitives, definition.Id);
+                foreach (int primitive in meshes[mesh])
+                    placements.Add(new(definition.Id, primitive, skin) { MorphWeights = morphWeights });
             }
         }
         var graph = new SceneGraph(); graph.AddNodes(declarations); return (graph, placements.ToArray(), selected);

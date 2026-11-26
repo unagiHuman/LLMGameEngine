@@ -46,7 +46,7 @@ internal sealed partial class GltfReader
         }
         return result;
     }
-    private GltfAnimationClip[] ReadAnimations()
+    private GltfAnimationClip[] ReadAnimations(int[][] meshes, GltfPrimitiveAsset[] primitives)
     {
         var entries = Array(root, "animations", 64); var nodes = Array(root, "nodes", SceneGraph.MaximumNodes - 1); int keys = 0;
         var result = new GltfAnimationClip[entries.Length];
@@ -61,14 +61,28 @@ internal sealed partial class GltfReader
                 if (target.TryGetProperty("extensions", out var targetExtensions) && targetExtensions.EnumerateObject().Any()) Fail("GLTF_ANIMATION_TARGET", "target");
                 int node = Integer(target, "node", 0, nodes.Length - 1); string path = Text(target, "path");
                 if (!seen.Add((node, path))) Fail("GLTF_ANIMATION_DUPLICATE", "channels");
-                var property = path switch { "translation" => GltfAnimationPath.Translation, "rotation" => GltfAnimationPath.Rotation, "scale" => GltfAnimationPath.Scale, _ => throw new AssetImportException("GLTF_ANIMATION_PATH", path) };
-                if (nodes[node].TryGetProperty("matrix", out _)) Fail("GLTF_ANIMATION_MATRIX_TARGET", "node/" + node);
+                var property = path switch { "translation" => GltfAnimationPath.Translation, "rotation" => GltfAnimationPath.Rotation, "scale" => GltfAnimationPath.Scale, "weights" => GltfAnimationPath.Weights, _ => throw new AssetImportException("GLTF_ANIMATION_PATH", path) };
+                if (property != GltfAnimationPath.Weights && nodes[node].TryGetProperty("matrix", out _)) Fail("GLTF_ANIMATION_MATRIX_TARGET", "node/" + node);
                 var declaration = samplers[sampler]; string interpolation = Text(declaration, "interpolation", "LINEAR");
                 var kind = interpolation switch { "LINEAR" => GltfAnimationInterpolation.Linear, "STEP" => GltfAnimationInterpolation.Step, "CUBICSPLINE" => GltfAnimationInterpolation.CubicSpline, _ => throw new AssetImportException("GLTF_ANIMATION_INTERPOLATION", interpolation) };
                 var input = Accessor(declaration.GetProperty("input").GetInt32(), 1, 4096); keys += input.Count;
                 if (keys > 65536 || input.ComponentType != 5126 || input.Normalized || input.Values.Any(t => t < 0 || t > 1e9)) Fail("GLTF_ANIMATION_TIME", "input");
                 for (int i = 1; i < input.Count; i++) if (input.Values[i] <= input.Values[i - 1]) Fail("GLTF_ANIMATION_TIME", "input");
-                int components = property == GltfAnimationPath.Rotation ? 4 : 3, multiplier = kind == GltfAnimationInterpolation.CubicSpline ? 3 : 1;
+                int multiplier = kind == GltfAnimationInterpolation.CubicSpline ? 3 : 1;
+                if (property == GltfAnimationPath.Weights)
+                {
+                    int count = NodeMorphWeights(nodes[node], meshes, primitives, "node/" + node).Count;
+                    if (count == 0) Fail("GLTF_MORPH_ANIMATION_TARGET", "node/" + node);
+                    int samples = checked(input.Count * multiplier * count);
+                    CookedBudget(input.Count * 4L + samples * 4L);
+                    var weights = Accessor(declaration.GetProperty("output").GetInt32(), 1, samples);
+                    if (weights.Count != samples || weights.ComponentType != 5126 || weights.Normalized ||
+                        (multiplier == 3 && input.Count < 2)) Fail("GLTF_MORPH_ANIMATION_OUTPUT", "output");
+                    tracks.Add(new("node/" + node, kind, input.Values.Select(t => (float)t).ToArray(),
+                        weights.Values.Select(value => (float)value).ToArray(), count));
+                    continue;
+                }
+                int components = property == GltfAnimationPath.Rotation ? 4 : 3;
                 var output = Accessor(declaration.GetProperty("output").GetInt32(), components, 12288);
                 if (output.Count != input.Count * multiplier || (multiplier == 3 && input.Count < 2) || !(output.ComponentType == 5126 && !output.Normalized || property == GltfAnimationPath.Rotation && output.ComponentType is 5120 or 5121 or 5122 or 5123 && output.Normalized)) Fail("GLTF_ANIMATION_OUTPUT", "output");
                 var values = new Vector4[output.Count];

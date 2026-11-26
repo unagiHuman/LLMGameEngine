@@ -16,10 +16,14 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Vector4[]? Tangents { get => tangents?.ToArray(); init => tangents = value?.ToArray(); }
     internal ReadOnlySpan<Vector4> TangentData => tangents;
-    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16 + VertexStreamBytes + (GpuSkinning?.LogicalBytes ?? 0);
+    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16 + VertexStreamBytes + (GpuSkinning?.LogicalBytes ?? 0) + (GpuMorph?.LogicalBytes ?? 0);
     /// <summary>Opt into Vulkan palette-driven deformation for this mesh's bind-pose vertices.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public RenderGpuSkinning? GpuSkinning { get; init; }
+    /// <summary>Relative deltas applied before optional GPU skinning.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RenderGpuMorph? GpuMorph { get; init; }
+    internal bool UsesGpuDeformation => GpuSkinning is not null || GpuMorph is not null;
     /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
     /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
@@ -37,6 +41,12 @@ public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint
         if (GpuSkinning is { } skinning)
         {
             if (skinning.VertexCount != Vertices.Length || FixedTopologyMotion) throw new RenderContractException("GPU_SKIN_MESH_BINDING");
+            (policy ?? RenderBudgetPolicy.Compatibility).ValidateInput(LogicalBytes);
+        }
+        if (GpuMorph is { } morph)
+        {
+            if (morph.VertexCount != Vertices.Length || FixedTopologyMotion || morph.HasTangentDeltas && tangents is null)
+                throw new RenderContractException("GPU_MORPH_MESH_BINDING");
             (policy ?? RenderBudgetPolicy.Compatibility).ValidateInput(LogicalBytes);
         }
         if (tangents is not null)
