@@ -46,6 +46,20 @@ foreach (float x in new[] { -1f, 0f, .0001f, .001f, .01f, .18f, 1f, 4f, 20f })
     var actual = ShaderEvaluator.Evaluate(shader, new Dictionary<string, Vector4> { ["color"] = new(x, x, x, 1) });
     Check(Math.Abs(actual.X - Reference(x)) < .00001, $"independent-patch-{x}");
 }
+foreach (var op in new[] { ToneMapOperator.AgX, ToneMapOperator.Neutral })
+{
+    var program = RenderToneMapping.WithExposure(op, 1f);
+    Check(ColorShaderAuthoring.Generate(program).Success, "postfx-generated-" + op);
+    Check(RenderAuthoringPlanJson.Parse(Plan(op).CanonicalJson).CanonicalJson == Plan(op).CanonicalJson,
+        "postfx-authoring-roundtrip-" + op);
+    foreach (var input in new Vector4[] { new(0, 0, 0, 1), new(.18f, .18f, .18f, 1), new(.2f, 4f, 20f, 1) })
+    {
+        var output = ShaderEvaluator.Evaluate(program, new Dictionary<string, Vector4> { ["color"] = input });
+        Check(float.IsFinite(output.X) && float.IsFinite(output.Y) && float.IsFinite(output.Z)
+            && output.X is >= 0 and <= 1 && output.Y is >= 0 and <= 1 && output.Z is >= 0 and <= 1 && output.W == 1,
+            $"postfx-finite-{op}-{input}");
+    }
+}
 ProfileTests.Run();
 }
 catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }

@@ -44,6 +44,9 @@ public sealed partial class RenderAuthoringComposer
         CaptureShader(Subject,program);
         Graph.SetToneMap(toneOperator,exposure,cooker);
     }
+    /// <summary>Produce encoded sRGB for an explicitly authored display pass before profile FXAA.</summary>
+    public RenderColor ToneMapForDisplay(string id, RenderColor input, ToneMapOperator? toneOperator = null, float exposure = 1f)
+        => Graph.ToneMapForDisplay(id, input, cooker, toneOperator, exposure);
     /// <summary>Create a convenience shader using the scene's resource profile. The per-shader
     /// declaration limit is the existing fixed 2 MiB ShaderBudget, independent of scene input bytes.</summary>
     public RenderShaderBuilder CreateShaderBuilder(RenderShaderKind kind, string passId)

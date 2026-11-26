@@ -36,10 +36,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
         material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
-        var initialMaterial = material.RequestAsync(materialFile).GetAwaiter().GetResult();
         var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
-        if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null) throw Failure(initialMaterial);
         if (!initialPost.Prepared || initialPost.Color is null) throw Failure(initialPost);
+        var initialMaterial = RequestMaterial(initialPost.RequiresSkeletonScreenData).GetAwaiter().GetResult();
+        if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null) throw Failure(initialMaterial);
         acceptedMaterial = initialMaterial;
         acceptedPost = initialPost;
         composition = CreateComposition(initialMaterial, initialPost);
@@ -49,6 +49,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     private static Exception Failure(ShaderDevelopmentResult result) => new InvalidOperationException(
         (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => $"{d.Code} {d.File}:{d.Line}:{d.Column}: {d.Message}")));
+
+    private Task<ShaderDevelopmentResult> RequestMaterial(bool screenData) => screenData
+        ? material.RequestMaterialWithScreenDataAsync(materialFile) : material.RequestAsync(materialFile);
 
     private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
     {
@@ -87,7 +90,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         if (materialRequest is not null || postRequest is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
         var hashes = hash.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (kind == "material" || kind == "both") { materialHash = hashes[0]; materialRequest = material.RequestAsync(materialFile); }
+        if (kind == "material" || kind == "both")
+        {
+            materialHash = hashes[0];
+            materialRequest = RequestMaterial(acceptedPost.RequiresSkeletonScreenData);
+        }
         if (kind == "post" || kind == "both") { postHash = hashes[kind == "both" ? 1 : 0]; postRequest = post.RequestAsync(postFile); }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
     }
@@ -103,12 +110,19 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             if (materialRequest is not null || postRequest is not null)
             {
                 if (materialRequest is not null && !materialRequest.IsCompleted || postRequest is not null && !postRequest.IsCompleted) return null;
-                materialPrepared = materialRequest?.GetAwaiter().GetResult(); postPrepared = postRequest?.GetAwaiter().GetResult();
+                if (materialRequest is not null) materialPrepared = materialRequest.GetAwaiter().GetResult();
+                if (postRequest is not null) postPrepared = postRequest.GetAwaiter().GetResult();
                 materialRequest = null; postRequest = null;
                 if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
                 if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
+                if (nextPost.RequiresSkeletonScreenData && nextMaterial.Material is { HasScreenData: false })
+                {
+                    materialHash ??= acceptedMaterial.SourceSha256;
+                    materialRequest = RequestMaterial(screenData: true);
+                    return null;
+                }
                 if (acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
                     || nextMaterial.SkeletonMaterials is not null || nextMaterial.Material is { } package && AuthorShaderComposition.UsesNamedMaterial(package))
                 {

@@ -17,6 +17,13 @@ public interface ISkeletonShaderTargets : IShaderDevelopmentModule
     void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass);
 }
 
+/// <summary>Opt into an authored skeleton post chain and explicit color output settings.</summary>
+public interface ISkeletonPostProcessing : IShaderDevelopmentModule
+{
+    SkeletonPostSettings PostSettings => new();
+    SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker);
+}
+
 /// <summary>Optional PostModule setting. Return false to omit the skeleton's default FXAA.</summary>
 public interface ISkeletonAntialiasing : IShaderDevelopmentModule
 {
@@ -72,6 +79,8 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
 {
     public ColorPipelinePlan? SkeletonTargets { get; init; }
+    /// <summary>Whether the prepared Forward graph samples world-normal or roughness attachments.</summary>
+    public bool RequiresSkeletonScreenData => SkeletonTargets?.Inspect().Any(pass => pass.ReadsSurface) == true;
     public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
@@ -92,7 +101,8 @@ public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diag
 /// candidate API; preparation alone never replaces the accepted generation.</summary>
 public sealed class ShaderDevelopmentReload : IDisposable
 {
-    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion, CancellationToken Cancellation);
+    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
+        CancellationToken Cancellation, bool ScreenData);
     private readonly BlockingCollection<Request> requests = new(1);
     private readonly string file, typeName, root, output, persistent;
 #if SHADER_DEVELOPMENT_WORKER
@@ -144,6 +154,16 @@ public sealed class ShaderDevelopmentReload : IDisposable
 
     /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
     public Task<ShaderDevelopmentResult> RequestAsync(string changedFile, CancellationToken cancellation = default)
+        => Enqueue(changedFile, cancellation, false);
+
+    /// <summary>Cook the same MaterialModule with the additional Forward screen-data output.</summary>
+    public Task<ShaderDevelopmentResult> RequestMaterialWithScreenDataAsync(string changedFile, CancellationToken cancellation = default)
+    {
+        if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_SCREEN_DATA_MATERIAL_REQUIRED");
+        return Enqueue(changedFile, cancellation, true);
+    }
+
+    private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
@@ -157,7 +177,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new(id, promise, cancellation))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new(id, promise, cancellation, screenData))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -279,7 +299,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             {
                 try
                 {
-                    var result = Prepare(live, cooker, request.Sequence, request.Cancellation);
+                    var result = Prepare(live, cooker, request.Sequence, request.Cancellation, request.ScreenData);
                     lock (stateGate) { if (request.Sequence == sequence) latestPrepared = result; }
                     request.Completion.TrySetResult(result);
                 }
@@ -296,7 +316,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         finally { compiler = null; }
     }
 
-    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation)
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData)
     {
         cancellation.ThrowIfCancellationRequested();
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
@@ -317,6 +337,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
+            if (module is ISkeletonPostProcessing)
+            {
+                if (kind != ShaderDevelopmentKind.Color)
+                    throw new RenderContractException("SKELETON_POST_MODULE", "Declare ISkeletonPostProcessing in PostModule.");
+                if (module is ISkeletonShaderTargets)
+                    throw new RenderContractException("SKELETON_POST_CONFIG_CONFLICT", "Move the target declarations into ConfigurePost.");
+            }
             if (module is ISkeletonRenderBudget && kind != ShaderDevelopmentKind.Color)
                 throw new RenderContractException("SKELETON_RENDER_BUDGET_MODULE", "Declare ISkeletonRenderBudget in PostModule.");
             if (module is ISkeletonAntialiasing && kind != ShaderDevelopmentKind.Color)
@@ -371,14 +398,17 @@ public sealed class ShaderDevelopmentReload : IDisposable
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
             ColorPipelinePlan? targets = null;
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
-            else material = cooker.CookMaterial(shader, vertex, cancellation).Package;
+            else material = cooker.CookMaterial(shader, vertex, cancellation, screenData).Package;
             RenderBudgetPolicy? budget = null;
             if (module is ISkeletonRenderBudget declared)
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
                     "ISkeletonRenderBudget.RenderBudget returned null. Return new RenderBudgetPolicy(nativeBytes, inputBytes).");
             var msaa = (module as ISkeletonMultisampling)?.Msaa ?? RenderMsaaSamples.Disabled;
             bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? (msaa==RenderMsaaSamples.Disabled);
-            if (module is ISkeletonShaderTargets skeleton)
+            if (module is ISkeletonPostProcessing postProcessing)
+                targets = AuthorShaderComposition.BuildPostPlan(color!, cooker, postProcessing.PostSettings,
+                    colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa);
+            else if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
                 targets = AuthorShaderComposition.BuildPlan(color, null, builder => skeleton.ConfigureTargets(builder,

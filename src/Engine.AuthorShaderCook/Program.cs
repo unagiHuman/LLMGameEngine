@@ -10,12 +10,12 @@ var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iterat
 string root = Path.Combine(sdk, "tools", "surface-cook", "root");
 string cache = Path.Combine(game, ".cache", "shader", profile == ShaderCookProfile.Standard ? "author-standard" : "author-iteration");
 string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(); }
-ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind)
+ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, bool screenData = false)
 {
     string file = Path.Combine(game, "AuthorShaders", module + ".cs.txt");
     using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile);
     service.Ready.GetAwaiter().GetResult();
-    var result = service.RequestAsync(file).GetAwaiter().GetResult();
+    var result = (screenData ? service.RequestMaterialWithScreenDataAsync(file) : service.RequestAsync(file)).GetAwaiter().GetResult();
     if (!result.Prepared)
     {
         foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
@@ -32,8 +32,8 @@ try
     using var postSource = new FileStream(Path.Combine(game, "AuthorShaders", "PostModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
     string materialHash = Convert.ToHexString(SHA256.HashData(materialSource)).ToLowerInvariant();
     string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
-    var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material);
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
+    var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post.RequiresSkeletonScreenData);
     if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)
         throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
     void Save(string folder, Dictionary<string, byte[]> files)

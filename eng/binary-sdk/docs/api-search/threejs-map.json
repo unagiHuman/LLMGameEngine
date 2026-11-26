@@ -364,7 +364,7 @@
       "category": "Post-processing",
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
-      "difference": "線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通または最終 FXAA。",
+      "difference": "線形 HDR から Reinhard、AgX、Neutral などで sRGB へ。ToneMapForDisplay で後続の DisplaySrgb 作者パスを FXAA の前に接続する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar configure = (RenderAuthoringComposer c) => c.SetToneMap(ToneMapOperator.None, 1f);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
@@ -378,7 +378,7 @@
       "category": "Tone and color",
       "name": "toneMapping ACES / Reinhard / NoToneMapping",
       "engine": "ToneMapOperator",
-      "difference": "既定は Reinhard。None は線形色を clamp して sRGB に符号化。転送曲線は独立。",
+      "difference": "既定は Reinhard。None は線形色を clamp して sRGB に符号化。ACES は Narkowicz の近似。",
       "example": "using Engine.Rendering;\nvar noToneMapping = ToneMapOperator.None;\n_ = noToneMapping;",
       "refs": [
         "T:Engine.Rendering.ToneMapOperator",
@@ -386,6 +386,24 @@
         "F:Engine.Rendering.ToneMapOperator.AcesFilmic",
         "F:Engine.Rendering.ToneMapOperator.Reinhard"
       ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "AgXToneMapping",
+      "engine": "ToneMapOperator.AgX",
+      "difference": "r187 の Rec.2020 変換と既定のコントラスト曲線。骨組みは SkeletonPostSettings の ToneMap で選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar settings = new SkeletonPostSettings(ToneMapOperator.AgX);",
+      "refs": ["F:Engine.Rendering.ToneMapOperator.AgX", "T:Engine.Rendering.Vulkan.SkeletonPostSettings"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "NeutralToneMapping",
+      "engine": "ToneMapOperator.Neutral",
+      "difference": "Khronos PBR Neutral の暗部オフセットとハイライト圧縮・脱彩度。骨組みは SkeletonPostSettings の ToneMap で選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar settings = new SkeletonPostSettings(ToneMapOperator.Neutral);",
+      "refs": ["F:Engine.Rendering.ToneMapOperator.Neutral", "T:Engine.Rendering.Vulkan.SkeletonPostSettings"],
       "noEquivalent": false
     },
     {

@@ -187,7 +187,7 @@ public sealed class RenderCompositionDeclaration
         else if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
         else if(targetTone.Kind=="shader"&&targetTone.Shader is {} toneShader)
         {
-            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
+            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,"targetAgxV1"=>ToneMapOperator.AgX,"targetNeutralV1"=>ToneMapOperator.Neutral,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
             var nodes=toneShader.Program.Nodes;
             if(nodes.Length<3||nodes[2].Operation!="Constant"||nodes[2].Values.Length!=1||targetTone.Uniforms.Count!=0||targetTone.Samples.Count!=0||targetTone.AuxiliaryInput is not null)
                 throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
@@ -531,6 +531,18 @@ public sealed class RenderTargetCompositionBuilder
         if(forward is not null)throw new RenderContractException("TARGET_MULTIPLE_GEOMETRY_UNSUPPORTED");
         if(definition.Id!=id||definition.SceneId!=sceneId||definition.ViewId!=viewId)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");
         RenderCompositionDeclaration.Id(id);RenderCompositionDeclaration.Id(sceneId);RenderCompositionDeclaration.Id(viewId);
+
+    /// <summary>Produce encoded sRGB for an authored display pass before profile FXAA.
+    /// Finish with a DisplaySrgb shader and pass that output to Compile.</summary>
+    public RenderColor ToneMapForDisplay(string id, RenderColor input, ShaderDevelopmentCooker cooker,
+        ToneMapOperator? toneOperator = null, float exposure = 1f)
+    {
+        ArgumentNullException.ThrowIfNull(cooker);
+        if (explicitTone is not null) throw new RenderContractException("TONEMAP_ALREADY_SELECTED");
+        return toneOperator is { } selected
+            ? Colors.Shader(id, input, cooker.Cook(RenderToneMapping.WithExposure(selected, exposure), RenderShaderKind.Color).Package)
+            : Colors.ToneMap(id, input);
+    }
         forward=id;scene=sceneId;view=viewId;deferred=definition;return new(Colors.SceneColor){Definition=definition,Lighting=new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderColor>(definition.Outputs.ToDictionary(p=>p.Key,p=>new RenderColor(Colors,p.Value.ResourceId,ShaderSemantic.LinearColor),StringComparer.Ordinal)),
             Layers=new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderDeferredLayerOutputs>(definition.Layers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerOutputs(new(Colors,p.Value.ColorResourceId,ShaderSemantic.LinearColor),new(Colors,p.Value.DepthResourceId),p.Value.Selection){Identity=new(Colors,p.Value.DepthResourceId,p.Value.IdentityResourceId)},StringComparer.Ordinal))};
     }

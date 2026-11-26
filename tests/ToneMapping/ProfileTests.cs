@@ -40,5 +40,28 @@ static class ProfileTests
         Reject(()=>legacy.SetToneMap(ToneMapOperator.AcesFilmic,float.NaN,cooker),"TONEMAP_EXPOSURE_RANGE");
         foreach(float invalid in new[]{0f,.009f,16.01f,float.PositiveInfinity})Reject(()=>legacy.SetToneMap(ToneMapOperator.AcesFilmic,invalid,cooker),"TONEMAP_EXPOSURE_RANGE");
         Check(old.Composition.ToneMapExposure is null&&old.Inspect().Any(p=>p.Kind=="tone"),"profile-rejection-keeps-old");
+
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.ScreenPost(graph, displayColor: true);
+        glsl.BindUniformMatrix("grade", 3);
+        var rgba = glsl.CompilePost("""
+            void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+                vec4 current = texture(iChannel0, vUv);
+                vec3 surface = texture(sceneWorldNormal, vUv).rgb;
+                vec4 motion = texture(sceneMotion, vUv);
+                vec3 history = texture(previousSceneColor, vUv).rgb;
+                fragColor = vec4(grade * current.rgb + .01 * (surface + history) * motion.w, current.a);
+            }
+            """);
+        var shader = graph.Build("screenPostProbe", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
+        var cooked = cooker.Cook(shader, RenderShaderKind.Color).Package;
+        var display = AuthorShaderComposition.BuildPostPlan(cooked, cooker,
+            new(ToneMapOperator.Neutral, AfterToneMap: true), colors => new(colors.SceneColor,
+                new Dictionary<string, float[]> { ["grade0"] = [1, 0, 0], ["grade1"] = [0, 1, 0], ["grade2"] = [0, 0, 1] }));
+        var passes = display.Inspect();
+        Check(passes.Select(p => p.Id).SequenceEqual(["user-post-tone", "user-post", "user-target-fxaa"]),
+            "postfx-display-after-tone-before-fxaa");
+        Check(passes[1].ReadsSurface && passes[1].ReadsMotion && display.InspectHistory().Length == 1,
+            "postfx-skeleton-guides-and-history");
     }
 }
