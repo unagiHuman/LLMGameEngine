@@ -1466,24 +1466,33 @@
       ]
     },
     {
-      "category": "Unavailable: post and target",
-      "name": "SSAOPass / GTAOPass (game-skeleton)",
-      "engine": "無し",
-      "difference": "通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。",
-      "example": "using Engine.Rendering.Vulkan;\nvar ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 0, Temporal = false };",
+      "category": "Post-processing",
+      "name": "SSAOPass",
+      "engine": "ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
+      "difference": "Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。",
+      "example": "using Engine.Rendering.Vulkan;\nvar ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);",
       "refs": [
-        "T:Engine.Rendering.Vulkan.ScreenSpaceEffectsAuthoring",
-        "T:Engine.Rendering.Vulkan.ScreenSpaceEffectsOptions"
+        "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusion",
+        "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusionSettings"
       ],
       "noEquivalent": true,
-      "plannedGroup": "G8",
       "searchTerms": [
         "SSAO",
-        "GTAO",
         "ambient occlusion",
         "Forward SSAO"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#forward-ao"
+      "examplePath": "examples/tonemap/README.md#forward-ssao"
+    },
+    {
+      "category": "Unavailable: post and target",
+      "name": "GTAOPass",
+      "engine": "無し",
+      "difference": "FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G8",
+      "searchTerms": ["GTAO"]
     },
     {
       "category": "Unavailable: post and target",

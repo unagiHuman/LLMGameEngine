@@ -3,7 +3,11 @@ using Engine.Rendering;
 
 if (args.Length != 0)
 {
-    try { Gpu.Run(args[0], args[1], args[2]); }
+    try
+    {
+        if (args[0] == "postfx") PostFxGpu.Run(args[1], args[2], args[3], args[4]);
+        else Gpu.Run(args[0], args[1], args[2]);
+    }
     catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     return;
 }
