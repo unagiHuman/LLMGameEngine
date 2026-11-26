@@ -800,6 +800,16 @@
     },
     {
       "category": "Texture and geometry",
+      "name": "texture.needsUpdate / texture.addUpdateRange",
+      "engine": "ForwardRenderer.UploadTextureRgba8",
+      "difference": "Windows Vulkan Forward。描画済み材質の単一 mip RGBA8 ベースマップまたは GLSL sampler に、全体または密に並んだ矩形の画素を同期転送する。色空間と sampler は初期宣言から継承する。",
+      "example": "using Engine.Rendering.Vulkan;\nSystem.Action<ForwardRenderer> update = renderer => renderer.UploadTextureRgba8(\"screen\",0,0,1,1,[255,192,32,255]);",
+      "refs": ["M:Engine.Rendering.Vulkan.ForwardRenderer.UploadTextureRgba8(System.String,System.ReadOnlySpan{System.Byte},System.String)", "M:Engine.Rendering.Vulkan.ForwardRenderer.UploadTextureRgba8(System.String,System.Int32,System.Int32,System.Int32,System.Int32,System.ReadOnlySpan{System.Byte},System.String)"],
+      "noEquivalent": false,
+      "searchTerms": ["needsUpdate", "addUpdateRange", "texSubImage2D", "UploadTextureRgba8"]
+    },
+    {
+      "category": "Texture and geometry",
       "name": "TextureLoader (PNG / JPG / JPEG)",
       "engine": "GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture",
       "difference": "Windows で PNG/JPEG を RGBA8 に展開。既定は1,024 px/辺、ImageAssetCooker の明示予算では最大4,096 px/辺。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用する。",
