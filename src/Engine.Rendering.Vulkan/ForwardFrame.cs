@@ -426,7 +426,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false)
     {
-        string meshId=scene.Meshes[instance.MeshIndex].Id;var mesh=_meshes[meshId];_gpuSkins.TryGetValue(meshId,out var skin);
+        var sourceMesh=scene.Meshes[instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
+        GpuSkinTarget? skin=null;
+        if(sourceMesh.GpuSkinning is not null)_gpuSkins.TryGetValue(meshId,out skin);
         VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=skin?.Vertices?.Handle??(_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle);buffers[1]=(_recordingRenderView?.Instances??_instances).Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
         if(deformationMotion)buffers[2]=skin?.Previous?.Handle??(_geometryPreviousWorldVertices.TryGetValue(meshId,out var gpuPrevious)?gpuPrevious.Handle:scene.Meshes[instance.MeshIndex].FixedTopologyMotion
             ?(_cpuDeformationVertices.TryGetValue(meshId,out var previous)?previous.Handle:throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"))
