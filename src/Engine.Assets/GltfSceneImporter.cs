@@ -10,6 +10,8 @@ public sealed record GltfImportOptions(int? SceneIndex = null, bool IncludeSkins
 {
     /// <summary>Opt into larger CPU skin palettes and a second set of glTF joint weights.</summary>
     public RenderBudgetPolicy? SkinDeviceBudget { get; init; }
+    /// <summary>Opt into more than eight morph targets per primitive.</summary>
+    public RenderBudgetPolicy? MorphDeviceBudget { get; init; }
 }
 
 public static class GltfSceneImporter
@@ -98,15 +100,16 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         }
         includeAnimation = options.IncludeSkinsAndAnimations;
         skinBudget = options.SkinDeviceBudget;
+        morphBudget = options.MorphDeviceBudget;
         if (!includeAnimation && (Array(root, "skins", 256).Length != 0 || Array(root, "animations", 256).Length != 0))
             Fail("GLTF_ANIMATION_UNSUPPORTED", "$", "Rig/clip import is the G5 stage; animated content cannot silently become static.");
         ReadBuffers(); views = Array(root, "bufferViews", 4096); accessors = Array(root, "accessors", 4096);
         for (int i = 0; i < views.Length; i++) _ = View(i);
         textures = ReadTextures(); var materials = ReadMaterials();
         var (primitives, meshPrimitives) = ReadMeshes(ref materials);
-        var (graph, placements, selected) = ReadHierarchy(meshPrimitives, options);
+        var (graph, placements, selected) = ReadHierarchy(meshPrimitives, primitives, options);
         var skins = includeAnimation ? ReadSkins(graph, placements, primitives) : [];
-        var clips = includeAnimation ? ReadAnimations() : [];
+        var clips = includeAnimation ? ReadAnimations(meshPrimitives, primitives) : [];
         return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray());
     }
     private void ReadBuffers()

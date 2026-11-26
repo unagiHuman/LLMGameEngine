@@ -51,7 +51,7 @@ public sealed partial class GltfSceneAsset
             if (action.Weight == 0 || layer?.AdditiveReferenceSeconds is not null) continue;
             foreach (var track in Animations[action.ClipIndex].Tracks)
             {
-                if (layer?.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                if (track.Path == GltfAnimationPath.Weights || layer?.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
                 var key = (track.NodeId, track.Path);
                 var value = track.Sample(action.Seconds);
                 if (tracks.TryGetValue(key, out var prior))
@@ -82,7 +82,7 @@ public sealed partial class GltfSceneAsset
             if (action.Weight == 0 || layer.AdditiveReferenceSeconds is not { } reference) continue;
             foreach (var track in Animations[action.ClipIndex].Tracks)
             {
-                if (layer.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
+                if (track.Path == GltfAnimationPath.Weights || layer.JointMask is { } mask && !mask.Contains(track.NodeId)) continue;
                 if (!blended.TryGetValue(track.NodeId, out var trs)) trs = new(track.Translation, track.Rotation, track.Scale);
                 var sample = track.Sample(action.Seconds);
                 var baseline = track.Sample(reference);
@@ -135,12 +135,14 @@ public sealed partial class GltfSceneAsset
         if (weight == 1) return SampleAnimation(secondClip, secondSeconds);
         var first = Animations[firstClip]; var second = Animations[secondClip]; var rest = CreateHierarchy();
         var defaults = new Dictionary<string, LocalTrs>(StringComparer.Ordinal);
-        foreach (var track in first.Tracks.Concat(second.Tracks)) defaults.TryAdd(track.NodeId, new(track.Translation, track.Rotation, track.Scale));
+        foreach (var track in first.Tracks.Concat(second.Tracks))
+            if (track.Path != GltfAnimationPath.Weights) defaults.TryAdd(track.NodeId, new(track.Translation, track.Rotation, track.Scale));
         Dictionary<string, LocalTrs> Sample(GltfAnimationClip clip, double time)
         {
             var result = new Dictionary<string, LocalTrs>(defaults, StringComparer.Ordinal);
             foreach (var track in clip.Tracks)
             {
+                if (track.Path == GltfAnimationPath.Weights) continue;
                 var value = track.Sample(time); var trs = result[track.NodeId];
                 result[track.NodeId] = track.Path switch
                 {

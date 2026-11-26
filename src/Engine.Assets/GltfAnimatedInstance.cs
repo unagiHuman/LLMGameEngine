@@ -42,6 +42,8 @@ public sealed class GltfAnimatedInstance : IDisposable
     {
         ArgumentNullException.ThrowIfNull(asset); ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || asset.Placements.Count == 0) throw new AssetImportException("GLTF_ANIMATED_INSTANCE", "id/placements");
+        if (asset.Placements.Any(p => p.MorphWeights.Count != 0))
+            throw new AssetImportException("GLTF_MORPH_GPU_REQUIRED", "meshes");
         var owner = new GltfAnimatedInstance(asset, builder, instanceId, placement ?? Matrix4x4.Identity, useGpu);
         var candidatePose = owner.WithPlacement(asset.CreateHierarchy());
         int[] used = asset.Placements.Select(p => asset.Primitives[p.PrimitiveIndex].MaterialIndex).Distinct().ToArray();

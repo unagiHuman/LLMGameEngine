@@ -21,6 +21,8 @@ public sealed partial class GltfSceneAsset
         ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || Placements.Count == 0)
             throw new AssetImportException("GLTF_BINDING_ID", "id/placements");
+        if (Placements.Any(p => p.MorphWeights.Count != 0))
+            throw new AssetImportException("GLTF_MORPH_GPU_REQUIRED", "meshes");
         if (declarationMaterials is null)
         {
             var materials = new ForwardMaterial[Materials.Count];

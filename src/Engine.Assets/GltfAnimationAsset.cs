@@ -14,7 +14,7 @@ public sealed class GltfSkinAsset
     { Name = name; SkeletonRoot = root; Joints = Array.AsReadOnly(joints.ToArray()); InverseBindMatrices = Array.AsReadOnly(inverseBind.ToArray()); }
 }
 
-public enum GltfAnimationPath { Translation, Rotation, Scale }
+public enum GltfAnimationPath { Translation, Rotation, Scale, Weights }
 public enum GltfAnimationInterpolation { Step, Linear, CubicSpline }
 public sealed class GltfAnimationTrack
 {
@@ -23,14 +23,69 @@ public sealed class GltfAnimationTrack
     public GltfAnimationInterpolation Interpolation { get; }
     public ReadOnlyCollection<float> Times { get; }
     public ReadOnlyCollection<Vector4> Values { get; }
+    /// <summary>Flattened scalar output for weight channels, including cubic spline tangents.</summary>
+    public IReadOnlyList<float> WeightValues { get; } = Array.Empty<float>();
+    public int WeightCount { get; }
     internal Vector3 Translation { get; }
     internal Quaternion Rotation { get; }
     internal Vector3 Scale { get; }
     internal GltfAnimationTrack(string node, GltfAnimationPath path, GltfAnimationInterpolation interpolation, float[] times,
         Vector4[] values, Vector3 translation, Quaternion rotation, Vector3 scale)
     { NodeId = node; Path = path; Interpolation = interpolation; Times = Array.AsReadOnly(times.ToArray()); Values = Array.AsReadOnly(values.ToArray()); Translation = translation; Rotation = rotation; Scale = scale; }
+    internal GltfAnimationTrack(string node, GltfAnimationInterpolation interpolation, float[] times, float[] weights, int count)
+        : this(node, GltfAnimationPath.Weights, interpolation, times, [], default, default, default)
+    {
+        WeightValues = Array.AsReadOnly(weights);
+        WeightCount = count;
+    }
+
+    public float[] SampleWeights(double seconds)
+    {
+        if (Path != GltfAnimationPath.Weights || !double.IsFinite(seconds))
+            throw new AssetImportException("GLTF_MORPH_ANIMATION_SAMPLE", NodeId);
+        int lo = 0, hi = Times.Count - 1;
+        if (seconds <= Times[lo]) hi = lo;
+        else if (seconds >= Times[hi]) lo = hi;
+        else
+        {
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (Times[mid] <= seconds) lo = mid;
+                else hi = mid;
+            }
+        }
+        int stride = Interpolation == GltfAnimationInterpolation.CubicSpline ? 3 : 1;
+        int offset = stride == 3 ? WeightCount : 0;
+        var result = new float[WeightCount];
+        float dt = Times[hi] - Times[lo];
+        float t = dt == 0 ? 0 : (float)((seconds - Times[lo]) / dt);
+        for (int i = 0; i < result.Length; i++)
+        {
+            int a = lo * stride * WeightCount + offset + i;
+            int b = hi * stride * WeightCount + offset + i;
+            float first = WeightValues[a], second = WeightValues[b];
+            float value = first;
+            if (t != 0 && Interpolation != GltfAnimationInterpolation.Step)
+                value = stride == 3
+                    ? Hermite(first, WeightValues[a + WeightCount] * dt, second, WeightValues[b - WeightCount] * dt, t)
+                    : float.Lerp(first, second, t);
+            if (!float.IsFinite(value)) throw new AssetImportException("GLTF_ANIMATION_NONFINITE", NodeId);
+            result[i] = value;
+        }
+        return result;
+    }
+
+    private static float Hermite(float first, float departure, float second, float arrival, float t)
+    {
+        float t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * first + (t3 - 2 * t2 + t) * departure +
+            (-2 * t3 + 3 * t2) * second + (t3 - t2) * arrival;
+    }
+
     public Vector4 Sample(double seconds)
     {
+        if (Path == GltfAnimationPath.Weights) throw new AssetImportException("GLTF_MORPH_ANIMATION_SAMPLE", NodeId, "Use SampleWeights.");
         if (!double.IsFinite(seconds)) throw new AssetImportException("GLTF_ANIMATION_SAMPLE", "time");
         int last = Times.Count - 1, multiplier = Interpolation == GltfAnimationInterpolation.CubicSpline ? 3 : 1;
         Vector4 Value(int key) => Values[key * multiplier + (multiplier == 3 ? 1 : 0)];
@@ -66,7 +121,7 @@ public sealed class GltfAnimationClip
         var transforms = new Dictionary<string, (Vector3 Translation, Quaternion Rotation, Vector3 Scale)>(StringComparer.Ordinal);
         foreach (var track in Tracks)
         {
-            if (!rest.Contains(track.NodeId)) continue;
+            if (track.Path == GltfAnimationPath.Weights || !rest.Contains(track.NodeId)) continue;
             if (!transforms.TryGetValue(track.NodeId, out var trs)) trs = (track.Translation, track.Rotation, track.Scale);
             var v = track.Sample(seconds);
             switch (track.Path) { case GltfAnimationPath.Translation: trs.Translation = new(v.X, v.Y, v.Z); break; case GltfAnimationPath.Rotation: trs.Rotation = new(v.X, v.Y, v.Z, v.W); break; case GltfAnimationPath.Scale: trs.Scale = new(v.X, v.Y, v.Z); break; }
