@@ -75,7 +75,8 @@ float3 forwardSpotCookie(uint offset, float3 world)
 float3 forwardSceneLightContribution(float3 base, float metalness, float roughness,
     float3 normal, float3 view, float3 world, float occlusion
 #ifdef ENGINE_STANDARD_PHYSICAL
-    , bool physical = false, float3 dielectricF0 = float3(.04), float intensity = 1
+    , bool physical = false, float3 dielectricF0 = float3(.04), float intensity = 1,
+    ForwardCoat coat = { 0, 1, float3(0, 0, 1) }
 #endif
 )
 {
@@ -100,6 +101,7 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
     float multiScatter = singleScatter * averageFresnel * missingEnergy / max(1 - missingEnergy * averageFresnel, 1e-5);
 #ifdef ENGINE_STANDARD_PHYSICAL
     float f90 = lerp(intensity, 1, metalness);
+    float coatAttenuation = coatTransmission(coat, view);
     float3 indirectDiffuse = max(1 - singleScatter - multiScatter, 0);
     if (physical)
     {
@@ -124,7 +126,7 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         {
             reflected += lerp(source.xyz, radiance.rgb, .5 * dot(normal, orientation.xyz) + .5)
 #ifdef ENGINE_STANDARD_PHYSICAL
-                * diffuse * indirectDiffuse * occlusion;
+                * diffuse * indirectDiffuse * (occlusion * coatAttenuation);
 #else
                 * diffuse * max(1 - singleScatter - multiScatter, 0) * occlusion;
 #endif
@@ -148,7 +150,12 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
             }
         }
         float nl = saturate(dot(normal, lightDirection));
+#ifdef ENGINE_STANDARD_PHYSICAL
+        float coatLight = coatDirect(coat, view, lightDirection);
+        if ((nl <= 0 && coatLight <= 0) || attenuation <= 0) continue;
+#else
         if (nl <= 0 || attenuation <= 0) continue;
+#endif
         float3 halfway = normalizedOr(lightDirection + view, normal);
         float nh = saturate(dot(normal, halfway));
         float vh = saturate(dot(view, halfway));
@@ -176,8 +183,14 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         float3 lightColor = radiance.rgb;
         uint cookie = uint(forwardLightData[offset + 3].w);
         if (cookie != 0) lightColor *= forwardSpotCookie(cookie, world);
-        reflected += lightColor * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
-            + fresnel * compensation * (distribution * visibility));
+#ifdef ENGINE_STANDARD_PHYSICAL
+        if (physical)
+            reflected += lightColor * attenuation * (nl * coatAttenuation * (diffuse * (1 - diffuseFresnel)
+                + fresnel * compensation * (distribution * visibility)) + coatLight);
+        else
+#endif
+            reflected += lightColor * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
+                + fresnel * compensation * (distribution * visibility));
     }
     return reflected;
 }

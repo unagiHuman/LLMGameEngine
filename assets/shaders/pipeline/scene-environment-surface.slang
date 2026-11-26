@@ -26,35 +26,32 @@ float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, f
 
 #ifdef ENGINE_STANDARD_PHYSICAL
 float3 forwardDielectricCamera(float3 base, float metal, float rough, float3 n, float3 v, float3 world,
-    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity)
+    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity, ForwardCoat coat)
 {
     const float inversePi = .3183098861837907;
     float3 l = normalizedOr(frame.lightDirectionIntensity.xyz, n), h = normalizedOr(v + l, n);
     float nv = saturate(dot(n,v)), nl = saturate(dot(n,l)), nh = saturate(dot(n,h)), vh = saturate(dot(v,h));
-    float alpha = rough * rough, a2 = alpha * alpha;
-    float denom = nh * nh * (a2 - 1) + 1;
-    float d = inversePi * a2 / (denom * denom);
-    float gv = nl * sqrt((1-a2)*nv*nv + a2), gl = nv * sqrt((1-a2)*nl*nl + a2);
-    float g = .5 / max(gv + gl, 1e-6);
     float3 f0 = lerp(dielectricF0, base, metal);
     float f90 = lerp(intensity, 1, metal);
-    float weight = exp2((-5.55473 * vh - 6.98316) * vh);
+    float weight = physicalFresnelWeight(vh);
     float3 f = lerp(f0, float3(f90), weight);
     float3 diffuse = (1 - lerp(dielectricF0, float3(f90), weight)) * (1-metal) * base * inversePi;
-    float3 direct = (diffuse + d*g*f) * frame.lightColorAmbient.rgb * frame.lightDirectionIntensity.w * nl
-        * engineHdrVisibility(world, receiverPlane);
+    float transmit = coatTransmission(coat, v);
+    float3 direct = ((diffuse + physicalGgx(rough, nh, nl, nv)*f) * (nl * transmit) + coatDirect(coat, v, l))
+        * frame.lightColorAmbient.rgb * frame.lightDirectionIntensity.w * engineHdrVisibility(world, receiverPlane);
     float3 ambient = base * (1-metal) * (1-dielectricF0) * frame.lightColorAmbient.w * occlusion;
-    if (sceneEnvironment.lighting.x == 0) return direct + ambient;
-    return direct + ambient + forwardDielectricRadiance(base, metal, rough, n, v, dielectricF0, intensity) * occlusion;
+    if (sceneEnvironment.lighting.x == 0) return direct + ambient * transmit;
+    return direct + ambient * transmit
+        + (forwardDielectricRadiance(base, metal, rough, n, v, dielectricF0, intensity) * transmit + coatIndirect(coat, v)) * occlusion;
 }
 
 #ifndef ENGINE_FORWARD_SCENE_LIGHTS
 float3 forwardDielectricSurface(float3 base, float metal, float rough, float3 n, float3 world,
-    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity)
+    float2 receiverPlane, float occlusion, float3 dielectricF0, float intensity, ForwardCoat coat)
 {
     float3 v = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, n)
         : normalizedOr(frame.eyeExposure.xyz - world, n);
-    return forwardDielectricCamera(base, metal, rough, n, v, world, receiverPlane, occlusion, dielectricF0, intensity);
+    return forwardDielectricCamera(base, metal, rough, n, v, world, receiverPlane, occlusion, dielectricF0, intensity, coat);
 }
 #endif
 #endif

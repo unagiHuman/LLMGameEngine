@@ -45,6 +45,58 @@ float3 forwardEnvironmentRadiance(float3 base, float metal, float rough, float3 
 }
 
 #ifdef ENGINE_STANDARD_PHYSICAL
+struct ForwardCoat
+{
+    float amount;
+    float roughness;
+    float3 normal;
+};
+
+float physicalFresnelWeight(float cosine)
+{
+    return exp2((-5.55473 * cosine - 6.98316) * cosine);
+}
+
+float physicalGgx(float rough, float nh, float nl, float nv)
+{
+    float alpha = rough * rough, a2 = alpha * alpha;
+    float denom = nh * nh * (a2 - 1) + 1;
+    float distribution = .3183098861837907 * a2 / (denom * denom);
+    float gv = nl * sqrt((1 - a2) * nv * nv + a2);
+    float gl = nv * sqrt((1 - a2) * nl * nl + a2);
+    return distribution * (.5 / max(gv + gl, 1e-6));
+}
+
+float coatDirect(ForwardCoat coat, float3 view, float3 light)
+{
+    if (coat.amount <= 0) return 0;
+    float nl = saturate(dot(coat.normal, light));
+    if (nl <= 0) return 0;
+    float3 h = normalizedOr(view + light, coat.normal);
+    float nv = saturate(dot(coat.normal, view)), nh = saturate(dot(coat.normal, h));
+    float fresnel = lerp(.04, 1, physicalFresnelWeight(saturate(dot(view, h))));
+    return coat.amount * nl * fresnel * physicalGgx(coat.roughness, nh, nl, nv);
+}
+
+float coatTransmission(ForwardCoat coat, float3 view)
+{
+    return 1 - coat.amount * lerp(.04, 1, physicalFresnelWeight(saturate(dot(coat.normal, view))));
+}
+
+float3 coatIndirect(ForwardCoat coat, float3 view)
+{
+    if (coat.amount <= 0) return 0;
+    float rough = coat.roughness;
+    float3 bent = environmentBentReflection(reflect(-view, coat.normal), coat.normal, rough);
+    float3 reflected = environmentRotateY(environmentSafeDirection(bent, coat.normal), sceneEnvironment.lighting.y);
+    float maxMip = sceneEnvironment.lighting.z;
+    float lod = sceneEnvironment.lighting.w > 0 ? environmentPerceptualLod(rough, maxMip) : rough * maxMip;
+    float2 dfg = environmentDecodeDfg(sceneEnvironmentDfg.SampleLevel(sceneEnvironmentSampler,
+        environmentDfgUv(rough, saturate(dot(coat.normal, view))), 0));
+    return sceneEnvironmentSpecular.SampleLevel(sceneEnvironmentSampler, reflected, lod).rgb
+        * (.04 * dfg.x + dfg.y) * (coat.amount * sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
+}
+
 float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity)
 {
     float yaw = sceneEnvironment.lighting.y;

@@ -148,7 +148,8 @@ public sealed partial class RenderSceneDocument
         }
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
             foreach (var material in scene.Materials.Where(material => material.PbrMaps is not null))
-                Reject((coverage.CanonicalTarget == "webgpu", material.PbrMaps!.Unlit, material.PbrMaps.DielectricSpecular is not null) switch
+                Reject((coverage.CanonicalTarget == "webgpu", material.PbrMaps!.Unlit,
+                    material.PbrMaps.DielectricSpecular is not null || material.PbrMaps.Clearcoat is not null) switch
                     {
                         (true, true, _) => "TARGET_WEBGPU_STANDARD_UNLIT_UNSUPPORTED",
                         (true, _, true) => "TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED",

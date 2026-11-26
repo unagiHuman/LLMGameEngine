@@ -106,9 +106,11 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         return unlitOutput;
     }
     float3 normal = normalizedOr(i.normal, float3(0, 0, 1));
+    float3 coatNormal = normal;
     if ((flags & 1) != 0) normal = standardNormal(normal, i.tangent, i.world, standardUv(i.uv, 1));
 #ifdef ENGINE_FORWARD_FACING
     normal *= faceSign;
+    coatNormal *= faceSign;
 #endif
     float metallic = i.material.x, roughness = i.material.y;
     if ((flags & 2) != 0)
@@ -127,11 +129,23 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     float2 receiverPlane = engineHdrReceiverPlane(i.world);
     roughness = max(roughness, .045);
     float3 shaded;
-    if ((flags & 32) != 0)
+    if ((flags & (32 | 64)) != 0)
     {
-        float3 dielectricF0 = float3(standardMaps.uvRows[0].w, standardMaps.uvRows[1].w, standardMaps.uvRows[2].w);
-        float intensity = standardMaps.uvRows[3].w;
-        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity);
+        float3 dielectricF0 = float3(.04);
+        float intensity = 1;
+        if ((flags & 32) != 0)
+        {
+            dielectricF0 = float3(standardMaps.uvRows[0].w, standardMaps.uvRows[1].w, standardMaps.uvRows[2].w);
+            intensity = standardMaps.uvRows[3].w;
+        }
+        float3 gradient = max(abs(ddx(coatNormal)), abs(ddy(coatNormal)));
+        float geometryRoughness = max(gradient.x, max(gradient.y, gradient.z));
+        ForwardCoat coat = { standardMaps.uvRows[4].w,
+            min(1, max(.045, standardMaps.uvRows[5].w) + geometryRoughness), coatNormal };
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat);
+        float3 view = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, normal)
+            : normalizedOr(frame.eyeExposure.xyz - i.world, normal);
+        emission *= coatTransmission(coat, view);
     }
     else shaded = forwardEnvironmentSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion);
     float3 linear = (shaded + emission) * frame.eyeExposure.w;

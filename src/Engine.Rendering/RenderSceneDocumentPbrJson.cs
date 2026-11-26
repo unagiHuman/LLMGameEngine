@@ -18,6 +18,13 @@ public static partial class RenderSceneDocumentJson
             Numbers(writer, "colorLinear", [specular.ColorLinear.X, specular.ColorLinear.Y, specular.ColorLinear.Z]);
             writer.WriteEndObject();
         }
+        if (maps.Clearcoat is { } coat)
+        {
+            writer.WriteStartObject("clearcoat");
+            writer.WriteNumber("amount", coat.Amount);
+            writer.WriteNumber("roughness", coat.Roughness);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -55,6 +62,13 @@ public static partial class RenderSceneDocumentJson
             specular = new() { Ior = Number(specularValue, "ior"), Intensity = Number(specularValue, "intensity"),
                 ColorLinear = new(color[0], color[1], color[2]) };
         }
+        ForwardClearcoat? clearcoat = null;
+        if (value.TryGetProperty("clearcoat", out var coat))
+        {
+            fields = [.. fields, "clearcoat"];
+            Fields(coat, "amount", "roughness");
+            clearcoat = new(Number(coat, "amount"), Number(coat, "roughness"));
+        }
         Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
@@ -62,6 +76,7 @@ public static partial class RenderSceneDocumentJson
         {
             Unlit = hasUnlit && unlit.GetBoolean(),
             DielectricSpecular = specular,
+            Clearcoat = clearcoat,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),

@@ -89,8 +89,8 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
             foreach (var extension in required.EnumerateArray())
             {
                 string? name = extension.GetString();
-                if (name is not (TextureTransformExtension or EmissiveStrengthExtension or UnlitExtension or IorExtension or SpecularExtension))
-                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}, {UnlitExtension}, {IorExtension}, {SpecularExtension}.");
+                if (name is not (TextureTransformExtension or EmissiveStrengthExtension or UnlitExtension or IorExtension or SpecularExtension or ClearcoatExtension))
+                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}, {UnlitExtension}, {IorExtension}, {SpecularExtension}, {ClearcoatExtension}.");
             }
         }
         includeAnimation = options.IncludeSkinsAndAnimations;

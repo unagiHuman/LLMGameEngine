@@ -11,6 +11,24 @@ internal sealed partial class GltfReader
     internal const string UnlitExtension = "KHR_materials_unlit";
     internal const string IorExtension = "KHR_materials_ior";
     internal const string SpecularExtension = "KHR_materials_specular";
+    internal const string ClearcoatExtension = "KHR_materials_clearcoat";
+
+    internal static ForwardClearcoat? ReadClearcoat(JsonElement extensions, string path, bool requireForwardFactors = false)
+    {
+        if (!extensions.TryGetProperty(ClearcoatExtension, out var value)) return null;
+        string coatPath = path + ".extensions." + ClearcoatExtension;
+        if (value.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_CLEARCOAT", coatPath, "Expected an object.");
+        float amount = Number(value, "clearcoatFactor", 0);
+        float roughness = Number(value, "clearcoatRoughnessFactor", 0);
+        if (amount is < 0 or > 1 || roughness is < 0 or > 1)
+            Fail("GLTF_MATERIAL_CLEARCOAT", coatPath, "Factors must be in [0,1].");
+        if (requireForwardFactors && (value.TryGetProperty("clearcoatTexture", out _) ||
+            value.TryGetProperty("clearcoatRoughnessTexture", out _) || value.TryGetProperty("clearcoatNormalTexture", out _)))
+            Fail("GLTF_FORWARD_CLEARCOAT_MAP_UNSUPPORTED", coatPath,
+                "The standard Forward adapter supports the factors. Supply a materialFactory to handle the clearcoat maps.");
+        return new(amount, roughness);
+    }
 
     internal static ForwardDielectricSpecular? ReadDielectricSpecular(JsonElement extensions, string path)
     {
@@ -101,7 +119,10 @@ internal sealed partial class GltfReader
                 unlit.ValueKind != JsonValueKind.Object)
                 Fail("GLTF_MATERIAL_UNLIT", $"materials[{i}].extensions.{UnlitExtension}", "Expected an object.");
             if (extensions.ValueKind == JsonValueKind.Object)
+            {
                 _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
+                _ = ReadClearcoat(extensions, $"materials[{i}]");
+            }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
                 || emissive.Any(v => v < 0 || v > 1) || value.OcclusionTexture?.Scale is < 0 or > 1) Fail("GLTF_MATERIAL_RANGE", $"materials[{i}]");

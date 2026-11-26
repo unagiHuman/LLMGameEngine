@@ -17,6 +17,8 @@ Three.js の `roughnessMap` と `metalnessMap` が別画像なら、前者の G 
 
 鏡面反射の係数は `PbrMaps = new ForwardPbrMaps { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f, 1, .95f) } }` で指定します。glTF の `KHR_materials_ior` と `KHR_materials_specular` の係数も同じ材質に読み込みます。
 
+`PbrMaps = new ForwardPbrMaps { Clearcoat = new(.8f, .15f) }` は塗装のコートを重ねます。既存の `ForwardPbrMaps` に `with` で追加でき、`DielectricSpecular` を併用できます。
+
 `ForwardMesh.Tangents` を渡す場合は XYZ と `cross(N, T) × W` の方向を使います。上左原点の UV で接線を省くと、法線マップの +Y は V が減る向きです。`RenderMeshTangents.GenerateMikkTSpace` は UV0 と形状から接線を作り、接線の不連続位置で頂点を分けます。この作例では、増加する V に沿う生成済みの従接線を、法線画像の規約に合わせて W の符号で反転します。glTF の TANGENT は読み込んだ値を使います。GLSL の描画も同じ規約で画像の法線をワールド空間へ変換し、`materialWorldNormal` に渡します。
 
 ## Three.js の UV を移す

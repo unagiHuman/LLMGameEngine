@@ -39,6 +39,9 @@ public sealed record ForwardPbrMaps
     /// <summary>Optional IOR and specular factors. Null preserves the standard lighting model.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardDielectricSpecular? DielectricSpecular { get; init; }
+    /// <summary>Optional second specular lobe over the base material.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardClearcoat? Clearcoat { get; init; }
 
     /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
     public TextureUvTransform? BaseTransform { get; init; }
@@ -96,6 +99,12 @@ public sealed record ForwardPbrMaps
             data[3].W = specular.Intensity;
             data[10].W = flags | 32;
         }
+        if (Clearcoat is { Amount: > 0 } coat)
+        {
+            data[4].W = coat.Amount;
+            data[5].W = coat.Roughness;
+            data[10].W = (int)data[10].W | 64;
+        }
         return data;
     }
 
@@ -114,9 +123,10 @@ public sealed record ForwardPbrMaps
     {
         BaseTransform?.Validate("baseColor");
         if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
-            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null))
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null))
             throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
         DielectricSpecular?.Validate();
+        Clearcoat?.Validate();
         ValidateMap(Normal, "normal", TextureColorSpace.Data);
         ValidateMap(MetallicRoughness, "metallicRoughness", TextureColorSpace.Data);
         ValidateMap(Occlusion, "occlusion", TextureColorSpace.Data);
