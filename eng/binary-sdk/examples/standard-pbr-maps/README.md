@@ -72,3 +72,21 @@ var fabric = opaqueMaterial with
 ~~~
 
 find-api.ps1 -ThreeJs KHR_materials_sheen で C# と glTF の入口を確認できる。
+
+## ヘアラインの異方性
+
+スケルトンの `Describe` で、UV0 を持つ円柱などの材質を作るときに追加する。接線データを持つメッシュも使える。`Map` を指定する場合は Data 画像の RG で接線空間の方向、B で強さを設定する。
+
+~~~csharp
+var brushedMetal = opaqueMaterial with
+{
+    Metallic = 1,
+    Roughness = .29f,
+    PbrMaps = (opaqueMaterial.PbrMaps ?? new ForwardPbrMaps()) with
+    {
+        Anisotropy = new ForwardAnisotropy(.8f, MathF.PI / 2)
+    }
+};
+~~~
+
+`find-api.ps1 -ThreeJs KHR_materials_anisotropy` で公開 API と作例を確認できる。

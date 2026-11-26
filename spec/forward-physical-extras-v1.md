@@ -29,3 +29,11 @@ MSAA、複数 View、Temporal、Deferred、および独自材質の透明レイ�
 ForwardPbrMaps.Sheen の量と線形色を掛け、Charlie 分布と Neubelt visibility の布用ローブを足す。直接光ローブは各光源の照度と影を受ける。拡散環境光には r187 の半球積分近似を使い、受光角に応じてベースのエネルギーを調整する。環境のプリフィルターと陰影は既存の Forward の方式を使う。sheen の上に clearcoat がある場合、ベース層と同じ係数で減衰させる。
 
 glTF の KHR_materials_sheen は係数を線形色と粗さに写し、sheenColorTexture の sRGB RGB と sheenRoughnessTexture の A を読む。UV0 と KHR_texture_transform を使える。Scene JSON の sheen に係数とマップを保存する。WebGPU は TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED。
+
+## ヘアラインの異方性
+
+`ForwardPbrMaps.Anisotropy` は `ForwardAnisotropy` の強さとラジアン単位の回転を使う。異方性マップは Data の RG を接線空間の方向、B を強さの乗数として読む。`KHR_materials_anisotropy` は既定のアダプターで受理し、Scene JSON の `anisotropy` に保存する。
+
+頂点接線があればその向きと符号を使う。接線が無い場合は UV0 と world 座標の画面微分から基底を作り、UV0 を持たず定数になる場合や縮退三角形では等方性を使う。法線マップがある場合は反射に使う法線に対して基底を直交化する。
+
+直接光は r187 と同じ接線・従接線の異方性 GGX 分布と Smith correlated visibility を使い、各光源の影を受ける。環境光は r187 と同じ従接線から反射法線を曲げ、エンジンのプリフィルターと DFG を使う。値が範囲外なら `MATERIAL_ANISOTROPY_FACTOR`。WebGPU は `TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED`。

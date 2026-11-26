@@ -48,6 +48,14 @@ public static partial class RenderSceneDocumentJson
             WriteMap("roughnessMap", sheen.RoughnessMap);
             writer.WriteEndObject();
         }
+        if (maps.Anisotropy is { } anisotropy)
+        {
+            writer.WriteStartObject("anisotropy");
+            writer.WriteNumber("strength", anisotropy.Strength);
+            writer.WriteNumber("rotation", anisotropy.Rotation);
+            WriteMap("map", anisotropy.Map);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -118,6 +126,16 @@ public static partial class RenderSceneDocumentJson
                 RoughnessMap = ReadMap("roughnessMap", sheenValue)
             };
         }
+        ForwardAnisotropy? anisotropy = null;
+        if (value.TryGetProperty("anisotropy", out var anisotropyValue))
+        {
+            fields = [.. fields, "anisotropy"];
+            Fields(anisotropyValue, "strength", "rotation", "map");
+            anisotropy = new(Number(anisotropyValue, "strength"), Number(anisotropyValue, "rotation"))
+            {
+                Map = ReadMap("map", anisotropyValue)
+            };
+        }
         Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
@@ -128,6 +146,7 @@ public static partial class RenderSceneDocumentJson
             Clearcoat = clearcoat,
             Transmission = transmission,
             Sheen = sheen,
+            Anisotropy = anisotropy,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),

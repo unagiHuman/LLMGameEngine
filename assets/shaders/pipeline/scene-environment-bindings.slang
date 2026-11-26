@@ -45,6 +45,15 @@ float3 forwardEnvironmentRadiance(float3 base, float metal, float rough, float3 
 }
 
 #ifdef ENGINE_STANDARD_PHYSICAL
+#ifdef ENGINE_STANDARD_EXTRAS
+#include "forward-physical-extras.slang"
+#define FORWARD_EXTRAS_PARAMETER , ForwardPhysicalExtras extras = {}
+#define FORWARD_EXTRAS_ARGUMENT , extras
+#else
+#define FORWARD_EXTRAS_PARAMETER
+#define FORWARD_EXTRAS_ARGUMENT
+#endif
+
 struct ForwardCoat
 {
     float amount;
@@ -121,11 +130,15 @@ float3 coatIndirect(ForwardCoat coat, float3 view)
         * (.04 * dfg.x + dfg.y) * (coat.amount * sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
 
-float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1, float4 sheen = float4(0))
+float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity, float diffuseScale = 1, float4 sheen = float4(0) FORWARD_EXTRAS_PARAMETER)
 {
     float yaw = sceneEnvironment.lighting.y;
     float3 diffuse = sceneEnvironmentDiffuse.SampleLevel(sceneEnvironmentSampler, environmentRotateY(n, yaw), 0).rgb;
-    float3 bent = environmentBentReflection(reflect(-v, n), n, rough);
+    float3 reflectionNormal = n;
+#ifdef ENGINE_STANDARD_EXTRAS
+    reflectionNormal = anisotropicReflectionNormal(n, v, rough, extras);
+#endif
+    float3 bent = environmentBentReflection(reflect(-v, reflectionNormal), reflectionNormal, rough);
     float3 reflected = environmentRotateY(environmentSafeDirection(bent, n), yaw);
     float maxMip = sceneEnvironment.lighting.z;
     float lod = sceneEnvironment.lighting.w > 0 ? environmentPerceptualLod(rough, maxMip) : rough * maxMip;

@@ -1346,19 +1346,26 @@
       "examplePath": "examples/standard-pbr-maps/README.md#布の-sheen"
     },
     {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.anisotropy / KHR_materials_anisotropy",
+      "engine": "ForwardPbrMaps.Anisotropy / ForwardAnisotropy",
+      "difference": "Windows Forward の異方性 GGX。強さ、ラジアンの回転、方向 RG と強さ B の Data マップを使う。接線が無い場合は UV0 の微分から基底を作る。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Anisotropy = new(.86f, .37f) };",
+      "refs": ["P:Engine.Rendering.ForwardPbrMaps.Anisotropy", "T:Engine.Rendering.ForwardAnisotropy"],
+      "noEquivalent": false,
+      "searchTerms": ["anisotropy", "anisotropyRotation", "anisotropyMap", "KHR_materials_anisotropy"],
+      "examplePath": "examples/standard-pbr-maps/README.md#ヘアラインの異方性"
+    },
+    {
       "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.iridescence / anisotropy",
+      "name": "MeshPhysicalMaterial.iridescence",
       "engine": "無し",
-      "difference": "薄膜干渉と異方性 GGX は未対応。",
+      "difference": "薄膜干渉は未対応。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G10",
-      "searchTerms": [
-        "iridescenceIOR",
-        "anisotropy",
-        "MeshPhysicalMaterial.iridescence"
-      ]
+      "searchTerms": ["iridescenceIOR", "MeshPhysicalMaterial.iridescence"]
     },
     {
       "category": "Material",

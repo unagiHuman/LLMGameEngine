@@ -24,6 +24,11 @@ struct StandardMapParameters
     float4 sheenFlags;
     float4 sheenUvRows[4];
 #endif
+#ifdef ENGINE_STANDARD_EXTRAS
+    float4 anisotropy;
+    float4 extraFlags;
+    float4 extraUvRows[2];
+#endif
 };
 
 [[vk::binding(0,2)]] ConstantBuffer<StandardMapParameters> standardMaps;
@@ -50,6 +55,17 @@ float2 sheenUv(float2 uv, uint slot)
 {
     return float2(dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2].xyz),
         dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2 + 1].xyz));
+}
+#endif
+
+#ifdef ENGINE_STANDARD_EXTRAS
+[[vk::binding(19,2)]] Texture2D<float4> anisotropyMap;
+[[vk::binding(20,2)]] SamplerState anisotropySampler;
+
+float2 extraUv(float2 uv, uint slot)
+{
+    return float2(dot(float3(uv, 1), standardMaps.extraUvRows[slot * 2].xyz),
+        dot(float3(uv, 1), standardMaps.extraUvRows[slot * 2 + 1].xyz));
 }
 #endif
 
@@ -155,6 +171,25 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     normal *= faceSign;
     coatNormal *= faceSign;
 #endif
+#ifdef ENGINE_STANDARD_EXTRAS
+    ForwardPhysicalExtras extras = {};
+    // Compute the derivative basis before the alpha-test discard.
+    if (standardMaps.anisotropy.x > 0)
+    {
+        float2 direction = standardMaps.anisotropy.yz;
+        float strength = standardMaps.anisotropy.x;
+        if ((uint(standardMaps.extraFlags.x) & 1) != 0)
+        {
+            float3 mapped = anisotropyMap.Sample(anisotropySampler, extraUv(i.uv, 0)).rgb;
+            float2 polar = mapped.rg * 2 - 1;
+            float magnitude = length(polar);
+            polar = magnitude > 1e-5 ? polar / magnitude : float2(1, 0);
+            direction = float2(direction.x * polar.x - direction.y * polar.y, direction.y * polar.x + direction.x * polar.y);
+            strength *= mapped.b;
+        }
+        extras = anisotropyFrame(normal, coatNormal, i.tangent, i.world, i.uv, direction, strength);
+    }
+#endif
     float metallic = i.material.x, roughness = i.material.y;
     if ((flags & 2) != 0)
     {
@@ -213,7 +248,7 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
         if ((sheenFlags & 2) != 0) sheen.w *= sheenRoughnessMap.Sample(sheenRoughnessSampler, sheenUv(i.uv, 1)).a;
         sheen.w = max(.0001, sheen.w);
 #endif
-        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen);
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen FORWARD_EXTRAS_ARGUMENT);
         emission *= coatTransmission(coat, view);
     }
 #if !defined(ENGINE_STANDARD_TRANSMISSION) && !defined(ENGINE_STANDARD_SHEEN)

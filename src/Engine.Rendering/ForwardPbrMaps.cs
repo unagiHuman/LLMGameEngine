@@ -51,6 +51,12 @@ public sealed record ForwardPbrMaps
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardSheen? Sheen { get; init; }
 
+    /// <summary>Optional directional GGX reflection using the mesh's UV0 tangent frame.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardAnisotropy? Anisotropy { get; init; }
+
+    internal bool UsesExtras => Anisotropy is { Strength: > 0 };
+
     internal bool UsesTransmission => Transmission is { Amount: > 0 };
     internal bool UsesSheen => Sheen?.Enabled == true;
 
@@ -79,6 +85,9 @@ public sealed record ForwardPbrMaps
 
     internal ForwardMaterialMap?[] SheenSlots() => [Sheen?.ColorMap, Sheen?.RoughnessMap];
 
+    internal const int ExtraMapCount = 1;
+    internal ForwardMaterialMap?[] ExtraSlots() => [Anisotropy?.Map];
+
     internal ForwardMaterialMap?[] MapSlots() => [Normal, MetallicRoughness, Occlusion, Emission];
 
     internal IEnumerable<(string Name, ForwardMaterialMap Map)> Images()
@@ -91,12 +100,13 @@ public sealed record ForwardPbrMaps
         if (Transmission?.ThicknessMap is { } thickness) yield return ("thickness", thickness);
         if (Sheen?.ColorMap is { } sheenColor) yield return ("sheenColor", sheenColor);
         if (Sheen?.RoughnessMap is { } sheenRoughness) yield return ("sheenRoughness", sheenRoughness);
+        if (Anisotropy?.Map is { } anisotropy) yield return ("anisotropy", anisotropy);
     }
 
     internal Vector4[] Parameters()
     {
         var slots = MapSlots();
-        var data = new Vector4[UsesSheen ? 24 : UsesTransmission ? 18 : 12];
+        var data = new Vector4[UsesExtras ? 26 + 2 * ExtraMapCount : UsesSheen ? 24 : UsesTransmission ? 18 : 12];
         int flags = Unlit ? 16 : 0;
         (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
         for (int i = 0; i < slots.Length; i++)
@@ -147,6 +157,17 @@ public sealed record ForwardPbrMaps
                 (data[20 + 2 * i], data[21 + 2 * i]) = (maps[i]?.Transform ?? TextureUvTransform.Identity).Rows();
             }
         }
+        if (UsesExtras)
+        {
+            if (Anisotropy is { } anisotropy)
+                data[24] = new(anisotropy.Strength, MathF.Cos(anisotropy.Rotation), MathF.Sin(anisotropy.Rotation), 0);
+            var maps = ExtraSlots();
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (maps[i] is not null) data[25].X += 1 << i;
+                (data[26 + 2 * i], data[27 + 2 * i]) = (maps[i]?.Transform ?? TextureUvTransform.Identity).Rows();
+            }
+        }
         return data;
     }
 
@@ -165,12 +186,14 @@ public sealed record ForwardPbrMaps
     {
         BaseTransform?.Validate("baseColor");
         if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
-            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null || Sheen is not null))
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null || Sheen is not null || Anisotropy is not null))
             throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
         DielectricSpecular?.Validate();
         Clearcoat?.Validate();
         Transmission?.Validate();
         Sheen?.Validate();
+        Anisotropy?.Validate();
+        ValidateMap(Anisotropy?.Map, "anisotropy", TextureColorSpace.Data);
         ValidateMap(Sheen?.ColorMap, "sheenColor", TextureColorSpace.Srgb);
         ValidateMap(Sheen?.RoughnessMap, "sheenRoughness", TextureColorSpace.Data);
         ValidateMap(Transmission?.AmountMap, "transmission", TextureColorSpace.Data);

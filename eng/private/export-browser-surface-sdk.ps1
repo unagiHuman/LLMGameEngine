@@ -30,7 +30,8 @@ function Export-BrowserSurfaceSdkPayload {
         'standard-transmission-color.vert.spv','standard-transmission-color-tangent.vert.spv',
         'standard-transmission-hdr.frag.spv','standard-transmission-hdr-facing.frag.spv',
         'standard-transmission-hdr-lights.frag.spv','standard-transmission-hdr-facing-lights.frag.spv')
-    foreach ($taskPrefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr') {
+    foreach ($taskPrefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr',
+        'standard-pbr-extras-hdr','standard-pbr-extras-ldr','standard-transmission-extras-hdr') {
         foreach ($taskSuffix in '','-facing','-lights','-facing-lights') {
             $taskRequiredShaders += "$taskPrefix$taskSuffix.frag.spv"
         }
