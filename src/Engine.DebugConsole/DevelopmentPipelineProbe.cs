@@ -167,7 +167,7 @@ internal static class DevelopmentPipelineProbe
         if(failurePath is not null)
         {
             string retirements=Path.Combine(client.RunnerOutput,"renderer-evidence","renderer-retirements.json");int count;using(var before=JsonDocument.Parse(File.ReadAllBytes(retirements)))count=before.RootElement.GetArrayLength();
-            await Held("pipeline-nonfinite-gpu-old-pair-held",Candidate(ReadPayload(failurePath),held.Snapshot.State.RenderEpoch),"PIPELINE_NONFINITE_RESULT");
+            await Held("pipeline-nonfinite-gpu-old-pair-held",Candidate(ReadPayload(failurePath),held.Snapshot.State.RenderEpoch),"PIPELINE_NONFINITE_RESULT: resource=tone");
             using var retired=JsonDocument.Parse(File.ReadAllBytes(retirements));var last=retired.RootElement.EnumerateArray().Last();var resources=last.GetProperty("resources");
             Check("pipeline-nonfinite-candidate-disposed",retired.RootElement.GetArrayLength()==count+1&&last.GetProperty("reason").GetString()=="candidate-rejected"&&last.GetProperty("renderEpoch").GetInt64()==held.Snapshot.State.RenderEpoch+1&&resources.GetProperty("live").GetInt64()==0&&resources.GetProperty("allocationBytes").GetInt64()==0&&!resources.GetProperty("poisoned").GetBoolean()&&last.GetProperty("deviceDestroyed").GetBoolean()&&last.GetProperty("deviceWaitIdleResult").GetInt32()==0);
         }
