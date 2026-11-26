@@ -174,9 +174,13 @@ public static partial class MaterialShaderAuthoring
         bool facing, bool localShadows, bool rectArea = true)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
-        string sceneLights = localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value;
-        if (!rectArea)
-            sceneLights = Regex.Replace(sceneLights, @"(?m)^// BEGIN RECT AREA\r?\n[\s\S]*?^// END RECT AREA\r?\n", "");
+        string sceneLights = (rectArea, localShadows) switch
+        {
+            (true, true) => GlslLitLocalShadowsSource.Value,
+            (true, false) => GlslLitSceneLightsSource.Value,
+            (false, true) => GlslLitLegacyLocalShadowsSource.Value,
+            _ => GlslLitLegacySceneLightsSource.Value
+        };
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
@@ -373,19 +377,24 @@ public static partial class MaterialShaderAuthoring
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-surface.slang"));
     private static readonly Lazy<string> GlslLitSceneLightsSource = new(() => MakeLitSceneLightSource(false));
     private static readonly Lazy<string> GlslLitLocalShadowsSource = new(() => MakeLitSceneLightSource(true));
-    private static string MakeLitSceneLightSource(bool localShadows) =>
+    private static readonly Lazy<string> GlslLitLegacySceneLightsSource = new(() => MakeLitSceneLightSource(false, false));
+    private static readonly Lazy<string> GlslLitLegacyLocalShadowsSource = new(() => MakeLitSceneLightSource(true, false));
+    private static string MakeLitSceneLightSource(bool localShadows, bool rectArea = true) =>
         GlslLitEnvironmentSource.Value.Replace("forwardEnvironmentSurface", "legacyEnvironmentSurface", StringComparison.Ordinal)
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-lights-surface.slang")
             .Replace("#define forwardEnvironmentSurface legacyEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#undef forwardEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#include \"scene-environment-surface.slang\"", "", StringComparison.Ordinal)
-            .Replace("#include \"forward-scene-lights.slang\"", EmbeddedForwardLightSource(localShadows), StringComparison.Ordinal);
+            .Replace("#include \"forward-scene-lights.slang\"", EmbeddedForwardLightSource(localShadows, rectArea), StringComparison.Ordinal);
 
-    private static string EmbeddedForwardLightSource(bool localShadows)
+    private static string EmbeddedForwardLightSource(bool localShadows, bool rectArea)
     {
-        string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang")
-            .Replace("#include \"forward-rect-area-ltc.slang\"",
+        string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang");
+        if (rectArea)
+            source = source.Replace("#include \"forward-rect-area-ltc.slang\"",
                 MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-rect-area-ltc.slang"), StringComparison.Ordinal);
+        else
+            source = Regex.Replace(source, @"(?m)^// BEGIN RECT AREA\r?\n[\s\S]*?^// END RECT AREA\r?\n", "");
         const string include = "#include \"forward-local-shadows.slang\"";
         if (localShadows)
             return "#define ENGINE_FORWARD_LOCAL_SHADOWS 1\n" + source.Replace(include,
