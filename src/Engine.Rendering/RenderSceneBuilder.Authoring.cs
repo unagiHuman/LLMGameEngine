@@ -55,6 +55,23 @@ public sealed partial class RenderSceneBuilder
     /// <summary>Replace the owned geometry at this registration. Existing instances keep their named reference.</summary>
     public RenderSceneBuilder SetGeometry(RenderGeometryHandle geometry, ForwardMesh value)
     { ValidateHandle(geometry); return SetGeometry(geometry.Id, value); }
+
+    /// <summary>Set a pose of the registered GPU binding without replacing the bind-pose streams.</summary>
+    public RenderSceneBuilder SetGpuSkinningPose(RenderGeometryHandle geometry, RenderGpuSkinning pose)
+    {
+        ValidateHandle(geometry);
+        ArgumentNullException.ThrowIfNull(pose);
+        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
+        var mesh = Find(meshes, geometry.Id);
+        if (mesh.GpuSkinning is not { } original || !original.SameBinding(pose))
+            throw new RenderContractException("GPU_SKIN_MESH_BINDING");
+        var updated = mesh with { GpuSkinning = pose };
+        ConservativeMeshProof.Attach(updated, deviceBudget);
+        meshes[geometry.Id] = updated;
+        meshValidationReceipts.Remove(mesh);
+        Changed(RenderSceneChangeImpact.Values);
+        return this;
+    }
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);

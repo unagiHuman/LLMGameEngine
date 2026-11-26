@@ -63,6 +63,9 @@ public sealed partial class GltfSceneAsset
         }
     }
 
+    internal RenderGpuSkinning CreateGpuSkinning(GltfPrimitiveAsset primitive, GltfSkinAsset skin, Matrix4x4[] pose)
+        => new(primitive.SkinData, skin.InverseBindMatrices.ToArray(), pose, skinDeviceBudget);
+
     internal ForwardMesh SkinMesh(GltfPrimitiveAsset primitive, GltfSkinAsset skin, SceneGraph pose)
     {
         var mesh = primitive.Mesh;

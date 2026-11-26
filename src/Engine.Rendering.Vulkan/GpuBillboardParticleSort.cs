@@ -6,7 +6,7 @@ namespace Engine.Rendering.Vulkan;
 public static partial class GpuBillboardParticleAuthoring
 {
     // A key is (depth, source slot, generation, active). The source slot gives every key a unique order.
-    private static void BuildBitonicSort(RenderAuthoringComposer composer, string id, RenderStorageBuffer keys,
+    internal static void BuildBitonicSort(RenderAuthoringComposer composer, string id, RenderStorageBuffer keys,
         RenderStorageBuffer ranks, RenderStorageBuffer slots)
     {
         var extent = keys.Extent;

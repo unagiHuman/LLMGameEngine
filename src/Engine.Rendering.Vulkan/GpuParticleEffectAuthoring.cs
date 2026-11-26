@@ -47,8 +47,7 @@ public sealed class GpuParticleEffectComposition
     }
 }
 
-/// <summary>Bounded public Compute/Buffer composition for one to three finite emitters.
-/// One packet, two shared Histories, eight Compute passes, one global permutation and one identity-World premultiplied instance.</summary>
+/// <summary>Shared finite emitters, one packet and two shared Histories with identity-world billboard geometry.</summary>
 public static partial class GpuParticleEffectAuthoring
 {
     private static readonly ShaderSourceSpan Source=new("<GpuParticleEffectAuthoring>");
@@ -61,7 +60,7 @@ public static partial class GpuParticleEffectAuthoring
         Native(g,"effectElement",ShaderValueType.Float,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv.x*extent.x)+floor(uv.y*extent.y)*extent.x");
         return g.Call<ShaderFloat>("effectElement",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(extent.Width,extent.Height))));
     }
-    private static Vector2 PacketUv(int index)=>new((index%8+.5f)/8,(index/8+.5f)/16);
+    private static Vector2 PacketUv(int index,RenderBufferExtent extent)=>new((index%8+.5f)/8,(index/8+.5f)/extent.Height);
     private static ShaderExpr<T> Pick<T>(ShaderGraphBuilder g,ShaderExpr<ShaderFloat> slot,int offset,int capacity,ShaderExpr<T> value,
         ShaderExpr<T> previous,ShaderValueType type,ShaderSemantic semantic=ShaderSemantic.None,ShaderStage stage=ShaderStage.Compute) where T:struct
     {
@@ -86,18 +85,33 @@ public static partial class GpuParticleEffectAuthoring
         ArgumentNullException.ThrowIfNull(options);RenderCompositionDeclaration.Id(meshId);
         var vertices=new ForwardVertex[options.TotalCapacity*4];var indices=new uint[options.TotalCapacity*6];Vector2[] corners=[new(0,0),new(1,0),new(1,1),new(0,1)];
         for(int slot=0;slot<options.TotalCapacity;slot++)
-        {for(int i=0;i<4;i++)vertices[slot*4+i]=new(options.DeadPosition,Vector3.UnitZ,corners[i]);uint first=(uint)(slot*4);uint[] triangles=[first,first+1,first+2,first,first+2,first+3];triangles.CopyTo(indices,slot*6);}
-        string hash=Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray().Concat(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray()).ToArray()));
+        {
+            for(int i=0;i<4;i++)vertices[slot*4+i]=new(options.DeadPosition,Vector3.UnitZ,corners[i]);
+            uint first=(uint)(slot*4);var triangles=indices.AsSpan(slot*6,6);
+            triangles[0]=first;triangles[1]=first+1;triangles[2]=first+2;
+            triangles[3]=first;triangles[4]=first+2;triangles[5]=first+3;
+        }
+        using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
+        digest.AppendData(MemoryMarshal.AsBytes(indices.AsSpan()));
+        string hash=Convert.ToHexStringLower(digest.GetHashAndReset());
         return new(meshId,vertices,indices,hash,"GpuParticleEffectAuthoring.CreateMesh");
     }
     public static GpuParticleEffectComposition Build(RenderAuthoringComposer composer,string id,string meshId,GpuParticleEffectOptions options,GpuParticleEffectFrame initialFrame)
     {
         ArgumentNullException.ThrowIfNull(composer);ArgumentNullException.ThrowIfNull(options);ArgumentNullException.ThrowIfNull(initialFrame);
         initialFrame.Validate(options);RenderCompositionDeclaration.Id(id);RenderCompositionDeclaration.Id(meshId);
-        if(id.Length>32)throw new RenderContractException("GPU_EFFECT_ID");var r=composer.Resources;var packetExtent=new RenderBufferExtent(8,16);
+        if(id.Length>32)throw new RenderContractException("GPU_EFFECT_ID");
+        var r=composer.Resources;var packetExtent=options.PacketExtent;
+        if(options.DeviceBudget is not null)
+        {
+            var active=r.SceneScaleBudget??throw new RenderContractException("GPU_EFFECT_DEVICE_BUDGET_REQUIRED",
+                "Call UseDeviceBudget before composing this effect.");
+            active.ValidateInput(options.InputBytes);
+        }
         var previousPacket=r.NumericHistory(id+"-packet-history",packetExtent,new(0,-1,0,0));var previousState=r.NumericHistory(id+"-state-history",options.PackedStateExtent);
         var packet=r.StorageBuffer(id+"-packet",packetExtent);var births=r.StorageBuffer(id+"-births",options.StateExtent);var velocities=r.StorageBuffer(id+"-velocities",options.StateExtent);
-        var packed=r.StorageBuffer(id+"-packed-state",options.PackedStateExtent);var input=new RenderShaderBuilder(RenderShaderKind.Compute);var g=input.Graph;var uv=g.Input<ShaderFloat2>("uv");
+        var packed=r.StorageBuffer(id+"-packed-state",options.PackedStateExtent);var input=EffectShader(options,RenderShaderKind.Compute);var g=input.Graph;var uv=g.Input<ShaderFloat2>("uv");
         var clock=input.HistoryClockUniform("effectTime",initialFrame.Time);var epoch=input.NumericHistoryInputUniform("effectEpoch",(float)initialFrame.Epoch);
         var controls=new RenderShaderParameter<ShaderFloat4>[options.Emitters.Count];var schedules=new RenderShaderParameter<ShaderFloat4>[controls.Length][];var origins=new RenderShaderParameter<ShaderFloat4>[controls.Length][];
         Native(g,"effectHeader",ShaderValueType.Float4,[P("time",ShaderValueType.Float),P("epoch",ShaderValueType.Float),P("count",ShaderValueType.Float)],"float4(time,epoch,count,1.0)");
@@ -108,7 +122,7 @@ public static partial class GpuParticleEffectAuthoring
         Native(g,"effectPacketPick",ShaderValueType.Float4,[P("element",ShaderValueType.Float),P("index",ShaderValueType.Float),P("value",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],"element==index?value:previous");
         ShaderExpr<ShaderFloat4> Select(int index,ShaderExpr<ShaderFloat4> value)=>g.Call<ShaderFloat4>("effectPacketPick",Source,ShaderValue.From(element),ShaderValue.From(g.Constant((float)index)),ShaderValue.From(value),ShaderValue.From(record));
         record=Select(0,common);
-        var previous=input.NumericHistory("effectPreviousPacket",previousPacket,TextureFilter.Nearest);var oldCommon=g.Sample(previous,g.Constant(PacketUv(0)),g.Constant(0f));var oldRecord=g.Sample(previous,uv,g.Constant(0f));
+        var previous=input.NumericHistory("effectPreviousPacket",previousPacket,TextureFilter.Nearest);var oldCommon=g.Sample(previous,g.Constant(PacketUv(0,packetExtent)),g.Constant(0f));var oldRecord=g.Sample(previous,uv,g.Constant(0f));
         Native(g,"effectPacketHold",ShaderValueType.Bool,[P("current",ShaderValueType.Float4),P("previous",ShaderValueType.Float4),P("emitter",ShaderValueType.Float4),P("oldEmitter",ShaderValueType.Float4)],"current.x==previous.x&&current.y==previous.y&&emitter.y==oldEmitter.y");
         Native(g,"effectAcceptStripe",ShaderValueType.Float4,[P("element",ShaderValueType.Float),P("stripe",ShaderValueType.Float),P("hold",ShaderValueType.Bool),P("record",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],"element>=stripe*32.0&&element<(stripe+1.0)*32.0&&hold?previous:record");
         var headers=new ShaderExpr<ShaderFloat4>[controls.Length];
@@ -128,13 +142,16 @@ public static partial class GpuParticleEffectAuthoring
         }
         for(int e=0;e<controls.Length;e++)
         {
-            var oldHeader=g.Sample(previous,g.Constant(PacketUv((e+1)*32)),g.Constant(0f));var hold=g.Call<ShaderBool>("effectPacketHold",Source,ShaderValue.From(common),ShaderValue.From(oldCommon),ShaderValue.From(headers[e]),ShaderValue.From(oldHeader));
+            var oldHeader=g.Sample(previous,g.Constant(PacketUv((e+1)*32,packetExtent)),g.Constant(0f));var hold=g.Call<ShaderBool>("effectPacketHold",Source,ShaderValue.From(common),ShaderValue.From(oldCommon),ShaderValue.From(headers[e]),ShaderValue.From(oldHeader));
             record=g.Call<ShaderFloat4>("effectAcceptStripe",Source,ShaderValue.From(element),ShaderValue.From(g.Constant((float)(e+1))),ShaderValue.From(hold),ShaderValue.From(record),ShaderValue.From(oldRecord));
         }
         var shader=input.Build("sharedFiniteEffectPacket",record);composer.Compute(id+"-input",packet,shader);r.StoreHistory(previousPacket,packet);
         var effect=new GpuParticleEffectComposition(options,packet,births,velocities,packed,"user-"+id+"-input",shader,clock,epoch,controls,schedules,origins);
         BuildState(composer,id,effect,previousPacket,previousState);BuildGeometry(composer,id,meshId,effect,previousPacket,previousState);return effect;
     }
+    private static RenderShaderBuilder EffectShader(GpuParticleEffectOptions options,RenderShaderKind kind) =>
+        options.DeviceBudget is null ? new(kind) : new(kind,ShaderCapacity.DeviceBudget);
+
     private static ShaderExpr<ShaderFloat3> Random(ShaderGraphBuilder g,ShaderExpr<ShaderFloat> ordinal,ShaderExpr<ShaderFloat> seed)
     {
         string bits="asuint(float3(ordinal+1.0))^(asuint(float3(seed+1.0))+uint3(17,31,53))";
@@ -144,15 +161,15 @@ public static partial class GpuParticleEffectAuthoring
     }
     private static void BuildState(RenderAuthoringComposer c,string id,GpuParticleEffectComposition effect,RenderHistory previousPacket,RenderHistory previousState)
     {
-        var options=effect.Options;var b=new RenderShaderBuilder(RenderShaderKind.Compute);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");var slot=Element(g,uv,options.StateExtent);
-        var packet=b.Buffer("effectPacket",effect.Packet,TextureFilter.Nearest);ShaderExpr<ShaderFloat4> Read(int index)=>g.Sample(packet,g.Constant(PacketUv(index)),g.Constant(0f));
+        var options=effect.Options;var b=EffectShader(options,RenderShaderKind.Compute);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");var slot=Element(g,uv,options.StateExtent);
+        var packet=b.Buffer("effectPacket",effect.Packet,TextureFilter.Nearest);ShaderExpr<ShaderFloat4> Read(int index)=>g.Sample(packet,g.Constant(PacketUv(index,options.PacketExtent)),g.Constant(0f));
         var oldPacket=b.NumericHistory("effectOldPacket",previousPacket,TextureFilter.Nearest);
         Native(g,"effectPacketTexel",ShaderValueType.Float2,[P("partition",ShaderValueType.Float4),P("record",ShaderValueType.Float)],"float2(record-8.0*floor(record/8.0),(partition.x+1.0)*4.0+floor(record/8.0))");
         ShaderExpr<ShaderFloat2> Texel(ShaderExpr<ShaderFloat4> partition,int record)=>g.Call<ShaderFloat2>("effectPacketTexel",Source,ShaderValue.From(partition),ShaderValue.From(g.Constant((float)record)));
         var oldState=b.NumericHistory("effectOldState",previousState,TextureFilter.Nearest);
         Native(g,"effectPackedTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2),P("lane",ShaderValueType.Float)],"floor(uv*extent)*float2(2.0,1.0)+float2(lane,0.0)");
-        ShaderExpr<ShaderFloat4> Previous(float lane)=>g.LoadBufferTexel(oldState,g.Call<ShaderFloat2>("effectPackedTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(options.TotalCapacity,1))),ShaderValue.From(g.Constant(lane))));
-        var oldBirth=Previous(0);var oldVelocity=Previous(1);var common=Read(0);var oldCommon=g.Sample(oldPacket,g.Constant(PacketUv(0)),g.Constant(0f));
+        ShaderExpr<ShaderFloat4> Previous(float lane)=>g.LoadBufferTexel(oldState,g.Call<ShaderFloat2>("effectPackedTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(options.StateExtent.Width,options.StateExtent.Height))),ShaderValue.From(g.Constant(lane))));
+        var oldBirth=Previous(0);var oldVelocity=Previous(1);var common=Read(0);var oldCommon=g.Sample(oldPacket,g.Constant(PacketUv(0,options.PacketExtent)),g.Constant(0f));
         // Select the structural recipe first. Every real slot then evaluates its eight finite rows once.
         // Padding selects stripe zero and a nonzero capacity, keeping speculative arithmetic finite;
         // the explicit partition gate below always restores the canonical dead-state sentinels.
@@ -215,11 +232,12 @@ public static partial class GpuParticleEffectAuthoring
         var outputBirth=g.Call<ShaderFloat4>("effectActiveBirth",Source,ShaderValue.From(partition),ShaderValue.From(g.Call<ShaderFloat4>("effectBirth",Source,values)));
         var outputVelocity=g.Call<ShaderFloat4>("effectActiveVelocity",Source,ShaderValue.From(partition),ShaderValue.From(g.Call<ShaderFloat4>("effectVelocity",Source,values)));
         c.ComputePair(id+"-state",b.BuildComputePair("sharedFiniteEffectBirths",new("births",outputBirth),new("velocities",outputVelocity)),new("births",effect.Births),new("velocities",effect.Velocities));
-        b=new(RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");
+        b=EffectShader(options,RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");
         Native(g,"effectPackSource",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)*float2(0.5,1.0)-float2(frac(floor(uv.x*extent.x)*0.5),0.0)");
-        var texel=g.Call<ShaderFloat2>("effectPackSource",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(options.PackedStateExtent.Width,1))));
+        var packedExtent=g.Constant(new Vector2(options.PackedStateExtent.Width,options.PackedStateExtent.Height));
+        var texel=g.Call<ShaderFloat2>("effectPackSource",Source,ShaderValue.From(uv),ShaderValue.From(packedExtent));
         var birth=g.LoadBufferTexel(b.Buffer("effectBirths",effect.Births,TextureFilter.Nearest),texel);var v=g.LoadBufferTexel(b.Buffer("effectVelocities",effect.Velocities,TextureFilter.Nearest),texel);
         Native(g,"effectPackRecord",ShaderValueType.Float4,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2),P("birth",ShaderValueType.Float4),P("velocity",ShaderValueType.Float4)],"floor(uv.x*extent.x)-2.0*floor(uv.x*extent.x*.5)==0.0?birth:velocity");
-        c.Compute(id+"-pack-state",effect.PackedState,b.Build("sharedFiniteEffectPackedState",g.Call<ShaderFloat4>("effectPackRecord",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(options.PackedStateExtent.Width,1))),ShaderValue.From(birth),ShaderValue.From(v))));c.Resources.StoreHistory(previousState,effect.PackedState);
+        c.Compute(id+"-pack-state",effect.PackedState,b.Build("sharedFiniteEffectPackedState",g.Call<ShaderFloat4>("effectPackRecord",Source,ShaderValue.From(uv),ShaderValue.From(packedExtent),ShaderValue.From(birth),ShaderValue.From(v))));c.Resources.StoreHistory(previousState,effect.PackedState);
     }
 }

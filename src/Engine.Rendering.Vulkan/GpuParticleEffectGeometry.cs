@@ -49,12 +49,12 @@ public static partial class GpuParticleEffectAuthoring
         effect.PreviousShape=r.StorageBuffer(id+"-previous-shape",extent);effect.Correspondence=r.StorageBuffer(id+"-correspondence",extent);
         effect.Ranks=r.StorageBuffer(id+"-ranks",extent);effect.SortedSlots=r.StorageBuffer(id+"-sorted-slots",extent);
         effect.Vertices=r.StorageBuffer(id+"-vertices",options.VertexExtent,RenderBufferUsage.All|RenderBufferUsage.VertexRead);
-        var b=new RenderShaderBuilder(RenderShaderKind.Compute);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");var slot=Element(g,uv,extent);
+        var b=EffectShader(options,RenderShaderKind.Compute);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");var slot=Element(g,uv,extent);
         var birth=g.Sample(b.Buffer("effectBirths",effect.Births,TextureFilter.Nearest),uv,g.Constant(0f));var velocity=g.Sample(b.Buffer("effectVelocities",effect.Velocities,TextureFilter.Nearest),uv,g.Constant(0f));
         var packet=b.Buffer("effectPacket",effect.Packet,TextureFilter.Nearest);var age=g.Constant(1f);var center=g.Constant(options.DeadPosition,ShaderSemantic.WorldPosition);
         for(int e=0;e<options.Emitters.Count;e++)
         {
-            var geometry=options.Emitters[e].Geometry;var header=g.Sample(packet,g.Constant(PacketUv((e+1)*32)),g.Constant(0f));var currentAge=Age(g,birth,velocity,header,geometry.Emitter.LifetimeSeconds);
+            var geometry=options.Emitters[e].Geometry;var header=g.Sample(packet,g.Constant(PacketUv((e+1)*32,options.PacketExtent)),g.Constant(0f));var currentAge=Age(g,birth,velocity,header,geometry.Emitter.LifetimeSeconds);
             var value=Center(g,birth,velocity,currentAge,geometry,options.Emitters.Count,options.DeadPosition);
             age=Pick(g,slot,options.SlotOffset(e),geometry.Emitter.Capacity,currentAge,age,ShaderValueType.Float);
             center=Pick(g,slot,options.SlotOffset(e),geometry.Emitter.Capacity,value,center,ShaderValueType.Float3,ShaderSemantic.WorldPosition);
@@ -64,10 +64,10 @@ public static partial class GpuParticleEffectAuthoring
         var key=g.Call<ShaderFloat4>("effectKey",Source,ShaderValue.From(center),ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(Basis(g).Normal),ShaderValue.From(slot),ShaderValue.From(velocity),ShaderValue.From(age));
         c.ComputePair(id+"-keys",b.BuildComputePair("sharedEffectKeys",new("centers",g.Call<ShaderFloat4>("effectCenterRecord",Source,ShaderValue.From(center),ShaderValue.From(age))),new("keys",key)),new("centers",effect.Centers),new("keys",effect.Keys));
 
-        b=new(RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");slot=Element(g,uv,extent);
+        b=EffectShader(options,RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");slot=Element(g,uv,extent);
         birth=g.Sample(b.Buffer("effectBirths",effect.Births,TextureFilter.Nearest),uv,g.Constant(0f));velocity=g.Sample(b.Buffer("effectVelocities",effect.Velocities,TextureFilter.Nearest),uv,g.Constant(0f));
         packet=b.Buffer("effectPacket",effect.Packet,TextureFilter.Nearest);var oldPacket=b.NumericHistory("effectOldPacket",previousPacket,TextureFilter.Nearest);var oldState=b.NumericHistory("effectOldState",previousState,TextureFilter.Nearest);
-        var common=g.Sample(packet,g.Constant(PacketUv(0)),g.Constant(0f));var oldCommon=g.Sample(oldPacket,g.Constant(PacketUv(0)),g.Constant(0f));
+        var common=g.Sample(packet,g.Constant(PacketUv(0,options.PacketExtent)),g.Constant(0f));var oldCommon=g.Sample(oldPacket,g.Constant(PacketUv(0,options.PacketExtent)),g.Constant(0f));
         Native(g,"effectPackedTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2),P("lane",ShaderValueType.Float)],"floor(uv*extent)*float2(2.0,1.0)+float2(lane,0.0)");
         ShaderExpr<ShaderFloat4> Previous(float lane)=>g.LoadBufferTexel(oldState,g.Call<ShaderFloat2>("effectPackedTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(extent.Width,extent.Height))),ShaderValue.From(g.Constant(lane))));
         var oldBirth=Previous(0);var oldVelocity=Previous(1);var shape=g.Constant(new Vector4(options.DeadPosition,0));var correspondence=g.Constant(Vector4.Zero);
@@ -76,7 +76,7 @@ public static partial class GpuParticleEffectAuthoring
             "float4(velocity.w>0.0&&velocity.w==oldVelocity.w&&birth.w==oldBirth.w&&header.y==oldHeader.y&&common.y==oldCommon.y&&header.x>=oldHeader.x&&header.x-oldHeader.x<=limits.y&&oldHeader.x>=oldBirth.w&&age<1.0&&header.x-birth.w<limits.x?1.0:0.0,velocity.w,age,oldHeader.x)");
         for(int e=0;e<options.Emitters.Count;e++)
         {
-            var geometry=options.Emitters[e].Geometry;var header=g.Sample(packet,g.Constant(PacketUv((e+1)*32)),g.Constant(0f));var oldHeader=g.Sample(oldPacket,g.Constant(PacketUv((e+1)*32)),g.Constant(0f));
+            var geometry=options.Emitters[e].Geometry;var header=g.Sample(packet,g.Constant(PacketUv((e+1)*32,options.PacketExtent)),g.Constant(0f));var oldHeader=g.Sample(oldPacket,g.Constant(PacketUv((e+1)*32,options.PacketExtent)),g.Constant(0f));
             var oldAge=Age(g,oldBirth,oldVelocity,oldHeader,geometry.Emitter.LifetimeSeconds);var oldCenter=Center(g,oldBirth,oldVelocity,oldAge,geometry,options.Emitters.Count,options.DeadPosition);
             var value=g.Call<ShaderFloat4>("effectPreviousShape",Source,ShaderValue.From(oldCenter),ShaderValue.From(Radius(g,oldAge,geometry)),ShaderValue.From(oldVelocity));
             var corr=g.Call<ShaderFloat4>("effectCorrespondence",Source,ShaderValue.From(birth),ShaderValue.From(velocity),ShaderValue.From(oldBirth),ShaderValue.From(oldVelocity),ShaderValue.From(header),ShaderValue.From(oldHeader),ShaderValue.From(common),ShaderValue.From(oldCommon),ShaderValue.From(oldAge),ShaderValue.From(g.Constant(new Vector2(geometry.Emitter.LifetimeSeconds,geometry.Emitter.MaximumDeltaSeconds))));
@@ -85,23 +85,40 @@ public static partial class GpuParticleEffectAuthoring
         }
         c.ComputePair(id+"-previous",b.BuildComputePair("sharedEffectPrevious",new("shape",shape),new("correspondence",correspondence)),new("shape",effect.PreviousShape),new("correspondence",effect.Correspondence));
 
-        b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("effectKeys",effect.Keys,TextureFilter.Nearest);
-        Native(g,"effectOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
-        var own=g.LoadBufferTexel(sampled,g.Call<ShaderFloat2>("effectOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(extent.Width,extent.Height)))));var rank=g.Constant(0f);
-        Native(g,"effectBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],"other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
-        for(int i=0;i<options.TotalCapacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("effectBefore",Source,ShaderValue.From(own),ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i,0))))));
-        Native(g,"effectRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
-        c.Compute(id+"-rank",effect.Ranks,b.Build("sharedEffectRank",g.Call<ShaderFloat4>("effectRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
-        b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("effectRanks",effect.Ranks,TextureFilter.Nearest);var wanted=Element(g,uv,extent);var selected=g.Constant(new Vector4(-1,0,0,0));
-        Native(g,"effectInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],"rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
-        for(int i=0;i<options.TotalCapacity;i++)selected=g.Call<ShaderFloat4>("effectInvert",Source,ShaderValue.From(wanted),ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i,0)))),ShaderValue.From(selected));
-        c.Compute(id+"-order",effect.SortedSlots,b.Build("sharedEffectOrder",selected));
+        if(options.Blend==ForwardMaterialBlend.Additive)
+        {
+            b=EffectShader(options,RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");
+            var original=g.Sample(b.Buffer("effectKeys",effect.Keys,TextureFilter.Nearest),uv,g.Constant(0f));
+            Native(g,"effectAdditiveOrder",ShaderValueType.Float4,[P("key",ShaderValueType.Float4)],"float4(key.yzw,1.0)");
+            Native(g,"effectAdditiveRank",ShaderValueType.Float4,[P("key",ShaderValueType.Float4)],"float4(key.y,key.yzw)");
+            c.ComputePair(id+"-order",b.BuildComputePair("sharedEffectAdditiveOrder",
+                new("ranks",g.Call<ShaderFloat4>("effectAdditiveRank",Source,ShaderValue.From(original))),
+                new("slots",g.Call<ShaderFloat4>("effectAdditiveOrder",Source,ShaderValue.From(original)))),
+                new("ranks",effect.Ranks),new("slots",effect.SortedSlots));
+        }
+        else if(options.TotalCapacity>GpuParticleEffectOptions.MaximumCapacity)
+            GpuBillboardParticleAuthoring.BuildBitonicSort(c,id,effect.Keys,effect.Ranks,effect.SortedSlots);
+        else
+            BuildCompatibilitySort(c,id,effect,extent);
 
-        b=new(RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");var element=Element(g,uv,options.VertexExtent);
-        Native(g,"effectOrderUv",ShaderValueType.Float2,[P("element",ShaderValueType.Float),P("width",ShaderValueType.Float)],"float2((floor(element/8.0)+0.5)/width,0.5)");
-        var order=g.Sample(b.Buffer("effectOrder",effect.SortedSlots,TextureFilter.Nearest),g.Call<ShaderFloat2>("effectOrderUv",Source,ShaderValue.From(element),ShaderValue.From(g.Constant((float)extent.Width))),g.Constant(0f));
-        Native(g,"effectSourceUv",ShaderValueType.Float2,[P("order",ShaderValueType.Float4),P("width",ShaderValueType.Float)],"float2((order.x+0.5)/width,0.5)");
-        var data=g.Sample(b.Buffer("effectCenters",effect.Centers,TextureFilter.Nearest),g.Call<ShaderFloat2>("effectSourceUv",Source,ShaderValue.From(order),ShaderValue.From(g.Constant((float)extent.Width))),g.Constant(0f));
+        b=EffectShader(options,RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");var element=Element(g,uv,options.VertexExtent);
+        var orderTexture=b.Buffer("effectOrder",effect.SortedSlots,TextureFilter.Nearest);
+        var centerTexture=b.Buffer("effectCenters",effect.Centers,TextureFilter.Nearest);
+        ShaderExpr<ShaderFloat4> order,data;
+        if(extent.Height==1)
+        {
+            Native(g,"effectOrderUv",ShaderValueType.Float2,[P("element",ShaderValueType.Float),P("width",ShaderValueType.Float)],"float2((floor(element/8.0)+0.5)/width,0.5)");
+            order=g.Sample(orderTexture,g.Call<ShaderFloat2>("effectOrderUv",Source,ShaderValue.From(element),ShaderValue.From(g.Constant((float)extent.Width))),g.Constant(0f));
+            Native(g,"effectSourceUv",ShaderValueType.Float2,[P("order",ShaderValueType.Float4),P("width",ShaderValueType.Float)],"float2((order.x+0.5)/width,0.5)");
+            data=g.Sample(centerTexture,g.Call<ShaderFloat2>("effectSourceUv",Source,ShaderValue.From(order),ShaderValue.From(g.Constant((float)extent.Width))),g.Constant(0f));
+        }
+        else
+        {
+            Native(g,"effectRankAtVertex",ShaderValueType.Float,[P("element",ShaderValueType.Float)],"floor(element/8.0)");
+            var rank=g.Call<ShaderFloat>("effectRankAtVertex",Source,ShaderValue.From(element));
+            order=g.Sample(orderTexture,SlotUv(g,rank,extent,ShaderStage.Compute),g.Constant(0f));
+            data=g.Sample(centerTexture,SlotUv(g,Lane(g,order,0),extent,ShaderStage.Compute),g.Constant(0f));
+        }
         Native(g,"effectCorner",ShaderValueType.Float2,[P("element",ShaderValueType.Float)],"float2(frac(floor(element/2.0)/4.0)*4.0==1.0||frac(floor(element/2.0)/4.0)*4.0==2.0?1.0:0.0,frac(floor(element/2.0)/4.0)*4.0>=2.0?1.0:0.0)");
         var corner=g.Call<ShaderFloat2>("effectCorner",Source,ShaderValue.From(element));var ageNow=Lane(g,data,3);var originalSlot=Lane(g,order,0);var generationNow=LocalGeneration(g,Lane(g,order,1),options.Emitters.Count);
         var radius=g.Constant(0f);var shapeCorner=g.Constant(Vector2.Zero);
@@ -118,5 +135,29 @@ public static partial class GpuParticleEffectAuthoring
             "frac(element/2.0)*2.0<0.5?float4(data.xyz+(shapeCorner.x*right+shapeCorner.y*up)*radius,normal.x):float4(normal.yz,float2(floor(element/8.0)*2.0+corner.x,corner.y))");
         c.Compute(id+"-billboards",effect.Vertices,b.Build("sharedEffectVertices",g.Call<ShaderFloat4>("effectVertex",Source,ShaderValue.From(element),ShaderValue.From(data),ShaderValue.From(corner),ShaderValue.From(shapeCorner),ShaderValue.From(radius),ShaderValue.From(basis.Right),ShaderValue.From(basis.Up),ShaderValue.From(basis.Normal))));
         r.GeometryVertices(meshId,effect.Vertices,options.GeometryBounds);
+    }
+
+    private static ShaderExpr<ShaderFloat2> SlotUv(ShaderGraphBuilder g,ShaderExpr<ShaderFloat> slot,RenderBufferExtent extent,ShaderStage stage)
+    {
+        Native(g,"effectSlotUv",ShaderValueType.Float2,[P("slot",ShaderValueType.Float),P("extent",ShaderValueType.Float2)],
+            "(float2(slot-extent.x*floor(slot/extent.x),floor(slot/extent.x))+0.5)/extent",stage:stage);
+        return g.Call<ShaderFloat2>("effectSlotUv",Source,ShaderValue.From(slot),
+            ShaderValue.From(g.Constant(new Vector2(extent.Width,extent.Height))));
+    }
+
+    private static void BuildCompatibilitySort(RenderAuthoringComposer c,string id,GpuParticleEffectComposition effect,RenderBufferExtent extent)
+    {
+        var options=effect.Options;
+        var b=EffectShader(options,RenderShaderKind.Compute);var g=b.Graph;g.OutlineComputeValidation();var uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("effectKeys",effect.Keys,TextureFilter.Nearest);
+        Native(g,"effectOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
+        var own=g.LoadBufferTexel(sampled,g.Call<ShaderFloat2>("effectOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(extent.Width,extent.Height)))));var rank=g.Constant(0f);
+        Native(g,"effectBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],"other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
+        for(int i=0;i<options.TotalCapacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("effectBefore",Source,ShaderValue.From(own),ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i,0))))));
+        Native(g,"effectRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
+        c.Compute(id+"-rank",effect.Ranks,b.Build("sharedEffectRank",g.Call<ShaderFloat4>("effectRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
+        b=EffectShader(options,RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("effectRanks",effect.Ranks,TextureFilter.Nearest);var wanted=Element(g,uv,extent);var selected=g.Constant(new Vector4(-1,0,0,0));
+        Native(g,"effectInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],"rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
+        for(int i=0;i<options.TotalCapacity;i++)selected=g.Call<ShaderFloat4>("effectInvert",Source,ShaderValue.From(wanted),ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i,0)))),ShaderValue.From(selected));
+        c.Compute(id+"-order",effect.SortedSlots,b.Build("sharedEffectOrder",selected));
     }
 }

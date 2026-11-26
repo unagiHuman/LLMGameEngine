@@ -753,8 +753,8 @@
     {
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
-      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning",
-      "difference": "CPU skinning の既定は 32 joint と 4 influence。明示 SkinDeviceBudget は 256 joint と 8 influence。ApplyAnimations は最大8個の通常 action を受け取る。ApplyAnimationLayers は関節 ID のマスクと、参照時刻との差分を足す加算レイヤーを受け取る。GPU skinning は未対応。",
+      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning",
+      "difference": "既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
       "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -777,9 +777,22 @@
         "ApplyAnimations",
         "ApplyAnimationLayers",
         "AdditiveAnimationBlendMode",
-        "bone mask",
-        "GPU skinning"
+        "bone mask"
       ]
+    },
+    {
+      "category": "Import and animation",
+      "name": "SkinnedMesh GPU skinning",
+      "engine": "GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning",
+      "difference": "Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\n// Pass an imported glTF asset with skins and clips and a retained scene builder.\nSystem.Action<GltfSceneAsset, RenderSceneBuilder> pose = (asset, scene) => {\n    using var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, \"actor\");\n    actor.ApplyClip(0, .25);\n    // Build and render the scene frame before disposing the actor.\n};\n_ = pose;",
+      "refs": [
+        "T:Engine.Assets.GltfAnimatedInstance",
+        "T:Engine.Rendering.RenderGpuSkinning",
+        "T:Engine.Rendering.Vulkan.GpuSkinningObservation"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["GPU skinning", "RegisterGpuSkinned", "InspectGpuSkinning", "skinned motion"]
     },
     {
       "category": "Texture and geometry",
@@ -837,7 +850,7 @@
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
       "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。単体 billboard は既定上限 128、明示 DeviceBudget では bitonic ソートを使い emitter の範囲内で拡張できる。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
+      "difference": "GPU 生成のカメラ向き四角形。effect の既定は emitter 1–3、合計容量 128。明示 DeviceBudget は emitter 8、合計容量 131072 まで。通常合成は 128 を超えると bitonic、加算合成は元のスロット順。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar defaults = new GpuBillboardParticleOptions();\nvar billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };\nvar mesh = GpuBillboardParticleAuthoring.CreateMesh(\"smoke\", billboard);\n// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
@@ -847,6 +860,20 @@
       ],
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#particles"
+    },
+    {
+      "category": "Texture and geometry",
+      "name": "PointsMaterial AdditiveBlending",
+      "engine": "GpuParticleEffectOptions.Blend / GpuParticleEffectAuthoring.Material / ForwardMaterialBlend.Additive",
+      "difference": "Windows Forward。共有効果の色に coverage を掛けて HDR に加算する。効果の Blend と描画材質の Blend を揃える。加算ではソートを省略する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar geometry = new GpuBillboardParticleOptions { Emitter = new() { Capacity = 64, PackStateHistory = true }, AtlasColumns = 1, AtlasRows = 1, InterpolatedAppearance = true, TemporalAppearance = true };\nvar atlas = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);\nvar recipe = new GpuParticleEffectEmitter(\"spark\", geometry, new(), atlas);\n_ = new GpuParticleEffectOptions([recipe], null, budget, ForwardMaterialBlend.Additive);\n// Compose: UseDeviceBudget(budget), Build(...), Material(effect). Set the draw's Blend to Additive.",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
+        "T:Engine.Rendering.ForwardMaterialBlend"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["AdditiveBlending", "additive particles", "GPU_EFFECT_DEVICE_BUDGET_REQUIRED"]
     },
     {
       "category": "Texture and geometry",
