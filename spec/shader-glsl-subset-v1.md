@@ -35,7 +35,11 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 `discard` は `CompileMaterial` または `CompileLitMaterial` の不透明 fragment の `main` に置く。半透明・頂点・Compute や別関数内では stage または scope の診断を返す。
 
-再帰、ランタイムループ内の `discard`、配列、struct、頂点の所定の位置変換以外での `mat4`、行列同士の積、`inverse`／`transpose`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
+再帰、ランタイムループ内の `discard`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
+
+局所・`const`・uniform の固定長配列、構造体の定義・構築・フィールド・値引数・戻り値・配列を使える。配列は `float weights[2]` のように長さを10進リテラルで明示し、構築は `float[2](1.0, 2.0)`。長さは1〜16、構造体は16個、1構造体は16フィールド、1集約値は128グラフ値まで。入れ子の配列次元は未対応。`int`／`uint` 添字の定数範囲外は `SHADER_GLSL_INDEX_BOUND`、動的範囲外は端へ丸める（読み書きとも。GLSL の未定義動作とは異なる）。代入先の添字で副作用は起こせない。
+
+`mat2`／`mat3`／`mat4` は列順。正方行列の積、`m[i]`／`m[i][j]`、`inverse`、`transpose`、`determinant`、`outerProduct`、`matrixCompMult` を使える。`inverse` の入力は非特異であること。C# の `BindArray` はスカラー・ベクトル・bool、`BindMatrix` は列の float ベクトルを受ける。同じビルダーの uniform 等を別々の既存パラメーターに載せるため、公開の保存形式と GPU の uniform ABI に集約の記憶形式は増やさない。構造体 uniform は未対応。動的添字の整数とランタイムループは既存の WebGPU 診断の対象。
 
 ### SDK の GLSL include
 

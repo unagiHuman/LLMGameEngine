@@ -243,7 +243,37 @@ internal static partial class Program
             var cap = Material("varying vec2 vUv;void main(){float x=0.0;while(x<vUv.x){if(x<0.0)x=sqrt(x);else{x+=1.0;}}gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}", out _, 4);
             Check("glsl-runtime-loop-cap-witness", Eval(cap, 8, 0) == new Vector4(4, 1, 0, 1)
                 && Eval(cap, 4, 0) == new Vector4(4, 0, 0, 1), "cap only reports a missing iteration, and untaken math does not execute");
-            Rejected("glsl-reject-array","void main(){float a[2];}","SHADER_GLSL_UNSUPPORTED");
+            var unusedArrayGraph = new ShaderGraphBuilder();
+            var unusedArray = unusedArrayGraph.Build("unusedArray", GlslInputs.Pass(unusedArrayGraph).CompilePass("void main(){float a[2];}", "test.glsl"));
+            Check("glsl-accept-array", Eval(unusedArray, 0, 0) == Vector4.Zero, "the original array source has the default Compute output");
+            Rejected("glsl-reject-array-index", "void main(){float a[2];gl_FragColor=vec4(a[2]);}", "SHADER_GLSL_INDEX_BOUND");
+            Rejected("glsl-reject-array-size", "void main(){float a[17];}", "SHADER_GLSL_ARRAY_BOUND");
+            var aggregates = Material("""
+                struct IncidentLight { vec3 color; vec3 direction; bool visible; };
+                struct ReflectedLight { vec3 directDiffuse; vec3 directSpecular; vec3 indirectDiffuse; vec3 indirectSpecular; };
+                const float weights[3] = float[3](1.0, 2.0, 3.0);
+                IncidentLight adjust(IncidentLight light, float weight) {
+                    light.color = light.color * weight;
+                    return light;
+                }
+                void main() {
+                    IncidentLight lights[3];
+                    lights[0] = IncidentLight(vec3(2.0, 0.0, 0.0), vec3(1.0), true);
+                    lights[1] = IncidentLight(vec3(0.0, 2.0, 0.0), vec3(1.0), false);
+                    lights[2] = IncidentLight(vec3(0.0, 0.0, 2.0), vec3(1.0), true);
+                    ReflectedLight reflected = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+                    int item = -1;
+                    while (item < 4) {
+                        lights[item].direction[2] = 1.0;
+                        IncidentLight light = adjust(lights[item], weights[item]);
+                        if (light.visible) reflected.directDiffuse += light.color * light.direction.z;
+                        item++;
+                    }
+                    gl_FragColor = vec4(reflected.directDiffuse, 1.0);
+                }
+                """, out _);
+            Check("glsl-cpu-aggregates", Eval(aggregates, 0, 0) == new Vector4(4, 0, 12, 1), "struct calls, aggregate loop state and clamped read/write");
+            Rejected("glsl-reject-struct-field", "struct Lamp { float watt; }; void main(){Lamp sample = Lamp(1.0);gl_FragColor=vec4(sample.lumen);}", "SHADER_GLSL_STRUCT_FIELD");
             Rejected("glsl-reject-recursion","float f(float x){return f(x);} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-indirect-recursion","float f(float x){return g(x);}float g(float x){return f(x);}void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             var unusedOut = Material("void f(out float x){} void main(){gl_FragColor=vec4(1.0);}", out _);
@@ -268,7 +298,32 @@ internal static partial class Program
             var nestedRuntime = Material("void main(){for(int i=0;i<1;i++){for(int j=0;j<1;j++){for(int k=0;k<1;k++){}}}gl_FragColor=vec4(1.0);}", out _);
             Check("glsl-accept-three-loops", Eval(nestedRuntime, 0, 0) == Vector4.One && nestedRuntime.UsesGlslRuntimeControl, "three legacy-shaped loops use real control flow");
             Rejected("glsl-reject-runtime-loop-depth", "void main(){\n" + string.Concat(Enumerable.Repeat("while(true){", 17)) + new string('}', 17) + "}", "SHADER_GLSL_LOOP_BOUND");
-            Rejected("glsl-reject-matrix-product","void main(){mat2 a=mat2(1.0);mat2 b=a*a;gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
+            var unusedProduct = Material("void main(){mat2 a=mat2(1.0);mat2 b=a*a;gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-matrix-product", Eval(unusedProduct, 0, 0) == Vector4.One, "the original product shader remains white");
+            Rejected("glsl-reject-mismatched-matrix-product", "void main(){mat2 first=mat2(1.0); mat3 second=mat3(1.0); mat2 result=first*second;}", "SHADER_GLSL_TYPE");
+            var matrices = Material("""
+                const mat4 scale = mat4(2.0);
+                void main() {
+                    mat4 transform = mat4(1.0);
+                    transform[3][0] = 3.0;
+                    mat4 identity = inverse(transform) * transform;
+                    mat4 product = transpose(outerProduct(vec4(1.0,2.0,3.0,4.0), vec4(2.0,3.0,4.0,5.0)));
+                    gl_FragColor = vec4(determinant(identity), determinant(scale), matrixCompMult(product, mat4(1.0))[2][2], 1.0);
+                }
+                """, out _);
+            Check("glsl-cpu-matrices", Eval(matrices, 0, 0) == new Vector4(1, 16, 12, 1), "mat4 indexing, inverse and matrix helpers");
+            var aggregateGraph = new ShaderGraphBuilder();
+            var aggregateCompiler = GlslInputs.Pass(aggregateGraph);
+            aggregateCompiler.BindArray("weights", aggregateGraph.Uniform<ShaderFloat>("firstWeight"), aggregateGraph.Uniform<ShaderFloat>("secondWeight"));
+            aggregateCompiler.BindMatrix("basis", aggregateGraph.Constant(Vector4.UnitX), aggregateGraph.Constant(Vector4.UnitY),
+                aggregateGraph.Uniform<ShaderFloat4>("thirdColumn"), aggregateGraph.Constant(Vector4.UnitW));
+            var aggregatePass = aggregateGraph.Build("aggregateBindings", aggregateCompiler.CompilePass("uniform float weights[2]; uniform mat4 basis; void main(){gl_FragColor=vec4(weights[0]+weights[1],basis[2][1],0.0,1.0);}"));
+            var aggregateValues = ShaderEvaluator.Evaluate(aggregatePass, new Dictionary<string, Vector4>
+            {
+                ["firstWeight"] = Vector4.One, ["secondWeight"] = new(2, 0, 0, 0), ["thirdColumn"] = new(0, 4, 0, 0)
+            });
+            Check("glsl-cpu-aggregate-bindings", aggregateValues == new Vector4(3, 4, 0, 1) && ComputeShaderAuthoring.Generate(aggregatePass).Success,
+                "owned uniform expressions bind vectors and scalars in array/column order");
             var unusedMacro = Material("#define F(x) x\nvoid main(){gl_FragColor=vec4(1.0);}", out _);
             Check("glsl-accept-function-macro", Eval(unusedMacro, 0, 0) == Vector4.One, "the original shader still outputs white");
             Rejected("glsl-reject-function-macro-arity", "#define F(x) x\nvoid main(){gl_FragColor=vec4(F(1.0,1.0));}", "SHADER_GLSL_SYNTAX");

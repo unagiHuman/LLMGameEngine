@@ -4,7 +4,7 @@ These two module files use the existing author shader workflow. Copy them to a g
 
 The Material example explicitly binds time 0. The Post example uses `GlslInputs.Post(graph)` to request SceneColor, the active output extent and simulation time in seconds (tick / 64); each input is declared only when used. `GlslInputs.Post` also has an overload accepting caller-owned time, extent and optional SceneColor. `fragCoord` uses a lower-left origin. Mipmapped RGBA8 images and numerical textures with declared mips use implicit LOD in Windows Forward material fragments. Other implicit reads use LOD 0. The material-only `textureGrad` takes explicit UV gradients. Material output uses zero BaseColor and RGB Emission; opaque alpha must be 1. The supplied post result is linear Color. Branches, returns and breaks are eager; they do not promise early GPU exit. Loop diagnostics report FoldRange or expansion. Existing graph budgets, finite checks, resource ownership and product loading remain authoritative.
 
-The subset reports diagnostics for `while`, `do`, recursive functions, arrays, structs, general matrix4 operations, matrix-matrix multiplication, `iFrame`, `iMouse`, and channels after `iChannel0`. Opaque material fragments can use `discard` in `main`.
+The subset reports diagnostics for recursive functions, non-square matrices, `iFrame`, `iMouse`, and channels after `iChannel0`. Opaque material fragments can use `discard` in `main`, outside runtime loops.
 
 ## Integer hash
 
@@ -19,6 +19,10 @@ See [GLSL vertex water](../glsl-vertex-water/README.md) for local mesh displacem
 ## Bounded runtime loops
 
 Use `while`, `do` or a varying `for` bound in Windows Vulkan. Set `RuntimeLoopIterationLimit` before compiling if the default of 256 is not appropriate. Test `engineLoopLimitReached` after the loop to show truncated pixels rather than silently using a partial result. The [Three.js map](../../docs/threejs-map.md) has a minimal `CompilePass` example; use `find-api.ps1 -ThreeJs while` to find it. WebGPU returns `TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED`.
+
+### Arrays, structs and square matrices
+
+Declare the fixed length at the variable and the constructor (`float weights[2] = float[2](0.25, 0.75);`). Arrays may contain structs, which use a constructor in field order. Pass structs by value and return them from functions. Bind a uniform array with `BindArray` and a square matrix with `BindMatrix`, passing owned graph expressions in element or column order. Use `m[column][row]`, `inverse(m)` for non-singular matrices, or `m * n` for equal-size square matrices. A fixed out-of-range index is rejected; a dynamic one clamps to the end elements. Browse examples via `find-api.ps1 -ThreeJs struct` or `find-api.ps1 -ThreeJs mat4`.
 
 ## Large GLSL and ray marching
 

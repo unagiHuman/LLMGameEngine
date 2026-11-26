@@ -152,6 +152,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Shaders** | | | |
 | `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-113) |
 | `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-114) |
+| `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-115) |
 
 ## Example 1
 
@@ -1475,5 +1476,20 @@ var glsl = GlslInputs.Pass(graph);
 glsl.RuntimeLoopIterationLimit = 64;
 var color = glsl.CompilePass("void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_FragColor=vec4(x,engineLoopLimitReached?1.0:0.0,0.0,1.0);}");
 var shader = graph.Build("boundedLoop", color);
+```
+
+## Example 115
+
+`GLSL struct / arrays / mat4 / inverse`
+
+[ゲーム側の作例](../examples/glsl-shader/README.md#arrays-structs-and-square-matrices)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.Pass(graph);
+glsl.BindArray("weights", graph.Uniform<ShaderFloat>("first"), graph.Uniform<ShaderFloat>("second"));
+var color = glsl.CompilePass("uniform float weights[2]; struct Light { float weight; }; void main(){Light light=Light(weights[1]); mat4 m=inverse(mat4(2.0)); gl_FragColor=vec4(light.weight*m[0][0],0.0,0.0,1.0);}");
+var shader = graph.Build("aggregates", color);
 ```
 
