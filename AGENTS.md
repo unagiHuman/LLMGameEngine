@@ -1,3 +1,5 @@
+2026-11-26：[既知の失敗 6 件](artifacts/known-failures/report.md)。色出力・Gravity Gate・開発テクスチャの期待値、歩行ランチャー、Deferred CLI と GPU 検査、glTF 作例の診断照合を修正。検証・統合・公開の結果は専用報告を参照。
+
 2026-11-26：[Three.js G5 の GLSL 対応範囲](plans/engine-threejs-glsl-range-progress.md)。区切り1の型付き整数・ビット演算、組み込み、プリプロセッサと関数引数を追加。比較画像、検証・統合・SDK 公開は専用報告を参照。
 
 2026-11-25：[Three.js G7 のビューと環境光](plans/engine-threejs-render-views-progress.md)。Windows HDR Forward の追加カメラ、平面鏡、GPU cube と環境光、画面分割と小窓。検証・統合・SDK 公開は専用報告を参照。
