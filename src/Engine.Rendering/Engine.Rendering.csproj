@@ -10,6 +10,8 @@
     <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-surface.slang" LogicalName="llmge/scene-environment-surface.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-physical-extras.slang" LogicalName="llmge/forward-physical-extras.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-scene-lights.slang" LogicalName="llmge/forward-scene-lights.slang" />
+    <EmbeddedResource Include="../../assets/shaders/pipeline/forward-rect-area-ltc.slang" LogicalName="llmge/forward-rect-area-ltc.slang" />
+    <EmbeddedResource Include="Ltc/three-r187-ltc.bin" LogicalName="llmge/three-r187-ltc.bin" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-local-shadows.slang" LogicalName="llmge/forward-local-shadows.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-lights-surface.slang" LogicalName="llmge/scene-environment-lights-surface.slang" />
   </ItemGroup>

@@ -411,6 +411,7 @@ try{
     foreach($name in @('LICENSE.txt','ThirdPartyNotices.txt')){Copy-SdkFile (Join-Path ([IO.Path]::GetDirectoryName($taskDotnet)) $name) ('notices/dotnet/'+$name)}
     Copy-SdkFile (Join-Path $taskRoot 'LICENSE') 'LICENSE'
     Copy-SdkFile (Join-Path $taskRoot 'third_party/silk.net-2.23.0/LICENSE.md') 'notices/silk.net-2.23.0/LICENSE.md'
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Ltc/THREE-LICENSE.txt') 'notices/three-r187/LICENSE.txt'
     Write-SdkText 'THIRD-PARTY-NOTICES.md' "# Third-party payloads`n`nThe package archives in packages/ retain their original vendor license and notice files. Engine runtime dependencies include Silk.NET and its package dependencies. Roslyn DLLs and satellites come from the fixed .NET SDK; the SDK license and third-party notices are in notices/dotnet/. .NET and Visual Studio installations remain external prerequisites.`n"
     Write-SdkText 'NuGet.Config' '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="sdk" value="packages" /></packageSources></configuration>'
     Write-SdkText 'README.md' @'

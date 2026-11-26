@@ -261,13 +261,35 @@ public static partial class RenderSceneDocumentJson
             }
             writer.WriteEndArray();
         }
+        if (lighting.RectAreaLights.Count != 0)
+        {
+            writer.WriteStartArray("rectArea");
+            foreach (var light in lighting.RectAreaLights)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", light.Id);
+                Numbers(writer, "position", [light.Position.X, light.Position.Y, light.Position.Z]);
+                Numbers(writer, "right", [light.Right.X, light.Right.Y, light.Right.Z]);
+                Numbers(writer, "up", [light.Up.X, light.Up.Y, light.Up.Z]);
+                Numbers(writer, "color", [light.LinearColor.X, light.LinearColor.Y, light.LinearColor.Z]);
+                writer.WriteNumber("width", light.Width);
+                writer.WriteNumber("height", light.Height);
+                writer.WriteNumber("intensity", light.Intensity);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
     private static ForwardSceneLighting ReadForwardLighting(JsonElement value, RenderBudgetPolicy? budget, IReadOnlyDictionary<string, ForwardLightShadow>? shadows)
     {
         bool hasCookies = value.TryGetProperty("spotCookies", out _);
-        Fields(value, hasCookies ? ["direct", "hemisphere", "falloff", "spotCookies"] : ["direct", "hemisphere", "falloff"]);
+        bool hasRectangles = value.TryGetProperty("rectArea", out _);
+        string[] fields = ["direct", "hemisphere", "falloff"];
+        if (hasCookies) fields = [..fields, "spotCookies"];
+        if (hasRectangles) fields = [..fields, "rectArea"];
+        Fields(value, fields);
         var direct = RenderLighting.ParseJson(value.GetProperty("direct").GetRawText(), budget);
         RenderHemisphereLight? hemisphere = null;
         JsonElement hemisphereValue = value.GetProperty("hemisphere");
@@ -291,7 +313,16 @@ public static partial class RenderSceneDocumentJson
                 Fields(entry, ["id", "texture"]);
                 cookies.Add(Text(entry, "id"), ReadTexture(entry.GetProperty("texture"), budget));
             }
-        return new(direct, hemisphere, falloff, shadows, cookies);
+        var rectangles = new List<RenderRectAreaLight>();
+        if (hasRectangles)
+            foreach (var entry in Array(value, "rectArea", 1, ForwardSceneLighting.MaximumRectAreaLights))
+            {
+                Fields(entry, ["id", "position", "right", "up", "color", "width", "height", "intensity"]);
+                rectangles.Add(new(Text(entry, "id"), Vector3Value(entry, "position"), Vector3Value(entry, "right"),
+                    Vector3Value(entry, "up"), Number(entry, "width"), Number(entry, "height"),
+                    Vector3Value(entry, "color"), Number(entry, "intensity")));
+            }
+        return new(direct, hemisphere, falloff, shadows, cookies, rectangles);
     }
 
     private static void WriteForwardLightShadows(Utf8JsonWriter writer, ForwardSceneLighting? lighting)

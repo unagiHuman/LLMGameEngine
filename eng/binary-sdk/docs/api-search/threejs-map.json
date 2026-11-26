@@ -1224,14 +1224,14 @@
       "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Light and shadow",
       "name": "RectAreaLight",
-      "engine": "無し",
-      "difference": "面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10"
+      "engine": "RenderRectAreaLight / ForwardSceneLighting",
+      "difference": "Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar panel = new RenderRectAreaLight(\"panel\", new(0, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, Vector3.One, 4);\nvar lights = new ForwardSceneLighting(new(), null, null, null, null, [panel]);\n// Assign lights to ForwardScene.Lighting or call RenderSceneFrame.WithLighting(lights).",
+      "refs": ["T:Engine.Rendering.RenderRectAreaLight", "T:Engine.Rendering.ForwardSceneLighting"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#rectangle-lights"
     },
     {
       "category": "Light and shadow",

@@ -170,10 +170,13 @@ public static partial class MaterialShaderAuthoring
     internal static string WrapFacingSurface(ShaderProgram fragment, ShaderProgram vertex, string fixedForwardSource, string fixedHdrSource)
         => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
 
-    internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing, bool localShadows)
+    internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
+        bool facing, bool localShadows, bool rectArea = true)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         string sceneLights = localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value;
+        if (!rectArea)
+            sceneLights = Regex.Replace(sceneLights, @"(?m)^// BEGIN RECT AREA\r?\n[\s\S]*?^// END RECT AREA\r?\n", "");
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
@@ -380,7 +383,9 @@ public static partial class MaterialShaderAuthoring
 
     private static string EmbeddedForwardLightSource(bool localShadows)
     {
-        string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang");
+        string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang")
+            .Replace("#include \"forward-rect-area-ltc.slang\"",
+                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-rect-area-ltc.slang"), StringComparison.Ordinal);
         const string include = "#include \"forward-local-shadows.slang\"";
         if (localShadows)
             return "#define ENGINE_FORWARD_LOCAL_SHADOWS 1\n" + source.Replace(include,

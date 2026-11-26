@@ -131,6 +131,8 @@ public sealed partial class RenderSceneDocument
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            if (scene.Lighting?.RectAreaLights.Count > 0)
+                Reject("TARGET_FORWARD_RECT_AREA_UNSUPPORTED", "LTC rectangle lights require Windows Forward.", "scene:rectArea", "Windows Forward", target);
             if (scene.Lighting?.SpotCookies.Count > 0)
                 Reject(coverage.CanonicalTarget == "webgpu" ? "TARGET_WEBGPU_SPOT_COOKIE_UNSUPPORTED" : "TARGET_FORWARD_SPOT_COOKIE",
                     "Projected spot cookies require Windows Forward.", "scene:spotCookies", "Windows Forward", target);

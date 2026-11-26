@@ -5,6 +5,9 @@
 #ifdef ENGINE_FORWARD_LOCAL_SHADOWS
 #include "forward-local-shadows.slang"
 #endif
+// BEGIN RECT AREA
+#include "forward-rect-area-ltc.slang"
+// END RECT AREA
 
 float2 forwardLightDfgTexel(int2 pixel, int2 extent)
 {
@@ -216,5 +219,16 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
             reflected += lightColor * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
                 + fresnel * compensation * (distribution * visibility));
     }
+// BEGIN RECT AREA
+    uint rectCount = uint(forwardLightData[0].y);
+    if (rectCount != 0)
+        reflected += forwardRectAreaContribution(base * (1 - metalness), baseReflectance,
+#ifdef ENGINE_STANDARD_PHYSICAL
+            physical ? f90 : 1, roughness, normal, view, world, count, rectCount, coat, coatAttenuation
+#else
+            1, roughness, normal, view, world, count, rectCount
+#endif
+        );
+// END RECT AREA
     return reflected;
 }

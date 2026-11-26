@@ -58,7 +58,19 @@ public sealed class ForwardSceneLighting
     public IReadOnlyDictionary<string, ForwardLightShadow> LocalShadows { get; }
     /// <summary>Color maps projected along spotlights. They can be used with or without shadow maps.</summary>
     public IReadOnlyDictionary<string, Texture2DAsset> SpotCookies { get; }
-    public int Count => DirectLights.Count + (Hemisphere is null ? 0 : 1);
+    public const int MaximumRectAreaLights = 8;
+    private const int RectLookupVectors = 2 * 64 * 64;
+    private static readonly Lazy<byte[]> RectLookup = new(() =>
+    {
+        using var stream = typeof(ForwardSceneLighting).Assembly.GetManifestResourceStream("llmge/three-r187-ltc.bin")
+            ?? throw new InvalidOperationException("Missing r187 LTC data.");
+        var bytes = new byte[RectLookupVectors * 16];
+        stream.ReadExactly(bytes);
+        return bytes;
+    });
+    public IReadOnlyList<RenderRectAreaLight> RectAreaLights { get; }
+    private int PunctualAndHemisphereCount => DirectLights.Count + (Hemisphere is null ? 0 : 1);
+    public int Count => PunctualAndHemisphereCount + RectAreaLights.Count;
     internal ReadOnlySpan<byte> BufferData => MemoryMarshal.AsBytes(parameters.AsSpan());
 
     public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere = null,
@@ -71,14 +83,27 @@ public sealed class ForwardSceneLighting
     public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
         IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows,
         IReadOnlyDictionary<string, Texture2DAsset>? spotCookies)
+        : this(directLights, hemisphere, falloff, localShadows, spotCookies, null) { }
+
+    public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
+        IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows,
+        IReadOnlyDictionary<string, Texture2DAsset>? spotCookies, IEnumerable<RenderRectAreaLight>? rectAreaLights)
     {
         ArgumentNullException.ThrowIfNull(directLights);
         DirectLights = directLights;
         Hemisphere = hemisphere;
+        var rectangles = rectAreaLights?.Take(MaximumRectAreaLights + 1).ToArray() ?? [];
+        if (rectangles.Length > MaximumRectAreaLights)
+            throw new RenderContractException("FORWARD_RECT_AREA_CAPACITY", $"At most {MaximumRectAreaLights} rectangle lights per scene.");
+        if (rectangles.Any(light => light is null)) throw new RenderContractException("FORWARD_RECT_AREA_VALUE");
+        RectAreaLights = System.Array.AsReadOnly(rectangles.OrderBy(light => light.Id, StringComparer.Ordinal).ToArray());
         if (Count > (directLights.DeviceBudget is null ? RenderLighting.MaximumLights : 16_777_216))
             throw new RenderContractException("RENDER_LIGHT_CAPACITY");
         var orderedLights = directLights.Lights;
         var byId = orderedLights.ToDictionary(light => light.Id, StringComparer.Ordinal);
+        if (rectangles.Any(light => byId.ContainsKey(light.Id)) ||
+            rectangles.Select(light => light.Id).Distinct(StringComparer.Ordinal).Count() != rectangles.Length)
+            throw new RenderContractException("RENDER_LIGHT_DUPLICATE_ID");
         var values = new Dictionary<string, ForwardLightFalloff>(StringComparer.Ordinal);
         if (falloff is not null)
         {
@@ -125,9 +150,13 @@ public sealed class ForwardSceneLighting
                 throw new RenderContractException("FORWARD_SPOT_COOKIE_BUDGET", "Spot cookie texels and projection must fit the Forward light buffer and input budget.");
         }
         SpotCookies = new ReadOnlyDictionary<string, Texture2DAsset>(cookies);
+        int lookupOffset = (int)vectors;
+        if (rectangles.Length > 0) vectors += RectLookupVectors;
+        if (rectangles.Length > 0 && vectors > 16_777_216)
+            throw new RenderContractException("FORWARD_RECT_AREA_BUDGET", "Forward light offsets must fit the existing buffer address range.");
         directLights.DeviceBudget?.ValidateInput(vectors * 16);
         parameters = new Vector4[(int)vectors];
-        parameters[0].X = Count;
+        parameters[0] = new(PunctualAndHemisphereCount, rectangles.Length, rectangles.Length > 0 ? lookupOffset : 0, 0);
         int offset = 1;
         int shadowIndex = 0;
         foreach (var light in orderedLights)
@@ -159,7 +188,17 @@ public sealed class ForwardSceneLighting
             parameters[offset] = new(hemisphere.GroundColor * hemisphere.Intensity, 3);
             parameters[offset + 1] = new(hemisphere.Direction, 0);
             parameters[offset + 2] = new(hemisphere.SkyColor * hemisphere.Intensity, 0);
+            offset += 4;
         }
+        foreach (var light in RectAreaLights)
+        {
+            parameters[offset++] = new(light.Position, 0);
+            parameters[offset++] = new(light.Right * (light.Width * .5f), 0);
+            parameters[offset++] = new(light.Up * (light.Height * .5f), 0);
+            parameters[offset++] = new(light.LinearColor * light.Intensity, 0);
+        }
+        if (rectangles.Length > 0)
+            RectLookup.Value.AsSpan().CopyTo(MemoryMarshal.AsBytes(parameters.AsSpan(lookupOffset)));
     }
 
     private int PackCookie(int offset, Texture2DAsset texture, RenderLight light, ForwardLightShadow? shadow)

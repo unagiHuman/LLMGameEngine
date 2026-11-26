@@ -152,6 +152,14 @@ public sealed unsafe partial class ForwardRenderer
                 !packageForMaterial!.HasLocalShadows)
                 throw new RenderContractException("MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED",
                     $"Cook lit GLSL material '{material.Id}' with Forward local shadows enabled.");
+            if (scene.Lighting?.RectAreaLights.Count > 0 && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored))
+            {
+                if (MaterialShaderAuthoring.ClassicLightingModel(authored) is not null)
+                    throw new RenderContractException("MATERIAL_FORWARD_RECT_AREA_PBR_REQUIRED", "Use standard or physical lit GLSL for rectangle lights.");
+                if (!packageForMaterial!.HasRectAreaLights)
+                    throw new RenderContractException("MATERIAL_FORWARD_RECT_AREA_RECOOK_REQUIRED",
+                        $"Cook lit GLSL material '{material.Id}' with this SDK and Forward scene lighting enabled.");
+            }
             if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 packageForMaterial!.Manifest.FacingSourceSha256 is null)
                 throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",

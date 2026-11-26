@@ -102,9 +102,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-80) |
 | **Light and shadow** | | | |
 | `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-81) |
-| **Unavailable: lighting and material** | | | |
-| `RectAreaLight` | `無し` | 面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G10。 | [詳細](#example-82) |
-| **Light and shadow** | | | |
+| `RectAreaLight` | `RenderRectAreaLight / ForwardSceneLighting` | Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。 | [C#](#example-82) |
 | `PointLight.shadow / SpotLight.shadow` | `ForwardLightShadow` | Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。配列で最大4灯。 | [C#](#example-83) |
 | `PCFShadowMap / PCFSoftShadowMap` | `ForwardLightShadow.Filter` | Windows Forward の平行・点・spot。5点の円盤と受光面深度の双線形比較を使う。r187 と同様に PCFSoft は PCF の別名。半径は0〜8 texel。 | [C#](#example-84) |
 | **Unavailable: lighting and material** | | | |
@@ -1170,7 +1168,15 @@ _ = new ForwardSceneLighting(new RenderLighting(), sky);
 
 `RectAreaLight`
 
-無し。面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G10。
+[ゲーム側の作例](../examples/forward-scene-lights/README.md#rectangle-lights)
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var panel = new RenderRectAreaLight("panel", new(0, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, Vector3.One, 4);
+var lights = new ForwardSceneLighting(new(), null, null, null, null, [panel]);
+// Assign lights to ForwardScene.Lighting or call RenderSceneFrame.WithLighting(lights).
+```
 
 ## Example 83
 
