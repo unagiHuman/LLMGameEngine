@@ -6,6 +6,7 @@ if (args.Length != 0)
     try
     {
         if (args[0] == "postfx") PostFxGpu.Run(args[1], args[2], args[3], args[4]);
+        else if (args[0] == "ssao-assert") PostFxGpu.AssertSsao(args[1], args.Length > 2 ? args[2] : null);
         else Gpu.Run(args[0], args[1], args[2]);
     }
     catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
