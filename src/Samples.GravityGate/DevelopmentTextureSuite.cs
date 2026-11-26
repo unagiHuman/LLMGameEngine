@@ -29,7 +29,7 @@ internal static class DevelopmentTextureSuite
         _=presentation.Prepare(Candidate([224,64,32,255],2,1),changed);Check("v1-after-v2-valid",true);
         byte[] bad=payload.ToArray();bad[0]=0;Reject("malformed-texture","TEXTURE_PAYLOAD",()=>presentation.Prepare(Candidate(bad,2),changed));
         Reject("stale-epoch","DEV_RENDER_EPOCH_STALE",()=>presentation.Prepare(candidate,changed));Reject("unknown-target","DEV_ASSET_TARGET_UNSUPPORTED",()=>presentation.Prepare(Candidate(payload,2,target:"gltf-material-1"),changed));
-        Reject("unsupported-version","RELOAD_CANDIDATE",()=>presentation.Prepare(Candidate(payload,2,3),changed));
+        Reject("unsupported-version","RELOAD_CANDIDATE",()=>presentation.Prepare(Candidate(payload,2,4),changed));
         Check("rejections-do-not-change-snapshot",DevelopmentFormat.SnapshotJson(changed)==DevelopmentFormat.SnapshotJson(session.Snapshot()));
         var originalPixel=ForwardTexturePayload.Decode(Convert.FromBase64String(changed.State.Visual.Assets.Single(a=>a.StableId=="gltf-material-0"&&a.Kind=="texture").PayloadBase64)).Rgba[0];pixels[0]^=255;payload[24]^=255;
         Check("caller-storage-isolated",ForwardTexturePayload.Decode(Convert.FromBase64String(changed.State.Visual.Assets.Single(a=>a.StableId=="gltf-material-0"&&a.Kind=="texture").PayloadBase64)).Rgba[0]==originalPixel);
