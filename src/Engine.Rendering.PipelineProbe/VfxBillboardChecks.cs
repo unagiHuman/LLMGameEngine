@@ -16,7 +16,7 @@ internal static partial class Program
         for(int i=0;i<args.Length;i++){if(args[i]=="--gpu"){gpu=true;continue;}
             if(i+1>=args.Length||args[i] is not("--output" or "--engine-root" or "--shaders" or "--scope" or "--legacy-owned")||!options.TryAdd(args[i],args[++i]))return 2;}
         if(!options.ContainsKey("--output")||!options.ContainsKey("--engine-root")||gpu&&!options.ContainsKey("--shaders"))return 2;
-        string scope=options.GetValueOrDefault("--scope","all");if(scope is not("all" or "legacy" or "appearance" or "temporal" or "direct-temporal"))return 2;
+        string scope=options.GetValueOrDefault("--scope","all");if(scope is not("all" or "legacy" or "appearance" or "temporal" or "direct-temporal" or "budget-sort"))return 2;
         if(options.ContainsKey("--legacy-owned")&&scope!="direct-temporal")return 2;
         string output=Path.GetFullPath(options["--output"]);if(Directory.Exists(output)||File.Exists(output))return 2;Directory.CreateDirectory(output);
         var report=new PipelineReport{Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",ProcessId=Environment.ProcessId,
@@ -131,6 +131,7 @@ internal static partial class Program
     {
         var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
         var settings=new RenderPipelineSettings(192,128,192,128);var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
+        if (scope == "budget-sort") { VfxBudgetSortGpu(job, paths, settings, effects, report); return; }
         if(scope=="appearance"){VfxBillboardAppearanceGpu(job,paths,settings,effects,output,report);return;}
         if(scope=="temporal"){VfxBillboardTemporalGpu(job,paths,settings,effects,output,report);return;}
         if(scope=="direct-temporal")
@@ -179,6 +180,40 @@ internal static partial class Program
         }
         finally{session.Dispose();report.Teardowns.Add(session.Resources());}
         Check("sprite-native-reclaimed",report.Teardowns.All(r=>r.Created==r.Destroyed&&r.Live==0&&r.AllocationBytes==0),"Accepted/rejected/replayed owners reclaim all tracked Vulkan resources including opaque-depth snapshots.");
+    }
+    private static void VfxBudgetSortGpu(RenderAuthoringJob job, ForwardShaderPaths paths, RenderPipelineSettings settings,
+        RenderPipelineShaderPaths effects, PipelineReport report)
+    {
+        var defaults = new GpuBillboardParticleOptions();
+        var expanded = defaults with { Emitter = defaults.Emitter with { Capacity = 256, Rate = 160 } };
+        Reject("sprite-unbudgeted-capacity", expanded.Validate);
+        var budget = new RenderBudgetPolicy();
+        var lab = new SmokeLabScene(report.BuildHash, expanded with { DeviceBudget = budget });
+        var source = lab.Frame(0, 192, 128);
+        using var session = job.CreateSession(paths, settings, effects);
+        report.Device = session.DeviceInfo;
+        try
+        {
+            var rejected = job.TryApply(session, session.Revision, source, "world", settings, effects, lab.Compose, RenderTargetProfile.WindowsLight);
+            Check("sprite-composer-budget-required", !rejected.Applied && rejected.Diagnostics.Any(d => d.Message.Contains("GPU_BILLBOARD_DEVICE_BUDGET_REQUIRED")), "The expanded sort needs an explicitly budgeted composer.");
+            var applied = job.TryApply(session, session.Revision, source, "world", settings, effects, composer =>
+            {
+                composer.Resources.UseDeviceBudget(budget);
+                return lab.Compose(composer);
+            }, RenderTargetProfile.WindowsLight);
+            AtmosphereTeardowns(applied, report);
+            Check("sprite-bitonic-apply", applied.Applied, string.Join(';', applied.Diagnostics.Select(d => d.Code + ":" + d.Message)));
+            var particles = lab.Particles!;
+            var input = source.ToForwardFrameInput();
+            session.Capture(input);
+            VfxBillboardOracle("sprite-bitonic-cold", lab, lab.Controller.Frame(), source.Camera, session.ReadPipelineTensor);
+            lab.Controller.Seek(1.5f);
+            job.SetParameters(session, session.Revision, particles.Emitter.PassId, particles.WithFrame(lab.Controller.Frame()));
+            session.Capture(input);
+            VfxBillboardOracle("sprite-bitonic-live", lab, lab.Controller.Frame(), source.Camera, session.ReadPipelineTensor);
+        }
+        finally { session.Dispose(); report.Teardowns.Add(session.Resources()); }
+        Check("sprite-bitonic-reclaimed", report.Teardowns.All(r => r.Created == r.Destroyed && r.Live == 0 && r.AllocationBytes == 0), "All sort resources are reclaimed.");
     }
     private static void VfxPremultipliedGpu(RenderAuthoringJob job,ForwardShaderPaths paths,RenderPipelineSettings settings,RenderPipelineShaderPaths effects,string output,PipelineReport report)
     {

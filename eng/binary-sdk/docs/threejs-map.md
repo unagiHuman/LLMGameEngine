@@ -74,7 +74,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `TextureLoader (PNG / JPG / JPEG)` | `GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture` | Windows で PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用し、保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-53) |
 | `LOD` | `RenderSceneLodGroup / RenderSceneLodCrossfadeState.Apply` | 距離閾値と任意の hysteresis を指定。Forward は RenderSceneLod.Apply 等で離散切替。作者のマイクロ秒時計による 2 mesh の ordered coverage crossfade は opaque Deferred 専用。deformation motion、生成 Geometry、Deferred の透明レイヤーとの併用は不可。 | [C#](#example-54) |
 | `BufferGeometry.computeVertexNormals` | `RenderMeshNormals.Generate` | indexed triangle の面法線を頂点へ加算して正規化。硬い境界は頂点を分ける。 | [C#](#example-55) |
-| `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。 | [C#](#example-56) |
+| `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。単体 billboard は既定上限 128、明示 DeviceBudget では bitonic ソートを使い emitter の範囲内で拡張できる。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。 | [C#](#example-56) |
 | `Line / LineBasicMaterial (ribbon)` | `RenderLineDefinition.CreateMesh / Material` | CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。既定 1,024 点。大きな mesh には RenderLineOptions.DeviceBudget と DeviceBudget のシーンが必要。 | [C#](#example-57) |
 | **Environment and post** | | | |
 | `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance` | Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の Describe では draw.Environment と draw.EnvironmentBackground に宣言する。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-58) |
@@ -853,10 +853,13 @@ RenderMeshNormals.Generate(mesh.Vertices, mesh.Indices);
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#particles)
 
 ```csharp
+using Engine.Rendering;
 using Engine.Rendering.Vulkan;
-var billboard = new GpuBillboardParticleOptions();
-billboard.Validate();
-// See the game example for the atlas, clock, compute geometry and transparent material.
+var budget = new RenderBudgetPolicy();
+var defaults = new GpuBillboardParticleOptions();
+var billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };
+var mesh = GpuBillboardParticleAuthoring.CreateMesh("smoke", billboard);
+// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.
 ```
 
 ## Example 57

@@ -10,6 +10,8 @@
 
 aliveを前へ、View方向の奥から手前へ、同depthは元slot番号の昇順に安定整列する。deadは後方でslot順。固定N×Nの比較とinverse lookupで、CPUへの粒子転送・可変draw数・atomicは使わない。最大128はこのsort構成の明示的な上限で、大量粒子への受入を示さない。
 
+単体 billboard の `GpuBillboardParticleOptions.DeviceBudget` と composer の `Resources.UseDeviceBudget` を両方指定すると、128を超える基数2の emitter 容量を使える。上限は元の emitter の16,384スロットと実際の予算で決まる。`BuildEmitter` は同じ比較順の bitonic network を使い、各段でGPUのキー bufferを読み書きする。降順・昇順と比較相手の間隔は Uniform で渡して同じ Compute 製品を再利用し、段ごとの資源は既存の DeviceBudget に計上する。最後のキーから描画順を、二分探索で各元スロットの順位を生成する。既定の経路と複数 emitter の共有 effect には従来の上限を適用する。予算を指定せずに128を超えると `GPU_BILLBOARD_OPTIONS`、composer が未設定の場合は `GPU_BILLBOARD_DEVICE_BUDGET_REQUIRED` を返す。
+
 rank／inverse lookupは既存公開`LoadBufferTexel()`で整数texelを直接読み、`OutlineComputeValidation()`でfinite／Buffer read検査を関数呼び出しに保持する。IR23の保存済みpolicyと固定Slang targetを使い、個々のShaderの1MiB上限を緩めない。
 
 Viewのinverse VPからRight／Upを取得し、直交化したbasisでCamera rollへ追従する。各粒子は4頂点／6index。Position3／Normal3／UV2の32byteを維持し、ageをNormalへ隠さない。birth／deathでは連続のsize envelopeを使い、消失時はquadを中心へcollapseする。UVはatlasの最近傍frameを選ぶ。frame補間とpixel coverageの連続fadeは未接続。

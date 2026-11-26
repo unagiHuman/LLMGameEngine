@@ -10,6 +10,9 @@ namespace Engine.Rendering.Vulkan;
 public sealed record GpuBillboardParticleOptions
 {
     public const int MaximumSortedCapacity=128;
+    /// <summary>Opt into the GPU sort network above the default capacity. Composition also requires DeviceBudget.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RenderBudgetPolicy? DeviceBudget { get; init; }
     public GpuParticleEmitterOptions Emitter {get;init;}=new(){Capacity=64,Rate=12,LifetimeSeconds=6,Radius=.6f,
         Origin=new(0,.15f,0),OriginMinimum=new(-2,0,-2),OriginMaximum=new(2,3,2),
         Velocity=new(0,.4f,0),VelocitySpread=new(.2f,.1f,.2f),Gravity=Vector3.Zero};
@@ -44,11 +47,12 @@ public sealed record GpuBillboardParticleOptions
     public void Validate()
     {
         if(Emitter is null)throw new RenderContractException("GPU_BILLBOARD_OPTIONS");Emitter.Validate();
-        if(Emitter.Capacity>MaximumSortedCapacity||AtlasColumns is <1 or >8||AtlasRows is <1 or >8
+        if(Emitter.Capacity>MaximumSortedCapacity&&DeviceBudget is null||AtlasColumns is <1 or >8||AtlasRows is <1 or >8
             ||!float.IsFinite(InitialSizeFraction)||InitialSizeFraction is <.01f or >1
             ||!float.IsFinite(FadeInFraction)||FadeInFraction is <.001f or >.25f
             ||!float.IsFinite(FadeOutFraction)||FadeOutFraction is <.001f or >.5f)
             throw new RenderContractException("GPU_BILLBOARD_OPTIONS");
+        if (Emitter.Capacity > MaximumSortedCapacity) DeviceBudget!.ValidateInput(Emitter.Capacity * (4 * 32L + 6 * 4L));
         if(TemporalAppearance&&(!InterpolatedAppearance||!Emitter.PackStateHistory))throw new RenderContractException("GPU_BILLBOARD_TEMPORAL_OPTIONS");
         Shape?.Validate();if(Shape is not null&&!InterpolatedAppearance)throw new RenderContractException("GPU_BILLBOARD_SHAPE_APPEARANCE_REQUIRED");
         if(Emitter.BirthPath is{} path&&Shape?.CurlFlow is not null)
@@ -79,9 +83,9 @@ public sealed class GpuBillboardParticleComposition
     public RenderShaderDefinition WithFrame(GpuParticleEmitterFrame frame)=>Emitter.WithFrame(frame);
 }
 
-/// <summary>Public Compute/Buffer composition. Sort is stable O(N²) ranking, bounded to 128 slots.
+/// <summary>Public Compute/Buffer composition. Sort uses ranking up to 128 slots and an explicit DeviceBudget bitonic network above that.
 /// Camera basis and depth are runtime-owned View inputs, including Camera roll.</summary>
-public static class GpuBillboardParticleAuthoring
+public static partial class GpuBillboardParticleAuthoring
 {
     private static readonly ShaderSourceSpan Source=new("<GpuBillboardParticleAuthoring>");
     private static ShaderNativeParameter P(string name,ShaderValueType type,ShaderSemantic semantic=ShaderSemantic.None)=>new(name,type,semantic);
@@ -127,7 +131,14 @@ public static class GpuBillboardParticleAuthoring
     public static GpuBillboardParticleComposition BuildEmitter(RenderAuthoringComposer composer,string id,string meshId,
         GpuBillboardParticleOptions options,GpuParticleEmitterFrame initialFrame)
     {
+        ArgumentNullException.ThrowIfNull(composer);
         options.Validate();RenderStorageBuffer? centers=null,keys=null,ranks=null,slots=null,previousShape=null,correspondence=null;
+        bool useBitonic = options.Emitter.Capacity > GpuBillboardParticleOptions.MaximumSortedCapacity;
+        if (useBitonic)
+        {
+            var budget = composer.Resources.SceneScaleBudget ?? throw new RenderContractException("GPU_BILLBOARD_DEVICE_BUDGET_REQUIRED");
+            budget.ValidateInput(options.Emitter.Capacity * (4 * 32L + 6 * 4L));
+        }
         var emitter=GpuParticleEmitterAuthoring.BuildEmitterWithGeometry(composer,id,meshId,options.Emitter,initialFrame,(c,state)=>
         {
             var e=state.Options.StateExtent;var r=c.Resources;
@@ -196,24 +207,28 @@ public static class GpuBillboardParticleAuthoring
                 c.ComputePair(id+"-previous",b.BuildComputePair("spritePrevious",new("shape",shape),new("correspondence",valid)),new("shape",previousShape),new("correspondence",correspondence));
             }
 
-            b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("keys",keys,TextureFilter.Nearest);
-            Native(g,"spriteOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
-            var ownTexel=g.Call<ShaderFloat2>("spriteOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(e.Width,e.Height))));
-            var own=g.LoadBufferTexel(sampled,ownTexel);var rank=g.Constant(0f);
-            Native(g,"spriteBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],
-                "other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
-            for(int i=0;i<state.Options.Capacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("spriteBefore",Source,ShaderValue.From(own),
-                ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width))))));
-            Native(g,"spriteRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
-            c.Compute(id+"-rank",ranks,b.Build("spriteRank",g.Call<ShaderFloat4>("spriteRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
+            if (useBitonic) BuildBitonicSort(c, id, keys, ranks, slots);
+            else
+            {
+                b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");var sampled=b.Buffer("keys",keys,TextureFilter.Nearest);
+                Native(g,"spriteOwnTexel",ShaderValueType.Float2,[P("uv",ShaderValueType.Float2),P("extent",ShaderValueType.Float2)],"floor(uv*extent)");
+                var ownTexel=g.Call<ShaderFloat2>("spriteOwnTexel",Source,ShaderValue.From(uv),ShaderValue.From(g.Constant(new Vector2(e.Width,e.Height))));
+                var own=g.LoadBufferTexel(sampled,ownTexel);var rank=g.Constant(0f);
+                Native(g,"spriteBefore",ShaderValueType.Float,[P("a",ShaderValueType.Float4),P("other",ShaderValueType.Float4)],
+                    "other.w>a.w||(other.w==a.w&&(a.w>0.0?(other.x>a.x||(other.x==a.x&&other.y<a.y)):other.y<a.y))?1.0:0.0");
+                for(int i=0;i<state.Options.Capacity;i++)rank=g.Add(rank,g.Call<ShaderFloat>("spriteBefore",Source,ShaderValue.From(own),
+                    ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width))))));
+                Native(g,"spriteRankRecord",ShaderValueType.Float4,[P("rank",ShaderValueType.Float),P("key",ShaderValueType.Float4)],"float4(rank,key.yzw)");
+                c.Compute(id+"-rank",ranks,b.Build("spriteRank",g.Call<ShaderFloat4>("spriteRankRecord",Source,ShaderValue.From(rank),ShaderValue.From(own))));
 
-            b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("ranks",ranks,TextureFilter.Nearest);
-            var wanted=Element(g,uv,e);var selected=g.Constant(new Vector4(-1,0,0,0));
-            Native(g,"spriteInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],
-                "rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
-            for(int i=0;i<state.Options.Capacity;i++)selected=g.Call<ShaderFloat4>("spriteInvert",Source,ShaderValue.From(wanted),
-                ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width)))),ShaderValue.From(selected));
-            c.Compute(id+"-order",slots,b.Build("spriteOrder",selected));
+                b=new(RenderShaderKind.Compute);g=b.Graph;g.OutlineComputeValidation();uv=g.Input<ShaderFloat2>("uv");sampled=b.Buffer("ranks",ranks,TextureFilter.Nearest);
+                var wanted=Element(g,uv,e);var selected=g.Constant(new Vector4(-1,0,0,0));
+                Native(g,"spriteInvert",ShaderValueType.Float4,[P("wanted",ShaderValueType.Float),P("rank",ShaderValueType.Float4),P("previous",ShaderValueType.Float4)],
+                    "rank.x==wanted?float4(rank.y,rank.z,rank.w,1.0):previous");
+                for(int i=0;i<state.Options.Capacity;i++)selected=g.Call<ShaderFloat4>("spriteInvert",Source,ShaderValue.From(wanted),
+                    ShaderValue.From(g.LoadBufferTexel(sampled,g.Constant(new Vector2(i%e.Width,i/e.Width)))),ShaderValue.From(selected));
+                c.Compute(id+"-order",slots,b.Build("spriteOrder",selected));
+            }
 
             var vertices=r.StorageBuffer(id+"-vertices",state.Options.VertexExtent,RenderBufferUsage.All|RenderBufferUsage.VertexRead);
             b=new(RenderShaderKind.Compute);g=b.Graph;uv=g.Input<ShaderFloat2>("uv");var element=Element(g,uv,state.Options.VertexExtent);

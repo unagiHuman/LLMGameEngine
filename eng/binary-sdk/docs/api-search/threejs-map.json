@@ -837,12 +837,13 @@
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
       "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
-      "example": "using Engine.Rendering.Vulkan;\nvar billboard = new GpuBillboardParticleOptions();\nbillboard.Validate();\n// See the game example for the atlas, clock, compute geometry and transparent material.",
+      "difference": "GPU 生成のカメラ向き四角形。単体 billboard は既定上限 128、明示 DeviceBudget では bitonic ソートを使い emitter の範囲内で拡張できる。effect は emitter 1–3、合計容量 128。基本 billboard の SpriteMaterial で加算を選択できる。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar defaults = new GpuBillboardParticleOptions();\nvar billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };\nvar mesh = GpuBillboardParticleAuthoring.CreateMesh(\"smoke\", billboard);\n// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
         "T:Engine.Rendering.Vulkan.GpuBillboardParticleAuthoring",
-        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions"
+        "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
+        "P:Engine.Rendering.Vulkan.GpuBillboardParticleOptions.DeviceBudget"
       ],
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#particles"
