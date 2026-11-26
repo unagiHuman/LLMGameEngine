@@ -38,6 +38,16 @@ public static partial class RenderSceneDocumentJson
             WriteMap("thicknessMap", transmission.ThicknessMap);
             writer.WriteEndObject();
         }
+        if (maps.Sheen is { } sheen)
+        {
+            writer.WriteStartObject("sheen");
+            writer.WriteNumber("amount", sheen.Amount);
+            writer.WriteNumber("roughness", sheen.Roughness);
+            Numbers(writer, "colorLinear", [sheen.ColorLinear.X, sheen.ColorLinear.Y, sheen.ColorLinear.Z]);
+            WriteMap("colorMap", sheen.ColorMap);
+            WriteMap("roughnessMap", sheen.RoughnessMap);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -96,6 +106,18 @@ public static partial class RenderSceneDocumentJson
                 AmountMap = ReadMap("amountMap", volume), ThicknessMap = ReadMap("thicknessMap", volume)
             };
         }
+        ForwardSheen? sheen = null;
+        if (value.TryGetProperty("sheen", out var sheenValue))
+        {
+            fields = [.. fields, "sheen"];
+            Fields(sheenValue, "amount", "roughness", "colorLinear", "colorMap", "roughnessMap");
+            var color = FloatArray(sheenValue, "colorLinear", 3, 3);
+            sheen = new(Number(sheenValue, "amount"), new(color[0], color[1], color[2]), Number(sheenValue, "roughness"))
+            {
+                ColorMap = ReadMap("colorMap", sheenValue),
+                RoughnessMap = ReadMap("roughnessMap", sheenValue)
+            };
+        }
         Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
@@ -105,6 +127,7 @@ public static partial class RenderSceneDocumentJson
             DielectricSpecular = specular,
             Clearcoat = clearcoat,
             Transmission = transmission,
+            Sheen = sheen,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),

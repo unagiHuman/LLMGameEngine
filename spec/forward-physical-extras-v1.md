@@ -23,3 +23,9 @@ r187 と同様に、屈折方向をローカル厚さと軸別モデル倍率で
 glTF の transmissionTexture の R、thicknessTexture の G をデータ画像として受理する。UV0 と KHR_texture_transform を利用できる。IOR は既存の KHR_materials_ior と共有する。Scene JSON の transmission で任意の拡張を保存し、無限大の減衰距離は null で表す。
 
 MSAA、複数 View、Temporal、Deferred、および独自材質の透明レイヤーは MATERIAL_TRANSMISSION_TARGET。透過以外の透明面との混在や透過面の明示的な Depth 書き込みは MATERIAL_TRANSMISSION_MIXED_LAYER。画像形式が線形 blit とサンプリングを満たさなければ MATERIAL_TRANSMISSION_MIP_FORMAT。画像・マップは既存の Vulkan リソース所有と予算検査に従う。WebGPU は TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED。
+
+## 布の sheen
+
+ForwardPbrMaps.Sheen の量と線形色を掛け、Charlie 分布と Neubelt visibility の布用ローブを足す。直接光ローブは各光源の照度と影を受ける。拡散環境光には r187 の半球積分近似を使い、受光角に応じてベースのエネルギーを調整する。環境のプリフィルターと陰影は既存の Forward の方式を使う。sheen の上に clearcoat がある場合、ベース層と同じ係数で減衰させる。
+
+glTF の KHR_materials_sheen は係数を線形色と粗さに写し、sheenColorTexture の sRGB RGB と sheenRoughnessTexture の A を読む。UV0 と KHR_texture_transform を使える。Scene JSON の sheen に係数とマップを保存する。WebGPU は TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED。

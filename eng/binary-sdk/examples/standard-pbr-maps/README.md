@@ -55,3 +55,20 @@ var glass = opaqueMaterial with
 ~~~
 
 `find-api.ps1 -ThreeJs KHR_materials_volume` で型と関連作例を確認できる。
+
+## 布の sheen
+
+スケルトンの HDR Forward 材質で PbrMaps に ForwardSheen を追加できる。すでに使っている材質の色や画像と組み合わせられる。
+
+~~~csharp
+var fabric = opaqueMaterial with
+{
+    Roughness = .69f,
+    PbrMaps = (opaqueMaterial.PbrMaps ?? new ForwardPbrMaps()) with
+    {
+        Sheen = new ForwardSheen(1f, new(.62f, .11f, .042f), .62f)
+    }
+};
+~~~
+
+find-api.ps1 -ThreeJs KHR_materials_sheen で C# と glTF の入口を確認できる。

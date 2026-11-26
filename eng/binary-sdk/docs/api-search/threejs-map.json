@@ -1325,19 +1325,38 @@
       "examplePath": "examples/standard-pbr-maps/README.md#透過と厚さ"
     },
     {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial.sheen / KHR_materials_sheen",
+      "engine": "ForwardPbrMaps.Sheen / ForwardSheen",
+      "difference": "Windows Forward の布用 Charlie ローブ。色の sRGB RGB と粗さ画像の A、環境光と複数光源を使用。glTF の既定アダプターから選べる。",
+      "example": "using Engine.Rendering;\n_ = new ForwardPbrMaps { Sheen = new(1, new(.62f, .11f, .042f), .62f) };",
+      "refs": [
+        "P:Engine.Rendering.ForwardPbrMaps.Sheen",
+        "T:Engine.Rendering.ForwardSheen"
+      ],
+      "noEquivalent": false,
+      "searchTerms": [
+        "sheen",
+        "sheenColor",
+        "sheenRoughness",
+        "sheenColorMap",
+        "sheenRoughnessMap",
+        "KHR_materials_sheen"
+      ],
+      "examplePath": "examples/standard-pbr-maps/README.md#布の-sheen"
+    },
+    {
       "category": "Unavailable: lighting and material",
-      "name": "MeshPhysicalMaterial.sheen / iridescence / anisotropy",
+      "name": "MeshPhysicalMaterial.iridescence / anisotropy",
       "engine": "無し",
-      "difference": "布の sheen、薄膜干渉、異方性 GGX は未対応。",
+      "difference": "薄膜干渉と異方性 GGX は未対応。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G10",
       "searchTerms": [
-        "sheenColor",
         "iridescenceIOR",
         "anisotropy",
-        "MeshPhysicalMaterial.sheen",
         "MeshPhysicalMaterial.iridescence"
       ]
     },

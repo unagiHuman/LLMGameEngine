@@ -30,6 +30,11 @@ function Export-BrowserSurfaceSdkPayload {
         'standard-transmission-color.vert.spv','standard-transmission-color-tangent.vert.spv',
         'standard-transmission-hdr.frag.spv','standard-transmission-hdr-facing.frag.spv',
         'standard-transmission-hdr-lights.frag.spv','standard-transmission-hdr-facing-lights.frag.spv')
+    foreach ($taskPrefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr') {
+        foreach ($taskSuffix in '','-facing','-lights','-facing-lights') {
+            $taskRequiredShaders += "$taskPrefix$taskSuffix.frag.spv"
+        }
+    }
     $taskRequiredShaders += @($taskRequiredShaders | Where-Object { $_.EndsWith('-lights.frag.spv') } |
         ForEach-Object { $_.Replace('-lights.frag.spv', '-local-shadows.frag.spv') })
     $taskRequiredShaders += @('forward-msaa-guides.vert.spv','forward-msaa-id.frag.spv','forward-msaa-surface.frag.spv')

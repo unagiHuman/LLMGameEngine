@@ -13,6 +13,7 @@ internal sealed partial class GltfReader
     internal const string SpecularExtension = "KHR_materials_specular";
     internal const string TransmissionExtension = "KHR_materials_transmission";
     internal const string VolumeExtension = "KHR_materials_volume";
+    internal const string SheenExtension = "KHR_materials_sheen";
     internal const string ClearcoatExtension = "KHR_materials_clearcoat";
     internal const string BasisTextureExtension = "KHR_texture_basisu";
 
@@ -89,6 +90,25 @@ internal sealed partial class GltfReader
             AttenuationColorLinear = new(color[0], color[1], color[2]),
             AmountMap = map?.Invoke(amountMap, "transmission", TextureColorSpace.Data),
             ThicknessMap = map?.Invoke(thicknessMap, "thickness", TextureColorSpace.Data)
+        };
+    }
+
+    internal static ForwardSheen? ReadSheen(JsonElement extensions, string path,
+        Func<GltfTextureInfo?, string, TextureColorSpace, ForwardMaterialMap?>? map, int textureCount)
+    {
+        if (!extensions.TryGetProperty(SheenExtension, out var sheen)) return null;
+        string sheenPath = path + ".extensions." + SheenExtension;
+        if (sheen.ValueKind != JsonValueKind.Object) Fail("GLTF_MATERIAL_SHEEN", sheenPath, "Expected an object.");
+        float roughness = Number(sheen, "sheenRoughnessFactor", 0);
+        float[] color = Vector(sheen, "sheenColorFactor", 3, [0, 0, 0]);
+        if (roughness is < 0 or > 1 || color.Any(channel => channel is < 0 or > 1))
+            Fail("GLTF_MATERIAL_SHEEN", sheenPath, "Factors must be in [0,1].");
+        var colorMap = ReadTextureInfo(sheen, "sheenColorTexture", textureCount);
+        var roughnessMap = ReadTextureInfo(sheen, "sheenRoughnessTexture", textureCount);
+        return new(1, new(color[0], color[1], color[2]), roughness)
+        {
+            ColorMap = map?.Invoke(colorMap, "sheenColor", TextureColorSpace.Srgb),
+            RoughnessMap = map?.Invoke(roughnessMap, "sheenRoughness", TextureColorSpace.Data)
         };
     }
 
@@ -179,6 +199,7 @@ internal sealed partial class GltfReader
                 _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
                 _ = ReadClearcoat(extensions, $"materials[{i}]");
                 _ = ReadTransmission(extensions, $"materials[{i}]", null, textures.Length);
+                _ = ReadSheen(extensions, $"materials[{i}]", null, textures.Length);
             }
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)

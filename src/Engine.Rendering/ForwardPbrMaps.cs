@@ -47,7 +47,12 @@ public sealed record ForwardPbrMaps
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardTransmission? Transmission { get; init; }
 
+    /// <summary>Optional sheen for fabric, including mapped color and roughness.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardSheen? Sheen { get; init; }
+
     internal bool UsesTransmission => Transmission is { Amount: > 0 };
+    internal bool UsesSheen => Sheen?.Enabled == true;
 
     /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
     public TextureUvTransform? BaseTransform { get; init; }
@@ -72,6 +77,8 @@ public sealed record ForwardPbrMaps
 
     internal ForwardMaterialMap?[] TransmissionSlots() => [Transmission?.AmountMap, Transmission?.ThicknessMap];
 
+    internal ForwardMaterialMap?[] SheenSlots() => [Sheen?.ColorMap, Sheen?.RoughnessMap];
+
     internal ForwardMaterialMap?[] MapSlots() => [Normal, MetallicRoughness, Occlusion, Emission];
 
     internal IEnumerable<(string Name, ForwardMaterialMap Map)> Images()
@@ -82,12 +89,14 @@ public sealed record ForwardPbrMaps
         if (Emission is { } emission) yield return ("emission", emission);
         if (Transmission?.AmountMap is { } amount) yield return ("transmission", amount);
         if (Transmission?.ThicknessMap is { } thickness) yield return ("thickness", thickness);
+        if (Sheen?.ColorMap is { } sheenColor) yield return ("sheenColor", sheenColor);
+        if (Sheen?.RoughnessMap is { } sheenRoughness) yield return ("sheenRoughness", sheenRoughness);
     }
 
     internal Vector4[] Parameters()
     {
         var slots = MapSlots();
-        var data = new Vector4[UsesTransmission ? 18 : 12];
+        var data = new Vector4[UsesSheen ? 24 : UsesTransmission ? 18 : 12];
         int flags = Unlit ? 16 : 0;
         (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
         for (int i = 0; i < slots.Length; i++)
@@ -127,6 +136,17 @@ public sealed record ForwardPbrMaps
                 (data[14 + 2 * i], data[15 + 2 * i]) = (maps[i]?.Transform ?? TextureUvTransform.Identity).Rows();
             }
         }
+        if (UsesSheen)
+        {
+            var sheen = Sheen!;
+            data[18] = new(sheen.ColorLinear * sheen.Amount, sheen.Roughness);
+            var maps = SheenSlots();
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (maps[i] is not null) data[19].X += 1 << i;
+                (data[20 + 2 * i], data[21 + 2 * i]) = (maps[i]?.Transform ?? TextureUvTransform.Identity).Rows();
+            }
+        }
         return data;
     }
 
@@ -145,11 +165,14 @@ public sealed record ForwardPbrMaps
     {
         BaseTransform?.Validate("baseColor");
         if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
-            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null))
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null || Sheen is not null))
             throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
         DielectricSpecular?.Validate();
         Clearcoat?.Validate();
         Transmission?.Validate();
+        Sheen?.Validate();
+        ValidateMap(Sheen?.ColorMap, "sheenColor", TextureColorSpace.Srgb);
+        ValidateMap(Sheen?.RoughnessMap, "sheenRoughness", TextureColorSpace.Data);
         ValidateMap(Transmission?.AmountMap, "transmission", TextureColorSpace.Data);
         ValidateMap(Transmission?.ThicknessMap, "thickness", TextureColorSpace.Data);
         ValidateMap(Normal, "normal", TextureColorSpace.Data);

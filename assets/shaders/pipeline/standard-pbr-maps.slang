@@ -14,10 +14,15 @@ struct StandardMapParameters
     float4 uvRows[10];
     float4 normalScaleOcclusionFlags;
     float4 emission;
-#ifdef ENGINE_STANDARD_TRANSMISSION
+#if defined(ENGINE_STANDARD_TRANSMISSION) || defined(ENGINE_STANDARD_SHEEN)
     float4 transmission;
     float4 attenuationColorFlags;
     float4 transmissionUvRows[4];
+#endif
+#ifdef ENGINE_STANDARD_SHEEN
+    float4 sheen;
+    float4 sheenFlags;
+    float4 sheenUvRows[4];
 #endif
 };
 
@@ -33,6 +38,19 @@ struct StandardMapParameters
 
 #ifdef ENGINE_STANDARD_TRANSMISSION
 #include "standard-transmission.slang"
+#endif
+
+#ifdef ENGINE_STANDARD_SHEEN
+[[vk::binding(15,2)]] Texture2D<float4> sheenColorMap;
+[[vk::binding(16,2)]] Texture2D<float4> sheenRoughnessMap;
+[[vk::binding(17,2)]] SamplerState sheenColorSampler;
+[[vk::binding(18,2)]] SamplerState sheenRoughnessSampler;
+
+float2 sheenUv(float2 uv, uint slot)
+{
+    return float2(dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2].xyz),
+        dot(float3(uv, 1), standardMaps.sheenUvRows[slot * 2 + 1].xyz));
+}
 #endif
 
 struct PbrVertexOutput
@@ -155,7 +173,7 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
     roughness = max(roughness, .045);
     float3 shaded;
     float3 transmitted = 0;
-#ifdef ENGINE_STANDARD_TRANSMISSION
+#if defined(ENGINE_STANDARD_TRANSMISSION) || defined(ENGINE_STANDARD_SHEEN)
     {
 #else
     if ((flags & (32 | 64)) != 0)
@@ -187,10 +205,18 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
             roughness, thickness, lerp(dielectricF0, base, metallic), lerp(intensity, 1, metallic), attenuation);
         transmitted = incident * attenuation * coatTransmission(coat, view);
 #endif
-        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale);
+        float4 sheen = 0;
+#ifdef ENGINE_STANDARD_SHEEN
+        sheen = standardMaps.sheen;
+        uint sheenFlags = uint(standardMaps.sheenFlags.x);
+        if ((sheenFlags & 1) != 0) sheen.rgb *= sheenColorMap.Sample(sheenColorSampler, sheenUv(i.uv, 0)).rgb;
+        if ((sheenFlags & 2) != 0) sheen.w *= sheenRoughnessMap.Sample(sheenRoughnessSampler, sheenUv(i.uv, 1)).a;
+        sheen.w = max(.0001, sheen.w);
+#endif
+        shaded = forwardDielectricSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion, dielectricF0, intensity, coat, diffuseScale, sheen);
         emission *= coatTransmission(coat, view);
     }
-#ifndef ENGINE_STANDARD_TRANSMISSION
+#if !defined(ENGINE_STANDARD_TRANSMISSION) && !defined(ENGINE_STANDARD_SHEEN)
     else shaded = forwardEnvironmentSurface(base, metallic, roughness, normal, i.world, receiverPlane, occlusion);
 #endif
     float3 linear = (shaded + emission) * frame.eyeExposure.w;

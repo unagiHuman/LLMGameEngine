@@ -20,12 +20,14 @@ public sealed unsafe partial class ForwardRenderer
     private DescriptorSetLayout _pbrMapLayout;
     private PipelineLayout _pbrPipelineLayout;
     private PipelineLayout _pbrColorPipelineLayout;
-    private DescriptorSetLayout _pbrTransmissionMapLayout;
-    private PipelineLayout _pbrTransmissionPipelineLayout;
-    private PipelineLayout _pbrTransmissionColorPipelineLayout;
+    private DescriptorSetLayout _pbrPhysicalMapLayout;
+    private PipelineLayout _pbrPhysicalPipelineLayout;
+    private PipelineLayout _pbrPhysicalColorPipelineLayout;
     private Pipeline _pbrMaskShadow;
     private Pipeline _pbrColorMaskShadow;
-    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents, bool VertexColors, bool Transmission), Pipeline> _pbrPipelines = [];
+    private Pipeline _pbrPhysicalMaskShadow;
+    private Pipeline _pbrPhysicalColorMaskShadow;
+    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents, bool VertexColors, bool Transmission, bool Sheen), Pipeline> _pbrPipelines = [];
 
     private void ValidatePbrMaterial(ForwardMaterial material)
     {
@@ -51,32 +53,36 @@ public sealed unsafe partial class ForwardRenderer
         return format;
     }
 
-    private PipelineLayout CreatePbrLayout(bool vertexColors = false, bool transmission = false)
+    private PipelineLayout CreatePbrLayout(bool vertexColors = false, bool physicalMaps = false)
     {
-        ref var handle = ref (transmission
-            ? ref (vertexColors ? ref _pbrTransmissionColorPipelineLayout : ref _pbrTransmissionPipelineLayout)
+        ref var handle = ref (physicalMaps
+            ? ref (vertexColors ? ref _pbrPhysicalColorPipelineLayout : ref _pbrPhysicalPipelineLayout)
             : ref (vertexColors ? ref _pbrColorPipelineLayout : ref _pbrPipelineLayout));
         if (handle.Handle != 0) return handle;
         CreateSceneEnvironmentLayout();
         var stage = ShaderStageFlags.FragmentBit;
-        ref var mapLayout = ref (transmission ? ref _pbrTransmissionMapLayout : ref _pbrMapLayout);
+        ref var mapLayout = ref (physicalMaps ? ref _pbrPhysicalMapLayout : ref _pbrMapLayout);
         if (mapLayout.Handle == 0)
         {
-            DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[15];
+            DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[19];
             bindings[0] = new(0, DescriptorType.UniformBuffer, 1, stage);
             for (uint slot = 1; slot <= 4; slot++)
             {
                 bindings[slot] = new(slot, DescriptorType.SampledImage, 1, stage);
                 bindings[slot + 4] = new(slot + 4, DescriptorType.Sampler, 1, stage);
             }
-            if (transmission)
+            if (physicalMaps)
             {
                 for (uint binding = 9; binding <= 11; binding++) bindings[binding] = new(binding, DescriptorType.SampledImage, 1, stage);
                 for (uint binding = 12; binding <= 14; binding++) bindings[binding] = new(binding, DescriptorType.Sampler, 1, stage);
+                bindings[15] = new(15, DescriptorType.SampledImage, 1, stage);
+                bindings[16] = new(16, DescriptorType.SampledImage, 1, stage);
+                bindings[17] = new(17, DescriptorType.Sampler, 1, stage);
+                bindings[18] = new(18, DescriptorType.Sampler, 1, stage);
             }
             var descriptor = new DescriptorSetLayoutCreateInfo
             {
-                SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = transmission ? 15u : 9u, PBindings = bindings
+                SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = physicalMaps ? 19u : 9u, PBindings = bindings
             };
             CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in descriptor, null, out mapLayout), "CreatePbrMapLayout");
             Created();
@@ -110,7 +116,8 @@ public sealed unsafe partial class ForwardRenderer
             if (material.PbrMaps is null && !colors) continue;
             bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
             bool transmission = material.PbrMaps?.UsesTransmission == true;
-            var key = (material.Blend, tangents, colors, transmission);
+            bool sheen = material.PbrMaps?.UsesSheen == true;
+            var key = (material.Blend, tangents, colors, transmission, sheen);
             if (_pbrPipelines.ContainsKey(key)) continue;
             if (transmission && _transparentPass.Handle == 0)
             {
@@ -119,31 +126,40 @@ public sealed unsafe partial class ForwardRenderer
             }
             string stem = (transmission ? "standard-transmission" : "standard-pbr") + (colors ? "-color" : "");
             var vertex = ReadSceneEnvironmentShader(stem + (tangents ? "-tangent.vert.spv" : ".vert.spv"), 0);
-            string fragmentStem = transmission ? "standard-transmission-hdr" : _pipelineSettings is null ? "standard-pbr-ldr" : "standard-pbr-hdr";
+            string fragmentStem = (transmission ? "standard-transmission" : "standard-pbr") +
+                (sheen ? "-sheen" : "") + (_pipelineSettings is null ? "-ldr" : "-hdr");
             var fragment = ReadSceneEnvironmentShader(fragmentStem + ".frag.spv", 4);
             _pbrPipelines.Add(key, Pipeline(vertex, fragment, transmission ? _transparentPass : _forwardPass,
-                CreatePbrLayout(colors, transmission), false, false, true,
+                CreatePbrLayout(colors, transmission || sheen), false, false, true,
                 materialBlend: transmission ? ForwardMaterialBlend.AlphaBlend : material.Blend,
                 tangentInput: tangents, attributeOffsets: colors, facingFragment: fragmentStem + "-facing.frag.spv"));
         }
-        if (_pbrMaskShadow.Handle == 0 && scene.Materials.Any(m => m.PbrMaps is not null && m.AlphaCutoff is not null))
-            _pbrMaskShadow = Pipeline(ReadSceneEnvironmentShader("scene-environment-mask-shadow.vert.spv", 0),
-                ReadSceneEnvironmentShader("standard-pbr-mask.frag.spv", 4), _shadowPass, _pbrPipelineLayout, true, false, true);
-        if (_pbrColorMaskShadow.Handle == 0 && scene.Materials.Any(m => StandardVertexColors(m) && m.AlphaCutoff is not null))
-            _pbrColorMaskShadow = Pipeline(ReadSceneEnvironmentShader("standard-pbr-color-mask.vert.spv", 0),
-                ReadSceneEnvironmentShader("standard-pbr-color-mask.frag.spv", 4), _shadowPass, CreatePbrLayout(true), true, false, true, attributeOffsets: true);
+        foreach (var material in scene.Materials)
+        {
+            if (material.AlphaCutoff is null || material.PbrMaps?.UsesTransmission == true) continue;
+            bool colors = StandardVertexColors(material);
+            if (material.PbrMaps is null && !colors) continue;
+            bool physicalMaps = material.PbrMaps?.UsesSheen == true;
+            ref var masked = ref PbrShadowPipeline(colors, physicalMaps);
+            if (masked.Handle != 0) continue;
+            string vertex = colors ? "standard-pbr-color-mask.vert.spv" : "scene-environment-mask-shadow.vert.spv";
+            string fragment = colors ? "standard-pbr-color-mask.frag.spv" : "standard-pbr-mask.frag.spv";
+            masked = Pipeline(ReadSceneEnvironmentShader(vertex, 0), ReadSceneEnvironmentShader(fragment, 4),
+                _shadowPass, CreatePbrLayout(colors, physicalMaps), true, false, true, attributeOffsets: colors);
+        }
     }
 
     private void CreatePbrInputs(MaterialTarget materialTarget, ForwardMaterial material, ForwardPbrMaps maps)
     {
         bool transmission = maps.UsesTransmission;
-        CreatePbrLayout(transmission: transmission);
+        bool sheen = maps.UsesSheen, physicalMaps = transmission || sheen;
+        CreatePbrLayout(physicalMaps: physicalMaps);
         var target = new PbrTarget();
         materialTarget.Pbr = target;
         Vector4[] parameters = maps.Parameters();
         target.Parameters = Buffer((ulong)parameters.Length * 16, BufferUsageFlags.UniformBufferBit);
         Write(target.Parameters, MemoryMarshal.AsBytes(parameters.AsSpan()));
-        uint descriptors = transmission ? 7u : 4u;
+        uint descriptors = physicalMaps ? 9u : 4u;
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
             { new(DescriptorType.UniformBuffer, 1), new(DescriptorType.SampledImage, descriptors), new(DescriptorType.Sampler, descriptors) };
         var poolInfo = new DescriptorPoolCreateInfo
@@ -152,7 +168,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         CandidateCheck(CreateBudgetDescriptorPool(_device, in poolInfo, null, out target.Pool), "CreatePbrMapPool");
         Created();
-        DescriptorSetLayout layout = transmission ? _pbrTransmissionMapLayout : _pbrMapLayout;
+        DescriptorSetLayout layout = physicalMaps ? _pbrPhysicalMapLayout : _pbrMapLayout;
         var allocation = new DescriptorSetAllocateInfo
         {
             SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = target.Pool, DescriptorSetCount = 1, PSetLayouts = &layout
@@ -161,11 +177,13 @@ public sealed unsafe partial class ForwardRenderer
         Created();
 
         var buffer = new DescriptorBufferInfo(target.Parameters.Handle, 0, target.Parameters.Bytes);
-        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[12];
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[13];
+        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[16];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[17];
         writes[0] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set,
             DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &buffer };
-        var imagesBySlot = transmission ? maps.MapSlots().Concat(maps.TransmissionSlots()).ToArray() : maps.MapSlots();
+        var imagesBySlot = maps.MapSlots();
+        if (transmission) imagesBySlot = [.. imagesBySlot, .. maps.TransmissionSlots()];
+        if (sheen) imagesBySlot = [.. imagesBySlot, .. maps.SheenSlots()];
         uint count = (uint)imagesBySlot.Length;
         for (uint slot = 0; slot < count; slot++)
         {
@@ -180,11 +198,11 @@ public sealed unsafe partial class ForwardRenderer
             }
             images[slot] = new() { ImageView = image.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
             images[slot + count] = new() { Sampler = sampler };
-            uint binding = slot < 4 ? slot + 1 : slot + 5;
+            uint binding = slot < 4 ? slot + 1 : transmission && slot < 6 ? slot + 5 : 15 + slot - (transmission ? 6u : 4u);
             writes[slot + 1] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set,
                 DstBinding = binding, DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &images[slot] };
             writes[slot + count + 1] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set,
-                DstBinding = binding + (slot < 4 ? 4u : 3u), DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &images[slot + count] };
+                DstBinding = binding + (slot < 4 ? 4u : binding < 15 ? 3u : 2u), DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &images[slot + count] };
         }
         _vk.UpdateDescriptorSets(_device, 1 + count * 2, writes, 0, null);
         materialTarget.LogicalBytes += (ulong)maps.TextureBytes;
@@ -194,10 +212,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         bool colors = StandardVertexColors(material);
         bool transmission = material.PbrMaps?.UsesTransmission == true;
-        var layout = CreatePbrLayout(colors, transmission);
+        bool sheen = material.PbrMaps?.UsesSheen == true;
+        var layout = CreatePbrLayout(colors, transmission || sheen);
         if (colors) frame = AttributeFrame(frame);
         if (transmission) BindTransmissionSnapshot(target.Pbr!);
-        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors, transmission)], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
+        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors, transmission, sheen)], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
         DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, EffectiveSceneEnvironmentSet(_sceneEnvironment!) };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 4, sets, 0, null);
@@ -207,15 +226,21 @@ public sealed unsafe partial class ForwardRenderer
         BindForwardSceneLights(layout, receiveShadow);
     }
 
-    private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors, ForwardRasterState raster, bool mirrored)
+    private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors, bool physicalMaps, ForwardRasterState raster, bool mirrored)
     {
-        var layout = colors ? _pbrColorPipelineLayout : _pbrPipelineLayout;
+        var layout = CreatePbrLayout(colors, physicalMaps);
         if (colors) frame = AttributeFrame(frame);
-        var pipeline = RasterPipeline(colors ? _pbrColorMaskShadow : _pbrMaskShadow, raster, shadow: true, mirrored: mirrored);
+        var pipeline = RasterPipeline(PbrShadowPipeline(colors, physicalMaps), raster, shadow: true, mirrored: mirrored);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
         DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, target.Pbr!.Set };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 3, sets, 0, null);
         _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);
+    }
+
+    private ref Pipeline PbrShadowPipeline(bool colors, bool physicalMaps)
+    {
+        if (physicalMaps) return ref (colors ? ref _pbrPhysicalColorMaskShadow : ref _pbrPhysicalMaskShadow);
+        return ref (colors ? ref _pbrColorMaskShadow : ref _pbrMaskShadow);
     }
 
     private void FreePbrInputs(MaterialTarget target)
@@ -238,11 +263,13 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var pipeline in _pbrPipelines.Values) FreePipeline(pipeline);
         FreePipeline(_pbrMaskShadow);
         FreePipeline(_pbrColorMaskShadow);
+        FreePipeline(_pbrPhysicalMaskShadow);
+        FreePipeline(_pbrPhysicalColorMaskShadow);
         if (_pbrColorPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrColorPipelineLayout, null); Destroyed(); }
         if (_pbrPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrPipelineLayout, null); Destroyed(); }
         if (_pbrMapLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _pbrMapLayout, null); Destroyed(); }
-        if (_pbrTransmissionPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrTransmissionPipelineLayout, null); Destroyed(); }
-        if (_pbrTransmissionColorPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrTransmissionColorPipelineLayout, null); Destroyed(); }
-        if (_pbrTransmissionMapLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _pbrTransmissionMapLayout, null); Destroyed(); }
+        if (_pbrPhysicalPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrPhysicalPipelineLayout, null); Destroyed(); }
+        if (_pbrPhysicalColorPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrPhysicalColorPipelineLayout, null); Destroyed(); }
+        if (_pbrPhysicalMapLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _pbrPhysicalMapLayout, null); Destroyed(); }
     }
 }

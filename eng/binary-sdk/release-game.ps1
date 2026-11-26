@@ -57,6 +57,11 @@ try{
    'shaders/standard-transmission-hdr.frag.spv','shaders/standard-transmission-hdr-facing.frag.spv',
    'shaders/standard-transmission-hdr-lights.frag.spv','shaders/standard-transmission-hdr-facing-lights.frag.spv',
    'shaders/standard-transmission-hdr-local-shadows.frag.spv','shaders/standard-transmission-hdr-facing-local-shadows.frag.spv')
+  foreach ($prefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr') {
+   foreach ($suffix in '','-facing','-lights','-facing-lights','-local-shadows','-facing-local-shadows') {
+    $sdkFiles += "shaders/$prefix$suffix.frag.spv"
+   }
+  }
  }
  Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product
