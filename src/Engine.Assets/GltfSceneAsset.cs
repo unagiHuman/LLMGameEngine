@@ -62,6 +62,13 @@ public sealed partial class GltfSceneAsset
 {
     private readonly string hierarchyJson;
     private readonly RenderBudgetPolicy? skinDeviceBudget;
+    internal RenderBudgetPolicy? MorphDeviceBudget { get; }
+    private readonly Dictionary<string, GltfPrimitivePlacement> morphPlacements = new(StringComparer.Ordinal);
+    internal GltfPrimitivePlacement MorphPlacement(string nodeId) =>
+        morphPlacements.TryGetValue(nodeId, out var placement) ? placement :
+            throw new AssetImportException("GLTF_MORPH_NODE", nodeId);
+    internal IReadOnlyList<float>? DefaultMorphWeights(string nodeId) =>
+        morphPlacements.TryGetValue(nodeId, out var placement) ? placement.MorphWeights : null;
     public string SourceSha256 { get; }
     public string ContentSha256 { get; }
     public int SceneIndex { get; }
@@ -76,13 +83,16 @@ public sealed partial class GltfSceneAsset
     internal GltfSceneAsset(string sourceHash, int sceneIndex, SceneGraph hierarchy, AssetDependency[] dependencies,
         GltfPrimitiveAsset[] primitives, GltfMaterialAsset[] materials, GltfTextureAsset[] textures, GltfPrimitivePlacement[] placements,
         GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null, RenderBudgetPolicy? skinDeviceBudget = null,
-        GltfImportDiagnostic[]? diagnostics = null)
+        GltfImportDiagnostic[]? diagnostics = null, RenderBudgetPolicy? morphDeviceBudget = null)
     {
         SourceSha256 = sourceHash; SceneIndex = sceneIndex; hierarchyJson = hierarchy.ToJson();
         this.skinDeviceBudget = skinDeviceBudget;
+        MorphDeviceBudget = morphDeviceBudget;
         Dependencies = Array.AsReadOnly(dependencies.OrderBy(d => d.Uri, StringComparer.Ordinal).ToArray());
         Primitives = Array.AsReadOnly(primitives.ToArray()); Materials = Array.AsReadOnly(materials.ToArray());
         Textures = Array.AsReadOnly(textures.ToArray()); Placements = Array.AsReadOnly(placements.ToArray());
+        foreach (var placement in placements)
+            if (placement.MorphWeights.Count != 0) morphPlacements.TryAdd(placement.NodeId, placement);
         Skins = Array.AsReadOnly((skins ?? []).ToArray()); Animations = Array.AsReadOnly((animations ?? []).ToArray());
         Diagnostics = Array.AsReadOnly((diagnostics ?? []).ToArray());
         ContentSha256 = AssetInput.Hash(Encoding.UTF8.GetBytes("gltf-scene-v1\n" + sourceHash + "\n" + sceneIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + hierarchyJson + "\n"

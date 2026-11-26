@@ -47,7 +47,8 @@ public sealed class RenderGpuMorph
     public int TargetCount { get; }
     internal bool HasTangentDeltas { get; }
     public IReadOnlyList<Vector4> Deltas => Array.AsReadOnly(deltas);
-    public RenderGpuMorph WithWeights(ReadOnlySpan<float> values) => new(this, values);
+    public RenderGpuMorph WithWeights(ReadOnlySpan<float> values) =>
+        values.SequenceEqual(weights.AsSpan(0, TargetCount)) ? this : new(this, values);
 
     private static int PaddedWeightCount(int count) => (count + 3) & ~3;
 

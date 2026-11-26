@@ -14,6 +14,7 @@ public sealed class GltfAnimatedInstance : IDisposable
     private readonly RenderGeometryHandle[] geometries;
     private readonly RenderInstanceHandle[] instances;
     private readonly RenderGpuSkinning?[]? gpuSkinning;
+    private readonly RenderGpuMorph?[]? gpuMorph;
     private readonly Dictionary<int, RenderMaterialHandle> materials = [];
     private readonly Dictionary<int, ForwardMaterial> materialValues = [];
     private SceneGraph pose;
@@ -22,7 +23,9 @@ public sealed class GltfAnimatedInstance : IDisposable
     public string PoseJson => pose.ToJson();
     public SceneGraph CreatePose() => SceneGraph.FromJson(pose.ToJson());
     private GltfAnimatedInstance(GltfSceneAsset asset, RenderSceneBuilder builder, string id, Matrix4x4 placement, bool useGpu)
-    { Asset = asset; this.builder = builder; this.id = id; this.placement = placement; pose = asset.CreateHierarchy(); geometries = new RenderGeometryHandle[asset.Placements.Count]; instances = new RenderInstanceHandle[asset.Placements.Count]; gpuSkinning = useGpu ? new RenderGpuSkinning?[geometries.Length] : null; }
+    { Asset = asset; this.builder = builder; this.id = id; this.placement = placement; pose = asset.CreateHierarchy(); geometries = new RenderGeometryHandle[asset.Placements.Count]; instances = new RenderInstanceHandle[asset.Placements.Count]; gpuSkinning = useGpu ? new RenderGpuSkinning?[geometries.Length] : null;
+        gpuMorph = asset.Placements.Any(at => at.MorphWeights.Count != 0) ? new RenderGpuMorph?[geometries.Length] : null;
+    }
     public static GltfAnimatedInstance Register(GltfSceneAsset asset, RenderSceneBuilder builder, string instanceId,
         Matrix4x4? placement = null, uint firstObjectId = 1) =>
         Register(asset, builder, instanceId, placement, firstObjectId, materialFactory: null);
@@ -42,8 +45,8 @@ public sealed class GltfAnimatedInstance : IDisposable
     {
         ArgumentNullException.ThrowIfNull(asset); ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || asset.Placements.Count == 0) throw new AssetImportException("GLTF_ANIMATED_INSTANCE", "id/placements");
-        if (asset.Placements.Any(p => p.MorphWeights.Count != 0))
-            throw new AssetImportException("GLTF_MORPH_GPU_REQUIRED", "meshes");
+        if (!useGpu && asset.Placements.Any(p => p.SkinIndex is not null && p.MorphWeights.Count != 0))
+            throw new AssetImportException("GLTF_MORPH_CPU_SKINNING_UNSUPPORTED", "meshes", "Use RegisterGpuSkinned.");
         var owner = new GltfAnimatedInstance(asset, builder, instanceId, placement ?? Matrix4x4.Identity, useGpu);
         var candidatePose = owner.WithPlacement(asset.CreateHierarchy());
         int[] used = asset.Placements.Select(p => asset.Primitives[p.PrimitiveIndex].MaterialIndex).Distinct().ToArray();
@@ -89,6 +92,41 @@ public sealed class GltfAnimatedInstance : IDisposable
         materialValues[materialIndex] = replacement;
     }
 
+    /// <summary>Names from glTF mesh.extras.targetNames or numeric names in target order.</summary>
+    public IReadOnlyDictionary<string, int> GetMorphTargetDictionary(string nodeId)
+    {
+        Outside();
+        return Asset.Primitives[Asset.MorphPlacement(nodeId).PrimitiveIndex].MorphTargets!.Dictionary;
+    }
+
+    public IReadOnlyList<float> GetMorphTargetInfluences(string nodeId)
+    {
+        Outside();
+        var at = Asset.MorphPlacement(nodeId);
+        return GltfMorphPose.Read(pose.Get(nodeId), at.MorphWeights);
+    }
+
+    public void SetMorphWeight(string nodeId, string targetName, float weight)
+    {
+        var dictionary = GetMorphTargetDictionary(nodeId);
+        if (string.IsNullOrEmpty(targetName) || !dictionary.TryGetValue(targetName, out int index))
+            throw new AssetImportException("GLTF_MORPH_TARGET_NAME", nodeId, targetName);
+        var values = GetMorphTargetInfluences(nodeId).ToArray();
+        values[index] = weight;
+        SetMorphWeights(nodeId, values);
+    }
+
+    /// <summary>Set the target weights of every primitive on this node in one edit.</summary>
+    public void SetMorphWeights(string nodeId, ReadOnlySpan<float> weights)
+    {
+        Outside();
+        if (weights.Length != Asset.MorphPlacement(nodeId).MorphWeights.Count)
+            throw new AssetImportException("GLTF_MORPH_WEIGHTS", nodeId);
+        var candidate = CreatePose();
+        candidate.SetComponent(nodeId, GltfMorphPose.Component(weights, nodeId));
+        ApplyPose(candidate);
+    }
+
     public void ApplyClip(int clipIndex, double seconds) => ApplyPose(Asset.SampleAnimation(clipIndex, seconds));
     /// <summary>Apply the current weights and times of up to eight ordinary glTF actions.</summary>
     public void ApplyAnimations(ReadOnlySpan<GltfAnimationAction> actions) => ApplyPose(Asset.BlendWeightedAnimations(actions));
@@ -102,21 +140,37 @@ public sealed class GltfAnimatedInstance : IDisposable
     {
         Outside(); ArgumentNullException.ThrowIfNull(value);
         var candidatePose = WithPlacement(SceneGraph.FromJson(value.ToJson()));
-        if (gpuSkinning is not null)
+        if (gpuSkinning is not null || gpuMorph is not null)
         {
-            var palettes = new RenderGpuSkinning?[gpuSkinning.Length];
+            var palettes = new RenderGpuSkinning?[geometries.Length];
+            var morphs = new RenderGpuMorph?[geometries.Length];
+            var cpuMeshes = new ForwardMesh?[geometries.Length];
             for (int i = 0; i < palettes.Length; i++)
-                if (gpuSkinning[i] is { } current && Asset.Placements[i].SkinIndex is { } skinIndex)
-                    palettes[i] = current.WithPose(JointPose(Asset.Skins[skinIndex], candidatePose));
+            {
+                var at = Asset.Placements[i];
+                if (at.SkinIndex is { } skinIndex)
+                {
+                    var skin = Asset.Skins[skinIndex];
+                    if (gpuSkinning?[i] is { } current) palettes[i] = current.WithPose(JointPose(skin, candidatePose));
+                    else cpuMeshes[i] = Asset.SkinMesh(Asset.Primitives[at.PrimitiveIndex], skin, candidatePose)
+                        with { Id = geometries[i].Id };
+                }
+                if (gpuMorph?[i] is { } morph)
+                    morphs[i] = morph.WithWeights(GltfMorphPose.Read(candidatePose.Get(at.NodeId), at.MorphWeights).ToArray());
+            }
             Require(builder.TryEdit(builder.Revision, candidate =>
             {
                 for (int i = 0; i < palettes.Length; i++)
                 {
                     if (palettes[i] is { } palette) candidate.SetGpuSkinningPose(geometries[i], palette);
+                    else if (cpuMeshes[i] is { } cpuMesh) candidate.SetGeometry(geometries[i], cpuMesh);
                     else candidate.SetTransform(instances[i], candidatePose.Get(Asset.Placements[i].NodeId).WorldTransform);
+                    if (morphs[i] is { } morph && !ReferenceEquals(morph, gpuMorph![i]))
+                        candidate.SetGpuMorphWeights(geometries[i], morph);
                 }
             }));
-            palettes.CopyTo(gpuSkinning, 0);
+            if (gpuSkinning is not null) palettes.CopyTo(gpuSkinning, 0);
+            if (gpuMorph is not null) morphs.CopyTo(gpuMorph, 0);
             pose = candidatePose;
             return;
         }
@@ -148,8 +202,13 @@ public sealed class GltfAnimatedInstance : IDisposable
                     mesh = mesh with { GpuSkinning = gpuSkinning[i] };
                 }
             }
+            if (primitive.MorphTargets is { } targets)
+            {
+                gpuMorph![i] = targets.Binding.WithWeights(at.MorphWeights.ToArray());
+                mesh = mesh with { GpuMorph = gpuMorph[i] };
+            }
             var material = materialValues[primitive.MaterialIndex];
-            try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, material.Blend == ForwardMaterialBlend.Opaque, id)], ForwardCamera.Game).Validate(); }
+            try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, material.Blend == ForwardMaterialBlend.Opaque, id)], ForwardCamera.Game) { DeviceBudget = mesh.GpuMorph is null ? null : Asset.MorphDeviceBudget }.Validate(); }
             catch (RenderContractException error) { throw new AssetImportException("GLTF_ANIMATION_RENDER_REJECTED", "pose", error.Code); }
             result[i] = mesh;
         }

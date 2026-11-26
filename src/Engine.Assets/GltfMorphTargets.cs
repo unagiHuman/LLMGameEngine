@@ -8,19 +8,23 @@ namespace Engine.Assets;
 /// <summary>Immutable relative glTF deltas, in target order and vertex order.</summary>
 public sealed class GltfMorphTargets
 {
-    public const int DefaultMaximumTargets = 8;
-    public const int BudgetedMaximumTargets = 64;
+    public const int DefaultMaximumTargets = RenderGpuMorph.DefaultMaximumTargets;
+    public const int BudgetedMaximumTargets = RenderGpuMorph.BudgetedMaximumTargets;
 
     public ReadOnlyCollection<string> Names { get; }
     public ReadOnlyCollection<float> MeshWeights { get; }
     /// <summary>Three vectors per vertex per target: position, normal, tangent.</summary>
-    public ReadOnlyCollection<Vector4> Deltas { get; }
+    public IReadOnlyList<Vector4> Deltas => Binding.Deltas;
+    public IReadOnlyDictionary<string, int> Dictionary { get; }
+    internal RenderGpuMorph Binding { get; }
 
-    internal GltfMorphTargets(string[] names, float[] weights, Vector4[] deltas)
+    internal GltfMorphTargets(string[] names, float[] weights, Vector4[] deltas, int vertices, RenderBudgetPolicy? budget)
     {
         Names = Array.AsReadOnly(names);
         MeshWeights = Array.AsReadOnly(weights);
-        Deltas = Array.AsReadOnly(deltas);
+        Dictionary = new ReadOnlyDictionary<string, int>(names.Select((name, index) => (name, index))
+            .ToDictionary(item => item.name, item => item.index, StringComparer.Ordinal));
+        Binding = new RenderGpuMorph(vertices, deltas, weights, budget);
     }
 }
 
@@ -44,7 +48,7 @@ internal sealed partial class GltfReader
             return null;
         }
         if (!hasNormals) Fail("GLTF_MORPH_BASE_NORMAL_REQUIRED", path);
-        long bytes = checked(vertices * 48L * targets.Length + 4L * targets.Length);
+        long bytes = checked(vertices * 48L * targets.Length + 4L * ((targets.Length + 3) & ~3));
         CookedBudget(bytes);
         morphBytes += bytes;
         try { (morphBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(morphBytes); }
@@ -85,7 +89,7 @@ internal sealed partial class GltfReader
                         (float)data.Values[vertex * 3 + 2], 0);
             }
         }
-        return new(names, weights.ToArray(), deltas);
+        return new(names, weights.ToArray(), deltas, vertices, morphBudget);
     }
 
     private static IReadOnlyList<float> ReadMorphWeights(JsonElement element, IReadOnlyList<float> fallback, string path)

@@ -21,8 +21,8 @@ public sealed partial class GltfSceneAsset
         ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || Placements.Count == 0)
             throw new AssetImportException("GLTF_BINDING_ID", "id/placements");
-        if (Placements.Any(p => p.MorphWeights.Count != 0))
-            throw new AssetImportException("GLTF_MORPH_GPU_REQUIRED", "meshes");
+        if (Placements.Any(p => p.SkinIndex is not null && p.MorphWeights.Count != 0))
+            throw new AssetImportException("GLTF_MORPH_CPU_SKINNING_UNSUPPORTED", "meshes", "Use GltfAnimatedInstance.RegisterGpuSkinned.");
         if (declarationMaterials is null)
         {
             var materials = new ForwardMaterial[Materials.Count];
@@ -31,6 +31,7 @@ public sealed partial class GltfSceneAsset
             declarationMaterials = materials;
         }
         bool skinned = Placements.Any(p => p.SkinIndex is not null);
+        bool perDrawMesh = skinned || morphPlacements.Count != 0;
         var pose = clipIndex is { } clip ? SampleAnimation(clip, seconds) : skinned ? CreateHierarchy() : null;
         if (pose is not null) pose.SetLocalTransform("root", placement);
         if (pose is null && declarationWorld is null)
@@ -50,12 +51,17 @@ public sealed partial class GltfSceneAsset
             if (declaredMaterials.Add(materialIndex))
                 builder.AddMaterial(material with { Id = materialId, RasterState = rasterState ?? material.RasterState });
             // A separate mesh per draw allows a primitive to be used by several distinct skins.
-            string meshId = instanceId + "/mesh/" + (skinned ? i : at.PrimitiveIndex);
-            if (declaredMeshes.Add(skinned ? i : at.PrimitiveIndex))
+            string meshId = instanceId + "/mesh/" + (perDrawMesh ? i : at.PrimitiveIndex);
+            if (declaredMeshes.Add(perDrawMesh ? i : at.PrimitiveIndex))
             {
                 var mesh = at.SkinIndex is { } skin
                     ? SkinMesh(primitive, Skins[skin], pose!)
                     : primitive.Mesh;
+                if (primitive.MorphTargets is { } targets)
+                {
+                    var weights = pose is null ? at.MorphWeights : GltfMorphPose.Read(pose.Get(at.NodeId), at.MorphWeights);
+                    mesh = mesh with { GpuMorph = targets.Binding.WithWeights(weights.ToArray()) };
+                }
                 builder.AddMesh(mesh with { Id = meshId });
             }
             var world = at.SkinIndex is not null ? Matrix4x4.Identity

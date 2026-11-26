@@ -110,7 +110,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         var (graph, placements, selected) = ReadHierarchy(meshPrimitives, primitives, options);
         var skins = includeAnimation ? ReadSkins(graph, placements, primitives) : [];
         var clips = includeAnimation ? ReadAnimations(meshPrimitives, primitives) : [];
-        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray());
+        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray(), morphBudget);
     }
     private void ReadBuffers()
     {

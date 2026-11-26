@@ -18,7 +18,7 @@ internal sealed partial class GltfReader
                 parents[index] = i;
             }
             if (!includeAnimation && nodes[i].TryGetProperty("skin", out _)) Fail("GLTF_NODE_SKIN_UNSUPPORTED", $"nodes[{i}]");
-            if (nodes[i].TryGetProperty("weights", out _) || nodes[i].TryGetProperty("mesh", out _))
+            if (nodes[i].TryGetProperty("weights", out _))
                 _ = NodeMorphWeights(nodes[i], meshes, primitives, $"nodes[{i}]");
             if (includeAnimation && nodes[i].TryGetProperty("skin", out _) && !nodes[i].TryGetProperty("mesh", out _)) Fail("GLTF_SKIN_MESH", $"nodes[{i}]");
         }

@@ -119,16 +119,22 @@ public sealed class GltfAnimationClip
     internal SceneGraph Sample(SceneGraph rest, double seconds)
     {
         var transforms = new Dictionary<string, (Vector3 Translation, Quaternion Rotation, Vector3 Scale)>(StringComparer.Ordinal);
+        var weights = new Dictionary<string, float[]>(StringComparer.Ordinal);
         foreach (var track in Tracks)
         {
-            if (track.Path == GltfAnimationPath.Weights || !rest.Contains(track.NodeId)) continue;
+            if (!rest.Contains(track.NodeId)) continue;
+            if (track.Path == GltfAnimationPath.Weights)
+            {
+                weights.Add(track.NodeId, track.SampleWeights(seconds));
+                continue;
+            }
             if (!transforms.TryGetValue(track.NodeId, out var trs)) trs = (track.Translation, track.Rotation, track.Scale);
             var v = track.Sample(seconds);
             switch (track.Path) { case GltfAnimationPath.Translation: trs.Translation = new(v.X, v.Y, v.Z); break; case GltfAnimationPath.Rotation: trs.Rotation = new(v.X, v.Y, v.Z, v.W); break; case GltfAnimationPath.Scale: trs.Scale = new(v.X, v.Y, v.Z); break; }
             transforms[track.NodeId] = trs;
         }
         var pose = new SceneGraph(); pose.AddNodes(rest.Nodes.Select(n => new SceneNodeDefinition(n.Id, n.ParentId,
-            transforms.TryGetValue(n.Id, out var trs) ? SceneTransform.Trs(trs.Translation, trs.Rotation, trs.Scale) : n.LocalTransform, n.Name, n.Components.ToArray())));
+            transforms.TryGetValue(n.Id, out var trs) ? SceneTransform.Trs(trs.Translation, trs.Rotation, trs.Scale) : n.LocalTransform, n.Name, GltfMorphPose.Components(n, weights))));
         return pose;
     }
 }
