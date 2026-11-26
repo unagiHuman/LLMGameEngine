@@ -33,6 +33,13 @@ public sealed record ForwardMaterialMap(Texture2DAsset Texture, TextureUvTransfo
 /// <summary>Image inputs and factors for the standard Windows Forward metallic-roughness surface.</summary>
 public sealed record ForwardPbrMaps
 {
+    /// <summary>Shade only the base color, texture and vertex color. Mask and alpha blend still apply.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unlit { get; init; }
+    /// <summary>Optional IOR and specular factors. Null preserves the standard lighting model.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardDielectricSpecular? DielectricSpecular { get; init; }
+
     /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
     public TextureUvTransform? BaseTransform { get; init; }
     /// <summary>Linear tangent-space XYZ in RGB, decoded from [0,1] to [-1,1]. The derived frame uses positive Y toward decreasing V for top-left UVs.</summary>
@@ -69,7 +76,7 @@ public sealed record ForwardPbrMaps
     {
         var slots = MapSlots();
         var data = new Vector4[12];
-        int flags = 0;
+        int flags = Unlit ? 16 : 0;
         (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
         for (int i = 0; i < slots.Length; i++)
         {
@@ -79,6 +86,16 @@ public sealed record ForwardPbrMaps
         }
         data[10] = new(NormalScale.X, NormalScale.Y, OcclusionStrength, flags);
         data[11] = new(EmissionColorLinear * EmissionStrength, 0);
+        if (DielectricSpecular is { } specular)
+        {
+            // The unused W components leave all existing UV transforms and the uniform size intact.
+            Vector3 f0 = specular.Reflectance();
+            data[0].W = f0.X;
+            data[1].W = f0.Y;
+            data[2].W = f0.Z;
+            data[3].W = specular.Intensity;
+            data[10].W = flags | 32;
+        }
         return data;
     }
 
@@ -96,6 +113,10 @@ public sealed record ForwardPbrMaps
     internal void Validate()
     {
         BaseTransform?.Validate("baseColor");
+        if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null))
+            throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
+        DielectricSpecular?.Validate();
         ValidateMap(Normal, "normal", TextureColorSpace.Data);
         ValidateMap(MetallicRoughness, "metallicRoughness", TextureColorSpace.Data);
         ValidateMap(Occlusion, "occlusion", TextureColorSpace.Data);

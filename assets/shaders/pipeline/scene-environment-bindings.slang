@@ -43,3 +43,27 @@ float3 forwardEnvironmentRadiance(float3 base, float metal, float rough, float3 
     float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multiDielectric);
     return (specular * single + diffuse * (multiple + albedo)) * (sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
 }
+
+#ifdef ENGINE_STANDARD_PHYSICAL
+float3 forwardDielectricRadiance(float3 base, float metal, float rough, float3 n, float3 v, float3 dielectricF0, float intensity)
+{
+    float yaw = sceneEnvironment.lighting.y;
+    float3 diffuse = sceneEnvironmentDiffuse.SampleLevel(sceneEnvironmentSampler, environmentRotateY(n, yaw), 0).rgb;
+    float3 bent = environmentBentReflection(reflect(-v, n), n, rough);
+    float3 reflected = environmentRotateY(environmentSafeDirection(bent, n), yaw);
+    float maxMip = sceneEnvironment.lighting.z;
+    float lod = sceneEnvironment.lighting.w > 0 ? environmentPerceptualLod(rough, maxMip) : rough * maxMip;
+    float3 specular = sceneEnvironmentSpecular.SampleLevel(sceneEnvironmentSampler, reflected, lod).rgb;
+    float2 dfg = environmentDecodeDfg(sceneEnvironmentDfg.SampleLevel(sceneEnvironmentSampler,
+        environmentDfgUv(rough, saturate(dot(n, v))), 0));
+    float missing = environmentMissingEnergy(dfg);
+    float3 f0 = lerp(dielectricF0, base, metal);
+    float f90 = lerp(intensity, 1, metal);
+    float3 single = f0 * dfg.x + f90 * dfg.y;
+    float3 multiple = environmentMultiScatter(single, f0 + (f90 - f0) / 21, missing);
+    float3 singleDielectric = dielectricF0 * dfg.x + f90 * dfg.y;
+    float3 multipleDielectric = environmentMultiScatter(singleDielectric, dielectricF0 + (f90 - dielectricF0) / 21, missing);
+    float3 albedo = environmentDiffuseAlbedo(base, metal, singleDielectric, multipleDielectric);
+    return (specular * single + diffuse * (multiple + albedo)) * (sceneEnvironment.lighting.x * sceneEnvironmentDraw.draw.x);
+}
+#endif

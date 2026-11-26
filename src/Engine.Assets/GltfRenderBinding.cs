@@ -100,13 +100,23 @@ public sealed class GltfRenderBinding : IDisposable
     internal static ForwardMaterial DefaultMaterial(GltfSceneAsset asset, int index, string id)
     {
         var material = asset.Materials[index]; string path = $"materials[{index}]";
+        bool unlit = false;
+        ForwardDielectricSpecular? dielectric = null;
         if (material.ExtensionsJson != "{}")
         {
             using var extensions = JsonDocument.Parse(material.ExtensionsJson);
             foreach (var extension in extensions.RootElement.EnumerateObject())
-                if (!extension.NameEquals(GltfReader.EmissiveStrengthExtension))
+            {
+                if (extension.NameEquals(GltfReader.UnlitExtension)) unlit = true;
+                else if (extension.Name is not (GltfReader.EmissiveStrengthExtension or GltfReader.IorExtension or GltfReader.SpecularExtension))
                     throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
                         $"Unsupported material extension '{extension.Name}'. Supply an explicit materialFactory for the retained inputs.");
+            }
+            if (!unlit)
+            {
+                dielectric = GltfReader.ReadDielectricSpecular(extensions.RootElement, path);
+                GltfReader.RequireForwardSpecularFactors(extensions.RootElement, path);
+            }
         }
 
         bool opaque = material.AlphaMode == "OPAQUE", mask = material.AlphaMode == "MASK";
@@ -114,11 +124,12 @@ public sealed class GltfRenderBinding : IDisposable
         if (opaque) color.W = 1;
         if (mask && material.AlphaCutoff > 1) color.W = 0;
         var texture = Image(material.BaseColorTexture, "baseColor", TextureColorSpace.Srgb, ignoreAlpha: opaque);
-        bool mapped = !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
+        bool mapped = unlit || dielectric is not null || !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
             || material.MetallicRoughnessTexture is not null || material.OcclusionTexture is not null
             || material.EmissiveTexture is not null || material.Emissive != Vector3.Zero;
-        ForwardPbrMaps? maps = mapped ? new()
+        ForwardPbrMaps? maps = unlit ? new() { Unlit = true, BaseTransform = material.BaseColorTexture?.Transform } : mapped ? new()
         {
+            DielectricSpecular = dielectric,
             BaseTransform = material.BaseColorTexture?.Transform,
             Normal = Map(material.NormalTexture, "normal", TextureColorSpace.Data),
             NormalScale = new(material.NormalTexture?.Scale ?? 1),
@@ -134,7 +145,7 @@ public sealed class GltfRenderBinding : IDisposable
         {
             RasterState = new() { Side = material.DoubleSided ? ForwardSide.Double : ForwardSide.Front },
             BaseTexture = texture, PbrMaps = maps, ImportSourceSha256 = asset.SourceSha256,
-            ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = mapped ? "gltf-pbr-forward-v2" : "gltf-static-forward-v1",
+            ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = unlit ? "gltf-unlit-forward-v1" : mapped ? "gltf-pbr-forward-v2" : "gltf-static-forward-v1",
             AlphaCutoff = mask ? Math.Min(1, material.AlphaCutoff) : null,
             VertexColors = asset.Placements.Any(placement =>
                 asset.Primitives[placement.PrimitiveIndex] is var primitive && primitive.MaterialIndex == index && primitive.HasForwardColors),

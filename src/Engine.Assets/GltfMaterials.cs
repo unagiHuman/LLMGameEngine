@@ -8,6 +8,36 @@ internal sealed partial class GltfReader
 {
     internal const string TextureTransformExtension = "KHR_texture_transform";
     internal const string EmissiveStrengthExtension = "KHR_materials_emissive_strength";
+    internal const string UnlitExtension = "KHR_materials_unlit";
+    internal const string IorExtension = "KHR_materials_ior";
+    internal const string SpecularExtension = "KHR_materials_specular";
+
+    internal static ForwardDielectricSpecular? ReadDielectricSpecular(JsonElement extensions, string path)
+    {
+        bool hasIor = extensions.TryGetProperty(IorExtension, out var iorValue);
+        bool hasSpecular = extensions.TryGetProperty(SpecularExtension, out var specular);
+        if (!hasIor && !hasSpecular) return null;
+        if (hasIor && iorValue.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_IOR", path + ".extensions." + IorExtension, "Expected an object.");
+        string specularPath = path + ".extensions." + SpecularExtension;
+        if (hasSpecular && specular.ValueKind != JsonValueKind.Object)
+            Fail("GLTF_MATERIAL_SPECULAR", specularPath, "Expected an object.");
+        float ior = hasIor ? Number(iorValue, "ior", 1.5f) : 1.5f;
+        float intensity = hasSpecular ? Number(specular, "specularFactor", 1) : 1;
+        float[] color = hasSpecular ? Vector(specular, "specularColorFactor", 3, [1, 1, 1]) : [1, 1, 1];
+        if (ior < 1) Fail("GLTF_MATERIAL_IOR", path + ".extensions." + IorExtension + ".ior", "IOR must be at least one.");
+        if (intensity is < 0 or > 1 || color.Any(value => value is < 0 or > 1))
+            Fail("GLTF_MATERIAL_SPECULAR", specularPath, "Factors must be in [0,1].");
+        return new() { Ior = ior, Intensity = intensity, ColorLinear = new(color[0], color[1], color[2]) };
+    }
+
+    internal static void RequireForwardSpecularFactors(JsonElement extensions, string path)
+    {
+        if (extensions.TryGetProperty(SpecularExtension, out var specular) &&
+            (specular.TryGetProperty("specularTexture", out _) || specular.TryGetProperty("specularColorTexture", out _)))
+            Fail("GLTF_FORWARD_SPECULAR_MAP_UNSUPPORTED", path + ".extensions." + SpecularExtension,
+                "The standard Forward adapter supports the factors. Supply a materialFactory to handle specularTexture or specularColorTexture.");
+    }
 
     private GltfTextureAsset[] ReadTextures()
     {
@@ -67,6 +97,11 @@ internal sealed partial class GltfReader
                 ExtensionsJson = m.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any() ? extensions.GetRawText() : "{}" };
             if (extensions.ValueKind == JsonValueKind.Object && extensions.TryGetProperty(EmissiveStrengthExtension, out var strength))
                 value = value with { EmissiveStrength = Number(strength, "emissiveStrength", 1) };
+            if (extensions.ValueKind == JsonValueKind.Object && extensions.TryGetProperty(UnlitExtension, out var unlit) &&
+                unlit.ValueKind != JsonValueKind.Object)
+                Fail("GLTF_MATERIAL_UNLIT", $"materials[{i}].extensions.{UnlitExtension}", "Expected an object.");
+            if (extensions.ValueKind == JsonValueKind.Object)
+                _ = ReadDielectricSpecular(extensions, $"materials[{i}]");
             if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
                 || emissive.Any(v => v < 0 || v > 1) || value.OcclusionTexture?.Scale is < 0 or > 1) Fail("GLTF_MATERIAL_RANGE", $"materials[{i}]");

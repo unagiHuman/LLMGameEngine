@@ -9,6 +9,15 @@ public static partial class RenderSceneDocumentJson
     {
         if (maps is null) { writer.WriteNull("pbr"); return; }
         writer.WriteStartObject("pbr");
+        if (maps.Unlit) writer.WriteBoolean("unlit", true);
+        if (maps.DielectricSpecular is { } specular)
+        {
+            writer.WriteStartObject("dielectricSpecular");
+            writer.WriteNumber("ior", specular.Ior);
+            writer.WriteNumber("intensity", specular.Intensity);
+            Numbers(writer, "colorLinear", [specular.ColorLinear.X, specular.ColorLinear.Y, specular.ColorLinear.Z]);
+            writer.WriteEndObject();
+        }
         WriteUvTransform(writer, "baseTransform", maps.BaseTransform);
         Numbers(writer, "normalScale", [maps.NormalScale.X, maps.NormalScale.Y]);
         writer.WriteNumber("occlusionStrength", maps.OcclusionStrength);
@@ -33,12 +42,26 @@ public static partial class RenderSceneDocumentJson
     private static ForwardPbrMaps? ReadPbrMaps(JsonElement value, RenderBudgetPolicy? budget, Action<long> charge)
     {
         if (value.ValueKind == JsonValueKind.Null) return null;
-        Fields(value, "baseTransform", "normalScale", "occlusionStrength", "emissionColorLinear",
-            "emissionStrength", "normal", "metallicRoughness", "occlusion", "emission");
+        string[] fields = ["baseTransform", "normalScale", "occlusionStrength", "emissionColorLinear",
+            "emissionStrength", "normal", "metallicRoughness", "occlusion", "emission"];
+        bool hasUnlit = value.TryGetProperty("unlit", out var unlit);
+        if (hasUnlit) fields = [.. fields, "unlit"];
+        ForwardDielectricSpecular? specular = null;
+        if (value.TryGetProperty("dielectricSpecular", out var specularValue))
+        {
+            fields = [.. fields, "dielectricSpecular"];
+            Fields(specularValue, "ior", "intensity", "colorLinear");
+            float[] color = FloatArray(specularValue, "colorLinear", 3, 3);
+            specular = new() { Ior = Number(specularValue, "ior"), Intensity = Number(specularValue, "intensity"),
+                ColorLinear = new(color[0], color[1], color[2]) };
+        }
+        Fields(value, fields);
         var normalScale = FloatArray(value, "normalScale", 2, 2);
         var emission = FloatArray(value, "emissionColorLinear", 3, 3);
         return new()
         {
+            Unlit = hasUnlit && unlit.GetBoolean(),
+            DielectricSpecular = specular,
             BaseTransform = ReadUvTransform(value.GetProperty("baseTransform")),
             NormalScale = new(normalScale[0], normalScale[1]),
             OcclusionStrength = Number(value, "occlusionStrength"),

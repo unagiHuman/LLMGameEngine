@@ -6,14 +6,14 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | --- | --- | --- | --- |
 | **Material** | | | |
 | `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | linear RGBA。metallic/roughness 既定 0/.5。 | [C#](#example-1) |
-| `MeshPhysicalMaterial` | `RenderSceneBuilder.CreateOpaqueMaterial` | 金属度・粗さのみ。拡張材質は未対応。 | [C#](#example-2) |
+| `MeshPhysicalMaterial` | `ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular` | Windows Forward で IOR・鏡面反射の強度と色の係数を指定できる。specular の画像マップは未対応。 | [C#](#example-2) |
 | `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-5) |
 | `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | GLSL は straight RGBA→premultiplied、作者順。深度書込なし。 | [C#](#example-6) |
 | `shadowSide` | `ForwardRasterState.ShadowSide / ForwardShadowSide` | Windows Forward。開いた片面でも既定は両面の影を落とす。Three.js r187 の深度影の面選択に合わせるには ThreeJs、面を直接選ぶには Front、Back、Double を指定する。 | [C#](#example-7) |
 | `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。 | [C#](#example-8) |
-| `MeshBasicMaterial` | `ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface` | 不透明の unlit。ベースマップ・線形色と材質別の fog を指定できる。環境マップと透過はプリセットの範囲外。 | [C#](#example-9) |
+| `MeshBasicMaterial` | `ForwardPbrMaps.Unlit / ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface` | Windows Forward の標準 unlit は基本色・頂点色・MASK・BLEND を扱う。材質別の fog は不透明の Basic プリセットで指定できる。 | [C#](#example-9) |
 | **Light and shadow** | | | |
 | `DirectionalLight` | `RenderLight.Directional` | Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。ForwardCamera の平行光と併用できる。 | [C#](#example-10) |
 | `AmbientLight` | `ForwardCamera.Ambient` | 単色の scalar ambient。 | [C#](#example-11) |
@@ -68,7 +68,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-49) |
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-50) |
 | **Import and animation** | | | |
-| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で毎フレーム宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
+| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular の係数に対応。clearcoat・transmission、specular の画像、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
 | `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning` | 既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。 | [C#](#example-52) |
 | `SkinnedMesh GPU skinning` | `GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning` | Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。 | [C#](#example-53) |
 | **Texture and geometry** | | | |
@@ -202,9 +202,11 @@ new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metalli
 
 `MeshPhysicalMaterial`
 
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
 ```csharp
 using Engine.Rendering;
-new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);
+_ = new ForwardMaterial("mat", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), "SpecularExample") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };
 ```
 
 ## Example 3
@@ -279,8 +281,7 @@ _ = new ForwardRasterState { Side = ForwardSide.Front };
 
 ```csharp
 using Engine.Rendering;
-using Engine.Rendering.Vulkan;
-_ = ForwardUnlitMaterials.Basic("matte", new(.45f,.3f,.15f), fog: new(new(.15f,.22f,.33f), Near: 4, Far: 25));
+_ = new ForwardMaterial("matte", new(.45f,.3f,.15f,1), 0, 1, [255,255,255,255], new string('0',64), "UnlitExample") { PbrMaps = new() { Unlit = true } };
 ```
 
 ## Example 10
