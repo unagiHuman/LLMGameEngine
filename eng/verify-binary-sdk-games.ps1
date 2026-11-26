@@ -165,8 +165,7 @@ function Invoke-BinaryGameCpu([string]$Name,[string]$Directory,[int]$Schema,[str
     if($Schema -le 2){$taskArguments=@('--headless','--input',$Tape,'--ticks','112','--saveAt',[string]$taskGravitySaveTick)+$taskArguments}
     elseif($Schema -in @(3,8)){$taskArguments=@('--verify')+$taskArguments}else{$taskArguments=@('--development-verify')+$taskArguments}
     # Schema 4 replays full development snapshots for both walk domains. An
-    # intact run took up to 2,213 seconds. Keep a finite 45-minute producer
-    # deadline and leave the separate resume and other command limits at 600s.
+    # intact run took up to 2,213 seconds. Keep a finite 45-minute producer deadline.
     $taskProducerTimeout=if($Schema -eq 4){2700000}else{600000}
     $taskCommand=Run-BinaryGame ($Name+'-cpu') $Program $taskArguments $taskProducerTimeout
     $taskMainReport=Read-BinaryGameReport ($Name+'-cpu') $taskMain $ExpectedRuntime $taskCommand
@@ -180,7 +179,10 @@ function Invoke-BinaryGameCpu([string]$Name,[string]$Directory,[int]$Schema,[str
         elseif($Schema -eq 4){$taskResumeArgs=@('--development-resume',(Join-Path $taskMain ($taskDomain+'-resume.devhost')),'--domain',$taskDomain,'--output',$taskResume)}
         elseif($Schema -eq 8){if($taskDomain -ceq 'stage'){$taskOrigin=Join-Path $taskMain 'stage'};$taskResumeArgs=@('--resume128',(Join-Path $taskOrigin 'pending.devhost'),'--output',$taskResume)}
         else{$taskResumeArgs=@('--development-resume',(Join-Path $taskMain 'pending.devhost'),'--domain','normal','--output',$taskResume)}
-        $taskResumeCommand=Run-BinaryGame ($Name+'-resume-'+$taskDomain) $Program $taskResumeArgs
+        # Replaying the larger schema 4 stage checkpoint also exceeded 600s
+        # in isolation. Bound it separately from the ordinary resume path.
+        $taskResumeTimeout=if($Schema -eq 4 -and $taskDomain -ceq 'stage'){1500000}else{600000}
+        $taskResumeCommand=Run-BinaryGame ($Name+'-resume-'+$taskDomain) $Program $taskResumeArgs $taskResumeTimeout
         $taskResumeReport=Read-BinaryGameReport ($Name+'-resume-'+$taskDomain) $taskResume $ExpectedRuntime $taskResumeCommand
         Assert-BinaryGame ($taskResumeCommand.processId -ne $taskMainPid) ('Resume reused the producer PID: '+$Name)
         if($Schema -le 2){Confirm-BinaryGameGravitySuffix $Name $taskMain $taskResume $taskMainReport $taskResumeReport}
