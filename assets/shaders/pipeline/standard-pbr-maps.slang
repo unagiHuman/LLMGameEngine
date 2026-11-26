@@ -220,7 +220,10 @@ FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
             direction = float2(direction.x * polar.x - direction.y * polar.y, direction.y * polar.x + direction.x * polar.y);
             strength *= mapped.b;
         }
-        extras = anisotropyFrame(normal, coatNormal, i.tangent, i.world, i.uv, direction, strength);
+        float2 basisUv = i.uv;
+        if ((flags & 1) != 0) basisUv = standardUv(i.uv, 1);
+        else if ((extraFlags & 32) != 0) basisUv = extraUv(i.uv, 5);
+        extras = anisotropyFrame(normalizedOr(i.normal, float3(0, 0, 1)), i.tangent, i.world, basisUv, direction, strength);
     }
 #endif
     float metallic = i.material.x, roughness = i.material.y;

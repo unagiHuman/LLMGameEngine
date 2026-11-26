@@ -8,7 +8,7 @@ struct ForwardPhysicalExtras
     float3 filmMetallic;
 };
 
-ForwardPhysicalExtras anisotropyFrame(float3 n, float3 geometricNormal, float4 vertexTangent,
+ForwardPhysicalExtras anisotropyFrame(float3 geometricNormal, float4 vertexTangent,
     float3 world, float2 uv, float2 direction, float strength)
 {
     float3 dx = ddx(world), dy = ddy(world);
@@ -17,24 +17,23 @@ ForwardPhysicalExtras anisotropyFrame(float3 n, float3 geometricNormal, float4 v
     const float epsilon = 1e-20;
     if (abs(vertexTangent.w) > .5)
     {
-        t = vertexTangent.xyz;
-        b = cross(geometricNormal, t) * vertexTangent.w;
+        t = normalizedOr(vertexTangent.xyz, float3(0));
+        b = normalizedOr(cross(geometricNormal, t), float3(0)) * sign(vertexTangent.w);
+        if (dot(b, b) <= epsilon) return {};
     }
     else
     {
-        float determinant = du.x * dv.y - du.y * dv.x;
-        if (abs(determinant) <= epsilon) return {};
-        float orientation = determinant < 0 ? -1 : 1;
-        t = (dx * dv.y - dy * du.y) * orientation;
-        // glTF tangent-space Y points toward decreasing V in the engine's UV0.
-        b = (dy * du.x - dx * dv.x) * -orientation;
+        if (abs(du.x * dv.y - du.y * dv.x) <= epsilon) return {};
+        // Use the r187 cotangent frame and the authored UV convention, including the relative axis lengths.
+        float3 dyPerp = cross(dy, geometricNormal), dxPerp = cross(geometricNormal, dx);
+        t = dyPerp * du.x + dxPerp * dv.x;
+        b = dyPerp * du.y + dxPerp * dv.y;
+        float greatest = max(dot(t, t), dot(b, b));
+        if (greatest <= epsilon) return {};
+        float scale = rsqrt(greatest);
+        t *= scale;
+        b *= scale;
     }
-    t -= n * dot(n, t);
-    float lengthSquared = dot(t, t);
-    if (lengthSquared <= epsilon) return {};
-    t *= rsqrt(lengthSquared);
-    float3 perpendicular = cross(n, t);
-    b = dot(perpendicular, b) < 0 ? -perpendicular : perpendicular;
     ForwardPhysicalExtras result = {};
     result.anisotropy = strength;
     result.tangent = t * direction.x + b * direction.y;

@@ -34,7 +34,7 @@ glTF の KHR_materials_sheen は係数を線形色と粗さに写し、sheenColo
 
 `ForwardPbrMaps.Anisotropy` は `ForwardAnisotropy` の強さとラジアン単位の回転を使う。異方性マップは Data の RG を接線空間の方向、B を強さの乗数として読む。`KHR_materials_anisotropy` は既定のアダプターで受理し、Scene JSON の `anisotropy` に保存する。
 
-頂点接線があればその向きと符号を使う。接線が無い場合は UV0 と world 座標の画面微分から基底を作り、UV0 を持たず定数になる場合や縮退三角形では等方性を使う。法線マップがある場合は反射に使う法線に対して基底を直交化する。
+頂点接線があればその向きと符号を使う。接線が無い場合は UV0 と world 座標の画面微分から基底を作り、UV0 を持たず定数になる場合や縮退三角形では等方性を使う。r187 と同じ余接基底の向きと軸長の比を使う。法線マップ、クリアコート法線マップ、元の UV0 の順で微分に使う UV を選ぶ。
 
 直接光は r187 と同じ接線・従接線の異方性 GGX 分布と Smith correlated visibility を使い、各光源の影を受ける。環境光は r187 と同じ従接線から反射法線を曲げ、エンジンのプリフィルターと DFG を使う。値が範囲外なら `MATERIAL_ANISOTROPY_FACTOR`。WebGPU は `TARGET_WEBGPU_PHYSICAL_MATERIAL_UNSUPPORTED`。
 

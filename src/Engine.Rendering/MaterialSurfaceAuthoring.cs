@@ -347,7 +347,7 @@ public static partial class MaterialShaderAuthoring
         ForwardCoat coat = { coatAnisotropy.x, min(1, max(.045, coatAnisotropy.y) + max(gradient.x, max(gradient.y, gradient.z))),
             normalizedOr(coatNormal, geometricNormal) };
         float2 anisoDirection = float2(cos(coatAnisotropy.w), sin(coatAnisotropy.w));
-        ForwardPhysicalExtras physical = anisotropyFrame(n, geometricNormal, float4(0), i.world, i.uv, anisoDirection, coatAnisotropy.z);
+        ForwardPhysicalExtras physical = anisotropyFrame(geometricNormal, float4(0), i.world, i.uv, anisoDirection, coatAnisotropy.z);
         float ratio = (ior - 1) / (ior + 1);
         float3 f0 = specular.rgb * (ratio * ratio * specular.w);
         prepareThinFilm(physical, film.x, film.y, film.z, saturate(dot(n, view)), f0, base);
