@@ -241,7 +241,7 @@ public static class RenderTargetSupport
             }
             if (request.Passes.Any(pass => pass.Program?.EntryPoint is
                 "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
-                "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve"))
+                "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve" or "sceneDepthFog"))
             {
                 executable = false; shaderCompatible = false;
                 Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED", "This Forward post effect is available on Windows Vulkan.",

@@ -177,7 +177,9 @@ public sealed unsafe partial class ForwardRenderer
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
             float near = shadow.Near, far = shadow.Far;
             Vector(values, offset, new(near, far, near * far, layer));
-            Vector(values, offset + 4, new(shadow.Bias, shadow.NormalBias, shadow.Radius, shadow.MapSize));
+            // The sign of map size selects disk PCF without changing the legacy descriptor layout.
+            float encodedSize = shadow.Filter == ForwardLocalShadowFilter.Legacy ? shadow.MapSize : -shadow.MapSize;
+            Vector(values, offset + 4, new(shadow.Bias, shadow.NormalBias, shadow.Radius, encodedSize));
             if (light.Type == RenderLightType.Point)
             {
                 foreach (var axes in PointShadowFaces)

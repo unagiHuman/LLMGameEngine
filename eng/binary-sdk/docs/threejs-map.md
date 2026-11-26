@@ -101,76 +101,80 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-78) |
 | **Unavailable: lighting and material** | | | |
 | `RectAreaLight` | `無し` | 面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G10。 | [詳細](#example-79) |
-| `PointLight.shadow / SpotLight.shadow` | `無し` | 点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。 計画 G10。 | [詳細](#example-80) |
-| `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence` | `無し` | 専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。 計画 G3。 | [詳細](#example-81) |
-| `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `無し` | 組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。 計画 G3。 | [詳細](#example-82) |
-| **Shader** | | | |
-| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial` | 名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。 | [C#](#example-83) |
+| **Light and shadow** | | | |
+| `PointLight.shadow / SpotLight.shadow` | `ForwardLightShadow` | Windows Forward。点光源の6面、spot の透視1面。2種合わせて最大4灯。 | [C#](#example-80) |
+| `PCFShadowMap / PCFSoftShadowMap` | `ForwardLightShadow.Filter` | Windows Forward の点・spot。5点の円盤と双線形比較。r187 と同様に PCFSoft は PCF の別名。回転はシャドウマップのテクセルに固定。 | [C#](#example-81) |
 | **Unavailable: lighting and material** | | | |
-| `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-84) |
-| **Geometry** | | | |
-| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-85) |
-| `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute` | Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。 | [C#](#example-86) |
-| **Unavailable: geometry** | | | |
-| `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-87) |
-| **Geometry** | | | |
-| `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-88) |
-| `CircleGeometry` | `PrimitiveFactory.Circle` | XY 平面の円板。正面は +Z。角度と分割を指定できる。 | [C#](#example-89) |
-| `CapsuleGeometry` | `PrimitiveFactory.Capsule` | float 版の height は直線部分。既存の Fix64 版は全高を取る。 | [C#](#example-90) |
-| `IcosahedronGeometry / OctahedronGeometry / DodecahedronGeometry / TetrahedronGeometry` | `PrimitiveFactory.Icosahedron / Octahedron / Dodecahedron / Tetrahedron` | detail 0 は平坦な法線、detail 1 以上は半径上に再投影した法線。 | [C#](#example-91) |
-| **Unavailable: geometry** | | | |
-| `Line / LineSegments / LineLoop (GL_LINES)` | `無し` | 専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。 計画 G4。 | [詳細](#example-92) |
-| `Sprite / SpriteMaterial` | `無し` | 単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。 計画 G4。 | [詳細](#example-93) |
-| **Draw state** | | | |
-| `depthWrite / depthTest / depthFunc / polygonOffset` | `ForwardRasterState.DepthWrite / DepthTest / DepthCompare / PolygonOffset` | Windows Forward。材質で深度比較と書き込みを選ぶ。深度テストが無効なら書き込みも停止する。 | [C#](#example-94) |
-| `renderOrder` | `ForwardInstance.RenderOrder` | Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。 | [C#](#example-95) |
-| `wireframe / WireframeGeometry` | `ForwardRasterState.Wireframe` | Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。 | [C#](#example-96) |
+| `VSMShadowMap` | `無し` | 局所光の Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。方向光の moments 生成とぼかしは未対応。 計画 G9。 | [詳細](#example-82) |
+| `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence` | `無し` | 専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。 計画 G3。 | [詳細](#example-83) |
+| `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `無し` | 組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。 計画 G3。 | [詳細](#example-84) |
 | **Shader** | | | |
-| `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-97) |
-| `alphaTest / discard` | `ShaderGlslCompiler.CompileLitMaterial / CompileMaterial` | 不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。 | [C#](#example-98) |
+| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial` | 名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。 | [C#](#example-85) |
+| **Unavailable: lighting and material** | | | |
+| `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-86) |
+| **Geometry** | | | |
+| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-87) |
+| `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute` | Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。 | [C#](#example-88) |
+| **Unavailable: geometry** | | | |
+| `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-89) |
+| **Geometry** | | | |
+| `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-90) |
+| `CircleGeometry` | `PrimitiveFactory.Circle` | XY 平面の円板。正面は +Z。角度と分割を指定できる。 | [C#](#example-91) |
+| `CapsuleGeometry` | `PrimitiveFactory.Capsule` | float 版の height は直線部分。既存の Fix64 版は全高を取る。 | [C#](#example-92) |
+| `IcosahedronGeometry / OctahedronGeometry / DodecahedronGeometry / TetrahedronGeometry` | `PrimitiveFactory.Icosahedron / Octahedron / Dodecahedron / Tetrahedron` | detail 0 は平坦な法線、detail 1 以上は半径上に再投影した法線。 | [C#](#example-93) |
+| **Unavailable: geometry** | | | |
+| `Line / LineSegments / LineLoop (GL_LINES)` | `無し` | 専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。 計画 G4。 | [詳細](#example-94) |
+| `Sprite / SpriteMaterial` | `無し` | 単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。 計画 G4。 | [詳細](#example-95) |
+| **Draw state** | | | |
+| `depthWrite / depthTest / depthFunc / polygonOffset` | `ForwardRasterState.DepthWrite / DepthTest / DepthCompare / PolygonOffset` | Windows Forward。材質で深度比較と書き込みを選ぶ。深度テストが無効なら書き込みも停止する。 | [C#](#example-96) |
+| `renderOrder` | `ForwardInstance.RenderOrder` | Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。 | [C#](#example-97) |
+| `wireframe / WireframeGeometry` | `ForwardRasterState.Wireframe` | Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。 | [C#](#example-98) |
+| **Shader** | | | |
+| `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-99) |
+| `alphaTest / discard` | `ShaderGlslCompiler.CompileLitMaterial / CompileMaterial` | 不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。 | [C#](#example-100) |
 | **Renderer** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。 | [C#](#example-99) |
+| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。 | [C#](#example-101) |
 | **Post-processing** | | | |
-| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing` | Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。 | [C#](#example-100) |
+| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing` | Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。 | [C#](#example-102) |
 | **Unavailable: post and target** | | | |
-| `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-101) |
+| `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-103) |
 | **Post-processing** | | | |
-| `SSAOPass` | `ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。 | [C#](#example-102) |
+| `SSAOPass` | `ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。 | [C#](#example-104) |
 | **Unavailable: post and target** | | | |
-| `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。 | [詳細](#example-103) |
+| `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。 | [詳細](#example-105) |
 | **Post-processing** | | | |
-| `BokehPass / DepthOfField` | `ForwardLensEffects.Bokeh / RenderAuthoringComposer.Bokeh` | r187 と同じ 41 タップと focus・aperture・maxblur の意味。Windows Forward の主カメラ深度を使う。 | [C#](#example-104) |
-| `OutlinePass` | `ForwardSelectionOutline / RenderAuthoringComposer.SelectionOutline` | 選択した ID を同じカメラの別 Forward ビューに描き、深度の mask から外側の輪郭と遮蔽色を合成する。太さ、強さ、脈動を指定できる。 | [C#](#example-105) |
-| `LUTPass / LUTCubeLoader` | `ForwardColorLut / ColorLut.Cook / RenderAuthoringComposer.ColorLut` | 3D の .cube を Cook し、Texture3DAsset または縦並びの 2D で同じ線形補間を行う。DOMAIN_MIN・DOMAIN_MAX を適用する。 | [C#](#example-106) |
-| `MotionBlurPass` | `ForwardLensEffects.MotionBlur / RenderAuthoringComposer.MotionBlur` | Windows Forward の剛体・カメラの動きで HDR 色を採取する。TAA を使う場合はその後に合成する。 | [C#](#example-107) |
-| `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-108) |
+| `BokehPass / DepthOfField` | `ForwardLensEffects.Bokeh / RenderAuthoringComposer.Bokeh` | r187 と同じ 41 タップと focus・aperture・maxblur の意味。Windows Forward の主カメラ深度を使う。 | [C#](#example-106) |
+| `OutlinePass` | `ForwardSelectionOutline / RenderAuthoringComposer.SelectionOutline` | 選択した ID を同じカメラの別 Forward ビューに描き、深度の mask から外側の輪郭と遮蔽色を合成する。太さ、強さ、脈動を指定できる。 | [C#](#example-107) |
+| `LUTPass / LUTCubeLoader` | `ForwardColorLut / ColorLut.Cook / RenderAuthoringComposer.ColorLut` | 3D の .cube を Cook し、Texture3DAsset または縦並びの 2D で同じ線形補間を行う。DOMAIN_MIN・DOMAIN_MAX を適用する。 | [C#](#example-108) |
+| `MotionBlurPass` | `ForwardLensEffects.MotionBlur / RenderAuthoringComposer.MotionBlur` | Windows Forward の剛体・カメラの動きで HDR 色を採取する。TAA を使う場合はその後に合成する。 | [C#](#example-109) |
+| `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-110) |
 | **Unavailable: post and target** | | | |
-| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 | [C#](#example-109) |
-| `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-110) |
+| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 | [C#](#example-111) |
+| `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-112) |
 | **Post and target** | | | |
-| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。 | [C#](#example-111) |
-| `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-112) |
-| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-113) |
+| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。 | [C#](#example-113) |
+| `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-114) |
+| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-115) |
 | **Unavailable: texture format** | | | |
-| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-114) |
-| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-115) |
+| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-116) |
+| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-117) |
 | **Texture and geometry** | | | |
-| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-116) |
-| `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-117) |
-| `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-118) |
+| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-118) |
+| `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-119) |
+| `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-120) |
 | **Material** | | | |
-| `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-119) |
-| `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-120) |
-| `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-121) |
-| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-122) |
-| `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-123) |
+| `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-121) |
+| `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-122) |
+| `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-123) |
+| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-124) |
+| `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-125) |
 | **Renderer** | | | |
-| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-124) |
-| `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-125) |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-126) |
+| `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-127) |
 | **Shaders** | | | |
-| `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-126) |
-| `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-127) |
-| `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-128) |
+| `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-128) |
+| `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-129) |
+| `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-130) |
 
 ## Example 1
 
@@ -1110,11 +1114,29 @@ _ = new ForwardSceneLighting(new RenderLighting(), sky);
 
 `PointLight.shadow / SpotLight.shadow`
 
-無し。点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。 計画 G10。
+[ゲーム側の作例](../examples/forward-scene-lights/README.md)
 
-[ゲーム側の作例](../examples/moving-forward-shadow/README.md)
+```csharp
+using Engine.Rendering;
+_ = new ForwardLightShadow(MapSize: 1024, NormalBias: .02f, Radius: 2);
+```
 
 ## Example 81
+
+`PCFShadowMap / PCFSoftShadowMap`
+
+```csharp
+using Engine.Rendering;
+_ = new ForwardLightShadow(Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf };
+```
+
+## Example 82
+
+`VSMShadowMap`
+
+無し。局所光の Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。方向光の moments 生成とぼかしは未対応。 計画 G9。
+
+## Example 83
 
 `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence`
 
@@ -1122,7 +1144,7 @@ _ = new ForwardSceneLighting(new RenderLighting(), sky);
 
 [ゲーム側の作例](../examples/glsl-translucent-water/README.md)
 
-## Example 82
+## Example 84
 
 `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial`
 
@@ -1130,7 +1152,7 @@ _ = new ForwardSceneLighting(new RenderLighting(), sky);
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#environment)
 
-## Example 83
+## Example 85
 
 `ShaderMaterial lighting / lit GLSL`
 
@@ -1143,7 +1165,7 @@ var glsl = GlslInputs.Material(g, g.Constant(0f));
 _ = g.BuildSurface("gold", glsl.CompileLitMaterial("void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; }"));
 ```
 
-## Example 84
+## Example 86
 
 `lit translucent GLSL`
 
@@ -1151,7 +1173,7 @@ _ = g.BuildSurface("gold", glsl.CompileLitMaterial("void main() { materialBaseCo
 
 [ゲーム側の作例](../examples/glsl-lit-material/README.md)
 
-## Example 85
+## Example 87
 
 `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute`
 
@@ -1168,7 +1190,7 @@ var graph = new ShaderGraphBuilder();
 var shift = graph.VertexAttribute<ShaderFloat3>("shift");
 ```
 
-## Example 86
+## Example 88
 
 `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute`
 
@@ -1186,13 +1208,13 @@ scene.AddInstances("group", mesh.Id, paint.Id, [Matrix4x4.Identity, Matrix4x4.Cr
 var wave = new ShaderGraphBuilder().InstanceAttribute<ShaderFloat2>("wave");
 ```
 
-## Example 87
+## Example 89
 
 `morphTarget / morphAttributes / morphTargetInfluences`
 
 無し。標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。
 
-## Example 88
+## Example 90
 
 `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry`
 
@@ -1209,7 +1231,7 @@ var extrude = PrimitiveFactory.Extrude("extrude");
 var tube = PrimitiveFactory.Tube("tube", radius: .1f);
 ```
 
-## Example 89
+## Example 91
 
 `CircleGeometry`
 
@@ -1220,7 +1242,7 @@ using Engine.Assets;
 var geometry = PrimitiveFactory.Circle("disk", .75f, 24);
 ```
 
-## Example 90
+## Example 92
 
 `CapsuleGeometry`
 
@@ -1231,7 +1253,7 @@ using Engine.Assets;
 var geometry = PrimitiveFactory.Capsule("capsule", .5f, .8f, radialSegments: 24);
 ```
 
-## Example 91
+## Example 93
 
 `IcosahedronGeometry / OctahedronGeometry / DodecahedronGeometry / TetrahedronGeometry`
 
@@ -1242,7 +1264,7 @@ using Engine.Assets;
 var geometry = PrimitiveFactory.Icosahedron("ico", .8f, detail: 2);
 ```
 
-## Example 92
+## Example 94
 
 `Line / LineSegments / LineLoop (GL_LINES)`
 
@@ -1250,7 +1272,7 @@ var geometry = PrimitiveFactory.Icosahedron("ico", .8f, detail: 2);
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#line)
 
-## Example 93
+## Example 95
 
 `Sprite / SpriteMaterial`
 
@@ -1258,7 +1280,7 @@ var geometry = PrimitiveFactory.Icosahedron("ico", .8f, detail: 2);
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#particles)
 
-## Example 94
+## Example 96
 
 `depthWrite / depthTest / depthFunc / polygonOffset`
 
@@ -1269,7 +1291,7 @@ using Engine.Rendering;
 _ = new ForwardRasterState { DepthWrite = false, DepthTest = true, DepthCompare = ForwardDepthCompare.LessOrEqual, PolygonOffset = new(-1, -1) };
 ```
 
-## Example 95
+## Example 97
 
 `renderOrder`
 
@@ -1281,7 +1303,7 @@ using System.Numerics;
 _ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, "marker") { RenderOrder = 10 };
 ```
 
-## Example 96
+## Example 98
 
 `wireframe / WireframeGeometry`
 
@@ -1290,7 +1312,7 @@ using Engine.Rendering;
 _ = new ForwardRasterState { Wireframe = true };
 ```
 
-## Example 97
+## Example 99
 
 `flat varying`
 
@@ -1300,7 +1322,7 @@ var g = new ShaderGraphBuilder();
 _ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex("flat varying float value; void main() { value = uv.x; }"));
 ```
 
-## Example 98
+## Example 100
 
 `alphaTest / discard`
 
@@ -1313,7 +1335,7 @@ var glsl = GlslInputs.Material(g, g.Constant(0f));
 _ = g.BuildSurface("cutout", glsl.CompileLitMaterial("void main() { if (vUv.x < 0.5) discard; }"));
 ```
 
-## Example 99
+## Example 101
 
 `MSAA / WebGLRenderTarget.samples`
 
@@ -1324,7 +1346,7 @@ using Engine.Rendering;
 _ = new RenderPipelineSettings { Msaa = RenderMsaaSamples.Four };
 ```
 
-## Example 100
+## Example 102
 
 `TAARenderPass`
 
@@ -1336,13 +1358,13 @@ var profile = RenderTargetProfile.WindowsForwardTaa;
 var post = new SkeletonPostSettings { TemporalAntialiasing = new() };
 ```
 
-## Example 101
+## Example 103
 
 `SMAAPass`
 
 無し。smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。
 
-## Example 102
+## Example 104
 
 `SSAOPass`
 
@@ -1353,13 +1375,13 @@ using Engine.Rendering.Vulkan;
 var ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);
 ```
 
-## Example 103
+## Example 105
 
 `GTAOPass`
 
 無し。FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。
 
-## Example 104
+## Example 106
 
 `BokehPass / DepthOfField`
 
@@ -1370,7 +1392,7 @@ using Engine.Rendering.Vulkan;
 var bokeh = new ForwardBokehSettings(4f, .025f, .01f);
 ```
 
-## Example 105
+## Example 107
 
 `OutlinePass`
 
@@ -1382,7 +1404,7 @@ using Engine.Rendering.Vulkan;
 var views = ForwardSelectionOutline.SelectionView("outline", ForwardCamera.Game, 1920, 1080, new uint[] { 1 });
 ```
 
-## Example 106
+## Example 108
 
 `LUTPass / LUTCubeLoader`
 
@@ -1394,7 +1416,7 @@ System.Func<string, ColorLut> cook = ColorLut.Cook;
 _ = ColorLutLayout.Stacked2D;
 ```
 
-## Example 107
+## Example 109
 
 `MotionBlurPass`
 
@@ -1405,7 +1427,7 @@ using Engine.Rendering.Vulkan;
 var blur = new ForwardMotionBlurSettings(Strength: .5f, Samples: 8);
 ```
 
-## Example 108
+## Example 110
 
 `vignette / chromatic aberration / film grain`
 
@@ -1416,7 +1438,7 @@ using Engine.Rendering;
 var glsl = GlslInputs.ScreenPost(new ShaderGraphBuilder(), displayColor: true);
 ```
 
-## Example 109
+## Example 111
 
 `WebGLRenderTarget / setRenderTarget / layers`
 
@@ -1428,13 +1450,13 @@ var monitor = new RenderView2D("monitor", ForwardCamera.Game, RenderViewExtent.F
 var views = new RenderViews([monitor], [new("screen", null, monitor.Id)]);
 ```
 
-## Example 110
+## Example 112
 
 `raster MRT / WebGLMultipleRenderTargets`
 
 無し。ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。
 
-## Example 111
+## Example 113
 
 `Compute MRT / layout(location)`
 
@@ -1445,7 +1467,7 @@ var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
 var pair = shader.BuildGlslPassPair("pair", "layout(location=0) out vec4 positions; layout(location=1) out vec4 velocities; void main(){ positions=vec4(vUv,0.0,1.0); velocities=vec4(0.0); }");
 ```
 
-## Example 112
+## Example 114
 
 `gl_FragDepth`
 
@@ -1458,7 +1480,7 @@ var rgba = GlslInputs.Material(graph, graph.Constant(0f)).CompileMaterial("void 
 _ = graph.BuildSurface("frontDepth", GlslOutputs.Material(graph, rgba));
 ```
 
-## Example 113
+## Example 115
 
 `GPUComputationRenderer / compute() substeps`
 
@@ -1477,13 +1499,13 @@ System.Action<RenderAuthoringComposer> configure = composer => {
 };
 ```
 
-## Example 114
+## Example 116
 
 `VideoTexture`
 
 無し。動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。
 
-## Example 115
+## Example 117
 
 `KTX2Loader / KTX2 / BasisTextureLoader`
 
@@ -1491,7 +1513,7 @@ System.Action<RenderAuthoringComposer> configure = composer => {
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#texture)
 
-## Example 116
+## Example 118
 
 `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D`
 
@@ -1511,7 +1533,7 @@ System.Action<RenderAuthoringComposer> configure = composer => {
 };
 ```
 
-## Example 117
+## Example 119
 
 `Texture mip selection / minFilter`
 
@@ -1525,7 +1547,7 @@ var uv = graph.Constant(System.Numerics.Vector2.Zero);
 var sampled = graph.SampleImage(image, uv);
 ```
 
-## Example 118
+## Example 120
 
 `Texture.anisotropy / getMaxAnisotropy`
 
@@ -1536,7 +1558,7 @@ using Engine.Rendering;
 var sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 16 };
 ```
 
-## Example 119
+## Example 121
 
 `MeshStandardMaterial.roughnessMap / metalnessMap`
 
@@ -1548,7 +1570,7 @@ var image = new Texture2DAsset(1,1,[255,140,205,255],TextureColorSpace.Data);
 var maps = new ForwardPbrMaps { MetallicRoughness = new(image) };
 ```
 
-## Example 120
+## Example 122
 
 `MeshStandardMaterial.aoMap`
 
@@ -1560,7 +1582,7 @@ var image = new Texture2DAsset(1,1,[200,0,0,255],TextureColorSpace.Data);
 var maps = new ForwardPbrMaps { Occlusion = new(image), OcclusionStrength = .8f };
 ```
 
-## Example 121
+## Example 123
 
 `Texture.offset / repeat / rotation / center`
 
@@ -1578,7 +1600,7 @@ var transform = new TextureUvTransform(offset + center - transformedCenter, new(
 var maps = new ForwardPbrMaps { BaseTransform = transform };
 ```
 
-## Example 122
+## Example 124
 
 `MeshStandardMaterial.alphaMap / alphaTest / transparent`
 
@@ -1589,7 +1611,7 @@ using Engine.Rendering;
 var material = new ForwardMaterial("mask",System.Numerics.Vector4.One,0,.5f,[255,255,255,255],new string('0',64),"Mask") { PbrMaps = new(), AlphaCutoff = .5f };
 ```
 
-## Example 123
+## Example 125
 
 `BufferGeometry.computeTangents / computeMikkTSpaceTangents`
 
@@ -1600,7 +1622,7 @@ using Engine.Rendering;
 var mesh = RenderMeshTangents.GenerateMikkTSpace(ForwardGeometry.Quad());
 ```
 
-## Example 124
+## Example 126
 
 `Reflector`
 
@@ -1614,7 +1636,7 @@ var view = RenderPlanarReflector.View("floor", plane, RenderViewExtent.Fixed(960
 var projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);
 ```
 
-## Example 125
+## Example 127
 
 `setViewport / setScissor`
 
@@ -1627,7 +1649,7 @@ var right = new RenderOutputView("right", ForwardCamera.Game, new(960, 0, 960, 1
 var views = RenderViews.ForOutput([left, right]);
 ```
 
-## Example 126
+## Example 128
 
 `GLSL uint / floatBitsToUint`
 
@@ -1641,7 +1663,7 @@ var output = glsl.CompileMaterial("void main(){uint x=floatBitsToUint(1.0);gl_Fr
 var shader = graph.BuildSurface("integerHash", GlslOutputs.Material(graph, output));
 ```
 
-## Example 127
+## Example 129
 
 `GLSL while / do / dynamic for`
 
@@ -1656,7 +1678,7 @@ var color = glsl.CompilePass("void main(){float x=0.0;while(x<vUv.x)x+=0.125;gl_
 var shader = graph.Build("boundedLoop", color);
 ```
 
-## Example 128
+## Example 130
 
 `GLSL struct / arrays / mat4 / inverse`
 

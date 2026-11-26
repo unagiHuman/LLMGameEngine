@@ -119,7 +119,9 @@ public sealed partial class RenderSceneDocument
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
             if (scene.Lighting?.LocalShadows.Count > 0)
-                Reject("TARGET_FORWARD_LOCAL_SHADOWS", "Point and spot shadow arrays require Windows Forward.", "scene:localShadows", "Windows Forward", target);
+                Reject(coverage.CanonicalTarget == "webgpu" && scene.Lighting.LocalShadows.Values.Any(shadow => shadow.Filter != ForwardLocalShadowFilter.Legacy)
+                    ? "TARGET_WEBGPU_LOCAL_SHADOW_FILTER_UNSUPPORTED" : "TARGET_FORWARD_LOCAL_SHADOWS",
+                    "Point and spot shadow arrays require Windows Forward.", "scene:localShadows", "Windows Forward", target);
             foreach (var instance in scene.Instances.Where(instance => !instance.ReceiveShadow))
                 Reject("TARGET_FORWARD_RECEIVE_SHADOW", $"Instance '{instance.SourceEntityId}' opts out of shadow receiving.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.RasterState != default))

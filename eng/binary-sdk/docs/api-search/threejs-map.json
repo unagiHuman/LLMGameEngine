@@ -1177,14 +1177,13 @@
       "plannedGroup": "G10"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Light and shadow",
       "name": "PointLight.shadow / SpotLight.shadow",
-      "engine": "無し",
-      "difference": "点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
+      "engine": "ForwardLightShadow",
+      "difference": "Windows Forward。点光源の6面、spot の透視1面。2種合わせて最大4灯。",
+      "example": "using Engine.Rendering;\n_ = new ForwardLightShadow(MapSize: 1024, NormalBias: .02f, Radius: 2);",
+      "refs": ["T:Engine.Rendering.ForwardLightShadow"],
+      "noEquivalent": false,
       "searchTerms": [
         "PointLight castShadow",
         "SpotLight castShadow",
@@ -1193,7 +1192,26 @@
         "PointLight.castShadow",
         "SpotLight.castShadow"
       ],
-      "examplePath": "examples/moving-forward-shadow/README.md"
+      "examplePath": "examples/forward-scene-lights/README.md"
+    },
+    {
+      "category": "Light and shadow",
+      "name": "PCFShadowMap / PCFSoftShadowMap",
+      "engine": "ForwardLightShadow.Filter",
+      "difference": "Windows Forward の点・spot。5点の円盤と双線形比較。r187 と同様に PCFSoft は PCF の別名。回転はシャドウマップのテクセルに固定。",
+      "example": "using Engine.Rendering;\n_ = new ForwardLightShadow(Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf };",
+      "refs": ["P:Engine.Rendering.ForwardLightShadow.Filter", "T:Engine.Rendering.ForwardLocalShadowFilter"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Unavailable: lighting and material",
+      "name": "VSMShadowMap",
+      "engine": "無し",
+      "difference": "局所光の Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。方向光の moments 生成とぼかしは未対応。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G9"
     },
     {
       "category": "Unavailable: lighting and material",

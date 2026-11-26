@@ -288,6 +288,7 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteNumber("radius", shadow.Radius);
                 writer.WriteNumber("near", shadow.Near);
                 writer.WriteNumber("far", shadow.Far);
+                if (shadow.Filter != ForwardLocalShadowFilter.Legacy) writer.WriteString("filter", shadow.Filter.ToString());
                 writer.WriteEndObject();
             }
         writer.WriteEndArray();
@@ -298,9 +299,12 @@ public static partial class RenderSceneDocumentJson
         var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
         foreach (var shadow in Array(root, "localShadows", 0, ForwardSceneLighting.MaximumLocalShadows))
         {
-            Fields(shadow, "id", "mapSize", "bias", "normalBias", "radius", "near", "far");
+            string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
+            bool filtered = shadow.TryGetProperty("filter", out _);
+            Fields(shadow, filtered ? [.. fields, "filter"] : fields);
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
-                Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far")));
+                Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
+            { Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy });
         }
         return shadows;
     }

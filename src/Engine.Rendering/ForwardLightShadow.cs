@@ -1,11 +1,20 @@
 namespace Engine.Rendering;
 
+public enum ForwardLocalShadowFilter { Legacy, Pcf, PcfSoft, Variance }
+
 /// <summary>Perspective map settings for a Forward point or spot light. Bias is normalized by the shadow depth range.</summary>
 public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float NormalBias = 0,
     float Radius = 1, float Near = .5f, float Far = 500)
 {
+    /// <summary>PCF uses a rotated five-sample disk with bilinear comparisons. PcfSoft is its r187 alias.</summary>
+    public ForwardLocalShadowFilter Filter { get; init; }
+
     internal void Validate(RenderLight light)
     {
+        if (Filter == ForwardLocalShadowFilter.Variance)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED", "Variance shadow maps require a moments producer and are unavailable for local shadows.");
+        if (!Enum.IsDefined(Filter))
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_FILTER");
         if (light.Type == RenderLightType.Directional)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_TYPE", $"Light '{light.Id}' must be a point or spot light.");
         if (MapSize is < 16 or > 4096 || (MapSize & (MapSize - 1)) != 0)
