@@ -8,7 +8,7 @@ public sealed unsafe class MediaFoundationVideo : IDisposable
 {
     private readonly int _owner = Environment.CurrentManagedThreadId;
     private readonly byte[] _rgba;
-    private readonly int _stride;
+    private MediaFoundationInterop.FrameLayout _layout;
     private nint _reader, _nextSample;
     private long _nextTimestamp;
     private bool _comInitialized, _started, _ended, _failed, _disposed, _loop;
@@ -40,7 +40,10 @@ public sealed unsafe class MediaFoundationVideo : IDisposable
             MediaFoundationInterop.Check(MediaFoundationInterop.MFStartup(0x00020070, 0), "MFStartup");
             _started = true;
             _reader = MediaFoundationInterop.OpenRgb32(filename);
-            (Width, Height, _stride) = MediaFoundationInterop.GetFrameShape(_reader);
+            if (!ReadNext()) throw new RenderContractException("VIDEO_FRAME_MISSING");
+            _layout = MediaFoundationInterop.GetFrameLayout(_reader);
+            Width = _layout.Width;
+            Height = _layout.Height;
             long bytes = RenderSceneBudget.TextureBytes(Width, Height, 1, 4, false, deviceBudget, 1024);
             deviceBudget?.ValidateInput(bytes);
             _rgba = new byte[checked((int)bytes)];
@@ -112,6 +115,7 @@ public sealed unsafe class MediaFoundationVideo : IDisposable
     {
         nint selected = 0;
         long timestamp = 0;
+        MediaFoundationInterop.FrameLayout selectedLayout = default;
         try
         {
             while (ReadNext())
@@ -120,12 +124,13 @@ public sealed unsafe class MediaFoundationVideo : IDisposable
                 MediaFoundationInterop.Release(selected);
                 selected = _nextSample;
                 timestamp = _nextTimestamp;
+                selectedLayout = _layout;
                 _nextSample = 0;
                 if (timestamp > target) break;
             }
             if (selected != 0)
             {
-                MediaFoundationInterop.CopyPixels(selected, _stride, Width, Height, _rgba);
+                MediaFoundationInterop.CopyPixels(selected, selectedLayout, _rgba);
                 FrameTimestamp = TimeSpan.FromTicks(timestamp);
                 FrameRevision++;
             }
@@ -147,7 +152,14 @@ public sealed unsafe class MediaFoundationVideo : IDisposable
         {
             uint flags = MediaFoundationInterop.ReadSample(_reader, out _nextTimestamp, out _nextSample);
             if ((flags & 1) != 0) throw new RenderContractException("VIDEO_READ_SAMPLE");
-            if ((flags & 0x20) != 0) throw new RenderContractException("VIDEO_FORMAT_CHANGED");
+            if ((flags & 0x20) != 0 && Width != 0)
+            {
+                var layout = MediaFoundationInterop.GetFrameLayout(_reader);
+                if (layout.Width != Width || layout.Height != Height)
+                    throw new RenderContractException("VIDEO_FORMAT_CHANGED",
+                        $"Expected {Width}x{Height}, decoder supplied {layout.Width}x{layout.Height}.");
+                _layout = layout;
+            }
             _ended = (flags & 2) != 0;
             if (_nextSample != 0) return true;
         }

@@ -14,7 +14,21 @@ internal static unsafe partial class MediaFoundationInterop
     private static readonly Guid Rgb32 = new("00000016-0000-0010-8000-00aa00389b71");
     private static readonly Guid FrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d");
     private static readonly Guid DefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
+    private static readonly Guid DisplayAperture = new("d7388766-18fe-48c6-a177-ee894867c8c4");
+    private static readonly Guid GeometricAperture = new("66758743-7e5f-400d-980a-aa8596c85696");
     private static readonly Guid Duration = new("6c990d33-bb8e-477a-8598-0d5d96fcd88a");
+
+    internal readonly record struct FrameLayout(int Width, int Height, int X, int Y, int SurfaceHeight, int Stride);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct VideoArea
+    {
+        public ushort FractionX;
+        public short X;
+        public ushort FractionY;
+        public short Y;
+        public int Width, Height;
+    }
 
     [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct PropertyValue
@@ -77,13 +91,16 @@ internal static unsafe partial class MediaFoundationInterop
         finally { Release(mediaType); Release(attributes); }
     }
 
-    internal static (int Width, int Height, int Stride) GetFrameShape(nint reader)
+    internal static FrameLayout GetFrameLayout(nint reader)
     {
         nint type = 0;
         try
         {
             var getMedia = (delegate* unmanaged[Stdcall]<nint, uint, out nint, int>)Slot(reader, 6); // IMFSourceReader::GetCurrentMediaType
             Check(getMedia(reader, VideoStream, out type), "GetCurrentMediaType");
+            var getGuid = (delegate* unmanaged[Stdcall]<nint, in Guid, out Guid, int>)Slot(type, 10); // IMFAttributes::GetGUID
+            Check(getGuid(type, Subtype, out Guid subtype), "GetVideoSubtype");
+            if (subtype != Rgb32) throw new RenderContractException("VIDEO_FORMAT_CHANGED");
             var getSize = (delegate* unmanaged[Stdcall]<nint, in Guid, out ulong, int>)Slot(type, 8); // IMFAttributes::GetUINT64
             Check(getSize(type, FrameSize, out ulong size), "GetFrameSize");
             uint w = (uint)(size >> 32), h = (uint)size;
@@ -94,7 +111,16 @@ internal static unsafe partial class MediaFoundationInterop
             int stride = unchecked((int)rawStride);
             if (result < 0) Check(MFGetStrideForBitmapInfoHeader(22, w, out stride), "GetRgb32Stride");
             if (Math.Abs((long)stride) < w * 4L) throw new RenderContractException("VIDEO_FRAME_STRIDE");
-            return ((int)w, (int)h, stride);
+            // Decoders may allocate coded surfaces larger than the display aperture, e.g. 1088 rows for 1080p.
+            var getBlob = (delegate* unmanaged[Stdcall]<nint, in Guid, out VideoArea, uint, out uint, int>)Slot(type, 15);
+            if (getBlob(type, DisplayAperture, out var area, (uint)sizeof(VideoArea), out uint areaBytes) < 0 &&
+                getBlob(type, GeometricAperture, out area, (uint)sizeof(VideoArea), out areaBytes) < 0)
+                return new((int)w, (int)h, 0, 0, (int)h, stride);
+            if (areaBytes != sizeof(VideoArea) || area.FractionX != 0 || area.FractionY != 0 ||
+                area.X < 0 || area.Y < 0 || area.Width <= 0 || area.Height <= 0 ||
+                (long)area.X + area.Width > w || (long)area.Y + area.Height > h)
+                throw new RenderContractException("VIDEO_FRAME_APERTURE");
+            return new(area.Width, area.Height, area.X, area.Y, (int)h, stride);
         }
         finally { Release(type); }
     }
@@ -126,7 +152,7 @@ internal static unsafe partial class MediaFoundationInterop
         return flags;
     }
 
-    internal static void CopyPixels(nint sample, int stride, int width, int height, Span<byte> rgba)
+    internal static void CopyPixels(nint sample, FrameLayout layout, Span<byte> rgba)
     {
         nint buffer = 0;
         try
@@ -137,10 +163,13 @@ internal static unsafe partial class MediaFoundationInterop
             Check(@lock(buffer, out byte* data, 0, out uint length), "LockVideoBuffer");
             try
             {
+                var (width, height, xOffset, yOffset, surfaceHeight, stride) = layout;
                 long rowPitch = Math.Abs((long)stride);
-                if (data is null || (height - 1) * rowPitch + width * 4L > length)
+                int memoryRow = stride < 0 ? surfaceHeight - yOffset - 1 : yOffset;
+                int lastMemoryRow = stride < 0 ? memoryRow : memoryRow + height - 1;
+                if (data is null || lastMemoryRow * rowPitch + (xOffset + width) * 4L > length)
                     throw new RenderContractException("VIDEO_FRAME_BYTES");
-                var firstRow = stride < 0 ? data + rowPitch * (height - 1) : data;
+                var firstRow = data + rowPitch * memoryRow + xOffset * 4L;
                 for (int y = 0; y < height; y++)
                 {
                     var source = new ReadOnlySpan<byte>(firstRow + (long)y * stride, width * 4);
