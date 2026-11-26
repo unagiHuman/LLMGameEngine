@@ -817,10 +817,13 @@ var layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f
 ```csharp
 using Engine.Assets;
 using Engine.Rendering;
-var scene = new RenderSceneBuilder();
-var asset = GltfSceneImporter.ImportFile("person.gltf", new(IncludeSkinsAndAnimations: true));
-using var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, "actor");
-actor.ApplyClip(0, .25);
+// Pass an imported glTF asset with skins and clips and a retained scene builder.
+System.Action<GltfSceneAsset, RenderSceneBuilder> pose = (asset, scene) => {
+    using var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, "actor");
+    actor.ApplyClip(0, .25);
+    // Build and render the scene frame before disposing the actor.
+};
+_ = pose;
 ```
 
 ## Example 54

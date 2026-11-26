@@ -785,7 +785,7 @@
       "name": "SkinnedMesh GPU skinning",
       "engine": "GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning",
       "difference": "Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。",
-      "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar asset = GltfSceneImporter.ImportFile(\"person.gltf\", new(IncludeSkinsAndAnimations: true));\nusing var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, \"actor\");\nactor.ApplyClip(0, .25);",
+      "example": "using Engine.Assets;\nusing Engine.Rendering;\n// Pass an imported glTF asset with skins and clips and a retained scene builder.\nSystem.Action<GltfSceneAsset, RenderSceneBuilder> pose = (asset, scene) => {\n    using var actor = GltfAnimatedInstance.RegisterGpuSkinned(asset, scene, \"actor\");\n    actor.ApplyClip(0, .25);\n    // Build and render the scene frame before disposing the actor.\n};\n_ = pose;",
       "refs": [
         "T:Engine.Assets.GltfAnimatedInstance",
         "T:Engine.Rendering.RenderGpuSkinning",
