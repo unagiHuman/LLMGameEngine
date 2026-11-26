@@ -101,6 +101,8 @@ public sealed unsafe partial class ForwardRenderer
         PrepareForwardLocalShadows(scene);
         _activeForwardLights = null;
         if (scene.Lighting is not { Count: > 0 } lighting) return;
+        if (lighting.RectAreaLights.Count > 0 && (IsDeferred || UsesForwardSurfaceData))
+            throw new RenderContractException("FORWARD_RECT_AREA_PIPELINE", "LTC rectangle lights require Forward color and object ID attachments.");
         if (IsDeferred) throw new RenderContractException("FORWARD_SCENE_LIGHTING_PIPELINE", "Additional scene lighting requires Windows Forward.");
         if (UsesForwardSurfaceData)
             throw new RenderContractException("FORWARD_SCENE_LIGHTING_ATTACHMENT_LAYOUT", "Additional Forward scene lights require the color and object ID attachments without extra surface data.");

@@ -49,6 +49,17 @@ draw.SpotLight("window", new(2,5,2), new(-.3f,-1,-.4f), Vector3.One,
     cookie: window, intensity: 70, angle: .65f);
 ```
 
+## Rectangle lights
+
+`GameRules.Describe` に追加します。幅と高さはワールド単位で、光る側は `Vector3.Cross(up, right)` です。
+
+```csharp
+draw.RectAreaLight("panel", new(0, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, new(1, .72f, .5f), 4);
+draw.Plane("floor", 6, 4);
+```
+
+発光する板を画面に出すときは、別途メッシュと unlit 材質を配置します。標準材質と clearcoat が光を受けます。lit GLSL を単独で Cook するときは `sceneLighting: true` を指定します。
+
 ## 材質の霧と旧型照明
 
 骨組みの `MaterialModule` で `ISkeletonMaterialPrograms` を実装し、作った定義の `Program` と `Uniforms` を登録します。この例は既定の2段トゥーンと指数二乗の霧を使用します。`fog: null` の材質は自身の霧を持ちません。

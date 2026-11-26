@@ -61,8 +61,22 @@ public sealed unsafe partial class ForwardRenderer
         if (material == default && !mirrored && !requestedLights) return basePipeline;
         if (material.Wireframe && !_wireframeSupported)
             throw new RenderContractException("FORWARD_WIREFRAME_DEVICE_UNSUPPORTED", "Wireframe requires Vulkan fillModeNonSolid.");
-        bool sceneLights = requestedLights && _rasterRecipes.TryGetValue(basePipeline.Handle, out var lightRecipe)
-            && (lightRecipe.FacingFragment is not null || lightRecipe.SceneLightShader is { HasSceneLights: true });
+        string? lightFragment = null;
+        bool packageLights = false;
+        if (requestedLights && _rasterRecipes.TryGetValue(basePipeline.Handle, out var lightRecipe))
+        {
+            lightFragment = lightRecipe.FacingFragment;
+            packageLights = lightRecipe.SceneLightShader is { HasSceneLights: true };
+            // The authoring session's built-in HDR surface uses the same vertex and base texture
+            // ABI, but its regular raster recipe has no legacy facing variant.
+            if (lightFragment is null && basePipeline.Handle == _forwardPipeline.Handle &&
+                _activeForwardLights!.Lighting.RectAreaLights.Count != 0 &&
+                _defaultMaterialPackage is { } standard &&
+                standard.Fragment.IrSha256 == StandardSurfaceHash.Value &&
+                standard.Vertex.IrSha256 == StandardLegacyPackage.Value.Vertex)
+                lightFragment = "hdr-facing.frag.spv";
+        }
+        bool sceneLights = packageLights || lightFragment is not null;
         var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy, Wireframe: material.Wireframe)
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
@@ -83,7 +97,7 @@ public sealed unsafe partial class ForwardRenderer
             if (recipe.SceneLightShader is { HasSceneLights: true } package) fragment = package.SceneLightAsset(facing, state.LocalShadows);
             else
             {
-                string name = recipe.FacingFragment!;
+                string name = lightFragment!;
                 if (!facing) name = name.Replace("-facing", "", StringComparison.Ordinal);
                 string suffix = state.LocalShadows ? "-local-shadows.frag.spv" : "-lights.frag.spv";
                 fragment = ReadSceneEnvironmentShader(name.Replace(".frag.spv", suffix, StringComparison.Ordinal), 4);

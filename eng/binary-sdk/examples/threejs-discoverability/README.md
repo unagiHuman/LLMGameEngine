@@ -124,3 +124,20 @@ var color = glsl.CompileMaterial("""
     """);
 var binding = composer.Material("frontDepth", shader.BuildSurface("frontDepthMain", GlslOutputs.Material(graph, color)));
 ```
+
+## Extruded text
+
+Windows の `game-skeleton` の `GameRules.cs` でメッシュを一度作り、`Describe` から配置します。
+
+```csharp
+// Imports: System.Numerics, Engine.Assets, Engine.Rendering.
+private static readonly ForwardMesh Title = WindowsTextRasterizer.Extrude("title-mesh", "STUDIO",
+    new(FontFamily: "Arial", Size: .6f, Depth: .1f, BevelSize: .008f, BevelThickness: .01f));
+// In Describe:
+var material = new ForwardMaterial("title-material", new(.34f, .55f, .9f, 1), .25f, .28f,
+    [255, 255, 255, 255], new string('0', 64), "GameRules.Title");
+draw.Mesh("title", Title, material,
+    Matrix4x4.CreateTranslation(-1, .7f, 0));
+```
+
+画面向きのラベルには [World text](#world-text) の bitmap quad を使えます。

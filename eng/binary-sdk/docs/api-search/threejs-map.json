@@ -1174,9 +1174,9 @@
     },
     {
       "category": "Environment and post",
-      "name": "TextGeometry / 3D label / CSS2DObject",
+      "name": "3D label / CSS2DObject / SDF text",
       "engine": "WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface",
-      "difference": "Windows で文字を RGBA の texture に rasterize。Data texture の alpha coverage を premultiplied 材質で読み、3D quad に貼る。押し出し文字とは異なる。",
+      "difference": "Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar quad = ForwardGeometry.Quad();\n// var text = WindowsTextRasterizer.Cook(\"World label\", new(FontSize: 36, Width: 256, Height: 64));\n// Read text.Texture alpha with a typed premultiplied surface on the quad.",
       "refs": [
         "T:Engine.Assets.WindowsTextRasterizer",
@@ -1185,10 +1185,20 @@
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#world-text",
       "searchTerms": [
-        "Text3D",
+        "troika-three-text",
         "CSS3DObject",
         "label"
       ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "TextGeometry / Text3D",
+      "engine": "WindowsTextRasterizer.Extrude / TextExtrudeOptions",
+      "difference": "Windows DirectWrite のインストール済みフォントを整形し、字形の輪郭と穴を通常の ForwardMesh にする。size・depth・bevel をワールド単位で指定する。",
+      "example": "using Engine.Assets;\nvar title = WindowsTextRasterizer.Extrude(\"title\", \"STUDIO\", new(FontFamily: \"Arial\", Size: .6f, Depth: .1f, BevelSize: .008f, BevelThickness: .01f));\n// Add title as a normal mesh or call SceneDraw.Mesh.",
+      "refs": ["T:Engine.Assets.WindowsTextRasterizer", "T:Engine.Assets.TextExtrudeOptions"],
+      "noEquivalent": false,
+      "examplePath": "examples/threejs-discoverability/README.md#extruded-text"
     },
     {
       "category": "Environment and post",
@@ -1224,14 +1234,14 @@
       "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Light and shadow",
       "name": "RectAreaLight",
-      "engine": "無し",
-      "difference": "面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10"
+      "engine": "RenderRectAreaLight / ForwardSceneLighting",
+      "difference": "Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar panel = new RenderRectAreaLight(\"panel\", new(0, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, Vector3.One, 4);\nvar lights = new ForwardSceneLighting(new(), null, null, null, null, [panel]);\n// Assign lights to ForwardScene.Lighting or call RenderSceneFrame.WithLighting(lights).",
+      "refs": ["T:Engine.Rendering.RenderRectAreaLight", "T:Engine.Rendering.ForwardSceneLighting"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md#rectangle-lights"
     },
     {
       "category": "Light and shadow",

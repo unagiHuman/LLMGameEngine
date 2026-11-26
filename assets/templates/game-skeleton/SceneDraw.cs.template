@@ -87,9 +87,15 @@ public sealed class SceneDraw
     private Dictionary<string, ForwardLightFalloff>? lightFalloff;
     private Dictionary<string, ForwardLightShadow>? lightShadows;
     private Dictionary<string, Texture2DAsset>? spotCookies;
+    private List<RenderRectAreaLight>? rectAreaLights;
     private RenderHemisphereLight? hemisphere;
-    internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null ? null
-        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies);
+    internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null && rectAreaLights is null ? null
+        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies, rectAreaLights);
+
+    /// <summary>One-sided rectangle emitting along cross(up, right). Also draw a mesh to show the panel.</summary>
+    public void RectAreaLight(string id, Vector3 position, Vector3 right, Vector3 up, float width, float height,
+        Vector3 linearColor, float intensity)
+        => (rectAreaLights ??= []).Add(new(id, position, right, up, width, height, linearColor, intensity));
 
     /// <summary>Add a linear directional light alongside the camera light.</summary>
     public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, float intensity = 1)
