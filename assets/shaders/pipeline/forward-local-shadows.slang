@@ -108,7 +108,34 @@ float forwardLocalShadowPcf(float2 center, uint face, uint layer, int size, floa
     return saturate(visibility * .2);
 }
 
-float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal, float3 plane, bool point)
+float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float radius, float bias, float2 slope)
+{
+    float2 center = (projected.xy * .5 + .5) * size;
+    float tolerance = 2e-6 + (abs(slope.x) + abs(slope.y)) / 32;
+    float visibility = 0;
+    for (int index = 0; index < 5; index++)
+    {
+        float2 coordinate = center + forwardShadowDiskTap(index, radius) - .5;
+        int2 basePixel = int2(floor(coordinate));
+        float2 weight = frac(coordinate);
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+            {
+                int2 pixel = basePixel + int2(x, y);
+                float comparison = 1;
+                if (all(pixel >= 0) && all(pixel < size))
+                {
+                    float depth = forwardShadowDepth.Load(int4(pixel, layer, 0));
+                    float receiver = projected.z + dot(float2(pixel) + .5 - center, slope) + bias - tolerance;
+                    comparison = receiver <= depth ? 1 : 0;
+                }
+                visibility += comparison * (x == 0 ? 1 - weight.x : weight.x) * (y == 0 ? 1 - weight.y : weight.y);
+            }
+    }
+    return saturate(visibility * .2);
+}
+
+float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal, float3 plane, uint lightType)
 {
     uint offset = (index - 1) * 6;
     float4 clipPlanes = forwardShadowData[offset];
@@ -122,7 +149,7 @@ float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal,
     float far = clipPlanes.y;
     float radius = settings.z;
     float samples = 0;
-    if (point)
+    if (lightType == 1)
     {
         float3 direction = receiver - source;
         float distanceToLight = length(direction);
@@ -152,6 +179,18 @@ float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal,
         if (clip.w <= 0) return 1;
         float3 projected = clip.xyz / clip.w;
         if (any(abs(projected.xy) > 1) || projected.z < 0 || projected.z > 1) return 1;
+        if (lightType == 0)
+        {
+            float3 right = forwardShadowData[offset + 2].xyz;
+            float3 down = forwardShadowData[offset + 3].xyz;
+            float3 toDepth = forwardShadowData[offset + 4].xyz;
+            float facing = dot(plane, toDepth);
+            float2 slope = 0;
+            if (abs(facing) > 1e-7)
+                slope = -float2(dot(plane, right) / dot(right, right), dot(plane, down) / dot(down, down))
+                    * (2 * dot(toDepth, toDepth) / (size * facing));
+            return forwardDirectionalShadowPcf(projected, firstLayer, size, radius, settings.x, slope);
+        }
         float2 center = (projected.xy * .5 + .5) * size;
         if (diskPcf)
         {

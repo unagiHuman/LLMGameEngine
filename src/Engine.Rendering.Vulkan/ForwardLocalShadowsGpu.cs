@@ -56,7 +56,7 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
         if (IsDeferred || UsesForwardSurfaceData)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_PIPELINE", "Point and spot shadow maps require the Windows Forward color and object ID attachments.");
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_PIPELINE", "Forward light shadow arrays require the Windows Forward color and object ID attachments.");
         if (!Capabilities.DepthAttachmentSampled)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEPTH_UNSUPPORTED");
         if (scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
@@ -188,12 +188,15 @@ public sealed unsafe partial class ForwardRenderer
                     Write(target.Layers[layer++].Uniform!, uniform);
                 }
             }
+            else if (shadow.DirectionalProjection is { } directional)
+            {
+                Matrix(frame, 16, directional);
+                Matrix(values, offset + 8, Matrix4x4.Transpose(directional));
+                Write(target.Layers[layer++].Uniform!, uniform);
+            }
             else
             {
-                var up = MathF.Abs(light.Direction.Y) > .99f ? Vector3.UnitZ : Vector3.UnitY;
-                var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * light.OuterRadians, 1, near, far);
-                projection.M22 = -projection.M22;
-                var matrix = Matrix4x4.CreateLookTo(light.Position, light.Direction, up) * projection;
+                var matrix = ForwardLightShadow.SpotProjection(light, near, far);
                 Matrix(frame, 16, matrix);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(matrix));
                 Write(target.Layers[layer++].Uniform!, uniform);
@@ -233,7 +236,7 @@ public sealed unsafe partial class ForwardRenderer
         var resources = graph.Resources.Append(new GraphResource(LocalShadowResource, "depth", _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", false, null));
         var passes = graph.Passes.Select(pass => pass.Id switch
         {
-            "shadow-pass" => pass with { Label = "Camera directional / point and spot depth", Accesses = [..pass.Accesses, new(LocalShadowResource, "depth-write")] },
+            "shadow-pass" => pass with { Label = "Camera directional / Forward light depth array", Accesses = [..pass.Accesses, new(LocalShadowResource, "depth-write")] },
             "forward-pass" or "transparent-pass" => pass with { Accesses = [..pass.Accesses, new(LocalShadowResource, "sampled-read")] },
             _ => pass
         });

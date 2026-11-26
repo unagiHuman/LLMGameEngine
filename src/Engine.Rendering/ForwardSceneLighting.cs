@@ -56,6 +56,8 @@ public sealed class ForwardSceneLighting
     public IReadOnlyDictionary<string, ForwardLightFalloff> Falloff { get; }
     public const int MaximumLocalShadows = 4;
     public IReadOnlyDictionary<string, ForwardLightShadow> LocalShadows { get; }
+    /// <summary>Color maps projected along spotlights. They can be used with or without shadow maps.</summary>
+    public IReadOnlyDictionary<string, Texture2DAsset> SpotCookies { get; }
     public int Count => DirectLights.Count + (Hemisphere is null ? 0 : 1);
     internal ReadOnlySpan<byte> BufferData => MemoryMarshal.AsBytes(parameters.AsSpan());
 
@@ -64,14 +66,17 @@ public sealed class ForwardSceneLighting
 
     public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
         IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows)
+        : this(directLights, hemisphere, falloff, localShadows, null) { }
+
+    public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
+        IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows,
+        IReadOnlyDictionary<string, Texture2DAsset>? spotCookies)
     {
         ArgumentNullException.ThrowIfNull(directLights);
         DirectLights = directLights;
         Hemisphere = hemisphere;
-        long bytes = 16L + Count * 64L;
         if (Count > (directLights.DeviceBudget is null ? RenderLighting.MaximumLights : 16_777_216))
             throw new RenderContractException("RENDER_LIGHT_CAPACITY");
-        directLights.DeviceBudget?.ValidateInput(bytes);
         var orderedLights = directLights.Lights;
         var byId = orderedLights.ToDictionary(light => light.Id, StringComparer.Ordinal);
         var values = new Dictionary<string, ForwardLightFalloff>(StringComparer.Ordinal);
@@ -87,7 +92,7 @@ public sealed class ForwardSceneLighting
         }
         Falloff = new ReadOnlyDictionary<string, ForwardLightFalloff>(values);
         if (localShadows?.Count > MaximumLocalShadows)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_CAPACITY", $"At most {MaximumLocalShadows} point and spot shadow lights may be used together.");
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_CAPACITY", $"At most {MaximumLocalShadows} lights may share the Forward shadow array.");
         var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
         if (localShadows is not null)
         {
@@ -102,13 +107,32 @@ public sealed class ForwardSceneLighting
                 throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_ID", "A local shadow refers to a missing Forward light.");
         }
         LocalShadows = new ReadOnlyDictionary<string, ForwardLightShadow>(shadows);
-        parameters = new Vector4[1 + Count * 4];
+        var cookies = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
+        int cookieOffset = 1 + Count * 4;
+        long vectors = cookieOffset;
+        if (spotCookies is not null)
+        {
+            foreach (var (id, texture) in spotCookies)
+            {
+                if (!byId.TryGetValue(id, out var spot) || spot.Type != RenderLightType.Spot || spot.OuterRadians >= MathF.PI / 2)
+                    throw new RenderContractException("FORWARD_SPOT_COOKIE_LIGHT", $"Cookie '{id}' requires a spot light with an outer angle below 90 degrees.");
+                if (texture is null || !texture.HasLegacySampler || texture.Address != TextureAddress.Clamp || texture.GenerateMips)
+                    throw new RenderContractException("FORWARD_SPOT_COOKIE_SAMPLER", $"Cookie '{id}' requires an RGBA8 nearest or linear clamp texture without mipmaps.");
+                vectors += 5 + (texture.LogicalBytes + 15L) / 16;
+                cookies.Add(id, texture);
+            }
+            if (vectors > 16_777_216 || directLights.DeviceBudget is null && vectors * 16 > RenderBudgetPolicy.DefaultInputBytes)
+                throw new RenderContractException("FORWARD_SPOT_COOKIE_BUDGET", "Spot cookie texels and projection must fit the Forward light buffer and input budget.");
+        }
+        SpotCookies = new ReadOnlyDictionary<string, Texture2DAsset>(cookies);
+        directLights.DeviceBudget?.ValidateInput(vectors * 16);
+        parameters = new Vector4[(int)vectors];
         parameters[0].X = Count;
         int offset = 1;
         int shadowIndex = 0;
         foreach (var light in orderedLights)
         {
-            if (light.CastShadow)
+            if (light.CastShadow && !shadows.ContainsKey(light.Id))
                 throw new RenderContractException("FORWARD_LIGHT_SHADOW_UNSUPPORTED", $"Additional light '{light.Id}' requests a shadow map. The camera's directional shadow remains available.");
             if (!RenderMath.Finite(light.LinearColor * light.Intensity))
                 throw new RenderContractException("FORWARD_LIGHT_RADIANCE", $"Light '{light.Id}' has nonfinite scaled color.");
@@ -124,7 +148,11 @@ public sealed class ForwardSceneLighting
             parameters[offset++] = new(light.Position, (float)light.Type);
             parameters[offset++] = new(light.Direction, distance);
             parameters[offset++] = new(light.LinearColor * light.Intensity, decay);
-            parameters[offset++] = new(MathF.Cos(light.OuterRadians), MathF.Cos(inner), shadows.ContainsKey(light.Id) ? ++shadowIndex : 0, 0);
+            var cookie = cookies.GetValueOrDefault(light.Id);
+            parameters[offset++] = new(MathF.Cos(light.OuterRadians), MathF.Cos(inner), shadows.ContainsKey(light.Id) ? ++shadowIndex : 0,
+                cookie is null ? 0 : cookieOffset);
+            if (cookie is not null)
+                cookieOffset = PackCookie(cookieOffset, cookie, light, shadows.GetValueOrDefault(light.Id));
         }
         if (hemisphere is not null)
         {
@@ -132,6 +160,19 @@ public sealed class ForwardSceneLighting
             parameters[offset + 1] = new(hemisphere.Direction, 0);
             parameters[offset + 2] = new(hemisphere.SkyColor * hemisphere.Intensity, 0);
         }
+    }
+
+    private int PackCookie(int offset, Texture2DAsset texture, RenderLight light, ForwardLightShadow? shadow)
+    {
+        var projection = Matrix4x4.Transpose(ForwardLightShadow.SpotProjection(light, shadow?.Near ?? .5f, shadow?.Far ?? 500));
+        parameters[offset++] = new(texture.Width, texture.Height, texture.Filter == TextureFilter.Linear ? 1 : 0,
+            texture.ColorSpace == TextureColorSpace.Srgb ? 1 : 0);
+        parameters[offset++] = new(projection.M11, projection.M12, projection.M13, projection.M14);
+        parameters[offset++] = new(projection.M21, projection.M22, projection.M23, projection.M24);
+        parameters[offset++] = new(projection.M31, projection.M32, projection.M33, projection.M34);
+        parameters[offset++] = new(projection.M41, projection.M42, projection.M43, projection.M44);
+        texture.Mip(0).CopyTo(MemoryMarshal.AsBytes(parameters.AsSpan(offset)));
+        return offset + (int)((texture.LogicalBytes + 15L) / 16);
     }
 
     internal void ValidateBudget(RenderBudgetPolicy? sceneBudget)

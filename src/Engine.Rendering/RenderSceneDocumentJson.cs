@@ -249,12 +249,25 @@ public static partial class RenderSceneDocumentJson
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
+        if (lighting.SpotCookies.Count > 0)
+        {
+            writer.WriteStartArray("spotCookies");
+            foreach (var (id, texture) in lighting.SpotCookies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", id);
+                Texture(writer, "texture", texture);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
     private static ForwardSceneLighting ReadForwardLighting(JsonElement value, RenderBudgetPolicy? budget, IReadOnlyDictionary<string, ForwardLightShadow>? shadows)
     {
-        Fields(value, ["direct", "hemisphere", "falloff"]);
+        bool hasCookies = value.TryGetProperty("spotCookies", out _);
+        Fields(value, hasCookies ? ["direct", "hemisphere", "falloff", "spotCookies"] : ["direct", "hemisphere", "falloff"]);
         var direct = RenderLighting.ParseJson(value.GetProperty("direct").GetRawText(), budget);
         RenderHemisphereLight? hemisphere = null;
         JsonElement hemisphereValue = value.GetProperty("hemisphere");
@@ -271,7 +284,14 @@ public static partial class RenderSceneDocumentJson
             falloff.Add(Text(entry, "id"), new(Number(entry, "distance"), Number(entry, "decay"),
                 entry.GetProperty("penumbra").ValueKind == JsonValueKind.Null ? null : Number(entry, "penumbra")));
         }
-        return new(direct, hemisphere, falloff, shadows);
+        var cookies = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
+        if (hasCookies)
+            foreach (var entry in Array(value, "spotCookies", 1, direct.Count))
+            {
+                Fields(entry, ["id", "texture"]);
+                cookies.Add(Text(entry, "id"), ReadTexture(entry.GetProperty("texture"), budget));
+            }
+        return new(direct, hemisphere, falloff, shadows, cookies);
     }
 
     private static void WriteForwardLightShadows(Utf8JsonWriter writer, ForwardSceneLighting? lighting)
@@ -289,6 +309,7 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteNumber("near", shadow.Near);
                 writer.WriteNumber("far", shadow.Far);
                 if (shadow.Filter != ForwardLocalShadowFilter.Legacy) writer.WriteString("filter", shadow.Filter.ToString());
+                if (shadow.DirectionalProjection is { } projection) Numbers(writer, "directionalProjection", Matrix(projection));
                 writer.WriteEndObject();
             }
         writer.WriteEndArray();
@@ -301,10 +322,16 @@ public static partial class RenderSceneDocumentJson
         {
             string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
             bool filtered = shadow.TryGetProperty("filter", out _);
-            Fields(shadow, filtered ? [.. fields, "filter"] : fields);
+            bool directional = shadow.TryGetProperty("directionalProjection", out _);
+            if (filtered) fields = [.. fields, "filter"];
+            if (directional) fields = [.. fields, "directionalProjection"];
+            Fields(shadow, fields);
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
                 Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
-            { Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy });
+            {
+                Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
+                DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null
+            });
         }
         return shadows;
     }
