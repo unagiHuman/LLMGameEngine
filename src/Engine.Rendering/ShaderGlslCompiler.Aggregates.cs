@@ -53,6 +53,20 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
     }
 
+    internal void BindCameraMatrix(string name, bool inverse)
+    {
+        var columns = Enumerable.Range(0, 4).Select(column =>
+        {
+            ShaderValue? value = null;
+            return new Bound("vec4", () =>
+            {
+                graph.NoteGlslPostView();
+                return value ??= ShaderValue.From(RenderViewShader.MatrixColumn(graph, column, inverse));
+            });
+        }).ToArray();
+        bindings.Add(name, new("mat4", null, Elements: columns));
+    }
+
     private void AddAggregateBinding<T>(string name, string type, string elementType, ShaderExpr<T>[] elements) where T : struct
     {
         if (!ShaderTypes.Identifier(name)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);

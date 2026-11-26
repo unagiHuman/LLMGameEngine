@@ -46,6 +46,8 @@ public static class GlslInputs
             compiler.BindResourceDeferred("sceneWorldNormal", () => normal ??= graph.Normal2D("sceneWorldNormal"));
             compiler.BindResourceDeferred("sceneMotion", () => motion ??= graph.Motion2D("sceneMotion"));
             compiler.BindResourceDeferred("previousSceneColor", () => history ??= graph.ColorBuffer("previousSceneColor"));
+            compiler.BindCameraMatrix("cameraViewProjection", false);
+            compiler.BindCameraMatrix("cameraInverseViewProjection", true);
         }
         return compiler;
     }

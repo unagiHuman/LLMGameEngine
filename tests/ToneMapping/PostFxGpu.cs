@@ -50,7 +50,11 @@ static class PostFxGpu
             128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
         var profile = RenderTargetProfile.WindowsForwardFxaa;
         ColorPipelinePlan Plan(Func<RenderAuthoringComposer, RenderColor> recipe, RenderTargetProfile? selected = null)
-            => job.Build(recipe, selected ?? profile, caps).RequirePlan();
+        {
+            var result = job.Build(recipe, selected ?? profile, caps);
+            if (!result.Succeeded) throw new InvalidOperationException(string.Join(" | ", result.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+            return result.RequirePlan();
+        }
 
         var plans = new Dictionary<string, ColorPipelinePlan>();
         if (stage == "1")
@@ -61,6 +65,7 @@ static class PostFxGpu
                     if (tone is { } op) c.SetToneMap(op, 1f);
                     return c.Forward("geometry", "world", "view").Color;
                 }));
+            plans.Add("screen-post", ProfileTests.BuildScreenPost(cooker));
         }
         else if (stage == "2")
         {
@@ -84,6 +89,29 @@ static class PostFxGpu
                 throw new InvalidOperationException("The saved TAA plan changed during restore.");
             plans["taa"] = restored;
         }
+        else if (stage == "4")
+        {
+            string cube = Path.Combine(output, "test-grade.cube");
+            using (var writer = File.CreateText(cube))
+            {
+                writer.WriteLine("TITLE \"PostFX test grading\"");
+                writer.WriteLine("LUT_3D_SIZE 2");
+                for (int b = 0; b < 2; b++)
+                for (int g = 0; g < 2; g++)
+                for (int r = 0; r < 2; r++)
+                    writer.WriteLine(FormattableString.Invariant($"{.05f + .8f * r} {.08f + .72f * g} {.14f + .7f * b}"));
+            }
+            var lut = ColorLut.Cook(cube);
+            _ = lut.ToTexture3D();
+            plans.Add("bokeh-near", Plan(c => c.Bokeh("bokeh", c.Forward("geometry", "world", "view").Color, new(2.5f, MaxBlur: .025f))));
+            plans.Add("bokeh-far", Plan(c => c.Bokeh("bokeh", c.Forward("geometry", "world", "view").Color, new(6f, MaxBlur: .025f))));
+            var outline = Plan(c => c.SelectionOutline("outline", c.Forward("geometry", "world", "view").Color));
+            plans.Add("outline-table", outline);
+            plans.Add("outline-pillar", outline);
+            foreach (var layout in new[] { ColorLutLayout.Volume, ColorLutLayout.Stacked2D })
+                plans.Add($"lut-{layout}", Plan(c => c.ColorLut("grade", c.Forward("geometry", "world", "view").Color, lut, .65f, layout)));
+            plans.Add("motion-blur", Plan(c => c.MotionBlur("blur", c.Forward("geometry", "world", "view").Color)));
+        }
         else throw new ArgumentException("Unknown postfx stage.", nameof(stage));
 
         foreach (var (name, plan) in plans)
@@ -100,6 +128,7 @@ static class PostFxGpu
                 ? paths with { MaterialPackage = cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(), screenData: true).Package }
                 : paths;
             var renderer = ForwardRenderer.CreatePipeline(materialPaths, settings, effects with { ColorPipeline = plan }, gpuPresentation: true);
+            Console.WriteLine($"{name} device={renderer.Capabilities.DeviceName}");
             try
             {
                 int count = measure ? 5 : stage == "3" ? 12 : 2;
@@ -109,7 +138,14 @@ static class PostFxGpu
                     int motionFrame = moving ? frame - 8 : 0;
                     var eye = frame == 1 && !measure && stage != "3" ? new Vector3(1f, 1.38f, 2.45f)
                         : new Vector3(3.5f + motionFrame * .075f, 2.7f, 4.7f);
-                    var capture = renderer.CapturePipeline(Scene(width, height, eye, measure ? frame : stage == "3" ? motionFrame : frame));
+                    var input = Scene(width, height, eye, measure ? frame : stage == "3" ? motionFrame : frame);
+                    if (name.StartsWith("outline-", StringComparison.Ordinal))
+                    {
+                        uint[] selection = name == "outline-table" ? [4, 5, 6, 7, 8] : [3];
+                        var selectionView = ForwardSelectionOutline.SelectionView("outline", input.Scene.Camera, width, height, selection);
+                        input = input with { Scene = input.Scene with { Views = selectionView } };
+                    }
+                    var capture = renderer.CapturePipeline(input);
                     if (!measure && (stage != "3" || frame >= 7))
                     {
                         var view = moving ? $"move{motionFrame}" : frame == 1 ? "near" : "wide";

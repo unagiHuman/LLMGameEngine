@@ -19,7 +19,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private string passId;
     private ShaderDevelopmentResult acceptedMaterial, acceptedPost;
     private AuthorShaderComposition composition;
-    private bool profileInitialization;
+    private bool profileInitialization, screenDataRecook;
     private string? pipelineCache;
     public AuthorShaderComposition Composition => composition;
 
@@ -115,11 +115,20 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 materialRequest = null; postRequest = null;
                 if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
                 if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
+                if (screenDataRecook && materialPrepared!.SourceSha256 != acceptedMaterial.SourceSha256)
+                    return Finish(false, false, "SHADER_DEV_SOURCE_CHANGED");
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
                 if (nextPost.RequiresSkeletonScreenData && nextMaterial.Material is { HasScreenData: false })
                 {
-                    materialHash ??= acceptedMaterial.SourceSha256;
+                    if (materialHash is null)
+                    {
+                        // The session checks raw bytes at install. The compiler digest also
+                        // covers file identity and guards against silently applying a material edit.
+                        using var source = File.OpenRead(materialFile);
+                        materialHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
+                        screenDataRecook = true;
+                    }
                     materialRequest = RequestMaterial(screenData: true);
                     return null;
                 }
@@ -238,6 +247,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         try { if (colorCandidate is not null) { try { colorCandidate.Ready.GetAwaiter().GetResult(); } catch { } renderer.DiscardBackgroundColorShader(colorCandidate); } } catch (RenderContractException) { }
     }
     private (bool, bool, string) Finish(bool applied, bool fallback, string reason)
-    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; return (applied, fallback, reason); }
+    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; return (applied, fallback, reason); }
     public void Dispose() { material.Dispose(); post.Dispose(); }
 }

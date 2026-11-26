@@ -442,6 +442,10 @@ public sealed class RenderCompositionDeclaration
         if (taaPasses > 0 && Profile.Target != "windows") throw new RenderContractException("TARGET_WEBGPU_TAA_UNSUPPORTED");
         if (Profile.HasForwardTaa != taa || taaPasses != (taa ? 1 : 0))
             throw new RenderContractException("FORWARD_TAA_RESOLVE_REQUIRED", "Pair one TemporalAntialiasing resolve with WindowsForwardTaa.");
+        if (Profile.Target == "webgpu" && plan.Passes.Any(pass => pass.Shader?.Program.EntryPoint is
+            "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
+            "forwardBokeh" or ForwardSelectionOutline.EntryPoint or "forwardColorLut" or "forwardMotionBlur"))
+            throw new RenderContractException("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED");
         if(DisplaySrgbOutput&&Profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
         if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
             || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))

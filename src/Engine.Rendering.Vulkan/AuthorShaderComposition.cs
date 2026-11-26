@@ -11,6 +11,8 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
 {
     /// <summary>Select Forward TAA in place of FXAA with a single-sampled render target.</summary>
     public ForwardTemporalAntialiasingSettings? TemporalAntialiasing { get; init; }
+    /// <summary>Apply motion blur in HDR after the optional TAA resolve and before tone mapping.</summary>
+    public ForwardMotionBlurSettings? MotionBlur { get; init; }
 }
 
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
@@ -108,6 +110,7 @@ public sealed partial class AuthorShaderComposition
         ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost)
     {
         var temporal = settings?.TemporalAntialiasing;
+        var motionBlur = settings?.MotionBlur;
         if (temporal is not null)
         {
             if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
@@ -130,6 +133,8 @@ public sealed partial class AuthorShaderComposition
                 throw new RenderContractException("SKELETON_DISPLAY_OUTPUT_REQUIRED", "Declare DisplaySrgb output for a post pass after tone mapping.");
             if (temporal is not null)
                 input = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", input, temporal);
+            if (motionBlur is not null)
+                input = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", input, motionBlur);
             input = target.ToneMapForDisplay("post-tone", input, cooker!, settings.ToneMap, settings.Exposure);
         }
         else if (settings?.ToneMap is { } tone)
@@ -175,6 +180,8 @@ public sealed partial class AuthorShaderComposition
         if (history is not null) target.Colors.StoreHistory(history, target.Colors.SceneColor);
         if (temporal is not null && settings?.AfterToneMap != true)
             output = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", output, temporal);
+        if (motionBlur is not null && settings?.AfterToneMap != true)
+            output = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", output, motionBlur);
         var profile = temporal is not null ? RenderTargetProfile.WindowsForwardTaa
             : enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
         if(msaa!=RenderMsaaSamples.Disabled) profile=profile.WithMsaa(msaa);

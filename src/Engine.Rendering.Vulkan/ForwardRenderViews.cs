@@ -119,6 +119,13 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateRenderViewPostInputs(RenderViews? views, CompiledRenderGraph graph)
     {
+        var outlines = _pipelinePaths?.ColorPipeline?.Passes.Where(pass =>
+            pass.Shader?.Program.EntryPoint == ForwardSelectionOutline.EntryPoint);
+        if (outlines is not null)
+            foreach (var pass in outlines)
+                if (views?.PostInputs.Any(input => "user-" + input.PassId == pass.Id &&
+                    input.SampleName == ForwardSelectionOutline.SampleName && input.Plane == RenderViewPlane.Depth) != true)
+                    throw new RenderContractException("FORWARD_OUTLINE_VIEW_REQUIRED", "Attach the selected-object Forward depth view.");
         if (views is null || views.PostInputs.Count == 0) return;
         int forward = Array.FindIndex(graph.Passes, pass => pass.Id == "forward-pass");
         foreach (var input in views.PostInputs)

@@ -73,6 +73,18 @@ public static class ShaderEvaluator
                 try
                 {
                     if(node.Operation==ShaderOperation.ViewEye)return new(cameraView.Eye,0);
+                    if (node.Operation == ShaderOperation.ViewMatrixColumn)
+                    {
+                        var column = (int)A(0).X;
+                        var matrix = column < 4 ? cameraView.InverseViewProjection : cameraView.ViewProjection;
+                        return (column % 4) switch
+                        {
+                            0 => new(matrix.M11, matrix.M12, matrix.M13, matrix.M14),
+                            1 => new(matrix.M21, matrix.M22, matrix.M23, matrix.M24),
+                            2 => new(matrix.M31, matrix.M32, matrix.M33, matrix.M34),
+                            _ => new(matrix.M41, matrix.M42, matrix.M43, matrix.M44)
+                        };
+                    }
                     if(node.Operation==ShaderOperation.ViewTexelSize){_=RenderViewInputs.TexelUv(Vector2.Zero,depthWidth,depthHeight);return new(1f/depthWidth,1f/depthHeight,0,0);}
                     if(node.Operation==ShaderOperation.ViewTexelUv){var uv=RenderViewInputs.TexelUv(new(A(0).X,A(0).Y),depthWidth,depthHeight);return new(uv.X,uv.Y,0,0);}
                     if(node.Operation==ShaderOperation.ViewDepthBounds)return cameraView.DepthBounds(new(A(0).X,A(0).Y),new(A(1).X,A(1).Y),A(2).X,A(3).X);

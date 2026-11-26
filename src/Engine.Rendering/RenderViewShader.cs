@@ -31,6 +31,14 @@ public static partial class RenderViewShader
     }
     public static ShaderExpr<ShaderFloat3> Eye(ShaderGraphBuilder graph,ShaderSourceSpan? source=null)
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewEye(source);}
+    /// <summary>Read a column of the current column-vector view-projection matrix (or its inverse).
+    /// Columns correspond to rows of the System.Numerics row-vector matrix.</summary>
+    public static ShaderExpr<ShaderFloat4> MatrixColumn(ShaderGraphBuilder graph, int column, bool inverse = false)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        if (column is < 0 or > 3) throw new RenderContractException("COLOR_VIEW_MATRIX_COLUMN");
+        return graph.ViewMatrixColumn(inverse ? column : column + 4);
+    }
     /// <summary>Nearest/clamp coordinates at the center of a current Depth texel. Gate offscreen projections before accepting hits.</summary>
     public static ShaderExpr<ShaderFloat2> TexelUv(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat2> uv,ShaderSourceSpan? source=null)
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewTexelUv(uv,source);}
@@ -44,7 +52,9 @@ public static partial class RenderViewShader
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewIncidentDirection(worldPosition,source);}
     internal static bool IsOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewDepthBounds or ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth
         or ShaderOperation.ViewDistance or ShaderOperation.ViewValid or ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth
-        or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth or ShaderOperation.ViewEye or ShaderOperation.ViewTexelUv or ShaderOperation.ViewIncidentDirection or ShaderOperation.ViewTexelSize or ShaderOperation.ViewDepthMonotonic;
+        or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth or ShaderOperation.ViewEye or ShaderOperation.ViewTexelUv or ShaderOperation.ViewIncidentDirection or ShaderOperation.ViewTexelSize or ShaderOperation.ViewDepthMonotonic or ShaderOperation.ViewMatrixColumn;
+    internal static bool RequiresMatrix(ShaderProgram program)
+        => program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.ViewMatrixColumn);
     public static bool RequiresProjectedViewDepth(ShaderProgram program)
     {ArgumentNullException.ThrowIfNull(program);return program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth);}
     public static bool RequiresCoordinates(ShaderProgram program)
@@ -53,6 +63,12 @@ public static partial class RenderViewShader
 
 public sealed partial class ShaderGraphBuilder
 {
+    internal ShaderExpr<ShaderFloat4> ViewMatrixColumn(int selector)
+    {
+        var source = new ShaderSourceSpan("<RenderViewShader.MatrixColumn>");
+        var column = Constant((float)selector, source);
+        return Append<ShaderFloat4>(ShaderOperation.ViewMatrixColumn, ShaderSemantic.None, [column.NodeId], [], null, source);
+    }
     internal ShaderExpr<ShaderBool> ViewDepthMonotonic(ShaderExpr<ShaderFloat2> uv,ShaderSourceSpan? source)=>Append<ShaderBool>(ShaderOperation.ViewDepthMonotonic,ShaderSemantic.None,[Own(uv).Id],[],null,source??new("<RenderViewShader.DepthIsMonotonic>"));
     internal ShaderExpr<ShaderFloat2> ViewTexelSize(ShaderSourceSpan? source)=>Append<ShaderFloat2>(ShaderOperation.ViewTexelSize,ShaderSemantic.None,[],[],null,source??new("<RenderViewShader.TexelSize>"));
     internal ShaderViewSurface ReconstructView(ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderFloat> depth,ShaderSourceSpan? source)

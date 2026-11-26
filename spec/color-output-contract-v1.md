@@ -19,6 +19,6 @@ The unedited skeleton's tick-zero 256×256 offscreen PPM SHA-256 is `3d987037e48
 
 `RenderAuthoringComposer.ToneMapForDisplay` は符号化済み sRGB の中間 Color を返す。次の作者パスには sRGB の入力と `DisplaySrgb` の出力を宣言し、結果を Compile の出力にする。FXAA を選んだ構成では、その直後に適用される。profile の tone や bloom を重ねる構成は既存の色契約で拒否する。
 
-`ISkeletonPostProcessing` の `SkeletonPostSettings.AfterToneMap` は同じ経路を使う。GLSL では `GlslInputs.ScreenPost(graph, displayColor: true)` と `GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb)` を組み合わせる。HDR の `ScreenPost` は scene の線形色を読む。追加の uniform は `SkeletonPostPass.Uniforms` に初期値を置く。行列は `BindUniformMatrix` が宣言した列ごとの vec uniform として渡す。必要な camera 基底の初期値と更新は作者が指定する。
+`ISkeletonPostProcessing` の `SkeletonPostSettings.AfterToneMap` は同じ経路を使う。GLSL では `GlslInputs.ScreenPost(graph, displayColor: true)` と `GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb)` を組み合わせる。HDR の `ScreenPost` は scene の線形色を読む。追加の uniform は `SkeletonPostPass.Uniforms` に初期値を置く。作者の行列は `BindUniformMatrix` が宣言した列ごとの vec uniform として渡す。レンダラーは同じカメラの `cameraViewProjection` と `cameraInverseViewProjection` を提供する。C# の対応入力は `RenderViewShader.MatrixColumn`。
 
 `ScreenPost` の `sceneWorldNormal` は world 法線の xyz、`sceneMotion` は前フレーム UV・depth・有効性、`previousSceneColor` は前フレームの線形 scene 色を読む。シェーダーが参照した入力だけを plan に追加する。C# の作者パスは同じ SceneNormal・SceneMotion・History の型付き binding を使える。

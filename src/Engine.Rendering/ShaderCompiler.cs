@@ -215,6 +215,7 @@ public static class ShaderCompiler
                 {
                     if(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation))continue;
                     string arguments=node.Operation==ShaderOperation.ViewDepthBounds?"float2 lo,float2 hi,float minimum,float maximum":node.Operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth or ShaderOperation.ViewDistance or ShaderOperation.ViewValid?"float2 uv,float depth":node.Operation is ShaderOperation.ViewEye or ShaderOperation.ViewTexelSize?"":node.Operation is ShaderOperation.ViewTexelUv or ShaderOperation.ViewDepthMonotonic?"float2 uv":"float3 worldPosition";
+                    if (node.Operation == ShaderOperation.ViewMatrixColumn) arguments = "float column";
                     lines.Add($"{ShaderTypes.Slang(node.Type)} _engine{node.Operation}({arguments});");map.Add(new(lines.Count,lines.Count,node.Id,node.Source));
                 }
                 var reconstruct=program.NodeData.ToArray().FirstOrDefault(n=>ReconstructOperation(n.Operation));
@@ -990,6 +991,12 @@ internal static class ShaderValidation
                 Count(1);Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Bool&&node.Semantic==ShaderSemantic.None);break;
             case ShaderOperation.ViewTexelSize:
                 Count(0);Require(node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewMatrixColumn:
+                Count(1);
+                Require(node.Type == ShaderValueType.Float4 && node.Semantic == ShaderSemantic.None &&
+                    A(0) is { Operation: ShaderOperation.Constant, Type: ShaderValueType.Float, Semantic: ShaderSemantic.None, Values: [var column] } &&
+                    column is >= 0 and <= 7 && column == MathF.Floor(column), "COLOR_VIEW_MATRIX_COLUMN");
+                break;
             case ShaderOperation.ViewIncidentDirection:
                 Count(1);Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition&&node.Type==ShaderValueType.Float3&&node.Semantic==ShaderSemantic.WorldDirection);break;
             default: throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation is not implemented.", node);
