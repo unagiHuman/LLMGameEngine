@@ -19,3 +19,4 @@ foreach($method in @(
 if(-not @($index.entries | Where-Object {$_.type -ceq 'Engine.Gameplay.InputActionState' -and $_.summary.Contains('Held')})){throw 'API_INDEX_HELD_DISCOVERY'}
 if(Test-Path -LiteralPath (Join-Path $SdkRoot 'sources')){throw 'API_INDEX_SOURCE_FREE'}
 Write-Output "API index verified: $($index.entries.Count) declared public entries."
+& (Join-Path $SdkRoot 'verify-api-search.ps1')

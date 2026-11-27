@@ -2,6 +2,8 @@
 
 Use PowerShell 7. Point `$sdk` at the extracted SDK directory and start one development session per scene. Save a C# or GLSL edit and capture the views from the running game.
 
+Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
+
 ~~~powershell
 & "$sdk/new-game.ps1" -Name MyGame # add -Physics for a rigid World
 Set-Location MyGame

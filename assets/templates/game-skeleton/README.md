@@ -1,5 +1,7 @@
 # Generic game skeleton
 
+In the pinned SDK, use `find-api.ps1 -ThreeJs Reflector` for a Three.js name or `find-api.ps1 -Query 'foam advection'` for a technique.
+
 ## Edit and review the scene
 
 Open PowerShell 7 in the game directory. Start one development session and leave it running while you edit `GameRules.cs` or the GLSL in `AuthorShaders`.
@@ -19,7 +21,7 @@ Use `build-game.ps1` and `check-game.ps1 -Smoke` when checking a standalone prod
 
 ## Rendering and game rules
 
-For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use its `find-api.ps1 -ThreeJs MeshStandardMaterial`.
+For the mapping and technique notes, see the pinned SDK's `docs/threejs-map.md` and `docs/examples-by-purpose.md`.
 
 Windows game-skeleton enables `fxaa-v1` by default. The built-in Forward path uses it on GPU1 and GPU2. The author GLSL path uses the Forward and FXAA profile with no Bloom. `SceneLinear` post output is tone mapped and encoded before FXAA. `DisplaySrgb` post output goes directly to FXAA and stays encoded.
 

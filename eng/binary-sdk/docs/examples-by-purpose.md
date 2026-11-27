@@ -4,7 +4,15 @@ The SDK examples are starting points for the public API. They do not certify nat
 
 | Purpose | Example and principal types | Scope and quality |
 | --- | --- | --- |
-| Water, waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamComposition`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts; the water and sky appearance and motion are still being adjusted. The supplied sample targets WindowsDeferred; WebGPU is not established. |
+| Coastal FFT waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamComposition`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts for WindowsDeferred; the water and sky appearance and motion are still being adjusted. |
+| Planar reflection, mirror | [Planar reflection](#planar-reflection) | `RenderPlanarReflector` and a separate view. Three.js lookup: `Reflector`. |
+| Flow-map water | [Flow map water](#flow-map-water) | Author-controlled direction data and translucent refraction. Three.js lookup: `Water2`. |
+| Foam advection, waves and other feedback simulation | [Numeric feedback](#numeric-feedback) | Read the previous frame. Three.js lookup: `GPUComputationRenderer` or `ping-pong`. |
+| Caustics | [Caustics](#caustics) | Author a repeating GPU texture and sample it on submerged geometry. Three.js lookup: `WebGLRenderTarget`. |
+| Light shafts, god rays | [Light shafts](#light-shafts) | Depth input for authored post; see limits for shadow maps. Three.js lookup: `depthTexture / post-processing`. |
+| Biplanar, triplanar | [Surface projection](#surface-projection) | Author world-space or object-space projections. Three.js lookup: `Texture tiling`. |
+| Wet sand, wet rocks | [Wet surfaces](#wet-surfaces) | Drive base color and roughness from wetness. |
+| Leaf cutouts and alpha to coverage | [Cutout coverage](#cutout-coverage) | Lit GLSL cutouts share their predicate with shadows. |
 | Larger declared scenes | [device-budget](../examples/device-budget/README.md): `RenderResourceProfile`, `RenderBudgetSupport` | Resource and ownership example, not an image-quality or frame-rate claim. |
 | GPU2 and present modes | [gpu2-local-window](gpu2-local-window.md), [loop](../examples/gpu2-local-window/FrameLoop.cs): `RenderThreadWindowPresenter`, `RenderWindowPresentationOptions`, `RenderPresentMode` | Explicit FIFO, Mailbox or Immediate; unsupported modes are rejected. GPU1 is the game-skeleton default. Performance and input latency depend on workload and device. |
 | Offscreen image | [offscreen-capture](../examples/offscreen-capture/README.md): `ForwardRenderer`, `ForwardFrameCapture` | Reads the same state without a window; not a visual-quality certification. |
@@ -38,4 +46,52 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Antialiasing | `RenderPipelineSettings.Fxaa` is opt-in for the explicit pipeline; direct Forward uses `ForwardShaderPaths.DefaultFxaaCompute`. See [visual authoring](visual-building-blocks.md). TAA is not a supported profile selection. |
 | Sky and clouds | `AtmosphereSkyAuthoring` and `VolumetricCloudAuthoring` expose separate composition parts; supply their resources and review the result. |
 
-For exact public signatures, use `find-api.ps1 -Type` with a type name above; use `-Code` with a complete indexed diagnostic. Search matches type/member names and known diagnostic codes, not arbitrary prose or every possible code; if a code is not indexed, search the related type or linked guide. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
+Use `find-api.ps1 -Query 'foam advection'` to search by technique, `-ThreeJs` for the names below, `-Code` for a diagnostic, and `-Type` with optional `-Member` for exact signatures. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
+
+## Planar reflection
+
+Search terms: reflection; mirror; reflector; planar mirror; planar reflection
+
+The [render-views mirror example](../examples/render-views/README.md) uses `RenderPlanarReflector.View`, `TextureProjection` and `draw.Views`. Use `find-api.ps1 -ThreeJs Reflector` for the mapping. For water, see the [translucent shader inputs](../examples/glsl-translucent-water/README.md) alongside the mirror example.
+
+## Flow map water
+
+Search terms: flow map; flowmap; water2; advected normals
+
+[GLSL targets coast](../examples/glsl-targets-coast/README.md) feeds direction values through a `DataTexture` and reads data and opaque color/depth in a water material. [GLSL translucent water](../examples/glsl-translucent-water/README.md) shows the material inputs. Use `find-api.ps1 -ThreeJs Water2` for the water API.
+
+## Numeric feedback
+
+Search terms: foam advection; ping-pong; ping pong; feedback; simulation; gpucomputationrenderer; previous frame
+
+[GLSL targets coast](../examples/glsl-targets-coast/README.md) shows `previousFrame` foam advection and a flow field in the skeleton. Use `find-api.ps1 -ThreeJs GPUComputationRenderer` for `ComputeGlslSteps` substeps and `find-api.ps1 -ThreeJs ping-pong` for `CompilePass`, `GlslTarget` and `HistoryClock`.
+
+## Caustics
+
+Search terms: caustics; caustic texture; underwater light patterns
+
+Build an authored numeric texture using the target declaration in [GLSL targets coast](../examples/glsl-targets-coast/README.md). Use the repeat sampler in [GLSL numeric textures](../examples/glsl-numeric-textures/README.md) and bind that field to the terrain material. Use `find-api.ps1 -ThreeJs WebGLRenderTarget` for the corresponding render-target and pass APIs. The SDK examples provide the target and material wiring.
+
+## Light shafts
+
+Search terms: god rays; godrays; light shafts; volumetric; volumetric light; crepuscular rays
+
+Start with `find-api.ps1 -ThreeJs 'depthTexture / post-processing'` for `CompilePost`, view depth and world position. [GLSL targets coast](../examples/glsl-targets-coast/README.md) reads depth in post for haze. A shadow-map ray march needs an explicit shadow input; the standard skeleton post inputs do not expose its scene-light shadow maps.
+
+## Surface projection
+
+Search terms: biplanar; triplanar; top and side projection; texture projection
+
+In an authored GLSL material, derive two or three projected UVs from the position and blend their samples using normal weights. Combine with `textureNoTile` in the [GLSL noise library example](../examples/glsl-noise-library/README.md). Use `find-api.ps1 -ThreeJs 'Texture tiling'` for the repeat-texture sampling API. Projection and blend weights are authored GLSL.
+
+## Wet surfaces
+
+Search terms: wet rocks; wet stone; wet sand; terrain wetness
+
+[Coastal shoreline](../examples/coastal-shoreline/README.md) modulates albedo and roughness using a wetness field. For a custom surface, return those fields from `CompileLitMaterial` as in [lit GLSL materials](../examples/glsl-lit-material/README.md).
+
+## Cutout coverage
+
+Search terms: alpha to coverage; alpha-to-coverage; alphatocoverage; cutout shadows; foliage
+
+Use `CompileLitMaterial` with `discard` as in [skeleton scene lights](../examples/skeleton-scene-lights/README.md). [Forward MSAA](../examples/forward-msaa/README.md) enables multisample geometry coverage. Material alpha-to-coverage is unavailable; the cutout example shares a binary predicate between the color and shadow passes.

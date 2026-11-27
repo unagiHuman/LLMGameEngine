@@ -65,3 +65,21 @@ $scores = foreach ($question in $questions.questions) {
 $hits = @($scores | Where-Object rank -GT 0).Count
 [ordered]@{schemaVersion=1; baseline=[bool]$Baseline; hits=$hits; total=$scores.Count; questions=@($scores)} | ConvertTo-Json -Depth 6
 if (-not $Baseline -and $hits -ne $scores.Count) { throw "API_SEARCH_RELEVANCE: $hits/$($scores.Count) correct answers in the top three." }
+if (-not $Baseline) {
+    foreach ($question in $questions.questions | Where-Object baselineMode -EQ 'Code') {
+        $diagnostic = (Read-FindResult @{ Code = $question.query }).diagnostic
+        if ($diagnostic.code -cne $question.query -or -not $diagnostic.meaning -or -not $diagnostic.fix -or
+            -not $diagnostic.types.Count -or -not $diagnostic.examples.Count) {
+            throw "API_SEARCH_DIAGNOSTIC: incomplete guidance for $($question.query)."
+        }
+        foreach ($path in @($diagnostic.path) + $diagnostic.examples) {
+            if (-not (Test-Path -LiteralPath (Join-Path $SdkRoot ($path -split '#', 2)[0]) -PathType Leaf)) {
+                throw "API_SEARCH_DIAGNOSTIC_PATH: $path"
+            }
+        }
+    }
+    $empty = Read-FindResult @{ Query = '???' }
+    if ($empty.code -ne 'API_FIND_EMPTY' -or $empty.hint -notmatch '-ThreeJs' -or $empty.hint -notmatch '-Code') {
+        throw 'API_SEARCH_EMPTY: missing search entry points.'
+    }
+}
