@@ -29,7 +29,6 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         compiler.Bind("projectX", graph.Uniform<ShaderFloat4>("projectX"));
         compiler.Bind("projectY", graph.Uniform<ShaderFloat4>("projectY"));
         compiler.Bind("projectW", graph.Uniform<ShaderFloat4>("projectW"));
-        compiler.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
         compiler.BindResource("foam", graph.StorageBuffer("foam"));
         var rgba = compiler.CompileTranslucentMaterial("""
             uniform sampler2D opaqueColor;
@@ -38,12 +37,12 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
             uniform vec4 projectX;
             uniform vec4 projectY;
             uniform vec4 projectW;
-            uniform float seconds;
             uniform sampler2D foam;
             void main() {
                 vec3 p = vWorldPosition;
                 vec2 fieldUv = (p.xz + vec2(5.0,1.4))/vec2(10.0,2.8);
-                vec3 flowSample = texture(foam,fieldUv).rgb;
+                vec4 flowSample = texture(foam,fieldUv);
+                float seconds = flowSample.a;
                 p.xz -= 1.4*flowSample.gb*seconds;
                 vec2 ripple = vec2(sin(15.0*p.z + 3.0*p.x - 2.4*seconds),
                                    cos(11.0*p.x + 2.0*p.z - 3.1*seconds));

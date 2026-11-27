@@ -90,7 +90,9 @@ public sealed class GameRules
             new("lower", "reflectionFeed", lower.Id)], translucentLayers);
         ProjectWater("upper", UpperPlane);
         ProjectWater("lower", LowerPlane);
-        draw.SetShaderValue("caustic-pattern", "seconds", State.Tick / 64f);
+        float seconds = State.Tick / 64f;
+        draw.SetShaderValue("foam-advection", "seconds", seconds);
+        draw.SetShaderValue("caustic-pattern", "seconds", seconds);
 
         void ProjectWater(string id, RenderPlanarReflection plane)
         {
@@ -98,7 +100,6 @@ public sealed class GameRules
             draw.SetMaterialShaderValue(id, "projectX", new Vector4(m.M11, m.M21, m.M31, m.M41));
             draw.SetMaterialShaderValue(id, "projectY", new Vector4(m.M12, m.M22, m.M32, m.M42));
             draw.SetMaterialShaderValue(id, "projectW", new Vector4(m.M14, m.M24, m.M34, m.M44));
-            draw.SetMaterialShaderValue(id, "seconds", State.Tick / 64f);
         }
     }
 

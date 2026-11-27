@@ -31,24 +31,28 @@ public sealed class PostModule : ISkeletonPostProcessing
         var glsl = GlslInputs.Pass(graph);
         glsl.BindResource("flow", flow.Sampler(graph, "flow"));
         glsl.BindResource("previousFoam", graph.StorageBuffer("previousFoam"));
+        glsl.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
         var density = glsl.CompilePass("""
             uniform sampler2D flow;
             uniform sampler2D previousFoam;
+            uniform float seconds;
             void main() {
                 vec2 speed = texture(flow,vUv).rg;
                 vec2 upstream = clamp(vUv - speed/64.0,0.0,1.0);
                 float prior = texture(previousFoam,upstream).r;
                 float lip = exp(-4800.0*(vUv.x-0.52)*(vUv.x-0.52));
                 float breaks = 0.25 + 0.75*pow(0.5+0.5*sin(68.0*vUv.y),3.0);
-                gl_FragColor = vec4(min(1.0,0.975*prior+0.076*lip*breaks),speed,1.0);
+                gl_FragColor = vec4(min(1.0,0.975*prior+0.076*lip*breaks),speed,seconds);
             }
             """, "stream-foam.glsl");
         targets.Compute("foam-advection", CookPass(foam.BuildGlslPass(graph, "advectFoam", density)), foam,
+            new Dictionary<string,float[]> { ["seconds"] = [0f] },
             samples: new Dictionary<string, ColorSampleBinding>
             {
                 ["flow"] = ColorSampleBinding.DataTexture(flow),
                 ["previousFoam"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Linear)
             });
+        targets.HistoryClock("user-foam-advection", "seconds");
         targets.MaterialField("upper", "foam", foam);
         targets.MaterialField("lower", "foam", foam);
 
@@ -83,6 +87,7 @@ public sealed class PostModule : ISkeletonPostProcessing
             """, "stream-caustics.glsl");
         targets.Compute("caustic-pattern", CookPass(caustics.BuildGlslPass(graph, "buildCaustics", pattern)), caustics,
             new Dictionary<string,float[]> { ["seconds"] = [0f] });
+        targets.HistoryClock("user-caustic-pattern", "seconds");
         targets.MaterialField("ground", "caustics", caustics, address: TextureAddress.Repeat);
         return new SkeletonPostPass(targets.Bloom("stream-bloom", targets.SceneColor));
     }
