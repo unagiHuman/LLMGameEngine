@@ -1403,8 +1403,8 @@
       "category": "Shader",
       "name": "ShaderMaterial lighting / lit GLSL",
       "engine": "ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial",
-      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。骨組みの ISkeletonMaterialPrograms では場面光・局所影の変種を自動 Cook。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitPhysicalMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }\"));",
+      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。骨組みの ISkeletonMaterialPrograms では場面光・局所影の変種を自動 Cook。DeviceBudget と FinalOutput を材質ごとに選択可能。物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitPhysicalMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }\"));",
       "refs": [
         "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
         "M:Engine.Rendering.ShaderGlslCompiler.CompileLitPhysicalMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
@@ -1415,9 +1415,10 @@
         "RawShaderMaterial lighting",
         "CompileLitPhysicalMaterial",
         "MeshPhysicalMaterial GLSL",
+        "ShaderMaterial FinalOutput",
         "ISkeletonMaterialPrograms scene lights"
       ],
-      "examplePath": "examples/skeleton-scene-lights/README.md"
+      "examplePath": "examples/glsl-shader/README.md#opt-in-for-skeleton-materials"
     },
     {
       "category": "Unavailable: lighting and material",

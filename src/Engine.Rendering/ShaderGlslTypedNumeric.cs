@@ -88,6 +88,7 @@ internal static class ShaderGlslTypedNumeric
                     || (op is "==" or "!=" && Type(0) >= ShaderValueType.Bool2))
                 && node.Type == Vector(ShaderValueType.Bool, Width(Type(0))),
             "isnan" or "isinf" => FloatArgument() && node.Type == Vector(ShaderValueType.Bool, Width(Type(0))),
+            "finiteCoverageOperand" => FloatArgument() && node.Type == ShaderValueType.Bool,
             "any" or "all" => BoolArgument() && node.Type == ShaderValueType.Bool,
             "not" => BoolArgument() && node.Type == Type(0),
             "select" => Shape(3) && Extended(node.Type) && Type(0) == ShaderValueType.Bool
@@ -101,7 +102,7 @@ internal static class ShaderGlslTypedNumeric
             _ => op is not null && FloatBuiltin(op) && FloatArgument() && node.Type == Type(0)
         };
         if (!valid || node.Semantic != ShaderSemantic.None
-            || node.Arguments.Any(id => nodes[id].Semantic != ShaderSemantic.None))
+            || op != "finiteCoverageOperand" && node.Arguments.Any(id => nodes[id].Semantic != ShaderSemantic.None))
             throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "The typed GLSL numeric operation does not match its operands and result.", node);
     }
 
@@ -117,6 +118,7 @@ internal static class ShaderGlslTypedNumeric
             "construct" => Ctor(node.Arguments.Select((_, index) => argument(index)).ToArray()),
             "cast" => Ctor(argument(0)),
             "floatBitsToUint" => UnaryCall("asuint"),
+            "finiteCoverageOperand" => $"all((asuint({argument(0)}) & 0x7f800000u) != 0x7f800000u)",
             "floatBitsToInt" => UnaryCall("asint"),
             "uintBitsToFloat" or "intBitsToFloat" => UnaryCall("asfloat"),
             "components" => argument(0) + "." + new string(node.Values.Select(index => "xyzw"[(int)index]).ToArray()),
@@ -166,6 +168,8 @@ internal static class ShaderGlslTypedNumeric
             if (operation is "~" or "negate") { result[lane] = Pattern(operation == "~" ? ~leftBits : unchecked(0u - leftBits)); continue; }
             if (operation == "not") { result[lane] = Bool(left == 0); continue; }
             if (operation is "isnan" or "isinf") { result[lane] = Bool(operation == "isnan" ? float.IsNaN(left) : float.IsInfinity(left)); continue; }
+            if (operation == "finiteCoverageOperand")
+                return new(Bool(Enumerable.Range(0, ShaderTypes.Components(Type(0))).All(component => float.IsFinite(Value(0, component)))), 0, 0, 0);
             if (operation is "all" or "any")
             {
                 var lanes = Enumerable.Range(0, ShaderTypes.Components(Type(0)));

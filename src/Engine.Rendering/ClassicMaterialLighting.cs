@@ -11,10 +11,11 @@ public static partial class MaterialShaderAuthoring
     internal static string ClassicLightingEntryPoint(string entry, ForwardClassicLighting model) =>
         $"engineGlslClassic{model}_{entry}";
 
-    internal static ForwardClassicLighting? ClassicLightingModel(ShaderProgram program) =>
-        program.EntryPoint.StartsWith("engineGlslClassicLambert_", StringComparison.Ordinal) ? ForwardClassicLighting.Lambert :
-        program.EntryPoint.StartsWith("engineGlslClassicPhong_", StringComparison.Ordinal) ? ForwardClassicLighting.Phong :
-        program.EntryPoint.StartsWith("engineGlslClassicToon_", StringComparison.Ordinal) ? ForwardClassicLighting.Toon : null;
+    internal static ForwardClassicLighting? ClassicLightingModel(ShaderProgram program) => ClassicLightingModel(program.EntryPoint);
+    private static ForwardClassicLighting? ClassicLightingModel(string entry) =>
+        entry.StartsWith("engineGlslClassicLambert_", StringComparison.Ordinal) ? ForwardClassicLighting.Lambert :
+        entry.StartsWith("engineGlslClassicPhong_", StringComparison.Ordinal) ? ForwardClassicLighting.Phong :
+        entry.StartsWith("engineGlslClassicToon_", StringComparison.Ordinal) ? ForwardClassicLighting.Toon : null;
 
     private static void ValidateClassicLightingValues(ShaderProgram program, IReadOnlyDictionary<string, float[]> values,
         IReadOnlyDictionary<string, Texture2DAsset> textures)

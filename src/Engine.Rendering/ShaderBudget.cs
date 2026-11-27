@@ -14,6 +14,9 @@ public sealed partial class ShaderGraphBuilder
     internal bool RenderBuilderOrigin { get; set; }
     internal bool GBufferBuilderOrigin { get; set; }
     private readonly HashSet<int> glslOutputs = [];
+    private HashSet<int>? glslMaterialOutputs;
+    internal void NoteGlslMaterialOutput(ShaderExpr<ShaderFloat4> output) => (glslMaterialOutputs ??= []).Add(output.NodeId);
+    internal bool IsGlslMaterialOutput(ShaderExpr<ShaderFloat4> output) => glslMaterialOutputs?.Contains(Own(output).Id) == true;
     private readonly Dictionary<int, ShaderSourceSpan> glslPassOutputs = [];
     internal void NoteGlslPassOutput(ShaderExpr<ShaderFloat4> output, string module, ShaderSourceSpan lastStatement)
     {

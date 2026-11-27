@@ -126,6 +126,35 @@ internal static partial class Program
             var finalSource=ColorShaderAuthoring.Generate(finalProgram).GeneratedSource;
             Check("glsl-final-output-roundtrip",finalProgram.IrSchemaVersion==38&&finalRead.NumericChecks==ShaderNumericChecks.FinalOutput&&finalRead.CanonicalJson==finalProgram.CanonicalJson,"explicit policy survives canonical IR");
             Check("glsl-final-output-emission",finalSource.Contains("asuint(_engineN",StringComparison.Ordinal)&&!finalSource.Contains("= _engineComputeCheck(",StringComparison.Ordinal)&&!finalSource.Contains("= _engineWhenCheck(",StringComparison.Ordinal),"only the final value has the generated numeric guard");
+            foreach (var (kind, cutout) in new[] { ("opaque", false), ("unlit-cutout", true), ("lit", false), ("physical", false), ("physical-cutout", true) })
+            {
+                var materialGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+                var glsl = GlslInputs.Material(materialGraph, materialGraph.Constant(0f));
+                string predicate = cutout ? "bool hidden(float x){return 1.0 / x < 0.4;}" : "";
+                string discard = cutout ? "if(hidden(vUv.x)) discard;" : "";
+                ShaderMaterialSurface materialSurface = kind.StartsWith("physical", StringComparison.Ordinal)
+                    ? glsl.CompileLitPhysicalMaterial(predicate + "void main(){" + discard + "materialClearcoat=0.3;}")
+                    : kind == "lit" ? glsl.CompileLitMaterial("void main(){materialRoughness=0.3;}")
+                    : GlslOutputs.Material(materialGraph, glsl.CompileMaterial(predicate + "void main(){" + discard + "gl_FragColor=vec4(0.1,0.2,0.3,1.0);}"));
+                var shader = materialGraph.BuildSurface("surface", materialSurface);
+                var restored = ShaderProgram.ParseJson(shader.CanonicalJson);
+                var generated = ShaderCompiler.Generate(restored, bindingAbi: MaterialShaderAuthoring.AbiFor(restored));
+                Check("glsl-final-material-" + kind, generated.Success && restored.NumericChecks == ShaderNumericChecks.FinalOutput &&
+                    restored.Capacity == ShaderCapacity.DeviceBudget && restored.CanonicalJson == shader.CanonicalJson &&
+                    MaterialShaderAuthoring.IsMasked(restored) == cutout &&
+                    (!cutout || generated.GeneratedSource.Contains("0x7f800000u", StringComparison.Ordinal)),
+                    "GLSL material retains its explicit budget, numeric policy and coverage through saved IR");
+            }
+            var nonGlslSurface = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+            try
+            {
+                _ = nonGlslSurface.BuildSurface("outsideSurface", GlslOutputs.Material(nonGlslSurface, nonGlslSurface.Constant(Vector4.One)));
+                throw new Exception("non-GLSL surface accepted");
+            }
+            catch (ShaderBuildException error)
+            {
+                Check("glsl-final-material-scope", error.Diagnostic.Code == "SHADER_NUMERIC_CHECKS_SCOPE", error.Diagnostic.Code);
+            }
             var outside=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);
             try{outside.Build("outside",outside.Constant(Vector4.One));throw new Exception("non-GLSL output accepted");}catch(ShaderBuildException error){Check("glsl-final-output-scope",error.Diagnostic.Code=="SHADER_NUMERIC_CHECKS_SCOPE"&&error.Diagnostic.Hint!.Contains("PerNode"),error.Diagnostic.Code);}
             var shadowGraph=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);

@@ -23,6 +23,8 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, bool 
     }
     foreach(var d in result.Diagnostics.Where(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"))
         Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
+    if (Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+        Console.WriteLine($"GAME_AUTHOR_SHADER_CACHE module={module} compilerStarts={result.Timing.CompilerStarts} diskHits={result.Timing.DiskHits} memoryHits={result.Timing.MemoryHits}");
     return result;
 }
 try
