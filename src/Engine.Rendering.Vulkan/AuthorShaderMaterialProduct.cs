@@ -34,7 +34,10 @@ public static class AuthorShaderMaterialProduct
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
-    public static MaterialProgramLibrary Load(string directory, string expectedHash)
+    public static MaterialProgramLibrary Load(string directory, string expectedHash) => Load(directory, expectedHash, null);
+
+    /// <summary>Load a cooked library with the explicit field extent budget of its verified owning plan.</summary>
+    public static MaterialProgramLibrary Load(string directory, string expectedHash, ColorPipelinePlan? plan)
     {
         string path = Path.Combine(directory, LibraryName);
         if (!File.Exists(path))
@@ -63,7 +66,7 @@ public static class AuthorShaderMaterialProduct
         var library = MaterialProgramLibraryJson.Read(bytes, directory, LoadProgram,
             _ => throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"),
             reference => reference == EmptyEnvironmentReference ? AuthorShaderComposition.EmptySceneCube.Value
-                : throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED"));
+                : throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED"), authorFieldBudget: plan?.MaterialFieldExtentBudget);
         if (!library.IsAuthorComposition) throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_REQUIRED");
         return library;
     }

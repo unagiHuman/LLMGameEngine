@@ -10,6 +10,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private readonly bool supportsNamedMaterials;
     private readonly ShaderDevelopmentReload material, post;
     private readonly RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
+    private readonly float renderScale;
     private ForwardShaderPaths paths;
     private Task<ShaderDevelopmentResult>? materialRequest, postRequest;
     private ShaderDevelopmentResult? materialPrepared, postPrepared;
@@ -23,7 +24,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private string? pipelineCache;
     public AuthorShaderComposition Composition => composition;
 
-    public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false)
+    public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false, float renderScale = 1f)
     {
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
@@ -32,6 +33,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         shaders = Path.Combine(sdk, "shaders");
         this.original = original with { DefaultFxaaCompute = null };
         this.supportsNamedMaterials = supportsNamedMaterials;
+        this.renderScale = renderScale;
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
@@ -76,8 +78,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate) =>
-        ForwardRenderer.CreatePipeline(candidate.Forward, settings, candidate.Pipeline, gpuPresentation: true,
-            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
+        candidate.CreateRenderer(settings.OutputWidth, settings.OutputHeight, renderScale, presentation: true,
+            development: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
 
     public void ValidateFrame(ForwardRenderer renderer) => composition.ValidateFrame(renderer);
     public void UpdateFrame(ForwardRenderer renderer, long tick) => composition.UpdateFrame(renderer, tick);
@@ -132,7 +134,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     materialRequest = RequestMaterial(screenData: true);
                     return null;
                 }
-                if (acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
+                if (renderer.DevelopmentNonfiniteMarkers || renderScale != 1 || acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
                     || nextMaterial.SkeletonMaterials is not null || nextMaterial.Material is { } package && AuthorShaderComposition.UsesNamedMaterial(package))
                 {
                     if (presenter is null || adopt is null)

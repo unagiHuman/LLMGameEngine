@@ -17,7 +17,7 @@ public static class MaterialProgramLibraryJson
         ArgumentNullException.ThrowIfNull(budget);path=Path.GetFullPath(path);budget.ValidateInput(new FileInfo(path).Length);
         return Read(File.ReadAllBytes(path),Path.GetDirectoryName(path)!,budget:budget);
     }
-    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null,RenderBudgetPolicy? budget=null,bool extended=false,bool materialAbi=false,bool authorComposition=false)
+    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null,RenderBudgetPolicy? budget=null,bool extended=false,bool materialAbi=false,bool authorComposition=false,RenderBudgetPolicy? authorFieldBudget=null)
     {
         programResolver??=p=>MaterialShaderPackage.Load(Path.GetFullPath(p,baseDirectory));textureResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_TEXTURE_SIZE");return ForwardTexturePayload.Decode(File.ReadAllBytes(info.FullName));};
         cubeResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >CubePayload.MaximumBytes)throw new RenderContractException("MATERIAL_CUBE_SIZE");return CubePayload.Decode(File.ReadAllBytes(info.FullName));};
@@ -29,7 +29,7 @@ public static class MaterialProgramLibraryJson
             {
                 Keys(root, "schemaVersion", "library");
                 return Read(Encoding.UTF8.GetBytes(root.GetProperty("library").GetRawText()), baseDirectory,
-                    programResolver, textureResolver, cubeResolver, authorComposition: true);
+                    programResolver, textureResolver, cubeResolver, authorComposition: true, authorFieldBudget: authorFieldBudget);
             }
             if((version is 7 or 8) && !authorComposition)
             {
@@ -67,7 +67,7 @@ public static class MaterialProgramLibraryJson
                         ||!Enum.TryParse<TextureAddress>(f.Value.GetProperty("address").GetString(),false,out var address)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
                     fields.Add(f.Name,new(f.Value.GetProperty("resource").GetString()??"",f.Value.GetProperty("width").GetInt32(),f.Value.GetProperty("height").GetInt32(),filter,address){LayerRows=hasRows?layerRows.GetInt32():0,SliceHeight=hasHeight?sliceHeight.GetInt32():0});
                 }}
-                defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText(),bindingBudget):null,cubes,bindings,fields,bindingBudget));
+                defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText(),bindingBudget):null,cubes,bindings,fields,bindingBudget,authorComposition ? authorFieldBudget : bindingBudget));
             }
             return new(programs,defaults,shadows,budget,authorComposition);
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException){throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}

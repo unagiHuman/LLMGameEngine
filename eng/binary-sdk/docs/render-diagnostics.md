@@ -32,11 +32,51 @@ API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler
 
 Example: [skeleton render budget](../examples/skeleton-render-budget/README.md), [GLSL subset](../examples/glsl-shader/README.md)
 
+## PIPELINE_NONFINITE_RESULT
+
+A GPU pass produced NaN or infinity. Windows skeleton development marks affected screen pixels magenta and reports the producer, resource, count and an example coordinate on the first bad frame. A recoverable cooked marker can also identify the GLSL site. Fixed data outputs report element indices. The renderer holds the last accepted History.
+
+Fix: Check the GLSL producer. Constrain `pow` to a valid base and exponent (use `x*x` for a signed square), `sqrt` to nonnegative inputs, and `log` to positive inputs. Handle a zero denominator and zero-length vector before division or normalization. `ShaderNumericChecks.PerNode` helps detect invalid intermediates.
+
+API: `Engine.Rendering.Vulkan.AuthorShaderComposition`, `Engine.Rendering.ShaderNumericChecks`
+
+Example: [development and delivery](fast-edit-and-delivery.md#non-finite-shader-output)
+
+## GAME_SHADER_AUTHOR_NONFINITE
+
+The skeleton host rejected an invalid author-shader frame. The inner diagnostic names the affected rendering output. The CoreCLR and NativeAOT product defaults preserve this validation.
+
+Fix: Run the same view and tick in development to see the marked pixels. Repair the domains of `pow`, `sqrt`, `log`, normalization and division. Set `ENGINE_DEV_NONFINITE=reject` before starting development to retain the last accepted renderer when a shader candidate fails.
+
+API: `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [development and delivery](fast-edit-and-delivery.md#non-finite-shader-output)
+
+## MESH_VERTEX_COLOR_VALUE
+
+Vertex tint uses linear RGBA in [0,1].
+
+Fix: For numerical data use `mesh with { VertexColors = null, VertexAttributes = [new ForwardAttribute("vertexData", values)] }` and declare `vertexData` in the vertex shader. Supply one finite `Vector4` per vertex.
+
+API: `Engine.Rendering.ForwardMesh`, `Engine.Rendering.ForwardAttribute`
+
+Example: [vertex streams](../examples/vertex-streams/README.md)
+
+## INSTANCE_COLOR_VALUE
+
+Instance tint uses linear RGB in [0,1].
+
+Fix: For numerical data use `instance with { InstanceColor = null, InstanceAttributes = [new("instanceData", ShaderValueType.Float3, new Vector4(value, 0f))] }` and read the named instance input in the vertex shader.
+
+API: `Engine.Rendering.ForwardInstance`, `Engine.Rendering.ForwardInstanceAttribute`
+
+Example: [vertex streams](../examples/vertex-streams/README.md)
+
 ## MATERIAL_FIELD_EXTENT
 
 A retained RGBA32F material field has a width or height outside 1–512 for a regular field.
 
-Fix: Reduce the resolution or use the explicit row-atlas contract for a taller field. Width and slice height each stay in 1–512, with 2–4 rows and total height at most 1024.
+Fix: Select an explicit `RenderBudgetPolicy` with `targets.UseDeviceBudget(policy)` (skeleton: `ISkeletonRenderBudget`) before declaring a larger fixed field. Budget width × height × 16 bytes for RGBA32F or × 8 for RGBA16F, plus mip levels and upload staging. The owned buffer and dispatch must fit the device. An explicit row atlas allows 2–4 rows, width and slice height at most 512 and total height at most 1024.
 
 API: `Engine.Rendering.RenderMaterialFieldBinding`
 

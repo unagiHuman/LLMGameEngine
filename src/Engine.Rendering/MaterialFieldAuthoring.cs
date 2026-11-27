@@ -12,7 +12,11 @@ public sealed record RenderMaterialFieldBinding(string ResourceId,int Width,int 
     /// <summary>Height of each contiguous row-atlas slice.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int SliceHeight {get;init;}
-    public void Validate()
+    public void Validate() => Validate(null);
+
+    internal bool NeedsExtentBudget => LayerRows == 0 && SliceHeight == 0 && (Width > 512 || Height > 512);
+
+    internal void Validate(RenderBudgetPolicy? extentBudget)
     {
         if(ResourceId is not {Length:>0 and <=128}||ResourceId.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not('-' or '_')))
             throw new RenderContractException("MATERIAL_FIELD_RESOURCE_ID");
@@ -22,8 +26,15 @@ public sealed record RenderMaterialFieldBinding(string ResourceId,int Width,int 
                 ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("MATERIAL_FIELD_LAYERED_ROWS",
                 $"field={ResourceId}; Width={Width}, SliceHeight={SliceHeight}, LayerRows={LayerRows}, Height={Height}. Allowed: Width and SliceHeight 1..512, LayerRows 2..4, Height = SliceHeight x LayerRows and at most 1024.");
         }
-        else if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT",
-            $"field={ResourceId}; Width={Width}, Height={Height}. Each axis must be 1..512. For a taller field use LayerRows (2..4 row slices of at most 512, total Height at most 1024); otherwise reduce the field resolution.");
+        else if (Width < 1 || Height < 1 || NeedsExtentBudget && extentBudget is null)
+            throw new RenderContractException("MATERIAL_FIELD_EXTENT",
+                $"field={ResourceId}; Width={Width}, Height={Height}. Standard axes are 1..512. Hint: call targets.UseDeviceBudget(policy) before declaring the fixed DataTexture or GlslTarget (skeleton: ISkeletonRenderBudget). Count width × height × 16 bytes for RGBA32F or × 8 for RGBA16F, plus mip levels and staging. Use LayerRows for an explicit row atlas.");
+        else if (NeedsExtentBudget)
+        {
+            // Format and full mip cost belong to the owning plan. This is the minimum possible storage.
+            long bytes = RenderSceneBudget.BufferBytes(Width, Height, 8, extentBudget!);
+            if (bytes > extentBudget!.NativeBytes) throw new RenderContractException("MATERIAL_FIELD_EXTENT_BUDGET");
+        }
         if(!Enum.IsDefined(Filter)||!Enum.IsDefined(Address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
     }
 }

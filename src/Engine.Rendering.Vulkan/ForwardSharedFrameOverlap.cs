@@ -25,7 +25,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool SplitSharedEligible
         => _splitSharedRequested && _pipelineSettings is not null && !_legacySharedCopy && !IsDeferred && !_gpuProfileEnabled
-            && !_legacyFrameMetadata && !_legacyCpuPreparation && _recordingGpuFrame is null && !HasPendingGpuFrames;
+            && !DevelopmentNonfiniteMarkers && !_legacyFrameMetadata && !_legacyCpuPreparation && _recordingGpuFrame is null && !HasPendingGpuFrames;
 
     internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence)
     {

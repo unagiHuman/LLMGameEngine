@@ -128,3 +128,17 @@ For a game-owned PowerShell build script that invokes several SDK-bound `dotnet`
 For a game-owned persistent Shader Cook whose existing C# constructor uses the compatibility budget, `invoke-verified-sdk.ps1 -ShaderCacheFileBytes 2097152` explicitly selects a 2 MiB per-file cache budget for that child process. The wrapper explicitly directs it to the game's separate `.cache/sdk-flow-shader` directory, preserving the game's original cache root, and the cooker uses a budget-qualified namespace there. Entry, memory and persistent totals and all content/ABI checks remain unchanged. An explicitly constructed `ShaderCookCacheBudget` still takes precedence; without the option the per-product default above applies. The child reports `GAME_SHADER_CACHE_EXPLICIT_BUDGET`; invalid values are rejected with `AUTHORING_CACHE_BUDGET_POLICY`. This option does not change the chosen Shader profile or make iteration products releasable.
 
 The flow option preserves the compatibility constructor's cache-capacity behavior: exceeding its memory limits is rejected, and reaching its persistent cache capacity reports the original failure instead of silently retiring cache entries. An explicit C# budget retains its existing retirement behavior.
+
+## Non-finite shader output
+
+Windows skeleton `dev-game` and `build-game -Development` mark a non-finite shader output in magenta. The engine contains the bad elements before downstream color processing and applies the marker at display output. The first affected frame logs `PIPELINE_NONFINITE_RESULT` with the producer and pixel or element location. The renderer does not promote the frame’s History write slot. Use `ENGINE_DEV_NONFINITE=reject` before starting development to select strict candidate rejection. Release products continue to report `GAME_SHADER_AUTHOR_NONFINITE` on rejection.
+
+Run `find-api.ps1 -Code PIPELINE_NONFINITE_RESULT` for GLSL domain repairs and the authoring APIs.
+
+## Custom DisplaySrgb with a lower render resolution
+
+For an author post pass declared as `DisplaySrgb`, set `GameShell.AuthorRenderScale` to `0.67f`. The default is `1f`. The renderer reconstructs the primary linear HDR color with bilinear sampling before the custom pass runs at the display extent. FXAA and UI also use the display extent. Use normalized scene-depth sampling in the post shader. The scale is a skeleton host setting, so restart the session after editing it.
+
+## Larger material fields
+
+Use `ISkeletonRenderBudget` on `PostModule` to select a `RenderBudgetPolicy`, then declare and bind the fixed `DataTexture` or `GlslTarget` as usual. A 1024×1024 field costs 16 MiB at RGBA32F or 8 MiB at RGBA16F before mip levels and staging. Count CPU data, retained GPU buffers and upload staging in the owning plan’s budgets. The same plan budget is required when the cooked library is restored. The shader cache and saved container limits keep their existing contracts.

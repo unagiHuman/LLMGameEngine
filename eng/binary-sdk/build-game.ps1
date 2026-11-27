@@ -135,7 +135,8 @@ try{
     $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
     Write-BuildTiming 'source-hash-before'
     $authorCooked=$null
-    if($authorModules -and -not $Development){
+    $developmentMarkers=$skeletonDev -and $authorModules -and ([IO.File]::ReadAllText((Join-Path $gameRoot 'GameShell.cs')).Contains('SKELETON_NONFINITE_MARKERS'))
+    if($authorModules -and (-not $Development -or $developmentMarkers)){
         $authorCooked=$output+'.author-cook';$authorWork=$output+'.author-work'
         $profile=if($ShaderIteration){'iteration'}else{'standard'}
         & $Dotnet (Join-Path $sdk 'tools/author-shader-cook/Engine.AuthorShaderCook.dll') $gameRoot $sdk $authorCooked $authorWork $profile
@@ -153,6 +154,7 @@ try{
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    if($developmentMarkers){$buildArguments+='-p:SkeletonDevelopmentMarkers=true'}
     if($authorCooked){
         $identity=Join-Path $authorWork 'AuthorShaderIdentity.g.cs'
         if($Runtime -ceq 'CoreCLR' -and -not $ShaderIteration){
@@ -180,6 +182,11 @@ try{
     Write-BuildTiming 'compile'
     if($buildExit -eq 0){
         if($binding.profileId -ceq 'browser-surface-v1' -and -not $Development){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        if($developmentMarkers){
+            $destination=Join-Path $output 'shaders'
+            [void][IO.Directory]::CreateDirectory($destination)
+            Copy-Item -LiteralPath (Join-Path $sdk 'shaders/development-nonfinite.comp.spv') -Destination $destination
+        }
         if($authorCooked){$destination=Join-Path $output 'shaders/author';[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $authorCooked -Destination $destination -Recurse}
         Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){

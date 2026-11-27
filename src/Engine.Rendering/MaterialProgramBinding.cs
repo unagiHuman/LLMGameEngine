@@ -27,8 +27,14 @@ public sealed class MaterialProgramBinding
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,Texture2DAsset>? textures,RenderLighting? lighting,IReadOnlyDictionary<string,TextureCubeAsset>? cubes,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields)
         :this(programId,uniforms,textures,lighting,cubes,shadows,fields,null){}
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,Texture2DAsset>? textures,RenderLighting? lighting,IReadOnlyDictionary<string,TextureCubeAsset>? cubes,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields,RenderBudgetPolicy? deviceBudget)
+        : this(programId, uniforms, textures, lighting, cubes, shadows, fields, deviceBudget, deviceBudget) { }
+
+    internal MaterialProgramBinding(string programId, IReadOnlyDictionary<string,float[]>? uniforms, IReadOnlyDictionary<string,Texture2DAsset>? textures, RenderLighting? lighting,
+        IReadOnlyDictionary<string,TextureCubeAsset>? cubes, IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,
+        IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields, RenderBudgetPolicy? deviceBudget, RenderBudgetPolicy? fieldExtentBudget)
     {
         DeviceBudget=deviceBudget;
+        this.fieldExtentBudget=fieldExtentBudget;
         deviceBudget?.ValidateInput(checked((long)(uniforms?.Count??0)*96+(long)((textures?.Count??0)+(cubes?.Count??0)+(fields?.Count??0))*128));
         if(lighting?.DeviceBudget is not null&&deviceBudget is null)throw new RenderContractException("MATERIAL_DEVICE_ABI_REQUIRED");
         if(!ShaderTypes.Identifier(programId))throw new RenderContractException("MATERIAL_PROGRAM_ID");ProgramId=programId;
@@ -45,7 +51,7 @@ public sealed class MaterialProgramBinding
         foreach(var p in fields??new Dictionary<string,RenderMaterialFieldBinding>())
         {
             if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key)||this.cubes.ContainsKey(p.Key)||this.shadows.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_FIELD_BINDING");
-            p.Value.Validate();this.fields.Add(p.Key,p.Value);
+            p.Value.Validate(fieldExtentBudget);this.fields.Add(p.Key,p.Value);
         }
         Lighting=lighting;
         string staticIdentity=string.Join('\n',programId,string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)));
@@ -69,9 +75,9 @@ public sealed class MaterialProgramBinding
         if(deviceBudget is not null){staticIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;contentIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;}
         StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);
     }
-    public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget);
-    public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows,fields,DeviceBudget);
-    public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows,fields,DeviceBudget);
-    public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values,fields,DeviceBudget);
-    public MaterialProgramBinding WithFields(IReadOnlyDictionary<string,RenderMaterialFieldBinding> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,shadows,values,DeviceBudget);
+    public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
+    public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
+    public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows,fields,DeviceBudget,fieldExtentBudget);
+    public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values,fields,DeviceBudget,fieldExtentBudget);
+    public MaterialProgramBinding WithFields(IReadOnlyDictionary<string,RenderMaterialFieldBinding> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,shadows,values,DeviceBudget,fieldExtentBudget);
 }

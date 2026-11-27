@@ -38,6 +38,7 @@ public interface ISkeletonDevelopmentHostPolicy
 #endif
 #if !SKELETON_DEV
 // SKELETON_HOT_SHELL_BEGIN
+    public static float AuthorRenderScale => 1f; // Custom DisplaySrgb only. Reconstruct linear HDR before post.
 public static class SkeletonShellPolicy
 {
     public static Input Accumulate(Input pending, Input input) => input with {
@@ -291,8 +292,14 @@ public sealed class GameShell : IDisposable
     private ForwardRenderer NewRenderer(bool presentation, int width, int height, bool timing = false, string? cache = null)
     {
         if (authorComposition is { } author)
-            return ForwardRenderer.CreatePipeline(author.Forward, new(width, height, width, height), author.Pipeline,
-                gpuPresentation: presentation, profileInitialization: timing, pipelineCacheDirectory: cache);
+        {
+#if SKELETON_DEV || SKELETON_NONFINITE_MARKERS
+            const bool development = true;
+#else
+            const bool development = false;
+#endif
+            return author.CreateRenderer(width, height, AuthorRenderScale, presentation, development, timing, cache);
+        }
         if (UsesHdrForward)
             return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa},
                 EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
