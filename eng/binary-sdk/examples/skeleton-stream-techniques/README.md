@@ -75,3 +75,9 @@ The renderer borrows the scene's depth layers and passes the current projections
 split planes and blend widths to the post shader. The filter on the binding must
 match the shader resource's filter. This route supports Windows HDR Forward color
 post passes.
+
+### Batches in reflection views
+
+Use `AddInstances` with transforms for repeated meshes shared by the main and
+additional views. Per-instance colors and named instance attributes in additional
+views still require a separate attribute binding for each view.
