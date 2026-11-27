@@ -23,6 +23,35 @@ public sealed unsafe partial class ForwardRenderer
     private NativeBuffer? _forwardLightDfg;
     private ForwardLightTarget? _activeForwardLights;
 
+    private static bool HasNoImplicitHemisphereContribution(ShaderProgram? program)
+    {
+        if (program?.SurfaceOutputs is not { } surface || MaterialShaderAuthoring.IsGlslLit(program))
+            return false;
+        if (surface.LightingRadiance is not null) return true;
+
+        // A black base cannot receive diffuse hemisphere light. GlslOutputs.Material
+        // emits its RGB separately and uses this form with independently authored alpha.
+        var nodes = program.NodeData;
+        var color = nodes[surface.BaseColor];
+        if (color.Operation == ShaderOperation.Add && IsZeroConstant(nodes[color.Arguments[1]], 4))
+            color = nodes[color.Arguments[0]];
+        return color.Operation switch
+        {
+            ShaderOperation.Compose => IsZeroConstant(nodes[color.Arguments[0]], 3),
+            ShaderOperation.NumericConstruct => IsZeroConstant(nodes[color.Arguments[0]], 1) &&
+                IsZeroConstant(nodes[color.Arguments[1]], 1) && IsZeroConstant(nodes[color.Arguments[2]], 1),
+            _ => IsZeroConstant(color, 3)
+        };
+
+        static bool IsZeroConstant(ShaderNode node, int channels)
+        {
+            if (node.Operation != ShaderOperation.Constant || node.Values.Length < channels) return false;
+            for (int i = 0; i < channels; i++)
+                if (node.Values[i] != 0) return false;
+            return true;
+        }
+    }
+
     private void RememberForwardLightLayout(PipelineLayout layout, in PipelineLayoutCreateInfo recipe)
     {
         _forwardLightRecipes.Add(layout.Handle, new(
