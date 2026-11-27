@@ -28,7 +28,7 @@ public sealed class MaterialProgramLibrary
         if((shadows?.Count??0)>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>()){if(p.Value is null||p.Key!=p.Value.Id)throw new RenderContractException("RENDER_SHADOW_ID");this.shadows.Add(p.Key,p.Value);}
         foreach(var p in programs){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>64||p.Key.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_')||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_ID");_=new MaterialProgramBinding(p.Key);this.programs.Add(p.Key,p.Value);}
-        foreach(var p in defaults??new Dictionary<string,MaterialProgramBinding>()){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>128||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID");Validate(p.Value);this.defaults.Add(p.Key,p.Value);}
+        foreach(var p in defaults??new Dictionary<string,MaterialProgramBinding>()){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>128||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID");ValidateDefault(p.Value);this.defaults.Add(p.Key,p.Value);}
         if (IsAuthorComposition) ValidateAuthorComposition();
         long textureBytes=checked(this.defaults.Values.SelectMany(b=>b.Textures.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes)+this.defaults.Values.SelectMany(b=>b.Cubes.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes));
         if(textureBytes>(deviceBudget?.InputBytes??64*1024*1024))throw new RenderContractException("MATERIAL_TEXTURE_BUDGET");
@@ -67,6 +67,28 @@ public sealed class MaterialProgramLibrary
     public MaterialProgramBinding? Resolve(ForwardMaterial material)=>material.ProgramBinding??defaults.GetValueOrDefault(material.Id);
     public MaterialShaderPackage Package(string id)=>programs.TryGetValue(id,out var package)?package:throw new RenderContractException("MATERIAL_PROGRAM_MISSING");
     internal MaterialShaderPackage? FindPackage(string id)=>programs.GetValueOrDefault(id);
+    // The author library is cooked before Describe supplies its RenderViews. Validate
+    // the shape now; the unchanged frame validation requires the actual view bindings.
+    internal void ValidateDefault(MaterialProgramBinding binding)
+    {
+        if (IsAuthorComposition)
+        {
+            var program = Package(binding.ProgramId).Fragment;
+            var textures = new Dictionary<string, Texture2DAsset>(binding.Textures, StringComparer.Ordinal);
+            bool added = false;
+            foreach (var resource in MaterialShaderAuthoring.TextureResources(program))
+            {
+                if (resource.Kind != "texture2D" || textures.ContainsKey(resource.Name)) continue;
+                var plane = resource.Semantic == ShaderSemantic.LinearColor ? RenderViewPlane.Color : RenderViewPlane.Depth;
+                textures.Add(resource.Name, RenderViews.SamplerLayout(plane));
+                added = true;
+            }
+            if (added)
+                binding = new(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, binding.Cubes,
+                    binding.Shadows, binding.Fields, binding.DeviceBudget, binding.FieldExtentBudget);
+        }
+        Validate(binding);
+    }
     public void Validate(MaterialProgramBinding binding)
     {
         if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");

@@ -66,7 +66,7 @@ public sealed unsafe partial class ForwardRenderer
             if(package.Reflection.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");
             MaterialShaderAuthoring.ValidateReflection(package.Reflection,package.Fragment,package.Vertex);
         }
-        foreach(var binding in _materialProgramLibrary.Defaults.Values)_materialProgramLibrary.Validate(binding);
+        foreach(var binding in _materialProgramLibrary.Defaults.Values)_materialProgramLibrary.ValidateDefault(binding);
     }
     // A proof covers only an immutable program/binding on this Device owner. It is not a receipt
     // for a successful Draw: current Camera/Shadow, mutable Mesh/Material and total budget still
