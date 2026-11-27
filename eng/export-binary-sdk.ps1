@@ -385,6 +385,8 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check.ps1') 'check.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/window-script.ps1') 'window-script.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api-query.ps1') 'find-api-query.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-api-search.ps1') 'verify-api-search.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
@@ -473,6 +475,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     }
     & (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json') 'docs/api-search/threejs-map.json'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/relevance-questions.json') 'docs/api-search/relevance-questions.json'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/GlslLibrary/noise-v1.glsl') 'glsl/llmge/noise-v1.glsl'
     foreach($source in $taskSourceFiles){
         if((Get-FileHash -LiteralPath (Join-Path $taskRoot $source.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source inputs changed during export.'}

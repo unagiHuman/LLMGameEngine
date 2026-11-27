@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "questions": [
+    {
+      "query": "foam advection",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "GPUComputationRenderer",
+      "answer": "GLSL targets coast's previousFrame foam pass, or the ComputeGlslSteps mapping.",
+      "accept": [
+        "glsl-targets-coast",
+        "ComputeGlslSteps"
+      ]
+    },
+    {
+      "query": "caustics",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "caustics",
+      "answer": "The caustics purpose row, with a repeatable numeric target and an authored terrain sampler.",
+      "accept": [
+        "#caustics"
+      ]
+    },
+    {
+      "query": "planar reflection",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "Reflector",
+      "answer": "RenderPlanarReflector or the render-views mirror example.",
+      "accept": [
+        "RenderPlanarReflector",
+        "examples/render-views/README.md"
+      ]
+    },
+    {
+      "query": "volumetric light",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "volumetric light",
+      "answer": "Light-shafts purpose row, which identifies the depth-post route and the shadow-input limitation.",
+      "accept": [
+        "#light-shafts"
+      ]
+    },
+    {
+      "query": "god rays",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "god rays",
+      "answer": "Light-shafts purpose row with the depth-post route and limitation.",
+      "accept": [
+        "#light-shafts"
+      ]
+    },
+    {
+      "query": "biplanar",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "biplanar",
+      "answer": "Biplanar / triplanar purpose row for authored GLSL projection with textureNoTile.",
+      "accept": [
+        "#surface-projection"
+      ]
+    },
+    {
+      "query": "triplanar",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "triplanar",
+      "answer": "Biplanar / triplanar purpose row for authored GLSL projection with textureNoTile.",
+      "accept": [
+        "#surface-projection"
+      ]
+    },
+    {
+      "query": "shadow cascades",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "CSM",
+      "answer": "RenderShadowCascadeFitting or the moving-outdoor-sun example.",
+      "accept": [
+        "RenderShadowCascadeFitting",
+        "moving-outdoor-sun"
+      ]
+    },
+    {
+      "query": "flow map",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "Water2",
+      "answer": "Flow-map water purpose row or the data texture and animated water in GLSL targets coast.",
+      "accept": [
+        "#flow-map-water",
+        "glsl-targets-coast"
+      ]
+    },
+    {
+      "query": "wet rocks",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "wet rocks",
+      "answer": "Wet surfaces purpose row, which points to authored material roughness and a wetness input.",
+      "accept": [
+        "#wet-surfaces"
+      ]
+    },
+    {
+      "query": "alpha to coverage",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "alphaToCoverage",
+      "answer": "Cutout coverage purpose row explaining the current MSAA versus alpha-to-coverage distinction.",
+      "accept": [
+        "#cutout-coverage"
+      ]
+    },
+    {
+      "query": "LOD crossfade",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "LOD",
+      "answer": "RenderSceneLodCrossfadeState or the equivalent Three.js mapping.",
+      "accept": [
+        "RenderSceneLodCrossfadeState"
+      ]
+    },
+    {
+      "query": "SetInstances",
+      "baselineMode": "Member",
+      "baselineTerm": "SetInstances",
+      "answer": "RenderSceneBuilder.AddInstances or the instanced-attributes example.",
+      "accept": [
+        "AddInstances",
+        "instanced-attributes"
+      ]
+    },
+    {
+      "query": "SHADER_GLSL_DISCARD_SHADOW",
+      "baselineMode": "Code",
+      "baselineTerm": "SHADER_GLSL_DISCARD_SHADOW",
+      "answer": "Diagnostic guidance with allowed light-projection inputs and a lit GLSL sample.",
+      "accept": [
+        "#shader_glsl_discard_shadow",
+        "glsl-lit-material"
+      ]
+    },
+    {
+      "query": "MATERIAL_UNSUPPORTED",
+      "baselineMode": "Code",
+      "baselineTerm": "MATERIAL_UNSUPPORTED",
+      "answer": "Diagnostic guidance for ForwardMaterial factor and opacity ranges.",
+      "accept": [
+        "#material_unsupported"
+      ]
+    },
+    {
+      "query": "SHADER_NODE_BOUNDS",
+      "baselineMode": "Code",
+      "baselineTerm": "SHADER_NODE_BOUNDS",
+      "answer": "Shader capacity guidance including ShaderCapacity.DeviceBudget or the matching diagnostic entry.",
+      "accept": [
+        "ShaderCapacity.DeviceBudget",
+        "ShaderCapacity",
+        "#shader_node_bounds"
+      ]
+    },
+    {
+      "query": "MATERIAL_FIELD_EXTENT",
+      "baselineMode": "Code",
+      "baselineTerm": "MATERIAL_FIELD_EXTENT",
+      "answer": "RenderMaterialFieldBinding dimensions or the matching diagnostic entry.",
+      "accept": [
+        "RenderMaterialFieldBinding",
+        "#material_field_extent"
+      ]
+    },
+    {
+      "query": "FORWARD_LOCAL_SHADOW_LIGHT_TYPE",
+      "baselineMode": "Code",
+      "baselineTerm": "FORWARD_LOCAL_SHADOW_LIGHT_TYPE",
+      "answer": "ForwardLightShadow.Directional guidance about matching projection and light type.",
+      "accept": [
+        "#forward_local_shadow_light_type"
+      ]
+    },
+    {
+      "query": "PlanarReflect",
+      "baselineMode": "Type",
+      "baselineTerm": "PlanarReflect",
+      "answer": "Partial identifier resolves to RenderPlanarReflector.",
+      "accept": [
+        "RenderPlanarReflector"
+      ]
+    },
+    {
+      "query": "RenderPlanarReflctor",
+      "baselineMode": "Type",
+      "baselineTerm": "RenderPlanarReflctor",
+      "answer": "Misspelled identifier resolves to RenderPlanarReflector.",
+      "accept": [
+        "RenderPlanarReflector"
+      ]
+    }
+  ]
+}

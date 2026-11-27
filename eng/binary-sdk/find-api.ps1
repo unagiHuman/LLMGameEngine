@@ -5,10 +5,13 @@ param([Parameter(ParameterSetName='Type')][string]$Type,
     [Parameter(Mandatory,ParameterSetName='Category')][string]$Category,
     [Parameter(Mandatory,ParameterSetName='Code')][string]$Code,
     [Parameter(Mandatory,ParameterSetName='ThreeJs')][string]$ThreeJs,
+    [Parameter(Mandatory,ParameterSetName='Query')][ValidateLength(1,200)][string]$Query,
     [switch]$Regex,
     [ValidateRange(1,100)][int]$Limit=4,[ValidateRange(1,500)][int]$MaxMembers=40,[switch]$Json)
 $ErrorActionPreference='Stop'
-if(-not($Type -or $Member -or $Category -or $Code -or $ThreeJs)){throw 'API_FIND_QUERY: specify -Type, -Member, -Category, -Code or -ThreeJs.'}
+if(-not($Type -or $Member -or $Category -or $Code -or $ThreeJs -or $Query)){throw 'API_FIND_QUERY: specify -Query, -Type, -Member, -Category, -Code or -ThreeJs.'}
+. (Join-Path $PSScriptRoot 'find-api-query.ps1')
+$searchHelp = "Try -Query 'planar reflection', -ThreeJs Reflector, -Code <diagnostic>, or -Type with -Member."
 # The coast builder lives on WaterFoamAuthoring, not on a WaterCoastAuthoring type.
 # Resolve the common conceptual name to real metadata; never invent a type signature.
 if(-not $Regex -and $Type -ieq 'WaterCoastAuthoring'){$Type='WaterFoamAuthoring'}
@@ -41,10 +44,39 @@ function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
         }
     }
 }
+if ($Query) {
+    if ($Regex) { throw 'API_FIND_QUERY: -Query uses words and identifiers; use -Type or -Member for regular expressions.' }
+    $ranked = @(Find-ApiText $Query.Trim() | Sort-Object -Stable @{Expression='score';Descending=$true}, kind, title, path -Unique)
+    if (-not $ranked) {
+        $suggestions = @(Find-NearbyApiNames $Query)
+        $hint = if ($suggestions) { "Try -Type '$($suggestions[0])'. $searchHelp" } else { $searchHelp }
+        $empty = [ordered]@{code='API_FIND_EMPTY';query=$Query;matchedResults=0;suggestions=$suggestions;hint=$hint}
+        if ($Json) {
+            $empty | ConvertTo-Json -Depth 4
+        } else {
+            Write-Output "API_FIND_EMPTY: $hint"
+            foreach ($suggestion in $suggestions) { Write-Output "  Candidate: $suggestion" }
+        }
+        exit 1
+    }
+    $shown = @($ranked | Select-Object -First $Limit)
+    if ($Json) {
+        [ordered]@{query=$Query;matchedResults=$ranked.Count;shownResults=$shown.Count;results=$shown} | ConvertTo-Json -Depth 6
+    } else {
+        foreach ($item in $shown) {
+            Write-Output "$($item.title) [$($item.kind)]"
+            Write-Output "  $($item.summary)"
+            Write-Output "  See: $($item.path)"
+            foreach ($link in $item.related) { Write-Output "  Related: $link" }
+        }
+        if ($ranked.Count -gt $Limit) { Write-Output "Results shown $($shown.Count)/$($ranked.Count). Use -Limit to expand." }
+    }
+    return
+}
 if($ThreeJs){
     $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
     if(-not $mapped){
-        $empty=[ordered]@{code='API_FIND_EMPTY';query=$ThreeJs;matchedTypes=0;suggestions=@();hint='No mapping row matched. Try a shorter Three.js name or search actual SDK types with -Type.'}
+        $empty=[ordered]@{code='API_FIND_EMPTY';query=$ThreeJs;matchedTypes=0;suggestions=@();hint="No mapping row matched. $searchHelp"}
         if($Json){$empty | ConvertTo-Json -Depth 4}else{Write-Output ('API_FIND_EMPTY: no match. '+$empty.hint)}
         exit 1
     }
@@ -69,6 +101,10 @@ if($ThreeJs){
     return
 }
 $lookupPath=Join-Path $PSScriptRoot 'docs/api-search/lookup.json'
+$diagnostic = if ($Code) { Get-ApiDiagnostics | Where-Object code -IEQ $Code }
+$diagnosticGuide = if ($diagnostic) {
+    [pscustomobject]@{types=$diagnostic.types;codes=@($diagnostic.code);example=$diagnostic.examples[0];note=$diagnostic.fix}
+}
 $allTypeNames=$null
 if(Test-Path -LiteralPath $lookupPath){
     $lookup=Get-Content -Raw -LiteralPath $lookupPath | ConvertFrom-Json
@@ -76,6 +112,7 @@ if(Test-Path -LiteralPath $lookupPath){
     if($Category -eq 'Templates'){if($Json){$lookup.templatePaths | ConvertTo-Json -AsArray}else{$lookup.templatePaths};return}
     $allTypeNames=@($lookup.types | ForEach-Object {$_.type})
     $selectedGuides=@($lookup.guides | Where-Object {$Code -and $Code -cin $_.codes})
+    if ($diagnosticGuide) { $selectedGuides += $diagnosticGuide }
     $memberTypes=$null
     if($Member -and -not $Type){
         $memberTypes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -103,6 +140,7 @@ if(Test-Path -LiteralPath $lookupPath){
     if($Category -eq 'Templates'){if($Json){$index.templatePaths | ConvertTo-Json -AsArray}else{$index.templatePaths};return}
 }
 $guides=@($index.guides | Where-Object {$Code -and $Code -cin $_.codes})
+if ($diagnosticGuide) { $guides += $diagnosticGuide }
 $matches=@($index.entries | Where-Object {
     $typeMatches=if($Type){if($typePattern){$typePattern.IsMatch($_.type)}else{$_.type.IndexOf($Type,[StringComparison]::OrdinalIgnoreCase) -ge 0}}
         elseif($Member){$true}elseif($Category){$_.category -ieq $Category}else{$_.type -cin @($guides.types)}
@@ -113,22 +151,6 @@ if($Type -and -not $Regex -and @($matches | Where-Object type -IEQ $Type).Count)
 $groups=@($matches | Group-Object type | Sort-Object Name)
 if(-not $groups){
     # Rank actual metadata names, never invented aliases or whole-index output.
-    function Get-NameDistance([string]$Left,[string]$Right){
-        $Left=$Left.ToLowerInvariant();$Right=$Right.ToLowerInvariant()
-        if($Left -eq $Right){return 0}
-        if($Right.Contains($Left) -or $Left.Contains($Right)){return 1}
-        if([Math]::Abs($Left.Length-$Right.Length) -gt 3 -or $Left.Length -gt 80 -or $Right.Length -gt 80){return 999}
-        $previous=0..$Right.Length
-        for($i=1;$i -le $Left.Length;$i++){
-            $current=[int[]]::new($Right.Length+1);$current[0]=$i
-            for($j=1;$j -le $Right.Length;$j++){
-                $cost=if($Left[$i-1] -eq $Right[$j-1]){0}else{1}
-                $current[$j]=[Math]::Min([Math]::Min($current[$j-1]+1,$previous[$j]+1),$previous[$j-1]+$cost)
-            }
-            $previous=$current
-        }
-        return $previous[$Right.Length]
-    }
     $query=if($Member){$Member}elseif($Type){$Type}elseif($Code){$Code}else{$Category}
     $query=($query -split '\.')[-1]
     $names=if($Member){
@@ -140,7 +162,7 @@ if(-not $groups){
         if($distance -le 3){[pscustomobject]@{fullName=$name;distance=$distance}}
     })
     $suggestions=@($candidates | Sort-Object distance,fullName | Select-Object -First 8 -ExpandProperty fullName)
-    $empty=[ordered]@{code='API_FIND_EMPTY';query=$query;matchedTypes=0;suggestions=$suggestions;hint='Use a suggested full name, -Type with -Member, or category: Scene, Camera, Input, UI / Text, Physics, Save / Inspect, Capture / Renderer, Templates.'}
+    $empty=[ordered]@{code='API_FIND_EMPTY';query=$query;matchedTypes=0;suggestions=$suggestions;hint="Use a suggested full name or a category: Scene, Camera, Input, UI / Text, Physics, Save / Inspect, Capture / Renderer, Templates. $searchHelp"}
     $mapQuery=if($Member){$Member}else{$Type}
     if($mapQuery -and -not $Regex -and @(Find-ThreeJsRows $mapQuery).Count){
         $escaped=$mapQuery.Replace("'","''")
@@ -153,6 +175,7 @@ if(-not $groups){
 }
 $result=@(foreach($group in $groups | Select-Object -First $Limit){
     $related=@($index.guides | Where-Object {$group.Name -cin $_.types})
+    if ($diagnosticGuide -and $group.Name -cin $diagnosticGuide.types) { $related += $diagnosticGuide }
     $members=@($group.Group | Select-Object kind,signature,summary -Unique)
     [ordered]@{type=$group.Name;category=$group.Group[0].category;
         assemblies=@($group.Group.assembly | Sort-Object -Unique);
@@ -162,7 +185,18 @@ $result=@(foreach($group in $groups | Select-Object -First $Limit){
         notes=@($related.note | Sort-Object -Unique)}
 })
 $hint='Narrow -Type to a full name and use -Member; -Limit/-MaxMembers explicitly expand bounded output.'
-if($Json){[ordered]@{matchedTypes=$groups.Count;shownTypes=$result.Count;truncatedTypes=($groups.Count -gt $Limit);hint=$hint;types=$result} | ConvertTo-Json -Depth 8;return}
+if($Json){
+    $response = [ordered]@{matchedTypes=$groups.Count;shownTypes=$result.Count;truncatedTypes=($groups.Count -gt $Limit);hint=$hint;types=$result}
+    if ($diagnostic) { $response['diagnostic'] = $diagnostic }
+    $response | ConvertTo-Json -Depth 8
+    return
+}
+if ($diagnostic) {
+    Write-Output "$($diagnostic.code): $($diagnostic.meaning)"
+    Write-Output "  Fix: $($diagnostic.fix)"
+    Write-Output "  See: $($diagnostic.path)"
+    foreach ($example in $diagnostic.examples) { Write-Output "  Example: $example" }
+}
 foreach($item in $result){
     Write-Output ($item.type+' ['+$item.category+']')
     foreach($note in $item.notes){Write-Output ('  '+$note)}

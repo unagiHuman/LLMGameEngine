@@ -35,6 +35,8 @@ function guideCodes() {
   const result=new Set();
   for(const m of region.matchAll(/new\s*\(\s*\[[\s\S]*?\]\s*,\s*\[([\s\S]*?)\]\s*,/g))
     for(const c of m[1].matchAll(/"([A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+)"/g))result.add(c[1]);
+  const diagnostics=fs.readFileSync(path.join(root,'eng/binary-sdk/docs/render-diagnostics.md'),'utf8');
+  for(const code of diagnostics.matchAll(new RegExp(`^## (${codePattern})\\r?$`,'gm')))result.add(code[1]);
   return result;
 }
 function classify(p) {
@@ -66,7 +68,7 @@ function inventory() {
     }
   }
   const codes=[...found].sort(([a],[b])=>a.localeCompare(b)).map(([code,occurrences])=>({code,category:occurrences.some(o=>o.category==='author')?'author':'internal',indexed:indexed.has(code),occurrences}));
-  return {schemaVersion:1,rules:{roots:['src','eng/binary-sdk','assets/templates'],selection:'Literal first argument of C# exception/diagnostic constructors, GLSL parser diagnostic helpers and informational choices, target-typed diagnostics with explicit severity or nearby exception declarations, direct SDK script throw/write, or JavaScript Error/TypeError/RangeError with a literal leading code; dynamic expressions and nonliteral flows are not exhaustive.',classification:'A shipped SDK wrapper/template, a source JS file with an exact SDK byte match, or a module/tool in eng/api-discovery-sdk-projects.json is conservatively author-reachable; projects absent from those payload lists are internal for this SDK scope. A code in both is author. Verify both lists against the exported SDK.',indexed:'Exact code arrays in ApiIndex.Guides; notes alone do not register codes.'},codes,dynamicConstructorSites:dynamic};
+  return {schemaVersion:1,rules:{roots:['src','eng/binary-sdk','assets/templates'],selection:'Literal first argument of C# exception/diagnostic constructors, GLSL parser diagnostic helpers and informational choices, target-typed diagnostics with explicit severity or nearby exception declarations, direct SDK script throw/write, or JavaScript Error/TypeError/RangeError with a literal leading code; dynamic expressions and nonliteral flows are not exhaustive.',classification:'A shipped SDK wrapper/template, a source JS file with an exact SDK byte match, or a module/tool in eng/api-discovery-sdk-projects.json is conservatively author-reachable; projects absent from those payload lists are internal for this SDK scope. A code in both is author. Verify both lists against the exported SDK.',indexed:'Exact code arrays in ApiIndex.Guides or headings in render-diagnostics.md; mentions in notes do not register codes.'},codes,dynamicConstructorSites:dynamic};
 }
 function sdkJsMapping(sdk) {
   const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
