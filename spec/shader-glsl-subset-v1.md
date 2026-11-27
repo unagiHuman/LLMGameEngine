@@ -57,7 +57,9 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 ### 数値検査の選択
 
-`ShaderNumericChecks.PerNode` は既定であり、従来の各 node の検査を維持する。GLSL の単一 Compute 出力に限り、`new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` で最終出力のみを検査できる。途中で生じ最終値に届かない非有限値は検出しない。NaN の出所の調査には PerNode に戻す。非有限の最終出力は sentinel を通じて frame が拒否され、uniform Binding と候補失敗時の旧版保持は維持する。Surface、paired Compute、および C# graph の出力は `SHADER_NUMERIC_CHECKS_SCOPE` で拒否する。FinalOutput は schema 38 の envelope として保存し、既定の IR は変更しない。
+`ShaderNumericChecks.PerNode` は既定。GLSL の単一 Compute、頂点、Forward 材質では `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` で最終値の検査を選べる。途中で生じ最終値に届かない非有限値の調査には PerNode を使う。非有限の最終出力は既存の sentinel を通じて frame を拒否する。uniform Binding、資源アクセスの検査、候補失敗時の旧版保持は維持する。paired Compute と一般 C# graph の出力は `SHADER_NUMERIC_CHECKS_SCOPE` で拒否する。今回の Forward 材質は既存の schema 38 の envelope で検査方針を保存する。物理材質などの外側の envelope も維持する。
+
+不透明・切り抜きは `CompileLitMaterial`、`CompileLitPhysicalMaterial`、または `CompileMaterial` と `GlslOutputs.Material` で作る。基本色、opacity または coverage、金属度、粗さ、法線、発光、宣言された物理材質の追加出力と fragment depth を既存の Forward 出力検査へ通す。切り抜きの比較・判定に渡る浮動小数点値も検査する。偽を返した NaN や `discard` で不正値を隠さないため、coverage が不正なら既存の範囲検査で拒否する。skeleton の `ISkeletonMaterialPrograms` から選んだ設定は開発セッション、CoreCLR ビルド、NativeAOT 配布で共通。
 
 FinalOutput の数値 node は生成時に `precise` とする。これは既存検査の削除で演算が結合され、有限な値にも差が出た実測を踏まえた選択であり、PerNode の生成は変えない。完全な画像一致は保証しない。
 

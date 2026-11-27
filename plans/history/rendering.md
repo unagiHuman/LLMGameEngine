@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-27：[GLSL の材質予算 S1](../../artifacts/shader-budget/s1/report.md)。lit、物理、不透明・切り抜き GLSL の FinalOutput を選べるようにし、骨組みの作例と診断を追加。基点との比較と公開結果は専用報告へ。
+
 2026-11-27：[骨組みの太陽と影 W1](../engine-skeleton-scene-light-progress.md)。名前付き lit GLSL の場面光と局所影、PCF 正射影ヘルパー、空の影の警告を接続した。
 
 2026-11-27：[Forward SSR の品質改善](../engine-ssr-quality-progress.md)。投影した画素列の深度交差を探索し、夜の街の濡れた路面の縞と欠けを減らした。既定設定の撮影、速度、互換性と公開は専用報告を参照。

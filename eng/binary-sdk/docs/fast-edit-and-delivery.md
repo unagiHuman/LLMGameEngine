@@ -103,6 +103,8 @@ The standard browser-surface exporter builds `SurfaceRecipe.cs` and `SceneDemo.c
 
 For `cook-game.ps1`, select an explicit per-file native cache budget with `-ShaderCacheFileBytes 2097152`; the entry, memory and persistent budgets remain the compatibility values. Invalid combinations fail with `AUTHORING_CACHE_BUDGET_POLICY`. A file larger than the selected budget produces `AUTHORING_PERSISTENT_CACHE_FILE_LIMIT` with its required bytes and an example; the successfully cooked product remains owned even when cache publication fails. `GAME_SHADER_CACHE_NATIVE` distinguishes in-memory hits, persistent hits/misses and oversize writes. `CacheHits` on an authoring result retains its existing in-memory meaning; `PersistentCacheHits`, `PersistentCacheMisses`, `PersistentCacheOversizeWrites`, and `PersistentCacheOversizeDiagnostic` report the separate disk activity for that job.
 
+In a skeleton, ordinary `build-game.ps1` shares `.cache/shader/author-standard` across product builds. A GLSL graph using `ShaderCapacity.DeviceBudget` already allows the cache to store products up to that program's declared budget, subject to the existing entry and cache limits. Set `ENGINE_BUILD_TIMING=1` to see compiler starts and persistent hits per authoring module in `GAME_AUTHOR_SHADER_CACHE`.
+
 For example, a game that explicitly accepts up to 2 MiB per cache file can opt in without changing the compatibility default:
 
 ```csharp

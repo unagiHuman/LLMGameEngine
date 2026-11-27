@@ -491,7 +491,9 @@ public sealed partial class ShaderGraphBuilder
     {
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
         var glslTranslucent=surface.GlslTranslucentSource;
-        RequireNumericScope("Surface",glslTranslucent is not null);
+        RequireNumericScope("Surface", glslTranslucent is not null || surface.GlslLit ||
+            surface.GlslOpaque && surface.Temporal is null && !MaterialShaderAuthoring.IsMaskedEntry(entry) &&
+                !MaterialShaderAuthoring.IsPremultipliedEntry(entry) && !MaterialShaderAuthoring.IsStraightAlphaEntry(entry));
         if (surface.ClassicLighting is not null && (!surface.GlslLit || surface.GlslCoverage is not null || surface.GlslFragmentDepth is not null))
             throw new RenderContractException("MATERIAL_CLASSIC_OPAQUE_REQUIRED", "Classic lighting requires an opaque GLSL Forward surface without authored fragment depth.");
         if (surface.GlslLit && (surface.LightingRadiance is not null || surface.Temporal is not null ||
@@ -513,6 +515,10 @@ public sealed partial class ShaderGraphBuilder
             entry = surface.ClassicLighting is { } model
                 ? MaterialShaderAuthoring.ClassicLightingEntryPoint(entry, model)
                 : MaterialShaderAuthoring.GlslLitEntryPoint(entry);
+        }
+        else if (surface.GlslOpaque)
+        {
+            entry = MaterialShaderAuthoring.GlslOpaqueEntryPoint(entry);
         }
         if(glslTranslucent is not null)
         {

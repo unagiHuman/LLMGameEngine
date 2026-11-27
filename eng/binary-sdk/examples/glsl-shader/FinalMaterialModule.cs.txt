@@ -1,0 +1,36 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms() =>
+    [
+        new("sand", BuildSand()),
+        new("marker", BuildMarker())
+    ];
+
+    private static ShaderProgram BuildSand()
+    {
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var surface = glsl.CompileLitMaterial("""
+            void main()
+            {
+                if (vUv.x < 0.15) discard;
+                materialBaseColor = vec3(0.46, 0.29, 0.12);
+                materialRoughness = 0.42;
+            }
+            """, "sand.glsl");
+        return graph.BuildSurface("sandSurface", surface);
+    }
+
+    private static ShaderProgram BuildMarker()
+    {
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var rgba = glsl.CompileMaterial("void main() { gl_FragColor = vec4(0.1, 0.4, 0.8, 1.0); }", "marker.glsl");
+        return graph.BuildSurface("markerSurface", GlslOutputs.Material(graph, rgba));
+    }
+}

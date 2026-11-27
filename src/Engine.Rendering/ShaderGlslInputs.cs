@@ -144,7 +144,17 @@ public static class GlslOutputs
         var baseColor=graph.Add(graph.Vector4(zero,zero,zero,alpha),graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));
         var emission=graph.Add(graph.Rgb(rgba),graph.Constant(Vector3.Zero,ShaderSemantic.LinearColor));
         var normal=graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
-        return new(baseColor,zero,graph.Constant(1f),emission,normal) { GlslCoverage = graph.GlslCoverage(rgba), GlslFragmentDepth = graph.GlslFragmentDepth(rgba) };
+        var coverage = graph.GlslCoverage(rgba);
+        bool glslOpaque = graph.IsGlslMaterialOutput(rgba);
+        if (glslOpaque && coverage is { } mask)
+        {
+            var source = graph.Node(alpha.NodeId).Source;
+            coverage = graph.Select(graph.GlslFinite(alpha.NodeId, source), mask, graph.Constant(-1f, source), source);
+        }
+        return new(baseColor,zero,graph.Constant(1f),emission,normal)
+        {
+            GlslCoverage = coverage, GlslFragmentDepth = graph.GlslFragmentDepth(rgba), GlslOpaque = glslOpaque
+        };
     }
     public static ShaderMaterialSurface Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
     {if(encoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");if(encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");return Material(graph,rgba);}

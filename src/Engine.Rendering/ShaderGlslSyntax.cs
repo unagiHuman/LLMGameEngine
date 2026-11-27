@@ -42,6 +42,7 @@ internal static partial class ShaderGlslSyntax
     {
         internal int TokenCount { get; init; }
         internal ShaderSourceSpan? FragmentDepthSource { get; init; }
+        internal bool HasDiscard { get; init; }
         internal string[] DerivedPostInputs { get; init; } = [];
         internal Structure[] Structures { get; init; } = [];
     }
@@ -76,6 +77,7 @@ internal static partial class ShaderGlslSyntax
         {
             TokenCount = tokens.Count - 1,
             FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span,
+            HasDiscard = tokens.Any(token => token.Text == "discard"),
             DerivedPostInputs = tokens.Where(token => token.Text is "fragCoord" or "iResolution" or "cameraPosition")
                 .Select(token => token.Text).Distinct(StringComparer.Ordinal).ToArray()
         };

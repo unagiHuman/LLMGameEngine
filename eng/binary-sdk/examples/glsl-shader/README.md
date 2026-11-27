@@ -38,7 +38,22 @@ Compatible constant `for` loops can use a single `FoldRange` when their carried 
 
 After each compile, inspect `ShaderGlslCompiler.LastCost` for node totals and inclusive function and loop costs, including partial work after failure. `SHADER_GLSL_COST` reports successful usage: node count against 4,096 for Standard, or declaration bytes against the input budget for DeviceBudget. Function totals include callees and overlap; loop totals include their bodies. On a limit error, read `Expected`, `Actual`, `Source` and `Hint`, plus the largest functions and unrolled loops in the message. A failed compile mutates its candidate graph: discard it.
 
-For a slow full-screen GLSL shader, opt in with `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)`. For RenderAuthoringJob use `new RenderShaderBuilder(RenderShaderKind.Color, ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` and compile with its `Graph`. The same choice supports single GLSL Color or Compute outputs; Surface, paired outputs, and `RenderGBufferLightingBuilder` / `RenderGBufferLightingDefinition.FromProgram` reject it with `SHADER_NUMERIC_CHECKS_SCOPE`. Only the final output is checked for nonfinite values; intermediate NaN and infinity are not detected if they do not reach that output. Binding validation and frame rejection of a nonfinite final output remain active. Switch back to the default `ShaderNumericChecks.PerNode` to locate the source of a NaN. FinalOutput is limited to GLSL outputs; Surface, paired Compute and ordinary C# graph outputs are rejected.
+For a slow GLSL shader, opt in with `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)`. For a Color pass in RenderAuthoringJob use `new RenderShaderBuilder(RenderShaderKind.Color, ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` and compile with its `Graph`. Paired Compute, ordinary C# graph outputs and `RenderGBufferLightingBuilder` / `RenderGBufferLightingDefinition.FromProgram` reject this policy with `SHADER_NUMERIC_CHECKS_SCOPE`. A nonfinite value at the output still rejects the frame. Switch to the default `ShaderNumericChecks.PerNode` to locate intermediate NaN and infinity.
+
+### Opt in for skeleton materials
+
+In `AuthorShaders/MaterialModule.cs.txt`, select the policy on the graph for each program returned by `ISkeletonMaterialPrograms.BuildMaterialPrograms`.
+
+```csharp
+var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+var surface = glsl.CompileLitMaterial("void main() { materialRoughness = 0.42; }");
+return graph.BuildSurface("sand", surface);
+```
+
+[FinalMaterialModule.cs.txt](FinalMaterialModule.cs.txt) is a complete named module with a lit cutout and an unlit opaque material. Copy it to `AuthorShaders/MaterialModule.cs.txt` with the example PostModule and use its material IDs in the scene. `CompileLitPhysicalMaterial` uses the same builder settings. For unlit materials, pass `CompileMaterial`'s RGBA through `GlslOutputs.Material`. The development session, `build-game.ps1` and `release-game.ps1` read the same declarations. Capacity controls the declaration budget. `BuildSurface(..., deviceMaterialAbi: true)` separately selects the expanded binding ABI when a material needs it.
+
+Forward validates base RGB, opacity or coverage, metalness, roughness, world normal, emission, physical fields and authored depth before accepting a fragment. It checks the floating-point values used directly by the discard predicate before comparing them. The existing range rules, resource checks and invalid-frame path still apply. The development session preserves the previous renderer and image when a candidate fails.
 
 Programs above 4,096 nodes can use bounded generated helper functions to help the fixed Slang compiler process large graphs; smaller programs and already outlined Compute validation without control flow retain their existing generated source. An 8,396-node post program has cooked with the normal optimized compiler, but the 2 MiB input budget is not a guarantee that every permitted program can compile. If `SHADER_COMPILER` reports a compiler stack overflow, use its node and generated-statement counts, reduce repeated heavy calls or unrolled loops, and move work to uniforms, textures, or another pass. The default PerNode checks and normal optimization remain enabled; the explicit FinalOutput option above changes numeric validation.
 

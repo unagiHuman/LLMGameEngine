@@ -252,6 +252,8 @@ public sealed partial class ShaderGlslCompiler
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslOutput(result);
+            if (!post && !pass && !translucent && !lit && graph.NumericChecks == ShaderNumericChecks.FinalOutput)
+                graph.NoteGlslMaterialOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
             if (lower.PairedOutputs is { } outputs)
@@ -266,6 +268,8 @@ public sealed partial class ShaderGlslCompiler
             long attempted=graph.AttemptedDeclarationBytes;
             var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",FormattableString.Invariant($"DeviceBudget input {attempted}/{graph.InputBudgetBytes} bytes ({100.0*attempted/graph.InputBudgetBytes:F1}%)."),Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:attempted.ToString(CultureInfo.InvariantCulture));
             string hint=budget?"Reduce heavy function calls; move calculations to uniforms, textures, or another pass.":"Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep Compute loop state within 4 floats, avoid nested loops and heavy calls inside unrolled loops.";
+            if (!budget && !post && !pass)
+                hint = "In MaterialModule, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput); use ShaderNumericChecks.PerNode to check intermediate nodes.";
             string usage=budget?"":FormattableString.Invariant($" Nodes {graph.NodeCount}/{graph.MaximumNodeCount} ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%).");
             throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true,lower.InlineDescription()), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
@@ -931,10 +935,15 @@ public sealed partial class ShaderGlslCompiler
             {
                 graph.ValidateGlslDiscardCondition(discarded.Expression);
                 coverage = graph.Select(discarded.Expression, graph.Constant(0f, at), graph.Constant(1f, at), at);
+                if (graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
+                    graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
+                    coverage = graph.Select(finite, coverage, graph.Constant(-1f, at), at);
             }
             if (!litMaterial) return coverage;
             var opacity = math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at);
             var outsideUnit = graph.Or(graph.Less(opacity, graph.Constant(0f, at), at), graph.Less(graph.Constant(1f, at), opacity, at), at);
+            if (graph.NumericChecks == ShaderNumericChecks.FinalOutput)
+                outsideUnit = graph.Or(outsideUnit, graph.Not(graph.GlslFinite(opacity.NodeId, at), at), at);
             return graph.Select(outsideUnit, graph.Constant(-1f, at), coverage, at);
         }
 
@@ -1505,6 +1514,8 @@ public sealed partial class ShaderGlslCompiler
                     if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
                     var arguments=libraryArguments??ReadArguments(call, function);
                     if(loopDepth>0&&!function.Library&&HasLoop(function))catalog.LoopInlined.Add(name);
+                    else if (materialFragment && unit.HasDiscard && graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
+                        function.Type.Text == "bool") catalog.Reasons.TryAdd(name, "discard-predicate");
                     else if(Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
                     var writeback = function.Parameters.Any(p => p.Qualifier.Text != "in");
                     var results = writeback ? new Data?[arguments.Length] : null;

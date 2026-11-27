@@ -15,8 +15,13 @@ public static partial class MaterialShaderAuthoring
     public static bool CastsMaskedShadow(ShaderProgram program)=>IsMasked(program)&&program.EntryPoint.StartsWith(MaskedPrefix+"shadowCaster_",StringComparison.Ordinal);
     public static string MaskedShadowEntryPoint(string entry)=>MaskedEntryPoint("shadowCaster_"+entry);
     private const string GlslLitPrefix = "engineGlslLit_";
+    private const string GlslOpaquePrefix = "engineGlslOpaque_";
     private const string GlslDiscardPrefix = MaskedPrefix + "shadowCaster_glslDiscard_";
     internal static string GlslLitEntryPoint(string entry) => GlslLitPrefix + entry;
+    internal static string GlslOpaqueEntryPoint(string entry) => GlslOpaquePrefix + entry;
+    internal static bool IsGlslOpaqueEntry(string entry) =>
+        entry.StartsWith(GlslLitPrefix, StringComparison.Ordinal) || entry.StartsWith(GlslOpaquePrefix, StringComparison.Ordinal) ||
+        entry.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal) || ClassicLightingModel(entry) is not null;
     internal static string GlslMaskedEntryPoint(string entry, bool lit) =>
         GlslDiscardPrefix + (lit ? "lit_" : "emissive_") + entry;
     public static bool IsGlslLit(ShaderProgram program) => program.SurfaceOutputs is not null &&

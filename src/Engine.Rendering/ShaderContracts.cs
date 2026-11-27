@@ -96,6 +96,7 @@ public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,Sh
     public ShaderMaterialTemporalSurface? Temporal {get;init;}
     internal ShaderSourceSpan? GlslTranslucentSource {get;init;}
     internal bool GlslLit {get;init;}
+    internal bool GlslOpaque {get;init;}
     internal ShaderPhysicalSurface? GlslPhysical { get; init; }
     internal ForwardClassicLighting? ClassicLighting { get; init; }
     internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
@@ -261,7 +262,10 @@ public sealed class ShaderProgram
             throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
         GlslTranslucentSource=glslTranslucentSource;
         if(!Enum.IsDefined(numericChecks) || numericChecks == ShaderNumericChecks.FinalOutput &&
-            glslTranslucentSource is null && (stage != ShaderStage.Compute && !(stage==ShaderStage.Vertex&&glslVertexSource is not null) || surfaceOutputs is not null || computePairOutputs is not null))
+            glslTranslucentSource is null &&
+            !(stage == ShaderStage.Compute && surfaceOutputs is null && computePairOutputs is null
+                || stage == ShaderStage.Vertex && glslVertexSource is not null && surfaceOutputs is null
+                || stage == ShaderStage.Fragment && surfaceOutputs is { Temporal: null } && MaterialShaderAuthoring.IsGlslOpaqueEntry(entry)))
             throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
         NumericChecks=numericChecks;
         if(!Enum.IsDefined(colorOutputEncoding))throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
