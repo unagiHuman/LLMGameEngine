@@ -128,15 +128,15 @@ internal static partial class Program
             Check("glsl-final-output-emission",finalSource.Contains("asuint(_engineN",StringComparison.Ordinal)&&!finalSource.Contains("= _engineComputeCheck(",StringComparison.Ordinal)&&!finalSource.Contains("= _engineWhenCheck(",StringComparison.Ordinal),"only the final value has the generated numeric guard");
             foreach (var (kind, cutout) in new[] { ("opaque", false), ("unlit-cutout", true), ("lit", false), ("physical", false), ("physical-cutout", true) })
             {
-                var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-                var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+                var materialGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+                var glsl = GlslInputs.Material(materialGraph, materialGraph.Constant(0f));
                 string predicate = cutout ? "bool hidden(float x){return 1.0 / x < 0.4;}" : "";
                 string discard = cutout ? "if(hidden(vUv.x)) discard;" : "";
-                ShaderMaterialSurface surface = kind.StartsWith("physical", StringComparison.Ordinal)
+                ShaderMaterialSurface materialSurface = kind.StartsWith("physical", StringComparison.Ordinal)
                     ? glsl.CompileLitPhysicalMaterial(predicate + "void main(){" + discard + "materialClearcoat=0.3;}")
                     : kind == "lit" ? glsl.CompileLitMaterial("void main(){materialRoughness=0.3;}")
-                    : GlslOutputs.Material(graph, glsl.CompileMaterial(predicate + "void main(){" + discard + "gl_FragColor=vec4(0.1,0.2,0.3,1.0);}"));
-                var shader = graph.BuildSurface("surface", surface);
+                    : GlslOutputs.Material(materialGraph, glsl.CompileMaterial(predicate + "void main(){" + discard + "gl_FragColor=vec4(0.1,0.2,0.3,1.0);}"));
+                var shader = materialGraph.BuildSurface("surface", materialSurface);
                 var restored = ShaderProgram.ParseJson(shader.CanonicalJson);
                 var generated = ShaderCompiler.Generate(restored, bindingAbi: MaterialShaderAuthoring.AbiFor(restored));
                 Check("glsl-final-material-" + kind, generated.Success && restored.NumericChecks == ShaderNumericChecks.FinalOutput &&
