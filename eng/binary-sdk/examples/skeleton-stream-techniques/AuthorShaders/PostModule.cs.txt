@@ -90,9 +90,22 @@ public sealed class PostModule : ISkeletonShaderTargets
         var color = glsl.CompilePost("""
             uniform sampler2D iChannel0;
             void mainImage(out vec4 color, in vec2 pixel) {
-                color = texture(iChannel0,vUv);
+                vec3 sky = mix(vec3(0.33,0.52,0.66),vec3(0.075,0.22,0.41),smoothstep(0.0,0.72,1.0-vUv.y));
+                vec3 scene = texture(iChannel0,vUv).rgb;
+                if (!vSurfaceValid) {
+                    color = vec4(sky,1.0);
+                    return;
+                }
+                vec3 p = vWorldPosition;
+                float d = max(0.0,vViewDepth);
+                float band = p.x + 0.66*p.y + 0.22*p.z;
+                float beam = exp(-21.0*(band+0.78)*(band+0.78)) + 0.72*exp(-28.0*(band-0.35)*(band-0.35));
+                float entry = smoothstep(0.4,1.7,d);
+                float farHaze = 0.15*smoothstep(6.0,19.0,d);
+                vec3 shafts = vec3(0.31,0.24,0.15)*beam*entry*(1.0-exp(-0.26*d));
+                color = vec4(mix(scene,sky,farHaze)+shafts,1.0);
             }
-            """, "stream-post.glsl");
+            """, "stream-depth-shafts.glsl");
         return graph.Build("streamPost", GlslOutputs.Color(graph, color));
     }
 }
