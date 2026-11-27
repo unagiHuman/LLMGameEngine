@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[骨組みの太陽影 C3](../engine-skeleton-cascade-progress.md)。Windows Forward の主カメラに合わせたカスケード影、post の太陽影参照、追加ビューの変換のみのインスタンスを追加。検証・公開は専用報告を参照。
+
 2026-11-28：[渓流の描画技法 C2](../engine-skeleton-technique-combo-progress.md)。半透明水面を不透明物の平面反射ビューと組み合わせ、標準骨組みの渓流作例に泡の履歴、投影、集光、深度 post、粒子と葉の遷移を接続。検証と公開は専用報告へ。
 
 2026-11-27：[GLSL の材質予算 S1](../../artifacts/shader-budget/s1/report.md)。lit、物理、不透明・切り抜き GLSL の FinalOutput を選べるようにし、骨組みの作例と診断を追加。基点との比較と公開結果は専用報告へ。
