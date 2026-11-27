@@ -55,10 +55,13 @@ public sealed class GameRules
         draw.Box("back-bank", new(0, -.06f, -2.16f), new(12, 1.02f, 1.45f), new(.23f, .15f, .075f, 1));
         draw.Box("front-bank", new(0, -.29f, 2.25f), new(12, .52f, 1.7f), new(.30f, .20f, .105f, 1));
         draw.Box("ledge", new(-2.47f, -.235f, 0), new(4.92f, .66f, 2.8f), new(.29f, .24f, .15f, 1));
-        draw.InstancedMesh("rocks", Rock.Mesh, RockMaterial, [
-            Matrix4x4.CreateScale(.69f, .62f, .56f) * Matrix4x4.CreateTranslation(-1.2f, .51f, -.49f),
-            Matrix4x4.CreateScale(.54f) * Matrix4x4.CreateTranslation(1.6f, .06f, -.87f),
-            Matrix4x4.CreateScale(.48f) * Matrix4x4.CreateTranslation(-.7f, .33f, 1.14f)]);
+        draw.Builder.AddMesh(Rock.Mesh).AddMaterial(RockMaterial)
+            .AddInstance("rock-large", Rock.Id, "rock",
+                Matrix4x4.CreateScale(.69f, .62f, .56f) * Matrix4x4.CreateTranslation(-1.2f, .51f, -.49f), 505)
+            .AddInstance("rock-lower", Rock.Id, "rock",
+                Matrix4x4.CreateScale(.54f) * Matrix4x4.CreateTranslation(1.6f, .06f, -.87f), 506)
+            .AddInstance("rock-front", Rock.Id, "rock",
+                Matrix4x4.CreateScale(.48f) * Matrix4x4.CreateTranslation(-.7f, .33f, 1.14f), 507);
         draw.Cylinder("alder-left", new(-1.55f, .97f, -1.88f), .075f, .10f, 1.2f, new(.21f, .11f, .05f, 1));
         draw.Cylinder("alder-right", new(1.28f, .92f, -1.98f), .073f, .09f, 1.1f, new(.19f, .10f, .045f, 1));
         float wind = MathF.Sin(State.Tick * .085f) * .18f;
