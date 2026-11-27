@@ -18,17 +18,7 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
                 materialRoughness = 0.45;
             }
             """, physical: true)),
-        new("leaf", Lit("leaf", """
-            varying vec2 vUv;
-            void main() {
-                vec2 p = vUv - vec2(0.5);
-                if (dot(p * vec2(2.0, 3.0), p * vec2(2.0, 3.0)) > 0.8) discard;
-                vec2 hole = (p - vec2(0.11, -0.05)) * vec2(1.0, 1.5);
-                if (dot(hole, hole) < 0.011) discard;
-                materialBaseColor = vec3(0.18, 0.42, 0.10);
-                materialRoughness = 0.8;
-            }
-            """))
+        new("leaf", Foliage("leaf", false)), new("leafFar", Foliage("leafFar", true))
     ];
 
     private static ShaderProgram Water(string id)
@@ -133,10 +123,30 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         return graph.BuildSurface("terrain", surface);
     }
 
-    private static ShaderProgram Lit(string id, string source, bool physical = false)
+    private static ShaderProgram Foliage(string id, bool far)
+        => Lit(id, $$"""
+            varying vec2 vUv;
+            uniform float lodFade;
+            void main() {
+                vec2 p = vUv - vec2(0.5);
+                vec2 ellipse = p * vec2(2.0, 3.0);
+                if (dot(ellipse,ellipse) > 0.8) discard;
+                vec2 hole = (p - vec2(0.11,-0.05)) * vec2(1.0,1.5);
+                if (dot(hole,hole) < 0.011) discard;
+                float rank = fract(dot(floor(vUv*64.0),vec2(0.75487766,0.56984029)));
+                if ({{(far ? "rank >= lodFade" : "rank < lodFade")}}) discard;
+                float vein = 0.82 + 0.18*cos(93.0*p.y + 13.0*abs(p.x));
+                materialBaseColor = vec3(0.18,0.42,0.10)*vein;
+                materialRoughness = 0.8;
+            }
+            """, configure: (graph, glsl) => glsl.Bind("lodFade", graph.Uniform<ShaderFloat>("lodFade")));
+
+    private static ShaderProgram Lit(string id, string source, bool physical = false,
+        System.Action<ShaderGraphBuilder, ShaderGlslCompiler>? configure = null)
     {
         var graph = new ShaderGraphBuilder();
         var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        configure?.Invoke(graph, glsl);
         var surface = physical ? glsl.CompileLitPhysicalMaterial(source, id + ".frag.glsl")
             : glsl.CompileLitMaterial(source, id + ".frag.glsl");
         return graph.BuildSurface(id, surface);

@@ -24,6 +24,7 @@ public sealed class GameRules
     private static readonly ForwardMaterial GroundMaterial = Material("ground", new(.36f, .24f, .13f, 1), .9f);
     private static readonly ForwardMaterial RockMaterial = Material("rock", new(.31f, .36f, .41f, 1), .45f);
     private static readonly ForwardMaterial LeafMaterial = Material("leaf", new(.18f, .42f, .10f, 1), .8f);
+    private static readonly ForwardMaterial FarLeafMaterial = LeafMaterial with { Id = "leafFar" };
     private static readonly ForwardMaterial SprayMaterial = Material("spray", Vector4.One, .75f);
     private static readonly ForwardMaterial UpperWater = Material("upper", Vector4.One, .2f);
     private static readonly ForwardMaterial LowerWater = Material("lower", Vector4.One, .2f);
@@ -35,10 +36,10 @@ public sealed class GameRules
         var view = draw.CaptureView;
         float angle = int.TryParse(view, out int index) ? (index - 5) * .16f : view switch
         {
-            "move1" => .05f, "move2" => .12f, "move3" => .19f, "move4" => .26f, _ => 0
+            "move1" => .03f, "move2" => .23f, "move3" => .43f, "move4" => .63f, _ => 0
         };
         bool near = view is "near" || view.StartsWith("move", StringComparison.Ordinal);
-        Vector3 eye = near ? new(2.2f + angle, .92f, 2.5f) : new(5.4f * MathF.Sin(angle), 3.3f, 6.4f * MathF.Cos(angle));
+        Vector3 eye = near ? new(2.2f + angle, .92f + .18f * angle, 2.5f + 1.4f * angle) : new(5.4f * MathF.Sin(angle), 3.3f, 6.4f * MathF.Cos(angle));
         var target = near ? new Vector3(.1f, .05f, 0) : new Vector3(-.4f, 0, 0);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(.84f, draw.Aspect, .1f, 45);
         projection.M22 = -projection.M22;
@@ -67,11 +68,7 @@ public sealed class GameRules
                 Matrix4x4.CreateScale(.48f) * Matrix4x4.CreateTranslation(-.7f, .33f, 1.14f), 507);
         draw.Cylinder("alder-left", new(-1.55f, .97f, -1.88f), .075f, .10f, 1.2f, new(.21f, .11f, .05f, 1));
         draw.Cylinder("alder-right", new(1.28f, .92f, -1.98f), .073f, .09f, 1.1f, new(.19f, .10f, .045f, 1));
-        float wind = MathF.Sin(State.Tick * .085f) * .18f;
-        draw.Mesh("leaf-left", Leaf, LeafMaterial,
-            Matrix4x4.CreateRotationX(.36f + wind) * Matrix4x4.CreateTranslation(-1.55f, 1.52f, -1.88f));
-        draw.Builder.AddInstance("leaf-right", "leaf-mesh", "leaf",
-            Matrix4x4.CreateRotationX(.45f - wind) * Matrix4x4.CreateTranslation(1.28f, 1.41f, -1.98f), 501);
+        DrawFoliage(draw);
         draw.ShadowsEnabled = false; // The named scene sun owns the shadow map.
 
         draw.Builder.AddRetainedMesh(Upstream).AddRetainedMesh(Downstream)
@@ -94,6 +91,34 @@ public sealed class GameRules
             draw.SetMaterialShaderValue(id, "projectY", new Vector4(m.M12, m.M22, m.M32, m.M42));
             draw.SetMaterialShaderValue(id, "projectW", new Vector4(m.M14, m.M24, m.M34, m.M44));
             draw.SetMaterialShaderValue(id, "seconds", State.Tick / 64f);
+        }
+    }
+
+    private void DrawFoliage(SceneDraw draw)
+    {
+        float distance = Vector3.Distance(draw.Camera.Eye, new Vector3(0, 1.45f, -1.9f));
+        float fade = Math.Clamp((distance - 4.3f) / 2.2f, 0, 1);
+        draw.SetMaterialShaderValue("leaf", "lodFade", fade);
+        draw.SetMaterialShaderValue("leafFar", "lodFade", fade);
+        float wind = MathF.Sin(State.Tick * .085f) * .18f;
+        draw.Builder.AddMesh(Leaf.Mesh);
+        var left = Matrix4x4.CreateRotationX(.36f + wind) * Matrix4x4.CreateTranslation(-1.55f, 1.52f, -1.88f);
+        var right = Matrix4x4.CreateRotationX(.45f - wind) * Matrix4x4.CreateTranslation(1.28f, 1.41f, -1.98f);
+        if (fade < 1)
+        {
+            draw.Builder.AddMaterial(LeafMaterial)
+                .AddInstance("leaf-left-near", Leaf.Id, "leaf", left, 520)
+                .AddInstance("leaf-right-near", Leaf.Id, "leaf", right, 521)
+                .AddInstance("leaf-left-cross", Leaf.Id, "leaf",
+                    Matrix4x4.CreateScale(.84f) * Matrix4x4.CreateRotationX(.93f) * left, 522)
+                .AddInstance("leaf-right-cross", Leaf.Id, "leaf",
+                    Matrix4x4.CreateScale(.84f) * Matrix4x4.CreateRotationX(-.93f) * right, 523);
+        }
+        if (fade > 0)
+        {
+            draw.Builder.AddMaterial(FarLeafMaterial)
+                .AddInstance("leaf-left-far", Leaf.Id, "leafFar", left, 524)
+                .AddInstance("leaf-right-far", Leaf.Id, "leafFar", right, 525);
         }
     }
 
