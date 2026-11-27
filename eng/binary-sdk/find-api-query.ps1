@@ -11,12 +11,11 @@ function Get-ApiSearchLinks([string]$Text) {
     }
 }
 
-function Get-ApiDiagnostic([string]$RequestedCode) {
+function Get-ApiDiagnostics {
     $path = 'docs/render-diagnostics.md'
     foreach ($section in Get-ApiSearchSections (Join-Path $PSScriptRoot $path)) {
-        if ($RequestedCode -ine $section.title) { continue }
         $meaning, $fix, $api, $examples = $section.body -split '(?:\r?\n){2,}'
-        return [ordered]@{
+        [ordered]@{
             code = $section.title
             meaning = $meaning
             fix = $fix.Substring('Fix: '.Length)
@@ -63,9 +62,13 @@ function Find-ApiText([string]$Text) {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
-    $diagnostic = Get-ApiDiagnostic $Text.Trim()
-    if ($diagnostic) {
-        New-ApiSearchResult 'diagnostic' $diagnostic.code $diagnostic.path ($diagnostic.meaning + ' Fix: ' + $diagnostic.fix) 200 ($diagnostic.types + $diagnostic.examples)
+    $diagnostics = @(Get-ApiDiagnostics)
+    foreach ($diagnostic in $diagnostics) {
+        $body = $diagnostic.meaning + ' Fix: ' + $diagnostic.fix
+        $score = if ($Text -ieq $diagnostic.code) { 200 } else {
+            Get-ApiSearchScore $diagnostic.code ($body + ' ' + ($diagnostic.types -join ' ')) @()
+        }
+        New-ApiSearchResult 'diagnostic' $diagnostic.code $diagnostic.path $body $score ($diagnostic.types + $diagnostic.examples)
     }
 
     $map = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docs/api-search/threejs-map.json') | ConvertFrom-Json
@@ -109,7 +112,7 @@ function Find-ApiText([string]$Text) {
     $lookup = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docs/api-search/lookup.json') | ConvertFrom-Json
     foreach ($guide in $lookup.guides) {
         foreach ($code in $guide.codes -cmatch '^[A-Z]+(?:_[A-Z0-9]+)+$') {
-            if ($code -eq $diagnostic.code) { continue }
+            if ($code -cin $diagnostics.code) { continue }
             $score = Get-ApiSearchScore $code $guide.note @()
             New-ApiSearchResult 'diagnostic' $code $guide.example $guide.note $score $guide.types
         }
