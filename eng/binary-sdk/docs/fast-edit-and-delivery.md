@@ -29,6 +29,28 @@ Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds
 
 In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in `Program.cs` contains `SkeletonProgramPolicy.MapInput`; the `SKELETON_HOT_SHELL_BEGIN` / `END` region in `GameShell.cs` contains `SkeletonShellPolicy.Accumulate` and `Edges`. Editing these input policies uses a tier 2 candidate and the same Save/Load and first-frame trial as other logic. Normal products compile the same policy code. Everything outside these regions must still match the standard generated host, and older generated hosts retain their original restrictions. The markers must be unique; directives and lexical constructs that could escape their enclosing region are rejected.
 
+## Capture scene views and frames
+
+Use the generated Windows skeleton host. In Describe, read `SceneDraw.CaptureView` and choose a camera for each ID. Keep the standard host so the session can apply eligible edits in the running process.
+
+~~~powershell
+# A running development session, after saving a GLSL or C# edit
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Capture 'C:/path/edit-2' -Views '1..9'
+
+# A built product, with the same view IDs
+& "$product/MyGame.exe" --capture-views 'C:/path/product-views' '1..9' "$sdk/shaders" 'C:/path/product-run'
+
+# Four consecutive ticks from two named cameras
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Capture 'C:/path/motion-1' -Views 'wide,near' -CaptureTicks '0..3'
+& "$product/MyGame.exe" --capture-views 'C:/path/product-motion' 'wide,near' "$sdk/shaders" 'C:/path/product-motion-run' --capture-ticks '0..3'
+~~~
+
+Use a new directory for each capture. Views accept comma-separated IDs and increasing numeric ranges. Ticks accept increasing lists or ranges from 0 through 38,400 at 64 ticks per second. Defaults capture every requested view at tick 0. Each call captures at most 256 images, in view order at each requested tick. The completed `captures.tsv` lists the PPM filenames. Inspect the command result and receipt before using the images.
+
+Product ticks start at launch. Session offsets start at the current tick, which can be selected at session start with `-FixedTick`. A positive offset advances the open session with empty input. Both hosts render intervening ticks on the same timeline, so History follows the order of views and ticks. Use the product for long sequences that exceed the development command timeout. The existing per-view product command starts an independent renderer and timeline for each image.
+
+Use `-View name -Capture <new.ppm>` or `--capture-view` for the existing single-image workflows. For the foreground development protocol, send `{"command":"update","capture":"C:/path/edit-2","views":"1..9","captureTicks":"0..3"}`. Discover this workflow with `find-api.ps1 -Code scene-capture`.
+
 ### Reload assets in a Windows skeleton
 
 Generate a fresh `game-skeleton` to use the asset host. Put files under `assets/` in the game directory. `draw.Assets.Image("tiles.png")` returns a mipmapped PNG or JPEG texture. Pass `TextureColorSpace.Data` for normal, metallic-roughness and occlusion images. `draw.Assets.Gltf("robot.glb")` imports glTF/GLB, including local dependencies, skins and clips. `draw.Assets.Hdr("studio.hdr")` cooks Radiance RGBE using the standard filtered environment cache. Paths are relative to `assets/`. Development reads the game directory. CoreCLR and NativeAOT products both copy and read those assets from their product directory.

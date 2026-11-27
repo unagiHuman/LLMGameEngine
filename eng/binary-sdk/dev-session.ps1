@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve')][string]$Action,
-      [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[switch]$Watch,
+      [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
@@ -109,7 +109,16 @@ try {
     while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
-    if($Action -ceq 'update'){$command.capture=[IO.Path]::GetFullPath($Capture);if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}}
+    if($Action -ceq 'update'){
+        $command.capture=[IO.Path]::GetFullPath($Capture)
+        if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}
+        if($Views){
+            $manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+            if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: use a generated game-skeleton host.'}
+            $command.views=$Views
+            if($CaptureTicks){$command.captureTicks=$CaptureTicks}
+        }
+    }
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command}|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}

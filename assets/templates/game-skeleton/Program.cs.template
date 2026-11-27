@@ -183,7 +183,22 @@ if (args.Length == 2 && args[0] == "--capture")
 // passes advance) and reads the window back only on the frame at round(s*64) ticks. Options such as --present follow.
 string? releaseCaptureView = null, releaseCapturePath = null;
 long releaseCaptureTicks = 0;
-if (args.Length == 5 && args[0] == "--capture-view")
+SkeletonCaptureBatch? releaseBatch = null;
+if (args.Length >= 5 && args[0] == "--capture-views")
+{
+    int options = 5;
+    string ticks = "0";
+    if (args.Length > 5 && args[5] == "--capture-ticks")
+    {
+        if (args.Length < 7) throw new ArgumentException("SKELETON_CAPTURE_TICKS: supply a tick list.");
+        ticks = args[6]; options = 7;
+    }
+    releaseBatch = SkeletonCaptureBatch.Parse(args[1], args[2], ticks);
+    releaseCaptureView = releaseBatch.View;
+    releaseCaptureTicks = releaseBatch.Tick;
+    args = [args[3], args[4], ..args[options..]];
+}
+else if (args.Length == 5 && args[0] == "--capture-view")
 {
     releaseCaptureView = args[1]; releaseCapturePath = Path.GetFullPath(args[2]); args = [args[3], args[4]];
 }
@@ -242,6 +257,8 @@ for (int i = 2; i < args.Length; i++)
         default: throw new ArgumentException("GAME_WINDOW_ARGUMENT: " + args[i]);
     }
 }
+if (releaseBatch is not null && !useGpu1) throw new ArgumentException("SKELETON_CAPTURE_GPU: batch capture requires GPU1.");
+using var releaseBatchReceipt = releaseBatch?.Open();
 string output = Path.GetFullPath(args[1]); if (Directory.Exists(output)) throw new IOException("OUTPUT_EXISTS"); Directory.CreateDirectory(output);
 var bindings = new List<InputActionBinding>();
 void Bind(string action, params string[] keys) { foreach (string key in keys) bindings.Add(new(action,InputSource.Keyboard,key)); }
@@ -704,6 +721,39 @@ while (window.IsOpen)
 #endif
                         break;
 #if SKELETON_DEV
+                    case "capture-batch":
+                    {
+                        string[] captureRequest = File.ReadAllLines(Path.Combine(devControl, "capture-batch.txt"));
+                        if (captureRequest.Length != 3) throw new ArgumentException("SKELETON_CAPTURE_BATCH: expected directory, views and ticks.");
+                        var batch = SkeletonCaptureBatch.Parse(captureRequest[0], captureRequest[1], captureRequest[2]);
+                        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+                        using var receipt = batch.Open();
+                        long startTick = game.Tick;
+                        try
+                        {
+                            while (true)
+                            {
+                                game.DevelopmentCaptureView = batch.View;
+                                bool shot = game.Tick - startTick == batch.Tick;
+                                synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)), captureDiagnostic: shot);
+                                game.ValidateAuthorFrame(renderer!);
+                                if (shot)
+                                {
+                                    batch.Write(synchronous.DiagnosticObservation(), synchronous.CaptureDiagnosticRgba());
+                                    if (!batch.MoveNext()) break;
+                                    if (game.Tick - startTick == batch.Tick) continue;
+                                }
+                                game.Step(default);
+                            }
+                            batch.Complete(receipt);
+                        }
+                        finally
+                        {
+                            game.DevelopmentCaptureView = "";
+                            debt = 0; last = clock.Elapsed.TotalSeconds;
+                        }
+                        answer = "OK"; break;
+                    }
                     case "frame-stats":
                         var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
                         answer = System.Text.Json.JsonSerializer.Serialize(new {
@@ -857,12 +907,26 @@ while (window.IsOpen)
         if (releaseCaptureNow)
         {
             var capture = synchronous!.DiagnosticObservation(); var pixels = synchronous.CaptureDiagnosticRgba();
-            using var image = new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            image.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{capture.Width} {capture.Height}\n255\n"));
-            for (int i = 0; i < pixels.Length; i += 4) image.Write(pixels.AsSpan(i, 3));
+            if (releaseBatch is null)
+            {
+                using var image = new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                image.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{capture.Width} {capture.Height}\n255\n"));
+                for (int i = 0; i < pixels.Length; i += 4) image.Write(pixels.AsSpan(i, 3));
+            }
+            else releaseBatch.Write(capture, pixels);
             // A History reset by the same input on every frame discards History effects; report it with the capture.
             if (renderer?.InspectAppearanceReset()?.Warning is { } historyWarning) Console.WriteLine("GAME_RENDER_WARNING " + historyWarning);
-            window.Close();
+            if (releaseBatch is not null && releaseBatch.MoveNext())
+            {
+                game.ReleaseCaptureView = releaseBatch.View;
+                releaseCaptureTicks = releaseBatch.Tick;
+                if (game.Tick < releaseCaptureTicks) game.Step(default);
+            }
+            else
+            {
+                releaseBatch?.Complete(releaseBatchReceipt!);
+                window.Close();
+            }
         }
         else if (releaseCaptureView is not null) game.Step(default);
 #if SKELETON_DEV
@@ -1027,3 +1091,98 @@ public static class SkeletonProgramPolicy
 #if !AUTHOR_SHADER_PRODUCT
 internal static class AuthorShaderIdentity { internal static readonly bool Compiled = false; internal const string Material = "", Post = "", Sdk = ""; }
 #endif
+
+// One renderer and one simulation timeline. Views are presented in order for each requested tick.
+internal sealed class SkeletonCaptureBatch(string directory, string[] views, int[] ticks)
+{
+    private const int MaxImages = 256;
+    private const int MaxTick = 600 * 64;
+    private readonly List<string> records = [];
+    private int viewIndex, tickIndex;
+    public string View => views[viewIndex];
+    public int Tick => ticks[tickIndex];
+
+    public static SkeletonCaptureBatch Parse(string directory, string views, string ticks)
+    {
+        string[] viewList = Expand(views, 999999, "VIEWS");
+        if (viewList.Any(view => view.Length is < 1 or > 64 || view.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '_' and not '-')) ||
+            viewList.Distinct(StringComparer.OrdinalIgnoreCase).Count() != viewList.Length)
+            throw new ArgumentException("SKELETON_CAPTURE_VIEWS: use distinct view IDs with ASCII letters, digits, underscores or hyphens.");
+        int[] tickList = Expand(ticks, MaxTick, "TICKS").Select(value => Number(value, MaxTick, "TICKS")).ToArray();
+        if (!tickList.SequenceEqual(tickList.Distinct().Order()))
+            throw new ArgumentException("SKELETON_CAPTURE_TICKS: use strictly increasing ticks.");
+        if (viewList.Length * tickList.Length > MaxImages)
+            throw new ArgumentException("SKELETON_CAPTURE_BATCH_LIMIT: at most 256 images.");
+        return new(Path.GetFullPath(directory), viewList, tickList);
+    }
+
+    private static string[] Expand(string text, int max, string kind)
+    {
+        var values = new List<string>();
+        foreach (string item in text.Split(','))
+        {
+            string[] ends = item.Split("..", StringSplitOptions.None);
+            if (ends.Length == 1) values.Add(item);
+            else if (ends.Length == 2)
+            {
+                int first = Number(ends[0], max, kind), last = Number(ends[1], max, kind);
+                if (last < first || last - first >= MaxImages) throw new ArgumentException($"SKELETON_CAPTURE_{kind}: invalid range.");
+                for (int value = first; value <= last; value++) values.Add(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else throw new ArgumentException($"SKELETON_CAPTURE_{kind}: invalid list.");
+            if (values.Count > MaxImages) throw new ArgumentException("SKELETON_CAPTURE_BATCH_LIMIT: at most 256 images.");
+        }
+        return values.ToArray();
+    }
+
+    private static int Number(string value, int max, string kind)
+    {
+        if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsed) || parsed > max)
+            throw new ArgumentException($"SKELETON_CAPTURE_{kind}: expected an integer from 0 to {max}.");
+        return parsed;
+    }
+
+    public FileStream Open()
+    {
+        if (Path.Exists(directory)) throw new IOException("SKELETON_CAPTURE_EXISTS: choose a new capture directory.");
+        Directory.CreateDirectory(directory);
+        return new(Path.Combine(directory, "captures.tsv"), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+    }
+
+    public bool MoveNext()
+    {
+        if (++viewIndex < views.Length) return true;
+        viewIndex = 0;
+        return ++tickIndex < ticks.Length;
+    }
+
+    public void Write(SharedGpuDiagnosticObservation capture, byte[] rgba)
+    {
+        string name = FormattableString.Invariant($"tick-{Tick:D5}-view-{View}.ppm");
+        using var image = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        image.Write(System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P6\n{capture.Width} {capture.Height}\n255\n")));
+        int rowBytes = checked((int)capture.Width * 3);
+        byte[] rgb = System.Buffers.ArrayPool<byte>.Shared.Rent(rowBytes);
+        try
+        {
+            int offset = 0;
+            for (int row = 0; row < capture.Height; row++)
+            {
+                for (int x = 0; x < rowBytes; x += 3, offset += 4)
+                {
+                    rgb[x] = rgba[offset]; rgb[x + 1] = rgba[offset + 1]; rgb[x + 2] = rgba[offset + 2];
+                }
+                image.Write(rgb.AsSpan(0, rowBytes));
+            }
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(rgb); }
+        records.Add(FormattableString.Invariant($"{Tick}\t{View}\t{name}"));
+    }
+
+    public void Complete(FileStream receipt)
+    {
+        using var writer = new StreamWriter(receipt, leaveOpen: true);
+        writer.WriteLine("tick\tview\tfile");
+        foreach (string record in records) writer.WriteLine(record);
+    }
+}
