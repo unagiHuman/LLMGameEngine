@@ -25,6 +25,7 @@ public sealed unsafe partial class ForwardRenderer
         public DescriptorSet Set;
         public required DirectionalShadowMapTarget[] Layers;
         public required ImageView[] Views;
+        public bool HasAttributeFrames;
     }
 
     private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
@@ -34,6 +35,14 @@ public sealed unsafe partial class ForwardRenderer
     private LocalShadowTarget? _activeLocalShadows;
     private DirectionalShadowMapTarget? _activeShadowlessFrame;
     private bool _needsShadowlessFrame;
+    private RenderingAuthoringDiagnostic[] _localShadowWarnings = [];
+
+    /// <summary>CPU diagnostics for directional lights in the last prepared Forward scene.</summary>
+    public RenderingAuthoringDiagnostic[] InspectLocalShadowWarnings()
+    {
+        Own();
+        return (RenderingAuthoringDiagnostic[])_localShadowWarnings.Clone();
+    }
 
     private object CurrentShadowSlot => (object?)_recordingGpuFrame ?? _synchronousLightTarget;
 
@@ -53,32 +62,35 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.Lighting is not { LocalShadows.Count: > 0 } lighting)
         {
             if (_localShadowTargets.Remove(slot, out var retired)) FreeLocalShadowTarget(retired);
+            _localShadowWarnings = [];
             return;
         }
         if (IsDeferred || UsesForwardSurfaceData)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_PIPELINE", "Forward light shadow arrays require the Windows Forward color and object ID attachments.");
         if (!Capabilities.DepthAttachmentSampled)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEPTH_UNSUPPORTED");
-        if (scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
-            _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_VERTEX_STREAMS", "Local shadow caster passes do not support materials that read explicit vertex streams.");
         if (_deviceLimits.MaxBoundDescriptorSets <= ForwardLocalShadowSetIndex)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DESCRIPTOR_SETS", $"Local shadows require {ForwardLocalShadowSetIndex + 1} descriptor sets. This device supports {_deviceLimits.MaxBoundDescriptorSets}.");
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => light.Type == RenderLightType.Point ? 6 : 1);
+        bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
+            _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers.");
         _localShadowTargets.TryGetValue(slot, out var previous);
-        if (previous?.Image is { } image && image.Width == size && image.Layers == layers)
+        if (previous?.Image is { } image && image.Width == size && image.Layers == layers &&
+            (previous.HasAttributeFrames || !attributeFrames))
         {
             _activeLocalShadows = previous;
+            WarnIfDirectionalShadowIsEmpty(scene, lighting);
             return;
         }
         var candidate = new LocalShadowTarget
         {
             Layers = Enumerable.Range(0, layers).Select(_ => new DirectionalShadowMapTarget()).ToArray(),
-            Views = new ImageView[layers]
+            Views = new ImageView[layers],
+            HasAttributeFrames = attributeFrames
         };
         try
         {
@@ -92,6 +104,72 @@ public sealed unsafe partial class ForwardRenderer
         _localShadowTargets[slot] = candidate;
         _activeLocalShadows = candidate;
         if (previous is not null) FreeLocalShadowTarget(previous);
+        WarnIfDirectionalShadowIsEmpty(scene, lighting);
+    }
+
+    private void WarnIfDirectionalShadowIsEmpty(ForwardScene scene, ForwardSceneLighting lighting)
+    {
+        List<RenderingAuthoringDiagnostic>? warnings = null;
+        foreach (var light in lighting.DirectLights.Lights)
+        {
+            if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow) || shadow.DirectionalProjection is not { } projection)
+                continue;
+            if (scene.Instances.Any(instance => MayCastIntoDirectionalShadow(scene, instance, projection))) continue;
+
+            var warning = RenderingAuthoringDiagnostics.Create("FORWARD_DIRECTIONAL_SHADOW_EMPTY",
+                $"No castShadow mesh bounds overlap the shadow clip volume for light '{light.Id}'.", subject: light.Id,
+                expected: "Clip X/Y in [-w,+w], depth in [0,w], Vulkan Y flipped",
+                hint: "Check castShadow and the light's center, radius and direction. Use ForwardLightShadow.Directional, or flip Y in the orthographic lens and use a [0,1] depth projection.") with { Severity = "warning" };
+            (warnings ??= []).Add(warning);
+            if (!_localShadowWarnings.Any(previous => previous.Subject == light.Id))
+                Console.Error.WriteLine($"[render warning] {warning.Code}: {warning.Message} {warning.Hint}");
+        }
+        _localShadowWarnings = warnings?.ToArray() ?? [];
+    }
+
+    private bool MayCastIntoDirectionalShadow(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection)
+    {
+        var material = scene.Materials[instance.MaterialIndex];
+        if (!instance.CastShadow || material.PbrMaps?.UsesTransmission == true) return false;
+        var mesh = scene.Meshes[instance.MeshIndex];
+        if (mesh.UsesGpuDeformation || instance.GpuGrassWind || HasGeneratedGeometry) return true;
+        var vertex = (_materials[material.Id].Program?.Package ?? _defaultMaterialPackage)?.Vertex;
+        if (vertex is not null && vertex.DisplacementBound is null && !RenderGrassPopulation.IsIdentityVertex(vertex))
+            return true; // Without a displacement bound the CPU cannot prove the caster is outside.
+
+        var target = _meshes[mesh.Id];
+        if (target.LocalShadowBounds is not { } bounds || bounds.Hash != target.Hash)
+        {
+            var min = new Vector3(float.PositiveInfinity);
+            var max = new Vector3(float.NegativeInfinity);
+            foreach (var item in mesh.Vertices)
+            {
+                min = Vector3.Min(min, item.Position);
+                max = Vector3.Max(max, item.Position);
+            }
+            target.LocalShadowBounds = bounds = (target.Hash, min, max);
+        }
+
+        var padding = new Vector3(vertex?.DisplacementBound ?? 0);
+        var low = bounds.Min - padding;
+        var high = bounds.Max + padding;
+        var worldToClip = instance.World * projection;
+        Span<bool> outside = stackalloc bool[6];
+        outside.Fill(true);
+        for (int i = 0; i < 8; i++)
+        {
+            var clip = Vector4.Transform(new Vector4((i & 1) == 0 ? low.X : high.X, (i & 2) == 0 ? low.Y : high.Y,
+                (i & 4) == 0 ? low.Z : high.Z, 1), worldToClip);
+            if (!RenderMath.Finite(clip)) return true;
+            float tolerance = 1e-5f * MathF.Max(1, MathF.Abs(clip.W));
+            outside[0] &= clip.X < -clip.W - tolerance;
+            outside[1] &= clip.X > clip.W + tolerance;
+            outside[2] &= clip.Y < -clip.W - tolerance;
+            outside[3] &= clip.Y > clip.W + tolerance;
+            outside[4] &= clip.Z < -tolerance;
+            outside[5] &= clip.Z > clip.W + tolerance;
+        }
+        return !outside.Contains(true);
     }
 
     private void CreateLocalShadowTarget(LocalShadowTarget target, uint size)
@@ -112,7 +190,7 @@ public sealed unsafe partial class ForwardRenderer
                 AttachmentCount = 1, PAttachments = &view, Width = size, Height = size, Layers = 1 };
             CandidateCheck(_vk.CreateFramebuffer(_device, in createFramebuffer, null, out slice.Depth.Framebuffer), "CreateLocalShadowFramebuffer");
             Created();
-            CreateShadowFrameBindings(slice, view);
+            CreateShadowFrameBindings(slice, view, target.HasAttributeFrames);
         }
         target.Values = Buffer(ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight, BufferUsageFlags.StorageBufferBit);
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2] { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1) };

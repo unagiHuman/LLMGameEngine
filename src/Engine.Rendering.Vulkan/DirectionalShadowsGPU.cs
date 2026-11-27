@@ -29,6 +29,7 @@ public sealed unsafe partial class ForwardRenderer
         public ShadowTarget Depth=new();
         public NativeBuffer? Uniform;
         public DescriptorPool Pool;
+        public DescriptorSet AttributeSet;
         public int CasterDraws;
         public string DrawnContentSha256="";
         public long SourceCompletedSubmission;
@@ -78,19 +79,35 @@ public sealed unsafe partial class ForwardRenderer
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out target.Depth.Framebuffer),"CreateDirectionalShadowFramebuffer");Created();
         CreateShadowFrameBindings(target, view);
     }
-    private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view)
+    private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view, bool attributes = false)
     {
         target.Uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);
-        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3]{new(DescriptorType.UniformBuffer,1),new(DescriptorType.SampledImage,1),new(DescriptorType.Sampler,1)};
-        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=3,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out target.Pool),"CreateDirectionalShadowPool");Created();
+        uint count = attributes ? 2u : 1u;
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4]{new(DescriptorType.UniformBuffer,count),new(DescriptorType.SampledImage,count),new(DescriptorType.Sampler,count),new(DescriptorType.StorageBuffer,1)};
+        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=count,PoolSizeCount=attributes?4u:3u,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out target.Pool),"CreateDirectionalShadowPool");Created();
         DescriptorSetLayout layout=_frameLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};
         Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Depth.Set),"AllocateDirectionalShadowFrameSet");Created();
-        var uniform=new DescriptorBufferInfo(target.Uniform.Handle,0,208);
+        WriteShadowFrameBindings(target.Depth.Set, target.Uniform, view);
+        if (attributes)
+        {
+            CreateAttributeFrameLayout();
+            layout = _attributeFrameLayout;
+            Check(_vk.AllocateDescriptorSets(_device, in allocate, out target.AttributeSet), "AllocateLocalShadowAttributeSet");
+            Created();
+            WriteShadowFrameBindings(target.AttributeSet, target.Uniform, view);
+            if (_attributeStorage is { } storage) WriteAttributeStorageBinding(target.AttributeSet, storage);
+            _localShadowAttributeSets.Add(target.Depth.Set.Handle, target.AttributeSet);
+        }
+    }
+
+    private void WriteShadowFrameBindings(DescriptorSet set, NativeBuffer buffer, ImageView view)
+    {
+        var uniform=new DescriptorBufferInfo(buffer.Handle,0,208);
         DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2]{new(){ImageView=view,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal},new(){Sampler=_sampler}};
         WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[3]{
-            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=0,DescriptorType=DescriptorType.UniformBuffer,DescriptorCount=1,PBufferInfo=&uniform},
-            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=1,DescriptorType=DescriptorType.SampledImage,DescriptorCount=1,PImageInfo=&images[0]},
-            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=2,DescriptorType=DescriptorType.Sampler,DescriptorCount=1,PImageInfo=&images[1]}};
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=0,DescriptorType=DescriptorType.UniformBuffer,DescriptorCount=1,PBufferInfo=&uniform},
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=1,DescriptorType=DescriptorType.SampledImage,DescriptorCount=1,PImageInfo=&images[0]},
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=2,DescriptorType=DescriptorType.Sampler,DescriptorCount=1,PImageInfo=&images[1]}};
         _vk.UpdateDescriptorSets(_device,3,writes,0,null);
     }
     private void ValidateDirectionalShadows(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
@@ -205,6 +222,12 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyDirectionalShadowMap(DirectionalShadowMapTarget target,bool freeBuffersAndImage)
     {
+        if (target.AttributeSet.Handle != 0)
+        {
+            _localShadowAttributeSets.Remove(target.Depth.Set.Handle);
+            target.AttributeSet = default;
+            Destroyed();
+        }
         if(target.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,target.Pool,null);Destroyed();target.Pool=default;if(target.Depth.Set.Handle!=0){Destroyed();target.Depth.Set=default;}}
         if(target.Depth.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Depth.Framebuffer,null);Destroyed();target.Depth.Framebuffer=default;}
         if(freeBuffersAndImage){if(target.Uniform is not null){Free(target.Uniform);target.Uniform=null;}if(target.Depth.Image is not null)Free(target.Depth.Image);}

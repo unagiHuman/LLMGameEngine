@@ -15,6 +15,7 @@ public sealed unsafe partial class ForwardRenderer
     private DescriptorSetLayout _attributeFrameLayout;
     private DescriptorPool _attributeFramePool;
     private readonly Dictionary<ulong, DescriptorSet> _attributeFrameSets = [];
+    private readonly Dictionary<ulong, DescriptorSet> _localShadowAttributeSets = [];
     private NativeBuffer? _attributeStorage;
     private Vector4[] _uploadedAttributeStorage = [];
     private AttributeOffsets[] _activeAttributeOffsets = [];
@@ -173,16 +174,10 @@ public sealed unsafe partial class ForwardRenderer
                     _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
                 }
             }
-            var buffer = new DescriptorBufferInfo(next.Handle, 0, next.Bytes);
             foreach (var set in _attributeFrameSets.Values)
-            {
-                var write = new WriteDescriptorSet
-                {
-                    SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = MaterialAttributeInputs.Binding,
-                    DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer
-                };
-                _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
-            }
+                WriteAttributeStorageBinding(set, next);
+            foreach (var set in _localShadowAttributeSets.Values)
+                WriteAttributeStorageBinding(set, next);
         }
         catch
         {
@@ -193,6 +188,17 @@ public sealed unsafe partial class ForwardRenderer
         if (_attributeStorage is not null) Free(_attributeStorage);
         _attributeStorage = next;
         _uploadedAttributeStorage = [];
+    }
+
+    private void WriteAttributeStorageBinding(DescriptorSet set, NativeBuffer storage)
+    {
+        var buffer = new DescriptorBufferInfo(storage.Handle, 0, storage.Bytes);
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = MaterialAttributeInputs.Binding,
+            DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer
+        };
+        _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
     private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances)
@@ -273,7 +279,8 @@ public sealed unsafe partial class ForwardRenderer
         _activeAttributeOffsets = offsets;
     }
 
-    private DescriptorSet AttributeFrame(DescriptorSet frame) => _attributeFrameSets[frame.Handle];
+    private DescriptorSet AttributeFrame(DescriptorSet frame)
+        => _localShadowAttributeSets.TryGetValue(frame.Handle, out var local) ? local : _attributeFrameSets[frame.Handle];
 
     private static Vector4 ResolveInstanceAttribute(ForwardInstance instance, ForwardMesh mesh, ForwardMaterial material, MaterialAttribute input)
     {
