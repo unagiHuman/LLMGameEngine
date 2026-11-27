@@ -22,6 +22,7 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
 public sealed partial class AuthorShaderComposition
 {
+    internal const string PerNodeHint = "To locate intermediate NaN, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode) in MaterialModule or PostModule.";
     /// <summary>The scene id of the skeleton's Forward binding; present skeleton frames with this id.</summary>
     public const string SceneId = "scene";
     private readonly string validator;
@@ -309,9 +310,15 @@ public sealed partial class AuthorShaderComposition
     {
         if (renderer.DevelopmentNonfiniteMarkers) return;
         try { renderer.ValidatePipelineFiniteOutputs(validator); }
-        catch(RenderContractException error) when(postPerNode && error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
+        catch(RenderContractException error) when(error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
         {
-            throw new RenderContractException(error.Code, error.Message + " If the post output is GLSL, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) or new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only its final value; use PerNode to locate intermediate NaN.");
+            string detail = error.Message == error.Code ? "" : error.Message[(error.Code.Length + 2)..] + " ";
+            if (postPerNode)
+                detail += "For GLSL post, ShaderNumericChecks.FinalOutput checks only the final value. ";
+            detail += PerNodeHint;
+            throw error.ShaderSource is { } source
+                ? new RenderContractException(error.Code, detail, source, error.ShaderNodeId)
+                : new RenderContractException(error.Code, detail);
         }
         validated = true;
     }

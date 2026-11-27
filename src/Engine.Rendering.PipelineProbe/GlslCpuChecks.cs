@@ -66,6 +66,30 @@ internal static partial class Program
             Check("glsl-nested-calls-graph",nestedCalls.GraphFunctions.Length==2&&nestedCalls.GraphFunctions.Any(f=>f.Nodes.Any(n=>n.Operation=="Call"))&&ShaderProgram.ParseJson(nestedCalls.CanonicalJson).GraphFunctions.Length==2,"each helper has one graph body and nested calls survive serialization");
             var resourceFunction=Material("varying vec2 vUv;float f(float x){return x+vUv.x;}void main(){gl_FragColor=vec4(f(1.0),0.0,0.0,1.0);}",out var resourceCost);
             Check("glsl-function-global-inline",resourceFunction.GraphFunctions.Length==0&&Eval(resourceFunction,2,0).X==3&&resourceCost.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("f: resource-read",StringComparison.Ordinal)),"bound global is still evaluated inline and reason is reported");
+            foreach (var checks in new[] { ShaderNumericChecks.PerNode, ShaderNumericChecks.FinalOutput })
+            {
+                var capturedGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, checks);
+                var capturedGlsl = new ShaderGlslCompiler(capturedGraph);
+                capturedGlsl.Bind("gain", capturedGraph.Uniform<ShaderFloat>("gain"));
+                var captured = capturedGraph.BuildSurface("capturedUniform", GlslOutputs.Material(capturedGraph, capturedGlsl.CompileMaterial("""
+                    uniform float gain;
+                    float inner(float x) { return gain*x; }
+                    float outer(float gain) { return inner(gain)+inner(2.0); }
+                    void main() { gl_FragColor=vec4(outer(3.0),outer(4.0),0.0,1.0); }
+                    """, "uniform-capture.glsl")));
+                var restored = ShaderProgram.ParseJson(captured.CanonicalJson);
+                var value = ShaderEvaluator.EvaluateSurface(restored, new Dictionary<string,Vector4>
+                {
+                    ["gain"] = new(.125f,0,0,0),
+                    ["worldNormal"] = new(0,1,0,0)
+                }).Emission;
+                var generated = ShaderCompiler.Generate(restored, bindingAbi: MaterialShaderAuthoring.AbiFor(restored, MaterialShaderAuthoring.Vertex()));
+                Check("glsl-function-uniform-capture", value == new Vector3(.625f,.75f,0)
+                    && restored.CanonicalJson == captured.CanonicalJson && restored.GraphFunctions.Length == 2
+                    && restored.GraphFunctions.All(f => f.Parameters.Length == 2 && f.Parameters[1].Name == "glslCapture0")
+                    && generated.Success && generated.GeneratedSource.Contains("float glslFunction0(float glslArgument0, float glslCapture0)", StringComparison.Ordinal),
+                    checks + " preserves module lookup, nested arguments, typed Slang function and saved IR");
+            }
             string manyParameters=string.Join(",",Enumerable.Range(0,17).Select(i=>"float p"+i));
             string manyArguments=string.Join(",",Enumerable.Repeat("1.0",17));
             var many=Material($"float f({manyParameters}){{return p16;}}void main(){{gl_FragColor=vec4(f({manyArguments}),0.0,0.0,1.0);}}",out var manyCost);

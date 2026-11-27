@@ -183,6 +183,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (source is not null) location += $" source={source.File}:{source.Line}:{source.Column}";
             }
             Console.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
+            Console.WriteLine("Hint: " + AuthorShaderComposition.PerNodeHint);
         }
         _reportedDevelopmentNonfinite |= invalid;
         return invalid;

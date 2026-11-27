@@ -1,0 +1,21 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        // To locate intermediate NaN, use: new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Post(graph);
+        var rgba = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                color = vec4(texture(iChannel0, vUv).rgb, 1.0);
+            }
+            """, "PostModule.glsl");
+        return graph.Build("skeletonPost", GlslOutputs.Color(graph, rgba));
+    }
+}

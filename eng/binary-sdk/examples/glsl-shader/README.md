@@ -40,9 +40,9 @@ After each compile, inspect `ShaderGlslCompiler.LastCost` for node totals and in
 
 For a slow GLSL shader, opt in with `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)`. For a Color pass in RenderAuthoringJob use `new RenderShaderBuilder(RenderShaderKind.Color, ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` and compile with its `Graph`. Paired Compute, ordinary C# graph outputs and `RenderGBufferLightingBuilder` / `RenderGBufferLightingDefinition.FromProgram` reject this policy with `SHADER_NUMERIC_CHECKS_SCOPE`. A nonfinite value at the output still rejects the frame. Switch to the default `ShaderNumericChecks.PerNode` to locate intermediate NaN and infinity.
 
-### Opt in for skeleton materials
+### Choose the policy for skeleton shaders
 
-In `AuthorShaders/MaterialModule.cs.txt`, select the policy on the graph for each program returned by `ISkeletonMaterialPrograms.BuildMaterialPrograms`.
+The optional modules in `templates/game-skeleton/AuthorShaders` use DeviceBudget and FinalOutput. To locate intermediate NaN, use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)`. In a named material module, select the policy on each graph returned by `ISkeletonMaterialPrograms.BuildMaterialPrograms`.
 
 ```csharp
 var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
