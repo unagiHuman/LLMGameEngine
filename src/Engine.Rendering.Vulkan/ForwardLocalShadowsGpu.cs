@@ -10,7 +10,7 @@ public sealed unsafe partial class ForwardRenderer
     private const uint ForwardLocalShadowSetIndex = 5;
     private const int LocalShadowBytesPerLight = 96;
     private const int LocalShadowBaseBytes = ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight;
-    private const string LocalShadowResource = "forward-local-shadow-depth";
+    internal const string LocalShadowResource = "forward-local-shadow-depth";
     private static readonly (Vector3 Forward, Vector3 Right, Vector3 Down)[] PointShadowFaces =
     [
         (Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitY), (-Vector3.UnitX, -Vector3.UnitZ, -Vector3.UnitY),
@@ -49,6 +49,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void PrepareForwardLocalShadows(ForwardScene scene)
     {
+        ValidateForwardPostShadows(scene);
         _activeShadowlessFrame = null;
         _activeLocalShadows = null;
         _needsShadowlessFrame = scene.Instances.Any(instance => !instance.ReceiveShadow);
@@ -264,6 +265,7 @@ public sealed unsafe partial class ForwardRenderer
                 var fitted = cascades.Fit(light, camera);
                 Vector(values, offset, new(-fitted.CascadeCount, (float)cascades.Filter, cascadeOffset / 4, layer));
                 var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
+                if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, fitted.CascadeCount, metadata);
                 MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
                 cascadeOffset += metadata.Length / sizeof(float);
                 foreach (var cascade in fitted.Cascades)
@@ -289,6 +291,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (shadow.DirectionalProjection is { } directional)
             {
+                if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, 1, SingleForwardShadowMetadata(directional, shadow));
                 Matrix(frame, 16, directional);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(directional));
                 Write(target.Layers[layer++].Uniform!, uniform);
@@ -330,18 +333,21 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph AddLocalShadowGraph(CompiledRenderGraph graph, RenderGraphCapacity capacity)
     {
         if (_activeLocalShadows is null) return graph;
+        if (UsesForwardPostShadows) return graph;
         if (graph.Resources.Any(resource => resource.Id == LocalShadowResource))
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_RESOURCE_ID", $"'{LocalShadowResource}' is reserved by Forward.");
         var resources = graph.Resources.Append(new GraphResource(LocalShadowResource, "depth", _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", false, null));
-        var passes = graph.Passes.Select(pass => pass.Id switch
-        {
-            "shadow-pass" => pass with { Label = "Camera directional / Forward light depth array", Accesses = [..pass.Accesses, new(LocalShadowResource, "depth-write")] },
-            "forward-pass" or "transparent-pass" => pass with { Accesses = [..pass.Accesses, new(LocalShadowResource, "sampled-read")] },
-            _ => pass
-        });
+        var passes = graph.Passes.Select(AddLocalShadowAccess);
         return RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()), capacity,
             _pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes) with { Scope = graph.Scope };
     }
+
+    private static GraphPass AddLocalShadowAccess(GraphPass pass) => pass.Id switch
+    {
+        "shadow-pass" => pass with { Label = "Camera directional / Forward light depth array", Accesses = [..pass.Accesses, new(LocalShadowResource, "depth-write")] },
+        "forward-pass" or "transparent-pass" => pass with { Accesses = [..pass.Accesses, new(LocalShadowResource, "sampled-read")] },
+        _ => pass
+    };
 
     private void FreeLocalShadowTarget(LocalShadowTarget target)
     {

@@ -35,7 +35,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private float[] ColorUniformData(ColorPassDefinition pass)
     {
-        int baseFloats=checked(pass.UniformValues.Length+pass.Samples.Count*16+RenderViewInputs.RequiredUniformFloatCount(pass.Shader!.Program));var shadow=pass.Samples.Values.SingleOrDefault(s=>s.ShadowProducer is not null)?.ShadowProducer;var metadata=shadow is null?[]:MaterialShaderAuthoring.ShadowMetadata(CurrentDirectionalShadow(shadow,code:"COLOR_SHADOW_PRODUCER_REQUIRED"));var data=new float[Math.Max(4,baseFloats+metadata.Length/4)];pass.UniformValues.CopyTo(data,0);if(metadata.Length!=0)MemoryMarshal.Cast<byte,float>(metadata.AsSpan()).CopyTo(data.AsSpan(baseFloats));
+        int baseFloats=ColorSampleMetadataBaseFloats(pass);var shadow=pass.Samples.Values.SingleOrDefault(s=>s.ShadowProducer is not null)?.ShadowProducer;var metadata=pass.Samples.Values.Any(sample=>sample.ForwardShadowLightId is not null)?new byte[RenderDirectionalShadow.CascadeParameterBytes]:shadow is null?[]:MaterialShaderAuthoring.ShadowMetadata(CurrentDirectionalShadow(shadow,code:"COLOR_SHADOW_PRODUCER_REQUIRED"));var data=new float[Math.Max(4,baseFloats+metadata.Length/4)];pass.UniformValues.CopyTo(data,0);if(metadata.Length!=0)MemoryMarshal.Cast<byte,float>(metadata.AsSpan()).CopyTo(data.AsSpan(baseFloats));
         int slot=0;
         foreach(var resource in pass.Shader!.Program.Resources)
         {
@@ -113,7 +113,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         ,IReadOnlyDictionary<string,NativeBuffer>? privateBuffers=null
 #endif
-        )
+        ,ImageView[]? forwardShadowViews=null)
     {
         var extras = step.Custom?.ComputePair?.Extras;
         if (extras is { Length: > 0 })
@@ -139,7 +139,13 @@ public sealed unsafe partial class ForwardRenderer
         {
             var binding=step.Custom.Samples[step.Custom.Shader.Program.Resources[i].Name];
             writes[i]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+i),DescriptorCount=1};
-            if(binding.ShadowProducer is not null)
+            if (binding.ForwardShadowLightId is not null)
+            {
+                images[i] = PostShadowDescriptor(forwardShadowViews, 0);
+                writes[i].DescriptorType = DescriptorType.SampledImage;
+                writes[i].PImageInfo = &images[i];
+            }
+            else if(binding.ShadowProducer is not null)
             {var maps=GenericShadowImages(binding);images[i]=new(){ImageView=maps[0].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i];}
             else if(RenderSurfaceSampling.IsStorageSample(binding.Kind))
             { var buffer=_pipelineBuffers[EffectiveColorSample(step,binding)];
@@ -155,7 +161,20 @@ public sealed unsafe partial class ForwardRenderer
         int identityIndex=resources+(step.Custom.ReadsMotion?1:0);
         foreach(var resource in step.Custom.Shader.Program.Resources.Where(r=>r.Kind==RenderIdentitySampling.Kind))
         {var pair=step.Custom.Samples[resource.Name].IdentityProducer??throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");int index=identityIndex++;images[index]=new(){ImageView=PipelineIdentityResource(pair.ObjectIdResourceId).View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}
-        if(shadowExtra!=0){var maps=GenericShadowImages(step.Custom.Samples.Values.Single(s=>s.ShadowProducer is not null));int first=resources+(step.Custom.ReadsMotion?1:0)+identityExtra;for(int i=0;i<3;i++){int index=first+i;images[index]=new(){ImageView=maps[Math.Min(i+1,maps.Length-1)].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}}
+        if (shadowExtra != 0)
+        {
+            var binding = step.Custom.Samples.Values.Single(sample => RenderShadowSampling.IsShadow(sample.Kind));
+            var maps = binding.ShadowProducer is not null ? GenericShadowImages(binding) : null;
+            int first = resources + (step.Custom.ReadsMotion ? 1 : 0) + identityExtra;
+            for (int i = 0; i < shadowExtra; i++)
+            {
+                int index = first + i;
+                images[index] = maps is null ? PostShadowDescriptor(forwardShadowViews, i + 1)
+                    : new() { ImageView = maps[Math.Min(i + 1, maps.Length - 1)].View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+                writes[index] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = (uint)(5 + index),
+                    DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &images[index] };
+            }
+        }
         if(cube){int index=count-1;images[index]=new(){Sampler=_colorCubeSampler};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)RenderCubeSampling.SamplerBinding(step.Custom.Shader.Program),DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[index]};}
         _vk.UpdateDescriptorSets(_device,checked((uint)count),writes,0,null);}
     }

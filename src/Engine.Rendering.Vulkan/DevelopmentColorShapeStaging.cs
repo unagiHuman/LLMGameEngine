@@ -20,7 +20,7 @@ public sealed unsafe partial class ForwardRenderer
         var inventory=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);
         if(!_pipelineFrameAvailable)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FRAME_REQUIRED");
         if(_gpuFrames.Count!=0||_recordingGpuFrame is not null||IsDeferred||_usesMotion||UsesTransparentTemporal
-            ||candidate.UsesComputeReuse||candidate.UsesComputeGeometry||candidate.UsesMaterialFields||candidate.UsesGenericShadows||candidate.UsesCubes
+            ||candidate.UsesComputeReuse||candidate.UsesComputeGeometry||candidate.UsesMaterialFields||candidate.UsesGenericShadows||candidate.UsesForwardShadows||candidate.UsesCubes
             ||_transientBufferIds.Count!=0||_neuralModel is not null||UsesFsr1Upscale||UsesNisUpscale)
             throw new RenderContractException("COLOR_SHADER_SHAPE_STAGING_UNSUPPORTED");
         candidate.Composition?.ValidateDevice(Capabilities,candidate);

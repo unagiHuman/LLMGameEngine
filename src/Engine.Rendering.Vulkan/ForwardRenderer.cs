@@ -218,7 +218,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(settings is not null){_renderWidth=(uint)settings.RenderWidth;_renderHeight=(uint)settings.RenderHeight;}
         if(pipelinePaths?.ColorPipeline is {} general)
         {
-            if(general.UsesGenericShadows&&general.Composition is null)throw new RenderContractException("COLOR_SHADOW_COMPOSITION_REQUIRED");
+            if((general.UsesGenericShadows||general.UsesForwardShadows)&&general.Composition is null)throw new RenderContractException("COLOR_SHADOW_COMPOSITION_REQUIRED");
             var shadowOwners=GenericShadowDefinitions().Concat(_materialProgramLibrary?.DeclaredShadows.Values??Enumerable.Empty<RenderDirectionalShadow>()).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
             if(shadowOwners.Length>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");

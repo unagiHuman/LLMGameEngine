@@ -57,3 +57,21 @@ Interpolated comparisons and a one-texel radius smooth edges. Set `filter` to
 `RenderShadowFilter.Nearest` or `pcfRadius` to zero to inspect comparisons with fewer taps.
 The default 0.001 device-depth bias offsets receivers toward the light.
 The existing single-map `ForwardLightShadow.Directional` remains available.
+
+### Shadowed post effects
+
+Read the same named sun from the post pass. A single fixed map and multiple
+cascades use the same post binding and shader.
+
+```csharp
+// In BuildShader. Use a world-position expression reconstructed from camera depth.
+var sun = graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated);
+var visibility = graph.ShadowVisibility(sun, worldPosition);
+```
+
+In ConfigurePost, return `new SkeletonPostPass(input, Samples: new Dictionary<string,
+ColorSampleBinding> { ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun") })`.
+The renderer borrows the scene's depth layers and passes the current projections,
+split planes and blend widths to the post shader. The filter on the binding must
+match the shader resource's filter. This route supports Windows HDR Forward color
+post passes.
