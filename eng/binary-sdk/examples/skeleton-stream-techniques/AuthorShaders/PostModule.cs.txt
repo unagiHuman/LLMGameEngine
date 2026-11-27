@@ -4,12 +4,15 @@ using Engine.Rendering;
 using Engine.Rendering.Live;
 using Engine.Rendering.Vulkan;
 
-public sealed class PostModule : ISkeletonShaderTargets
+public sealed class PostModule : ISkeletonPostProcessing
 {
     public PostModule(string identity) { }
 
-    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass)
+    public SkeletonPostSettings PostSettings => new(ToneMapOperator.AcesFilmic, 1f);
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
     {
+        PostShaderPackage CookPass(ShaderProgram program) => cooker.Cook(program, RenderShaderKind.Compute).Package;
         const int width = 64, height = 32;
         var velocity = new float[width * height * 4];
         for (int y = 0; y < height; y++)
@@ -40,7 +43,7 @@ public sealed class PostModule : ISkeletonShaderTargets
                 gl_FragColor = vec4(min(1.0,0.975*prior+0.076*lip*breaks),speed,1.0);
             }
             """, "stream-foam.glsl");
-        targets.Compute("foam-advection", cookPass(foam.BuildGlslPass(graph, "advectFoam", density)), foam,
+        targets.Compute("foam-advection", CookPass(foam.BuildGlslPass(graph, "advectFoam", density)), foam,
             samples: new Dictionary<string, ColorSampleBinding>
             {
                 ["flow"] = ColorSampleBinding.DataTexture(flow),
@@ -78,9 +81,10 @@ public sealed class PostModule : ISkeletonShaderTargets
                 gl_FragColor = vec4(focus,0.0,0.0,1.0);
             }
             """, "stream-caustics.glsl");
-        targets.Compute("caustic-pattern", cookPass(caustics.BuildGlslPass(graph, "buildCaustics", pattern)), caustics,
+        targets.Compute("caustic-pattern", CookPass(caustics.BuildGlslPass(graph, "buildCaustics", pattern)), caustics,
             new Dictionary<string,float[]> { ["seconds"] = [0f] });
         targets.MaterialField("ground", "caustics", caustics, address: TextureAddress.Repeat);
+        return new SkeletonPostPass(targets.Bloom("stream-bloom", targets.SceneColor));
     }
 
     public ShaderProgram BuildShader()
