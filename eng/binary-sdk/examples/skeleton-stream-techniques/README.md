@@ -38,3 +38,46 @@ The release declaration includes the fixed HDR local-shadow shader for the stand
 The `reload-proof` capture frames a static rock for the shader replacement check. The other views include the live foam history and spray.
 
 Use `find-api.ps1 -ThreeJs Reflector`, `-ThreeJs Water2`, `-ThreeJs GPUComputationRenderer`, `-ThreeJs Triplanar` and `-ThreeJs 'God rays'` for the API mappings. The C1 queries `planar reflection`, `foam advection`, `caustics`, `flow map`, `wet rocks`, `triplanar`, `biplanar`, `god rays` and `volumetric light` lead to this example.
+
+## Sun shadow cascades
+
+In `GameRules.Describe`, after setting the camera, declare a named sun.
+
+```csharp
+draw.DirectionalLight("sun", Sun, new(1, .89f, .72f),
+    ForwardLightShadow.DirectionalCascades([4f, 9f, 18f]), intensity: 3);
+```
+
+The increasing split endpoints are positive main-camera view depths in world units.
+Reflection views reuse the main camera's projection slices and blend by that camera's
+view depth. The default near depth is 0.1 world units. The 1,024 texel map size keeps
+the memory cost per slice bounded, and the 10-unit caster padding includes nearby
+off-screen casters. Ten percent of the shorter neighboring slice blends each boundary.
+Interpolated comparisons and a one-texel radius smooth edges. Set `filter` to
+`RenderShadowFilter.Nearest` or `pcfRadius` to zero to inspect comparisons with fewer taps.
+The default 0.001 device-depth bias offsets receivers toward the light.
+The existing single-map `ForwardLightShadow.Directional` remains available.
+
+### Shadowed post effects
+
+Read the same named sun from the post pass. A single fixed map and multiple
+cascades use the same post binding and shader.
+
+```csharp
+// In BuildShader. Use a world-position expression reconstructed from camera depth.
+var sun = graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated);
+var visibility = graph.ShadowVisibility(sun, worldPosition);
+```
+
+In ConfigurePost, return `new SkeletonPostPass(input, Samples: new Dictionary<string,
+ColorSampleBinding> { ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun") })`.
+The renderer borrows the scene's depth layers and passes the current projections,
+split planes and blend widths to the post shader. The filter on the binding must
+match the shader resource's filter. This route supports Windows HDR Forward color
+post passes.
+
+### Batches in reflection views
+
+Use `AddInstances` with transforms for repeated meshes shared by the main and
+additional views. Per-instance colors and named instance attributes in additional
+views still require a separate attribute binding for each view.

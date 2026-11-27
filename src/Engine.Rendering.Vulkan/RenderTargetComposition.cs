@@ -259,6 +259,9 @@ public sealed class RenderCompositionDeclaration
             var shadow=sample.ShadowProducer!;var ids=ForwardRenderer.GenericShadowResources(sample,plan);
             for(int i=0;i<ids.Length;i++){string suffix=shadow.IsCascaded?"-cascade-"+shadow.Cascades[i].Id:"";declarations.Insert(i,new(shadow.Id+"-depth"+suffix,"directional-shadow-depth",["scene:"+scene,"scene-material-bindings"],[ids[i]],["forward-v1"],["directional-shadow-pass-"+shadow.Id+suffix],null));}
         }
+        if (plan.UsesForwardShadows)
+            declarations.Add(new("forward-scene-shadow-depth", "directional-shadow-depth", ["scene:" + scene, "view:" + view],
+                [ForwardRenderer.LocalShadowResource], ["depth-sampling-v1"], ["shadow-pass"], null));
         declarations.AddRange(plan.Passes.Select(p=>new RenderPassDeclaration(p.Id,p.Kind,(p.Kind=="compute"?Array.Empty<string>():new[]{p.Input}).Concat(p.AuxiliaryInput is null?[]:new[]{p.AuxiliaryInput}).Concat(p.ReadsDepth?new[]{"depth"}:[]).Concat((p.PremultipliedLayer is not null||p.SortedAlphaLayer is not null)?new[]{"objectId"}:[]).Concat(p.ReadsMotion?new[]{RenderMotionSampling.TableResourceId}:[]).Concat(p.Samples.Values.SelectMany(s=>s.ShadowProducer is not null?ForwardRenderer.GenericShadowResources(s,plan):s.IdentityProducer is {} pair?[pair.DepthResourceId,pair.ObjectIdResourceId]:[s.Resource])).Concat(p.Samples.Values.Any(s=>s.ShadowProducer is not null)?["user-uniform-"+p.Id]:[]).Distinct(StringComparer.Ordinal).ToArray(),p.OutputResources.Concat((p.PremultipliedLayer is not null||p.SortedAlphaLayer is not null)?["premultiplied-layer-scratch"]:Array.Empty<string>()).ToArray(),new[]{Implementation(p)}.Concat(p.ComputePair is not null?new[]{ComputeShaderAuthoring.PairCapability}:[]).Concat(p.ReadsDepth||p.Samples.Values.Any(s=>s.ShadowProducer is not null)?new[]{"depth-sampling-v1"}:[]).Concat(p.ReadsSurface?new[]{"surface-data-v1"}:[]).Concat(p.ReadsMotion?new[]{"rigid-motion-v1"}:[]).Concat(p.ReadsIdentity?new[]{"depth-sampling-v1",RenderDeferredLayerDefinition.Capability,RenderIdentitySampling.Capability}:[]).Concat(p.Samples.Values.Any(s=>s.CubeAsset is not null)?new[]{"hdr-cube-sampling-v1"}:[]).ToArray(),p.Kind=="image"?["image-packing-pass-"+plan.Images.Single(i=>i.Resource==p.Output).Id,p.Id]:[p.Id],p.Shader?.Manifest.CacheKey)));
         if(plan.UsesNumericHistoryInputs)
             for(int i=0;i<declarations.Count;i++)
@@ -327,6 +330,10 @@ public sealed class RenderCompositionDeclaration
             var shadow=sample.ShadowProducer!;var ids=ForwardRenderer.GenericShadowResources(sample,plan);
             for(int i=0;i<ids.Length;i++){string suffix=shadow.IsCascaded?"-cascade-"+shadow.Cascades[i].Id:"";int size=shadow.IsCascaded?shadow.Cascades[i].Size:shadow.Size;rr.Add(new(ids[i],"image2D",capabilities.DepthFormat,"directional-device-depth;producer="+shadow.Id+";declaration="+shadow.ContentSha256,size+"x"+size,["depth-write","compute-sampled-read","transfer-read"],"plan-owned",shadow.Id+"-depth"+suffix,ids[i]));}
         }
+        if (plan.UsesForwardShadows)
+            rr.Add(new(ForwardRenderer.LocalShadowResource, "image2D-array", capabilities.DepthFormat,
+                "named Forward directional depth layers", "frame-shadow-extent", ["depth-write", "sampled-read", "compute-sampled-read"],
+                "renderer-derived", "forward-scene-shadow-depth", ForwardRenderer.LocalShadowResource));
         foreach(var pass in plan.Passes.Where(p=>p.Samples.Values.Any(s=>s.ShadowProducer is not null)))
         {var shadow=pass.Samples.Values.Single(s=>s.ShadowProducer is not null).ShadowProducer!;rr.Add(new("user-uniform-"+pass.Id,"buffer","float32","user-values;resource-sampling;View;directional-shadow-metadata;declaration="+shadow.ContentSha256,shadow.IsCascaded?"appended-96-floats":"appended-20-floats",["host-write","compute-read"],"renderer-derived","shader-binding:"+pass.Id,"user-uniform-"+pass.Id));}
         if(plan.UsesPremultipliedLayer||plan.UsesSortedAlphaLayer)rr.Add(new("premultiplied-layer-scratch","image2D","RGBA32_SFLOAT",
@@ -450,6 +457,10 @@ public sealed class RenderCompositionDeclaration
         if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
             || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
             throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
+        if (plan.UsesForwardShadows && (Profile.Target != "windows" || plan.Deferred is not null || !CompiledAgainst.DepthAttachmentSampled))
+            throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_TARGET", "Sample a named sun shadow in Windows HDR Forward.");
+        if (plan.Passes.Any(pass => pass.Kind != "shader" && pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null)))
+            throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE", "Read the frame's sun from an authored color post pass.");
         var generic=plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).Select(s=>s.ShadowProducer!).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
         if(generic.Length>RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         if(generic.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");

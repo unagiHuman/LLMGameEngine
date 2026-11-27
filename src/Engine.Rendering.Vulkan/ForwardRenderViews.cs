@@ -87,8 +87,10 @@ public sealed unsafe partial class ForwardRenderer
                 }
             }
         }
-        if (scene.Instances.Any(instance => instance.HasInstanceValues))
-            throw new RenderContractException("TARGET_RENDER_VIEW_INSTANCE_STREAMS");
+        // Transform-only batches use the normal packed view vertices. Named streams need per-view attribute bindings.
+        if (scene.Instances.Any(instance => instance.InstanceAttributes is not null || instance.InstanceColor is not null))
+            throw new RenderContractException("TARGET_RENDER_VIEW_INSTANCE_STREAMS",
+                "Use transform-only AddInstances when drawing additional views. Per-instance colors and named streams require a single view.");
         views.ValidateAttachments(settings.OutputWidth, settings.OutputHeight, checked((int)_deviceLimits.MaxImageDimension2D), ActiveDeviceBudget);
         foreach (var input in views.MaterialInputs.Where(input => input.SampleName is null))
         {

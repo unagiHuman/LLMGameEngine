@@ -200,6 +200,13 @@
       "accept": [
         "RenderPlanarReflector"
       ]
+    },
+    {
+      "query": "skeleton shadow cascades",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "CSM",
+      "answer": "ForwardLightShadow.DirectionalCascades or the skeleton stream techniques example.",
+      "accept": ["DirectionalCascades", "examples/skeleton-stream-techniques/README.md"]
     }
   ]
 }

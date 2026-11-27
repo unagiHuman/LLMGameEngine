@@ -2141,6 +2141,20 @@
         "caustic texture"
       ],
       "examplePath": "examples/skeleton-stream-techniques/README.md"
+    },
+    {
+      "category": "Light and shadow",
+      "name": "CSM / Cascaded Shadow Maps",
+      "engine": "ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting",
+      "difference": "Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。",
+      "example": "using Engine.Rendering;\n_ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);",
+      "refs": [
+        "M:Engine.Rendering.ForwardLightShadow.DirectionalCascades(System.Collections.Generic.IReadOnlyList{System.Single},System.Int32,System.Single,System.Single,System.Single,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)",
+        "T:Engine.Rendering.RenderShadowCascadeFitting"
+      ],
+      "searchTerms": ["CSM", "shadow cascades", "skeleton shadow cascades"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-stream-techniques/README.md"
     }
   ]
 }

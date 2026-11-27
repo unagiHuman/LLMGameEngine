@@ -65,7 +65,22 @@ public sealed class ColorSampleBinding
                 $"Sampler '{resource.Name}' must match the bound resource format and mip filter. Use the resource's Sampler declaration.");
     }
     internal RenderDirectionalShadow? ShadowProducer {get;private init;}
-    internal string? ContentSha256=>ShadowProducer?.ContentSha256??Asset?.ContentSha256??CubeAsset?.ContentSha256;
+    internal string? ForwardShadowLightId { get; private init; }
+
+    /// <summary>Read the named Forward directional light's actual depth maps in a post pass.
+    /// Declare the matching resource with ShaderGraphBuilder.ShadowCascades2D for either a single map or cascades.</summary>
+    public static ColorSampleBinding ForwardDirectionalShadow(string lightId, RenderShadowFilter filter = RenderShadowFilter.Interpolated)
+    {
+        RenderLight.ValidateId(lightId);
+        string kind = filter switch
+        {
+            RenderShadowFilter.Nearest => RenderShadowSampling.CascadeKind,
+            RenderShadowFilter.Interpolated => RenderShadowSampling.InterpolatedCascadeKind,
+            _ => throw new RenderContractException("RENDER_SHADOW_FILTER")
+        };
+        return new(kind, null, null, null, TextureFilter.Nearest, TextureAddress.Clamp) { ForwardShadowLightId = lightId };
+    }
+    internal string? ContentSha256=>ForwardShadowLightId is { } id ? ShaderTypes.Hash("forward-shadow:" + id) : ShadowProducer?.ContentSha256??Asset?.ContentSha256??CubeAsset?.ContentSha256;
     public static ColorSampleBinding Shadow(RenderDirectionalShadow shadow)
     {ArgumentNullException.ThrowIfNull(shadow);return new(RenderShadowSampling.KindFor(shadow),null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){ShadowProducer=shadow};}
     internal RenderImage? ImageProducer {get;private init;}
@@ -133,7 +148,7 @@ public sealed class ColorSampleBinding
     { ArgumentNullException.ThrowIfNull(history);if(history.ColorSpace==ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("colorBuffer",null,null,null,filter,address,history); }
     public static ColorSampleBinding NumericHistory(RenderHistory history,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
     { ArgumentNullException.ThrowIfNull(history);if(history.ColorSpace!=ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address,history); }
-    internal string Resource=>Kind switch { "depth2D"=>DepthProducer?.ResourceId??"depth", RenderIdentitySampling.Kind=>IdentityProducer!.DepthResourceId, RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind=>"directional-shadow-"+ShadowProducer!.Id,"textureCube"=>"sample-cube-"+CubeAsset!.ContentSha256,"texture2D"=>ImageProducer?.ResourceId??"sample-texture-"+Asset!.ContentSha256,"colorBuffer"=>HistoryHandle?.ResourceId??Producer!.ResourceId,"storageBuffer"=>HistoryHandle?.ResourceId??BufferProducer!.ResourceId,RenderMotionSampling.Kind=>RenderMotionSampling.ResourceId,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.RoughnessKind=>RenderSurfaceSampling.ResourceId,RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind=>RenderSurfaceSampling.BufferResourceId,_=>"depth" };
+    internal string Resource=>ForwardShadowLightId is not null ? ForwardRenderer.LocalShadowResource : Kind switch { "depth2D"=>DepthProducer?.ResourceId??"depth", RenderIdentitySampling.Kind=>IdentityProducer!.DepthResourceId, RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind=>"directional-shadow-"+ShadowProducer!.Id,"textureCube"=>"sample-cube-"+CubeAsset!.ContentSha256,"texture2D"=>ImageProducer?.ResourceId??"sample-texture-"+Asset!.ContentSha256,"colorBuffer"=>HistoryHandle?.ResourceId??Producer!.ResourceId,"storageBuffer"=>HistoryHandle?.ResourceId??BufferProducer!.ResourceId,RenderMotionSampling.Kind=>RenderMotionSampling.ResourceId,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.RoughnessKind=>RenderSurfaceSampling.ResourceId,RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind=>RenderSurfaceSampling.BufferResourceId,_=>"depth" };
     internal ShaderSemantic Semantic=>Kind switch { "textureCube"=>ShaderSemantic.LinearColor,"texture2D"=>ImageProducer?.Semantic??(Asset!.ColorSpace==TextureColorSpace.Srgb?ShaderSemantic.LinearColor:ShaderSemantic.None),"colorBuffer"=>HistoryHandle?.ColorSpace??Producer!.ColorSpace,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind=>ShaderSemantic.WorldNormal,_=>ShaderSemantic.None };
 }
 internal sealed record ColorPassDefinition(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
@@ -166,6 +181,7 @@ public sealed partial class ColorPipelinePlan
     public long StorageBufferBudget {get;}
     public RenderResourceProfile ResourceProfile {get;}
     internal bool UsesBufferGuides=>passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresBuffer(p.Shader.Program));
+    internal bool UsesForwardShadows => passes.Any(pass => pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null));
     internal bool UsesGenericShadows=>passes.Any(p=>p.Samples.Values.Any(s=>s.ShadowProducer is not null));
     internal bool UsesCubes=>passes.Any(p=>p.Samples.Values.Any(s=>s.CubeAsset is not null));
     public bool UsesComputeReuse=>passes.Any(p=>p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange);

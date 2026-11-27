@@ -97,6 +97,8 @@ public sealed partial class RenderAuthoringComposer
                 var sample=pair.Value;RenderAuthoringSample common;
                 if(sample.Asset is {} asset)common=RenderAuthoringSample.Texture(Texture(asset));
                 else if(sample.CubeAsset is {} cube)common=RenderAuthoringSample.Cube(Cube(cube));
+                else if(sample.ForwardShadowLightId is not null)
+                    throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_TARGET", "Named sun shadow sampling requires the Vulkan Forward scene.");
                 else if(sample.ShadowProducer is {} shadow)common=RenderAuthoringSample.Shadow(builderOwnedShadow(shadow));
                 else if(histories.TryGetValue(sample.Resource,out var history))common=history.ColorSpace==ShaderSemantic.None
                     ?RenderAuthoringSample.NumericHistory(history,sample.Filter,sample.Address):RenderAuthoringSample.History(history,sample.Filter,sample.Address);

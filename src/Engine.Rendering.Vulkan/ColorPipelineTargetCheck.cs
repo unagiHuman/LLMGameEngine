@@ -36,7 +36,7 @@ public sealed partial class ColorPipelinePlan
             if (pass.ReadsSurface) required.Add("surface-data-v1");
             if (pass.ReadsMotion) required.Add("rigid-motion-v1");
             if (pass.Samples.Values.Any(sample => sample.CubeAsset is not null)) required.Add("hdr-cube-sampling-v1");
-            if (pass.Samples.Values.Any(sample => sample.ShadowProducer is not null)) required.Add("directional-shadow-v1");
+            if (pass.Samples.Values.Any(sample => sample.ShadowProducer is not null || sample.ForwardShadowLightId is not null)) required.Add("directional-shadow-v1");
             checks.Add(new(pass.Id, pass.Kind, required.Order(StringComparer.Ordinal).ToArray(), pass.Shader?.Program));
         }
         for (int index = 0; index < histories.Length; index++)
