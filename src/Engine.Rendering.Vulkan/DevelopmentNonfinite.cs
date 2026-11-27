@@ -174,7 +174,7 @@ public sealed unsafe partial class ForwardRenderer
             string location = output.Width != 0 && report[1] < output.Width * output.Height
                 ? $"example=({report[1] % output.Width},{report[1] / output.Width}) extent={output.Width}x{output.Height}"
                 : $"exampleElement={report[1]}";
-            string program = step?.Custom?.Shader?.Manifest.CacheKey ?? "engine";
+            string program = step?.Custom?.Shader?.Program.EntryPoint ?? "engine";
             if (id == "extracted")
             {
                 var programs = _materialProgramLibrary?.Programs.Keys;

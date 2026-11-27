@@ -527,7 +527,11 @@ public sealed unsafe partial class ForwardRenderer
         CommitForwardCubeInspection();
         CommitOutputViewports();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);
-        if (!CompleteDevelopmentNonfinite())
+        if (CompleteDevelopmentNonfinite())
+        {
+            if (_computeReuse.Count != 0) ResetComputeReuse("development-nonfinite");
+        }
+        else
         {
             CommitComputeReuse();CommitColorHistories();CommitColorView(view,input.Scene.Camera);CommitMotionFrame(motionFrame,motionTable,input.Binding);CommitGpuSkinning();CommitTransparentCamera(input.Scene.Camera);_completedAppearance=appearance;if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory);
         }

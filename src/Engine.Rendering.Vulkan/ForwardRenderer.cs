@@ -160,7 +160,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if (pipelinePaths?.UpscaleBeforeDisplay == true && (display is null || model is not null || pipelinePaths.ColorPipeline!.Deferred is not null ||
             pipelinePaths.PresentationUpscale is not (null or RenderSpatialUpscale.Bilinear) ||
             display.Input != "extracted" && pipelinePaths.ColorPipeline.Passes.FirstOrDefault(p => p.Output == display.Input)?.OutputSpace != ShaderSemantic.LinearColor ||
-            display.AuxiliaryInput is not null || display.Shader!.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")))
+            display.AuxiliaryInput is not null || RenderViewInputs.RequiresImplicitDepth(display.Shader!.Program) ||
+            display.Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")))
             throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "Scaled DisplaySrgb requires Forward, a linear HDR primary input, and normalized screen samplers for depth.");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");

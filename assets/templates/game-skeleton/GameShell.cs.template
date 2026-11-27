@@ -38,7 +38,6 @@ public interface ISkeletonDevelopmentHostPolicy
 #endif
 #if !SKELETON_DEV
 // SKELETON_HOT_SHELL_BEGIN
-    public static float AuthorRenderScale => 1f; // Custom DisplaySrgb only. Reconstruct linear HDR before post.
 public static class SkeletonShellPolicy
 {
     public static Input Accumulate(Input pending, Input input) => input with {
@@ -74,6 +73,9 @@ public partial class SkeletonJson : JsonSerializerContext { }
 public sealed class GameShell : IDisposable
 {
     public static bool PhysicsEnabled => false; // new-game -Physics replaces this exact declaration.
+    // SKELETON_HOT_RENDER_SCALE_BEGIN
+    public static float AuthorRenderScale => 1f; // Custom DisplaySrgb only. Reconstruct linear HDR before post.
+    // SKELETON_HOT_RENDER_SCALE_END
     public static bool EnableFxaa => true; // Forward path without author shaders.
     public static RenderMsaaSamples Msaa => RenderMsaaSamples.Disabled; // Forward path without author shaders.
 #if SKELETON_DEV

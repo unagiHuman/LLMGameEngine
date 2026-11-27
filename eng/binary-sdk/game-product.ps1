@@ -64,7 +64,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
         $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
         $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
-        if((Get-SkeletonCanonicalHost $actual $expected $kind) -cne $expected){$current=$false}
+        $canonical=Get-SkeletonCanonicalHost $actual $expected $kind
+        if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
+        if($canonical -cne $expected){$current=$false}
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
         if($hash -cne $preReleaseHashes[$name]){$preRelease=$false}
         if($hash -cne $previousSessionHashes[$name]){$previousSession=$false}
