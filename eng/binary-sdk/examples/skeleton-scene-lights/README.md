@@ -9,7 +9,7 @@ Copy-Item "$example/GameRules.cs" $game -Force
 New-Item -ItemType Directory "$game/AuthorShaders" -Force
 Copy-Item "$example/AuthorShaders/*.txt" "$game/AuthorShaders" -Force
 & "$sdk/build-game.ps1" -Project $game -OutputDirectory $product
-& "$product/SceneSun.exe" --capture-view near "$captures/near.ppm" "$product/shaders" "$captures/run"
+& "$product/SceneSun.exe" --capture-view near "$captures/near.ppm" "$sdk/shaders" "$captures/run"
 ~~~
 
 `$product` は新規のパス、`$captures` は作成済みのフォルダを指定します。`wide` は全景、`near` は葉と地面の近景、`move1`〜`move4` は短いカメラ移動です。`standard` は `wide` と同じ値の標準材質で地面と岩を描きます。`unshadowed` は近景で太陽の影を外します。`empty` は影の中心を場面から外し、`FORWARD_DIRECTIONAL_SHADOW_EMPTY` 警告を出します。
