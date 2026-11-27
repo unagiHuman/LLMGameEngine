@@ -1,0 +1,20 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : IShaderDevelopmentModule
+{
+    public MaterialModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        // To locate intermediate NaN, use: new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var rgba = glsl.CompileMaterial("""
+            void main() {
+                gl_FragColor = vec4(vUv, 0.5, 1.0);
+            }
+            """, "MaterialModule.glsl");
+        return graph.BuildSurface("skeletonMaterial", GlslOutputs.Material(graph, rgba));
+    }
+}
