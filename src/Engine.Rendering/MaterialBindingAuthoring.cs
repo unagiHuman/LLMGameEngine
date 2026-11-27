@@ -58,7 +58,7 @@ public static partial class MaterialShaderAuthoring
         var fieldResources=FieldResources(program,vertex);var fieldBindings=binding.Fields;
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
             throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
-        foreach(var field in fieldBindings.Values)field.Validate();
+        foreach(var field in fieldBindings.Values)field.Validate(binding.FieldExtentBudget);
     }
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
         =>UniformData(program,Vertex(),binding);

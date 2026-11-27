@@ -14,6 +14,7 @@ public sealed class MaterialProgramBinding
     private readonly Dictionary<string,RenderMaterialFieldBinding> fields;
     public RenderBudgetPolicy? DeviceBudget {get;}
     private readonly RenderBudgetPolicy? fieldExtentBudget;
+    internal RenderBudgetPolicy? FieldExtentBudget => fieldExtentBudget;
     public string ProgramId{get;}
     public string ContentSha256{get;}
     public string StaticContentSha256{get;}
