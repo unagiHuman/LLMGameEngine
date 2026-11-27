@@ -1,4 +1,6 @@
 using System.Numerics;
+using Engine.Assets;
+using Engine.Core.Numerics.Prototypes;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
 
@@ -13,9 +15,9 @@ public sealed class GameRules
     public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
 
     private static readonly Vector3 Sun = Vector3.Normalize(new(-4, 7, 3));
-    private static readonly PrimitiveAsset Ground = PrimitiveFactory.Plane("ground-mesh", 10, 8);
+    private static readonly PrimitiveAsset Ground = PrimitiveFactory.Plane("ground-mesh", Fix64.FromInt64(10), Fix64.FromInt64(8));
     private static readonly PrimitiveAsset Rock = PrimitiveFactory.Icosahedron("rock-mesh", 1, 1);
-    private static readonly PrimitiveAsset Leaf = PrimitiveFactory.Plane("leaf-mesh", 1.8f, 1.2f);
+    private static readonly PrimitiveAsset Leaf = PrimitiveFactory.Plane("leaf-mesh", Fix64.Parse("1.8"), Fix64.Parse("1.2"));
     private static readonly ForwardMaterial GroundGlsl = Material("ground", new(.36f, .24f, .13f, 1), 0, .9f);
     private static readonly ForwardMaterial RockGlsl = Material("rock", new(.31f, .36f, .41f, 1), .2f, .45f);
     private static readonly ForwardMaterial LeafGlsl = Material("leaf", new(.18f, .42f, .10f, 1), 0, .8f);
