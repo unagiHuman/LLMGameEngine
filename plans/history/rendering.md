@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-27：[骨組みの太陽と影 W1](../engine-skeleton-scene-light-progress.md)。名前付き lit GLSL の場面光と局所影、PCF 正射影ヘルパー、空の影の警告を接続した。
+
 2026-11-27：[Forward SSR の品質改善](../engine-ssr-quality-progress.md)。投影した画素列の深度交差を探索し、夜の街の濡れた路面の縞と欠けを減らした。既定設定の撮影、速度、互換性と公開は専用報告を参照。
 
 2026-11-27：[本格比較前の夜景 SSR](../engine-precompare-fixes-progress.md)。Windows Vulkan HDR Forward で SSR の面データと半球光、環境背景を同時に利用できるようにした。
