@@ -21,7 +21,7 @@ public sealed unsafe partial class ForwardRenderer
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
         uint thread = LocalWindowNative.WindowThread(window, out uint process);
         if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
-        var connection = ConfigureGpuSharingCore(Environment.ProcessId, _renderWidth, _renderHeight, true);
+        var connection = ConfigureLocalGpuSharing();
         // This private path produces all metadata and transfers the complete nine-handle set to the
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
