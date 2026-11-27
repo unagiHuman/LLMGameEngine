@@ -1,0 +1,38 @@
+# Skeleton stream techniques
+
+This Windows Vulkan GPU1 example combines two planar reflections, flow-map water, history-based foam advection, triplanar terrain, caustics and depth-based light shafts in the standard game skeleton.
+
+Generate a game using the SDK that contains this example. Set `$game` to a short new directory and `$sdk` to the published SDK directory.
+
+```powershell
+$example = Join-Path $sdk 'examples/skeleton-stream-techniques'
+& "$sdk/new-game.ps1" -Template game-skeleton -Name TechniqueComboC2 -OutputDirectory $game
+Copy-Item -LiteralPath "$example/GameRules.cs","$example/skeleton-render-profile.txt" -Destination $game
+Copy-Item -LiteralPath "$example/AuthorShaders" -Destination $game -Recurse
+& "$sdk/dev-game.ps1" start -Project $game -SessionDirectory "$game-dev" -FixedTick 0
+& "$sdk/dev-game.ps1" update -Project $game -SessionDirectory "$game-dev" -Views '1..9' -Capture "$game-views"
+& "$sdk/dev-game.ps1" stop -Project $game -SessionDirectory "$game-dev"
+& "$sdk/build-game.ps1" -Project $game
+& "$sdk/release-game.ps1" -Project $game -Declaration "$example/distribution.json"
+```
+
+Use the CoreCLR or NativeAOT product directory printed by its wrapper to run `TechniqueComboC2.exe`. The product supports `--capture-views <new-directory> '1..9' <sdk-shaders> <new-run-directory>`. The `near` view shows refraction at the lip. `move1,move2,move3,move4` moves the camera in short steps.
+
+| Technique | Where to look |
+| --- | --- |
+| T1 Planar reflection, refraction and absorption | `GameRules.Describe` declares two 806×454 offscreen HDR views, keeps each water surface and the other translucent draws out of both views via layers and supplies the reflection projection columns. `MaterialModule.Water` binds the reflection as a named color sampler and reads the main view's `opaqueColor` and `opaqueViewDepth`. GLSL computes the sun glint. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
+| T2 Flow map and foam advection | `PostModule` builds a vector `DataTexture` and a 256×96 `GlslTarget`. Compute samples upstream in the previous numeric history and adds froth below the ledge. The water reads density and velocity from the same field. History advances once per rendered frame. [Post module](AuthorShaders/PostModule.cs.txt) |
+| T5 Triplanar projection and wet terrain | `MaterialModule.Terrain` blends three world-space `textureNoTile` projections using normal weights. The banks and bed share a repeating numeric texture with mipmaps. Position controls wet color and roughness. [Material module](AuthorShaders/MaterialModule.cs.txt) [Post module](AuthorShaders/PostModule.cs.txt) |
+| T3 Caustics | `PostModule` writes a periodic 128×128 numeric target on the GPU. The terrain samples it with a repeating material field and attenuates the result by water depth. [Post module](AuthorShaders/PostModule.cs.txt) |
+| T4 Light shafts | `PostModule.BuildShader` uses opaque view depth and reconstructed world position for procedural light bands and haze. A shadow-map ray march requires its own shadow input. [Post module](AuthorShaders/PostModule.cs.txt) |
+| T6 Cutout leaves, wind and shadows | The lit material shares its UV cutout with the shadow caster. The scene sun owns one directional shadow map and the tick clock moves the leaf cards. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
+| T7 Retained geometry | The bed, banks and water use `AddRetainedMesh`. Individual rock instances share the rock mesh. Explicit instance batches and attribute streams are separate from the additional-view route. [Rules](GameRules.cs) |
+| T8 HDR, FXAA, bloom and tone mapping | The authored chain feeds HDR color through bloom, then the depth post and ACES Filmic. FXAA runs at the default output setting. [Post module](AuthorShaders/PostModule.cs.txt) |
+| T9 Multiple views and ticks | `CaptureView` selects nine camera angles and the four movement views. The standard host owns batch capture and ticks. [Rules](GameRules.cs) |
+| T10 Directional cascades | The skeleton uses one named directional shadow. The separate Composer example demonstrates the cascaded routes and their fitted projections. [Moving outdoor sun](../moving-outdoor-sun/README.md) |
+| T11 Particles | CPU tick-based droplets, mist and drifting specks share one batched mesh built with `ForwardGeometry.Sprite`. The translucent fragment softens intersections using opaque depth. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
+| T12 Forward foliage LOD crossfade | A camera-distance fade chooses complementary UV dither thresholds for the near crossed cards and far cards. `CompileLitMaterial` uses the same discard predicate in the shadow pass. The example uses binary dither with FXAA. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
+
+The `reload-proof` capture frames a static rock for the shader replacement check. The other views include the live foam history and spray.
+
+Use `find-api.ps1 -ThreeJs Reflector`, `-ThreeJs Water2`, `-ThreeJs GPUComputationRenderer`, `-ThreeJs Triplanar` and `-ThreeJs 'God rays'` for the API mappings. The C1 queries `planar reflection`, `foam advection`, `caustics`, `flow map`, `wet rocks`, `triplanar`, `biplanar`, `god rays` and `volumetric light` lead to this example.

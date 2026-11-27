@@ -39,9 +39,16 @@ public sealed class GameRules
             "move1" => .03f, "move2" => .23f, "move3" => .43f, "move4" => .63f, _ => 0
         };
         bool near = view is "near" || view.StartsWith("move", StringComparison.Ordinal);
+        bool reloadProof = view == "reload-proof";
         Vector3 eye = near ? new(2.2f + angle, .92f + .18f * angle, 2.5f + 1.4f * angle) : new(5.4f * MathF.Sin(angle), 3.3f, 6.4f * MathF.Cos(angle));
         var target = near ? new Vector3(.1f, .05f, 0) : new Vector3(-.4f, 0, 0);
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.84f, draw.Aspect, .1f, 45);
+        if (reloadProof)
+        {
+            // Frame a static rock tightly so changing foam history cannot affect the reload comparison.
+            eye = new(2.3f, .26f, -.2f);
+            target = new(1.6f, .12f, -.87f);
+        }
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(reloadProof ? .36f : .84f, draw.Aspect, .1f, 45);
         projection.M22 = -projection.M22;
         draw.Camera = ForwardCamera.Create(eye, target, Sun * 8, Vector3.Zero) with
         {
@@ -75,11 +82,12 @@ public sealed class GameRules
             .AddMaterial(UpperWater).AddMaterial(LowerWater)
             .AddInstance("upstream", "upper-mesh", "upper", Matrix4x4.Identity, 700, castShadow: false)
             .AddInstance("downstream", "lower-mesh", "lower", Matrix4x4.Identity, 701, castShadow: false);
-        DrawSpray(draw);
+        if (!reloadProof) DrawSpray(draw);
         var upper = RenderPlanarReflector.View("upper-reflection", UpperPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
         var lower = RenderPlanarReflector.View("lower-reflection", LowerPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
+        RenderViewInstanceLayers[] translucentLayers = reloadProof ? [new(700, 2), new(701, 2)] : [new(700, 2), new(701, 2), new(702, 2)];
         draw.Views = new RenderViews([upper, lower], [new("upper", "reflectionFeed", upper.Id),
-            new("lower", "reflectionFeed", lower.Id)], [new(700, 2), new(701, 2), new(702, 2)]);
+            new("lower", "reflectionFeed", lower.Id)], translucentLayers);
         ProjectWater("upper", UpperPlane);
         ProjectWater("lower", LowerPlane);
         draw.SetShaderValue("caustic-pattern", "seconds", State.Tick / 64f);

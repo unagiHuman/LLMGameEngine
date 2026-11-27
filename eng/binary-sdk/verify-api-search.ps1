@@ -53,18 +53,30 @@ $scores = foreach ($question in $questions.questions) {
         })
     }
     $rank = 0
+    $additionalRank = 0
     for ($i = 0; $i -lt $results.Count; $i++) {
         $evidence = $results[$i].evidence -join ' '
-        if (@($question.accept | Where-Object { $evidence.Contains($_, [StringComparison]::OrdinalIgnoreCase) }).Count) {
+        if (!$rank -and @($question.accept | Where-Object { $evidence.Contains($_, [StringComparison]::OrdinalIgnoreCase) }).Count) {
             $rank = $i + 1
-            break
+        }
+        if (!$additionalRank -and $question.additionalAccept -and
+            @($question.additionalAccept | Where-Object { $evidence.Contains($_, [StringComparison]::OrdinalIgnoreCase) }).Count) {
+            $additionalRank = $i + 1
         }
     }
-    [ordered]@{query=$question.query; answer=$question.answer; rank=$rank; exitCode=$exitCode; results=@($results.title)}
+    $score = [ordered]@{query=$question.query; answer=$question.answer; rank=$rank; exitCode=$exitCode; results=@($results.title)}
+    if ($question.additionalAccept) { $score.additionalRank = $additionalRank }
+    $score
 }
 $hits = @($scores | Where-Object rank -GT 0).Count
-[ordered]@{schemaVersion=1; baseline=[bool]$Baseline; hits=$hits; total=$scores.Count; questions=@($scores)} | ConvertTo-Json -Depth 6
+$additionalTotal = @($questions.questions | Where-Object additionalAccept).Count
+$additionalHits = @($scores | Where-Object additionalRank -GT 0).Count
+[ordered]@{schemaVersion=1; baseline=[bool]$Baseline; hits=$hits; total=$scores.Count;
+    additionalHits=$additionalHits; additionalTotal=$additionalTotal; questions=@($scores)} | ConvertTo-Json -Depth 6
 if (-not $Baseline -and $hits -ne $scores.Count) { throw "SDK search relevance: $hits/$($scores.Count) correct answers in the top three." }
+if (-not $Baseline -and $additionalHits -ne $additionalTotal) {
+    throw "SDK search relevance: $additionalHits/$additionalTotal additional answers in the top three."
+}
 if (-not $Baseline) {
     foreach ($question in $questions.questions | Where-Object baselineMode -EQ 'Code') {
         $diagnostic = (Read-FindResult @{ Code = $question.query }).diagnostic

@@ -42,7 +42,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。SetToneMap の露出は別指定。None も露出後に clamp。 | [C#](#example-30) |
 | `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone→sRGB。符号化済み Color は DisplaySrgb。 | [C#](#example-31) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target を読み、mip 宣言で明示 LOD が使える。texelFetch の座標は各段の端へ clamp。Standard は 4 field。 手書き GLSL 材質にエンジンの光・影・環境光は適用されない。照明には C# の材質 graph、または GLSL 内での照明計算を使う（G2）。 | [C#](#example-32) |
+| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target を読み、mip 宣言で明示 LOD が使える。texelFetch の座標は各段の端へ clamp。Standard は 4 field。 手書き GLSL 材質にエンジンの光・影・環境光は適用されない。照明には C# の材質 graph、または GLSL 内での照明計算を使う（G2）。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-32) |
 | `multiple ShaderMaterial programs` | `AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder` | Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-33) |
 | `onBeforeCompile` | `ShaderGlslCompiler.CompileLitMaterial` | 標準の照明を受ける材質値を GLSL で上書き。候補 graph の失敗時は旧版を保持。任意の shader chunk 差し替えは未対応。 | [C#](#example-34) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-35) |
@@ -55,7 +55,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Depth fog post effect` | `ForwardDepthFog.Add / SkeletonPostSettings.DepthFog` | Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。 | [C#](#example-40) |
 | `Volumetric fog` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-41) |
 | **Water** | | | |
-| `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 | [C#](#example-42) |
+| `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-42) |
 | `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-43) |
 | **Shader** | | | |
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-44) |
@@ -161,12 +161,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MotionBlurPass` | `ForwardLensEffects.MotionBlur / RenderAuthoringComposer.MotionBlur` | Windows Forward の剛体・カメラの動きで HDR 色を採取する。TAA を使う場合はその後に合成する。 | [C#](#example-122) |
 | `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-123) |
 | **Unavailable: post and target** | | | |
-| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 | [C#](#example-124) |
+| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-124) |
 | `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-125) |
 | **Post and target** | | | |
 | `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。 | [C#](#example-126) |
 | `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-127) |
-| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 | [C#](#example-128) |
+| `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-128) |
 | **Texture and geometry** | | | |
 | `texture.needsUpdate / texture.addUpdateRange` | `ForwardRenderer.UploadTextureRgba8` | Windows Vulkan Forward。描画済み材質の単一 mip RGBA8 ベースマップまたは GLSL sampler に、全体または密に並んだ矩形の画素を同期転送する。色空間と sampler は初期宣言から継承する。 | [C#](#example-129) |
 | `VideoTexture` | `MediaFoundationVideo / ForwardRenderer.UploadTextureRgba8` | Windows Vulkan Forward。Media Foundation がローカル動画を RGBA8 へデコード。再生・一時停止・停止・ループ・シークに対応し、ゲームの時計で進める。標準ベースマップと GLSL sampler2D に同期転送する。音声なし。 | [C#](#example-130) |
@@ -181,12 +181,16 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-138) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-139) |
 | **Renderer** | | | |
-| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-140) |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-140) |
 | `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-141) |
 | **Shaders** | | | |
 | `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-142) |
 | `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-143) |
 | `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-144) |
+| **Authored stream techniques** | | | |
+| `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-145) |
+| `God rays / light shafts` | `ShaderGlslCompiler.CompilePost` | 深度と復元したワールド座標で光の筋を合成する。骨組みの post にはシーン光の shadow map が渡らない。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-146) |
+| `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-147) |
 
 ## Example 1
 
@@ -1922,5 +1926,69 @@ var glsl = GlslInputs.Pass(graph);
 glsl.BindArray("weights", graph.Uniform<ShaderFloat>("first"), graph.Uniform<ShaderFloat>("second"));
 var color = glsl.CompilePass("uniform float weights[2]; struct Light { float weight; }; void main(){Light light=Light(weights[1]); mat4 m=inverse(mat4(2.0)); gl_FragColor=vec4(light.weight*m[0][0],0.0,0.0,1.0);}");
 var shader = graph.Build("aggregates", color);
+```
+
+## Example 145
+
+`Triplanar / biplanar`
+
+[ゲーム側の作例](../examples/skeleton-stream-techniques/README.md)
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+glsl.BindResource("detail", g.StorageBuffer("detail", TextureMipFilter.Linear));
+var rgba = glsl.CompileMaterial("""
+#include "llmge/noise-v1.glsl"
+uniform sampler2D detail;
+void main(){
+  vec3 p = vWorldPosition;
+  vec3 w = abs(normalize(vNormal));
+  vec3 r = vec3(textureNoTile(detail,p.zy).r, textureNoTile(detail,p.xz).r, textureNoTile(detail,p.xy).r);
+  gl_FragColor = vec4(vec3(dot(w, r) / max(dot(w, vec3(1)), 0.001)), 1);
+}
+""");
+_ = g.BuildSurface("projection", GlslOutputs.Material(g, rgba));
+```
+
+## Example 146
+
+`God rays / light shafts`
+
+[ゲーム側の作例](../examples/skeleton-stream-techniques/README.md)
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var post = GlslInputs.Post(g);
+var color = post.CompilePost("""
+uniform sampler2D iChannel0;
+void mainImage(out vec4 color, in vec2 pixel){
+  float beam = exp(-16.0 * abs(vWorldPosition.x + 0.6 * vWorldPosition.y));
+  vec3 scene = texture(iChannel0,vUv).rgb;
+  color = vec4(scene + (vSurfaceValid ? 1.0 : 0.0) * beam * smoothstep(0.5,4.0,vViewDepth) * vec3(0.2,0.15,0.1), 1.0);
+}
+""");
+_ = g.Build("lightShafts", GlslOutputs.Color(g, color));
+```
+
+## Example 147
+
+`Caustics`
+
+[ゲーム側の作例](../examples/skeleton-stream-techniques/README.md)
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+System.Action<ColorPipelineBuilder, System.Func<ShaderProgram, PostShaderPackage>> configure = (targets, cook) => {
+    var field = targets.GlslTarget("caustics", 128, 128, TextureFilter.Linear, TextureAddress.Repeat);
+    var g = new ShaderGraphBuilder();
+    var pass = GlslInputs.Pass(g);
+    var color = pass.CompilePass("void main(){ float x = sin(25.132741*vUv.x); gl_FragColor = vec4(exp(-16.0*x*x),0,0,1); }");
+    targets.Compute("caustics", cook(field.BuildGlslPass(g, "caustics", color)), field);
+    targets.MaterialField("ground", "caustics", field, address: TextureAddress.Repeat);
+};
 ```
 

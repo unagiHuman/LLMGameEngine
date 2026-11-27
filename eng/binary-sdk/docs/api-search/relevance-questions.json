@@ -9,7 +9,8 @@
       "accept": [
         "glsl-targets-coast",
         "ComputeGlslSteps"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "caustics",
@@ -18,7 +19,8 @@
       "answer": "The caustics purpose row, with a repeatable numeric target and an authored terrain sampler.",
       "accept": [
         "#caustics"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "planar reflection",
@@ -28,7 +30,8 @@
       "accept": [
         "RenderPlanarReflector",
         "examples/render-views/README.md"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "volumetric light",
@@ -37,7 +40,8 @@
       "answer": "Light-shafts purpose row, which identifies the depth-post route and the shadow-input limitation.",
       "accept": [
         "#light-shafts"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "god rays",
@@ -46,7 +50,8 @@
       "answer": "Light-shafts purpose row with the depth-post route and limitation.",
       "accept": [
         "#light-shafts"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "biplanar",
@@ -55,7 +60,8 @@
       "answer": "Biplanar / triplanar purpose row for authored GLSL projection with textureNoTile.",
       "accept": [
         "#surface-projection"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "triplanar",
@@ -64,7 +70,8 @@
       "answer": "Biplanar / triplanar purpose row for authored GLSL projection with textureNoTile.",
       "accept": [
         "#surface-projection"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "shadow cascades",
@@ -84,7 +91,8 @@
       "accept": [
         "#flow-map-water",
         "glsl-targets-coast"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "wet rocks",
@@ -93,7 +101,8 @@
       "answer": "Wet surfaces purpose row, which points to authored material roughness and a wetness input.",
       "accept": [
         "#wet-surfaces"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "alpha to coverage",
@@ -102,7 +111,8 @@
       "answer": "Cutout coverage purpose row explaining the current MSAA versus alpha-to-coverage distinction.",
       "accept": [
         "#cutout-coverage"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "LOD crossfade",
@@ -111,7 +121,8 @@
       "answer": "RenderSceneLodCrossfadeState or the equivalent Three.js mapping.",
       "accept": [
         "RenderSceneLodCrossfadeState"
-      ]
+      ],
+      "additionalAccept": ["examples/skeleton-stream-techniques/README.md"]
     },
     {
       "query": "SetInstances",

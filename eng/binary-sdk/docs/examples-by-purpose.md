@@ -54,11 +54,15 @@ Search terms: reflection; mirror; reflector; planar mirror; planar reflection
 
 The [render-views mirror example](../examples/render-views/README.md) uses `RenderPlanarReflector.View`, `TextureProjection` and `draw.Views`. Use `find-api.ps1 -ThreeJs Reflector` for the mapping. For water, see the [translucent shader inputs](../examples/glsl-translucent-water/README.md) alongside the mirror example.
 
+Two planar HDR reflections feed lit-by-GLSL translucent water with opaque snapshots. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
 ## Flow map water
 
 Search terms: flow map; flowmap; water2; advected normals
 
 [GLSL targets coast](../examples/glsl-targets-coast/README.md) feeds direction values through a `DataTexture` and reads data and opaque color/depth in a water material. [GLSL translucent water](../examples/glsl-translucent-water/README.md) shows the material inputs. Use `find-api.ps1 -ThreeJs Water2` for the water API.
+
+The flow field in the stream example drives ripples and foam. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
 
 ## Numeric feedback
 
@@ -66,11 +70,15 @@ Search terms: foam advection; ping-pong; ping pong; feedback; simulation; gpucom
 
 [GLSL targets coast](../examples/glsl-targets-coast/README.md) shows `previousFrame` foam advection and a flow field in the skeleton. Use `find-api.ps1 -ThreeJs GPUComputationRenderer` for `ComputeGlslSteps` substeps and `find-api.ps1 -ThreeJs ping-pong` for `CompilePass`, `GlslTarget` and `HistoryClock`.
 
+The foam pass in the stream example advances a named numeric history. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
 ## Caustics
 
 Search terms: caustics; caustic texture; underwater light patterns
 
 Build an authored numeric texture using the target declaration in [GLSL targets coast](../examples/glsl-targets-coast/README.md). Use the repeat sampler in [GLSL numeric textures](../examples/glsl-numeric-textures/README.md) and bind that field to the terrain material. Use `find-api.ps1 -ThreeJs WebGLRenderTarget` for the corresponding render-target and pass APIs. The SDK examples provide the target and material wiring.
+
+A periodic compute target supplies terrain emission in the stream. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
 
 ## Light shafts
 
@@ -78,11 +86,15 @@ Search terms: god rays; godrays; light shafts; volumetric; volumetric light; cre
 
 Start with `find-api.ps1 -ThreeJs 'depthTexture / post-processing'` for `CompilePost`, view depth and world position. [GLSL targets coast](../examples/glsl-targets-coast/README.md) reads depth in post for haze. A shadow-map ray march needs an explicit shadow input; the standard skeleton post inputs do not expose its scene-light shadow maps.
 
+The stream uses reconstructed position and opaque depth to composite artistic shafts. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
 ## Surface projection
 
 Search terms: biplanar; triplanar; top and side projection; texture projection
 
 In an authored GLSL material, derive two or three projected UVs from the position and blend their samples using normal weights. Combine with `textureNoTile` in the [GLSL noise library example](../examples/glsl-noise-library/README.md). Use `find-api.ps1 -ThreeJs 'Texture tiling'` for the repeat-texture sampling API. Projection and blend weights are authored GLSL.
+
+The stream terrain uses normal weights and three textureNoTile projections. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
 
 ## Wet surfaces
 
@@ -90,8 +102,18 @@ Search terms: wet rocks; wet stone; wet sand; terrain wetness
 
 [Coastal shoreline](../examples/coastal-shoreline/README.md) modulates albedo and roughness using a wetness field. For a custom surface, return those fields from `CompileLitMaterial` as in [lit GLSL materials](../examples/glsl-lit-material/README.md).
 
+The stream terrain also drives wet albedo and roughness from world position. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
 ## Cutout coverage
 
 Search terms: alpha to coverage; alpha-to-coverage; alphatocoverage; cutout shadows; foliage
 
 Use `CompileLitMaterial` with `discard` as in [skeleton scene lights](../examples/skeleton-scene-lights/README.md). [Forward MSAA](../examples/forward-msaa/README.md) enables multisample geometry coverage. Material alpha-to-coverage is unavailable; the cutout example shares a binary predicate between the color and shadow passes.
+
+The stream foliage uses a complementary binary dither in both passes for the Forward leaf transition. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
+## Forward leaf LOD crossfade
+
+Search terms: LOD crossfade; forward foliage; alpha dither
+
+Blend near and far foliage cards with complementary distance-based dither and the same cutout in their shadow programs. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
