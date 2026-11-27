@@ -182,7 +182,7 @@ public sealed unsafe partial class ForwardRenderer
                 var source = MaterialNonfiniteError("PIPELINE_NONFINITE_RESULT", MemoryMarshal.Cast<uint, float>(report[2..]).ToArray()).ShaderSource;
                 if (source is not null) location += $" source={source.File}:{source.Line}:{source.Column}";
             }
-            Console.Error.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
+            Console.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
         }
         _reportedDevelopmentNonfinite |= invalid;
         return invalid;
