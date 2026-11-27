@@ -44,10 +44,12 @@ public sealed class MaterialProgramLibrary
             var fragment = package.Fragment;
             if (MaterialShaderAuthoring.IsTemporal(fragment) && MaterialShaderAuthoring.IsPremultiplied(fragment))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
-            if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) ||
+            bool litCutout = MaterialShaderAuthoring.IsGlslDiscard(fragment) && MaterialShaderAuthoring.IsGlslLit(fragment);
+            if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) && !litCutout ||
                 MaterialShaderAuthoring.IsStraightAlpha(fragment) ||
                 MaterialShaderAuthoring.IsPremultiplied(fragment) && !fragment.HasGlslTranslucentMaterial)
-                throw new RenderContractException("AUTHOR_MATERIAL_FRAGMENT", $"Program '{id}' requires an opaque or translucent GLSL material fragment.");
+                throw new RenderContractException("AUTHOR_MATERIAL_FRAGMENT",
+                    $"Use an opaque or translucent GLSL material fragment for program '{id}'. For a named cutout, use discard with CompileLitMaterial or CompileLitPhysicalMaterial and keep its scene material opaque.");
             if (!package.Vertex.HasGlslVertex && package.Vertex.IrSha256 != MaterialShaderAuthoring.Vertex().IrSha256)
                 throw new RenderContractException("AUTHOR_MATERIAL_VERTEX", $"Program '{id}' requires a GLSL vertex or the default identity vertex.");
             if (!defaults.TryGetValue(id, out var binding) || binding.ProgramId != id)

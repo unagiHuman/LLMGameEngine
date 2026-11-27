@@ -1,0 +1,20 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        var pixels = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                color = texture(iChannel0, vUv);
+            }
+            """, "pass-through.frag.glsl");
+        return graph.Build("passThrough", GlslOutputs.Color(graph, pixels));
+    }
+}

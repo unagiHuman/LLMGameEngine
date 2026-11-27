@@ -134,7 +134,7 @@
       "category": "Light and shadow",
       "name": "DirectionalLight",
       "engine": "RenderLight.Directional",
-      "difference": "Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。ForwardCamera の平行光と併用できる。",
+      "difference": "Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。骨組みの SceneDraw.DirectionalLight で場面光を宣言し、PCF の範囲は ForwardLightShadow.Directional で指定する。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar sun = RenderLight.Directional(\"sun\", Vector3.UnitY, Vector3.One, 2f);\n_ = new ForwardSceneLighting(new RenderLighting([sun]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
@@ -1263,11 +1263,12 @@
     },
     {
       "category": "Light and shadow",
-      "name": "PCFShadowMap / PCFSoftShadowMap",
-      "engine": "ForwardLightShadow.Filter",
-      "difference": "Windows Forward の平行・点・spot。5点の円盤と受光面深度の双線形比較を使う。r187 と同様に PCFSoft は PCF の別名。半径は0〜8 texel。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar projection = Matrix4x4.CreateLookAt(new(0,6,0), Vector3.Zero, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(12,12,.2f,20);\n_ = new ForwardLightShadow(NormalBias: .02f, Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf, DirectionalProjection = projection };",
-      "refs": ["P:Engine.Rendering.ForwardLightShadow.Filter", "T:Engine.Rendering.ForwardLocalShadowFilter"],
+      "name": "PCFShadowMap / PCFSoftShadowMap / DirectionalLight.shadow.camera",
+      "engine": "ForwardLightShadow.Directional / ForwardLightShadow.Filter",
+      "difference": "Windows Forward の平行・点・spot。平行光は中心と半径で正射影の6面を設定でき、既定で X/Y を texel に丸める。r187 と同様に PCFSoft は PCF の別名。フィルター半径は0〜8 texel。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = ForwardLightShadow.Directional(Vector3.UnitY, Vector3.Zero, radius: 6, mapSize: 1024, filterRadius: 4);",
+      "refs": ["P:Engine.Rendering.ForwardLightShadow.Filter", "T:Engine.Rendering.ForwardLocalShadowFilter", "M:Engine.Rendering.ForwardLightShadow.Directional(System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Int32,System.Single,System.Single,System.Single,System.Boolean)", "M:Engine.Rendering.Vulkan.ForwardRenderer.InspectLocalShadowWarnings"],
+      "searchTerms": ["DirectionalProjection", "FORWARD_DIRECTIONAL_SHADOW_EMPTY", "directional shadow projection"],
       "noEquivalent": false,
       "examplePath": "examples/forward-scene-lights/README.md"
     },
@@ -1402,7 +1403,7 @@
       "category": "Shader",
       "name": "ShaderMaterial lighting / lit GLSL",
       "engine": "ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial",
-      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
+      "difference": "名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。骨組みの ISkeletonMaterialPrograms では場面光・局所影の変種を自動 Cook。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitPhysicalMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; materialAnisotropy = 0.6; }\"));",
       "refs": [
         "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
@@ -1413,9 +1414,10 @@
         "ShaderMaterial.lights",
         "RawShaderMaterial lighting",
         "CompileLitPhysicalMaterial",
-        "MeshPhysicalMaterial GLSL"
+        "MeshPhysicalMaterial GLSL",
+        "ISkeletonMaterialPrograms scene lights"
       ],
-      "examplePath": "examples/glsl-lit-material/README.md"
+      "examplePath": "examples/skeleton-scene-lights/README.md"
     },
     {
       "category": "Unavailable: lighting and material",

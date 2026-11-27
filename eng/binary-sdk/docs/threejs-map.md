@@ -15,7 +15,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。 | [C#](#example-8) |
 | `MeshBasicMaterial` | `ForwardPbrMaps.Unlit / ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface` | Windows Forward の標準 unlit は基本色・頂点色・MASK・BLEND を扱う。材質別の fog は不透明の Basic プリセットで指定できる。 | [C#](#example-9) |
 | **Light and shadow** | | | |
-| `DirectionalLight` | `RenderLight.Directional` | Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。ForwardCamera の平行光と併用できる。 | [C#](#example-10) |
+| `DirectionalLight` | `RenderLight.Directional` | Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。骨組みの SceneDraw.DirectionalLight で場面光を宣言し、PCF の範囲は ForwardLightShadow.Directional で指定する。 | [C#](#example-10) |
 | `AmbientLight` | `ForwardCamera.Ambient` | 単色の scalar ambient。 | [C#](#example-11) |
 | `PointLight` | `RenderLight.Point` | Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。ForwardLightShadow を指定すると6面で距離を比較する。 | [C#](#example-12) |
 | `SpotLight` | `RenderLight.Spot` | Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。ForwardLightShadow は透視の2Dマップ。 | [C#](#example-13) |
@@ -105,7 +105,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-82) |
 | `RectAreaLight` | `RenderRectAreaLight / ForwardSceneLighting` | Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。 | [C#](#example-83) |
 | `PointLight.shadow / SpotLight.shadow` | `ForwardLightShadow` | Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。配列で最大4灯。 | [C#](#example-84) |
-| `PCFShadowMap / PCFSoftShadowMap` | `ForwardLightShadow.Filter` | Windows Forward の平行・点・spot。5点の円盤と受光面深度の双線形比較を使う。r187 と同様に PCFSoft は PCF の別名。半径は0〜8 texel。 | [C#](#example-85) |
+| `PCFShadowMap / PCFSoftShadowMap / DirectionalLight.shadow.camera` | `ForwardLightShadow.Directional / ForwardLightShadow.Filter` | Windows Forward の平行・点・spot。平行光は中心と半径で正射影の6面を設定でき、既定で X/Y を texel に丸める。r187 と同様に PCFSoft は PCF の別名。フィルター半径は0〜8 texel。 | [C#](#example-85) |
 | **Unavailable: lighting and material** | | | |
 | `VSMShadowMap` | `無し` | Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。深度のモーメントと blurSamples のパスは未対応。 計画 G9。 | [詳細](#example-86) |
 | `PCSS` | `無し` | 遮蔽物までの距離に応じて半影を変える blocker search は未対応。 計画 G9。 | [詳細](#example-87) |
@@ -120,7 +120,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshPhysicalMaterial.clearcoat` | `ForwardPbrMaps.Clearcoat / ForwardClearcoat` | Windows Forward の二層 GGX。量 R、粗さ G、独立した法線 RGB の Data マップを指定できる。 | [C#](#example-94) |
 | `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `ForwardClassicMaterials.Lambert / Phong / Toon` | Windows HDR の不透明 Surface。平行・点・spot・半球光、影、線形ベース画像、材質別の霧を共有する。Phong は鏡面色と shininess、Toon は1行の gradientMap を指定できる。 | [C#](#example-95) |
 | **Shader** | | | |
-| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial` | 名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。 | [C#](#example-96) |
+| `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial / CompileLitPhysicalMaterial` | 名前付き HDR Forward 材質に標準の光源・影・HDR 環境光を適用。骨組みの ISkeletonMaterialPrograms では場面光・局所影の変種を自動 Cook。明示の物理出力ではクリアコート、IOR と鏡面反射、異方性、薄膜干渉、sheen を出力できる。 | [C#](#example-96) |
 | **Unavailable: lighting and material** | | | |
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-97) |
 | **Geometry** | | | |
@@ -1204,15 +1204,14 @@ _ = new ForwardLightShadow(MapSize: 1024, NormalBias: .02f, Radius: 2);
 
 ## Example 85
 
-`PCFShadowMap / PCFSoftShadowMap`
+`PCFShadowMap / PCFSoftShadowMap / DirectionalLight.shadow.camera`
 
 [ゲーム側の作例](../examples/forward-scene-lights/README.md)
 
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var projection = Matrix4x4.CreateLookAt(new(0,6,0), Vector3.Zero, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(12,12,.2f,20);
-_ = new ForwardLightShadow(NormalBias: .02f, Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf, DirectionalProjection = projection };
+_ = ForwardLightShadow.Directional(Vector3.UnitY, Vector3.Zero, radius: 6, mapSize: 1024, filterRadius: 4);
 ```
 
 ## Example 86
@@ -1329,7 +1328,7 @@ _ = ForwardClassicMaterials.Phong("phong", new(.6f,.24f,.1f), new(.4f), shinines
 
 `ShaderMaterial lighting / lit GLSL`
 
-[ゲーム側の作例](../examples/glsl-lit-material/README.md)
+[ゲーム側の作例](../examples/skeleton-scene-lights/README.md)
 
 ```csharp
 using Engine.Rendering;

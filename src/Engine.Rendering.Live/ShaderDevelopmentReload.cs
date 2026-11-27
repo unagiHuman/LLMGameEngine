@@ -374,7 +374,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     RejectExplicitNativeNonfinite(declaration.Fragment, file);
                     if (declaration.Vertex is { } namedVertex) RejectExplicitNativeNonfinite(namedVertex, file);
 #endif
-                    var package = cooker.CookMaterial(declaration.Fragment, declaration.Vertex, cancellation).Package;
+                    // CookMaterial adds variants only for lit GLSL. The renderer keeps the
+                    // original variant for scenes without additional Forward lights.
+                    var package = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
+                        vertex: declaration.Vertex, cancellation: cancellation).Package;
                     programs[i] = new(declaration.Id, package, declaration.MaterialIds?.ToArray(),
                         declaration.InitialUniforms?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
                 }

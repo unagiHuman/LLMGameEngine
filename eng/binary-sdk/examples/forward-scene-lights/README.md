@@ -30,24 +30,31 @@ draw.Plane("panel", 3, 2, new(2, .01f, 1), receiveShadow: false);
 `CompileLitMaterial` に書くのは材質値です。`RenderAuthoringJob.TryApply` は候補の場面に追加光があれば対応する製品を Cook します。先に別途 Cook する経路では `RenderAuthoringComposer.UseSceneLighting` または `CookMaterial` の `sceneLighting` を有効にします。
 点光源・spot の `shadow:` に `new ForwardLightShadow(Radius: 4) { Filter = ForwardLocalShadowFilter.Pcf }` を渡すと、5点の円盤サンプルで影を比較する。既定の `Legacy` は従来と同じ 3×3。`PcfSoft` は `Pcf` と同じ動作をする。
 
-平行光の新しい PCF は、光に向くカメラの正射影行列を渡します。spot の cookie は `Texture2DAsset` の RGB を照度に掛けます。描画対象のテクスチャはゲーム所有の `Texture2DAsset` として保持します。
+平行光の PCF は `ForwardLightShadow.Directional` で、影を落とす物と受ける面を含むワールド空間の球を指定します。spot の cookie は `Texture2DAsset` の RGB を照度に掛けます。描画対象のテクスチャはゲーム所有の `Texture2DAsset` として保持します。
 
 ```csharp
-var target = Vector3.Zero;
-var lightEye = new Vector3(-4, 6, 2);
-var lens = Matrix4x4.CreateOrthographic(12, 12, .2f, 20);
-lens.M22 = -lens.M22;
-draw.DirectionalLight("sun", Vector3.Normalize(lightEye - target), Vector3.One,
-    new ForwardLightShadow(NormalBias: .02f, Radius: 4)
-    {
-        Filter = ForwardLocalShadowFilter.Pcf,
-        DirectionalProjection = Matrix4x4.CreateLookAt(lightEye, target, Vector3.UnitY) * lens
-    }, intensity: 2);
+var towardSun = Vector3.Normalize(new Vector3(-4, 6, 2));
+draw.DirectionalLight("sun", towardSun, Vector3.One,
+    ForwardLightShadow.Directional(towardSun, Vector3.Zero, radius: 6, normalBias: .02f, filterRadius: 4),
+    intensity: 2);
 
 var window = new Texture2DAsset(2, 1, [255,219,170,255,0,0,0,255], filter: TextureFilter.Linear);
 draw.SpotLight("window", new(2,5,2), new(-.3f,-1,-.4f), Vector3.One,
     cookie: window, intensity: 70, angle: .65f);
 ```
+
+| Three.js r187 | Engine |
+| --- | --- |
+| `DirectionalLight.shadow.camera.left / right` | 光空間の X 方向を球の中心から `±radius` で覆う。 |
+| `DirectionalLight.shadow.camera.bottom / top` | 光空間の Y 方向も `±radius` で覆い、Vulkan 用に Y を反転する。 |
+| `DirectionalLight.shadow.camera.near / far` | 光カメラを光側へ `radius + 0.5` 移動し、手前を `0.5`、奥を `0.5 + 2 * radius` にする。深度は `[0,1]`。 |
+| `shadow.mapSize` | `mapSize` は正方形の一辺。既定で X/Y の中心を固定ワールド座標の texel 格子に丸め、半 texel の余白を加える。 |
+
+カメラの移動だけでは固定した影の球は動きません。球の中心を移動させる場合も、光空間の X/Y は texel 単位で動きます。`stabilize: false` で丸めを外せます。任意の長方形や clip 面は `DirectionalProjection` で指定できます。`Matrix4x4.CreateOrthographic` のレンズで `M22` を反転し、`view * lens` を渡してください。
+
+影を落とすメッシュの CPU bounds がすべて clip 範囲外なら `FORWARD_DIRECTIONAL_SHADOW_EMPTY` 警告が出ます。`castShadow`、照明と投影の向き、中心と半径を確認してください。GPU 変形などで範囲を証明できない場合は警告を控えます。
+
+骨組みの名前付き `CompileLitMaterial` と `CompileLitPhysicalMaterial` は、場面光と局所影の変種を自動で Cook します。全景、近景、葉の穴の影を撮れる [作例](../skeleton-scene-lights/README.md) があります。Forward の画面法線や粗さを読む Post と組み合わせる場合は、これらの読み取りを外してから使ってください。
 
 ## Rectangle lights
 
