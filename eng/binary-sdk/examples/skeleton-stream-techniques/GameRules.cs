@@ -1,0 +1,104 @@
+using System.Numerics;
+using Engine.Assets;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay.Scene;
+using Engine.Rendering;
+
+public sealed class GameRules
+{
+    public sealed class StateData { public int Tick { get; set; } }
+    public StateData State { get; set; } = new();
+    public PrimitiveScene? Physics { get; internal set; }
+    public void Step(in Input input) => State.Tick++;
+    public void Hud(HudLines hud) { }
+    public void Inspect(JsonFields fields) => fields.Add("streamTick", State.Tick);
+    public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
+
+    private static readonly Vector3 Sun = Vector3.Normalize(new Vector3(-4, 7, 3));
+    private static readonly RetainedForwardMesh Ground = new(Plane("bed", 12, 9, -.59f, 0));
+    private static readonly RetainedForwardMesh Upstream = new(Plane("upper-mesh", 5, 2.8f, .3f, -2.5f));
+    private static readonly RetainedForwardMesh Downstream = new(Plane("lower-mesh", 5, 2.8f, 0, 2.5f));
+    private static readonly PrimitiveAsset Rock = PrimitiveFactory.Icosahedron("rock-mesh", 1, 1);
+    private static readonly PrimitiveAsset Leaf = PrimitiveFactory.Plane("leaf-mesh", Fix64.Parse("1.8"), Fix64.Parse("1.2"));
+    private static readonly ForwardMaterial GroundMaterial = Material("ground", new(.36f, .24f, .13f, 1), .9f);
+    private static readonly ForwardMaterial RockMaterial = Material("rock", new(.31f, .36f, .41f, 1), .45f);
+    private static readonly ForwardMaterial LeafMaterial = Material("leaf", new(.18f, .42f, .10f, 1), .8f);
+    private static readonly ForwardMaterial UpperWater = Material("upper", Vector4.One, .2f);
+    private static readonly ForwardMaterial LowerWater = Material("lower", Vector4.One, .2f);
+    private static readonly RenderPlanarReflection UpperPlane = new(700, new(0, .3f, 0), Vector3.UnitY, .002f);
+    private static readonly RenderPlanarReflection LowerPlane = new(701, Vector3.Zero, Vector3.UnitY, .002f);
+
+    public void Describe(SceneDraw draw)
+    {
+        var view = draw.CaptureView;
+        float angle = int.TryParse(view, out int index) ? (index - 5) * .16f : view switch
+        {
+            "move1" => .05f, "move2" => .12f, "move3" => .19f, "move4" => .26f, _ => 0
+        };
+        bool near = view is "near" || view.StartsWith("move", StringComparison.Ordinal);
+        Vector3 eye = near ? new(2.2f + angle, .92f, 2.5f) : new(5.4f * MathF.Sin(angle), 3.3f, 6.4f * MathF.Cos(angle));
+        var target = near ? new Vector3(.1f, .05f, 0) : new Vector3(-.4f, 0, 0);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.84f, draw.Aspect, .1f, 45);
+        projection.M22 = -projection.M22;
+        draw.Camera = ForwardCamera.Create(eye, target, Sun * 8, Vector3.Zero) with
+        {
+            ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection,
+            LightIntensity = 0,
+            Ambient = 0
+        };
+
+        draw.DirectionalLight("sun", Sun, new(1, .89f, .72f),
+            ForwardLightShadow.Directional(Sun, Vector3.Zero, 8, mapSize: 1024, normalBias: .012f, filterRadius: 2), intensity: 3);
+        draw.HemisphereLight(new(.41f, .59f, .88f), new(.44f, .30f, .19f), .65f);
+        draw.Builder.AddRetainedMesh(Ground).AddMaterial(GroundMaterial)
+            .AddInstance("stream-bed", "bed", "ground", Matrix4x4.Identity, 500, castShadow: false);
+        draw.Box("back-bank", new(0, -.06f, -2.16f), new(12, 1.02f, 1.45f), new(.23f, .15f, .075f, 1));
+        draw.Box("front-bank", new(0, -.29f, 2.25f), new(12, .52f, 1.7f), new(.30f, .20f, .105f, 1));
+        draw.Box("ledge", new(-2.47f, -.235f, 0), new(4.92f, .66f, 2.8f), new(.29f, .24f, .15f, 1));
+        draw.InstancedMesh("rocks", Rock.Mesh, RockMaterial, [
+            Matrix4x4.CreateScale(.69f, .62f, .56f) * Matrix4x4.CreateTranslation(-1.2f, .51f, -.49f),
+            Matrix4x4.CreateScale(.54f) * Matrix4x4.CreateTranslation(1.6f, .06f, -.87f),
+            Matrix4x4.CreateScale(.48f) * Matrix4x4.CreateTranslation(-.7f, .33f, 1.14f)]);
+        draw.Cylinder("alder-left", new(-1.55f, .97f, -1.88f), .075f, .10f, 1.2f, new(.21f, .11f, .05f, 1));
+        draw.Cylinder("alder-right", new(1.28f, .92f, -1.98f), .073f, .09f, 1.1f, new(.19f, .10f, .045f, 1));
+        float wind = MathF.Sin(State.Tick * .085f) * .18f;
+        draw.Mesh("leaf-left", Leaf, LeafMaterial,
+            Matrix4x4.CreateRotationX(.36f + wind) * Matrix4x4.CreateTranslation(-1.55f, 1.52f, -1.88f));
+        draw.Builder.AddInstance("leaf-right", "leaf-mesh", "leaf",
+            Matrix4x4.CreateRotationX(.45f - wind) * Matrix4x4.CreateTranslation(1.28f, 1.41f, -1.98f), 501);
+        draw.ShadowsEnabled = false; // The named scene sun owns the shadow map.
+
+        draw.Builder.AddRetainedMesh(Upstream).AddRetainedMesh(Downstream)
+            .AddMaterial(UpperWater).AddMaterial(LowerWater)
+            .AddInstance("upstream", "upper-mesh", "upper", Matrix4x4.Identity, 700, castShadow: false)
+            .AddInstance("downstream", "lower-mesh", "lower", Matrix4x4.Identity, 701, castShadow: false);
+        var upper = RenderPlanarReflector.View("upper-reflection", UpperPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
+        var lower = RenderPlanarReflector.View("lower-reflection", LowerPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
+        draw.Views = new RenderViews([upper, lower], [new("upper", "reflectionFeed", upper.Id),
+            new("lower", "reflectionFeed", lower.Id)], [new(700, 2), new(701, 2)]);
+        ProjectWater("upper", UpperPlane);
+        ProjectWater("lower", LowerPlane);
+
+        void ProjectWater(string id, RenderPlanarReflection plane)
+        {
+            var m = RenderPlanarReflector.TextureProjection(draw.Camera, plane);
+            draw.SetMaterialShaderValue(id, "projectX", new Vector4(m.M11, m.M21, m.M31, m.M41));
+            draw.SetMaterialShaderValue(id, "projectY", new Vector4(m.M12, m.M22, m.M32, m.M42));
+            draw.SetMaterialShaderValue(id, "projectW", new Vector4(m.M14, m.M24, m.M34, m.M44));
+            draw.SetMaterialShaderValue(id, "seconds", State.Tick / 64f);
+        }
+    }
+
+    private static ForwardMesh Plane(string id, float width, float depth, float y, float x)
+    {
+        var mesh = PrimitiveFactory.Plane(id, Fix64.Parse(width.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            Fix64.Parse(depth.ToString(System.Globalization.CultureInfo.InvariantCulture))).Mesh;
+        return mesh with
+        {
+            Vertices = Array.ConvertAll(mesh.Vertices, v => v with { Position = v.Position + new Vector3(x, y, 0) })
+        };
+    }
+
+    private static ForwardMaterial Material(string id, Vector4 color, float roughness)
+        => new(id, color, 0, roughness, [255, 255, 255, 255], new string('0', 64), nameof(GameRules));
+}
