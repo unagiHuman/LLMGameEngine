@@ -5,7 +5,18 @@
 #endif
 #include "forward-scene-lights.slang"
 
-FragmentOutput sceneLightsOutput(VertexOutput input)
+#if ENGINE_FORWARD_SURFACE_DATA
+struct SceneLightsOutput
+{
+    float4 color : SV_Target0;
+    uint objectId : SV_Target1;
+    float4 surfaceData : SV_Target2;
+};
+#else
+typedef FragmentOutput SceneLightsOutput;
+#endif
+
+SceneLightsOutput sceneLightsOutput(VertexOutput input)
 {
     FragmentOutput result = fragmentHdrMain(input);
     float3 base = decodeSrgb(baseMap.Sample(baseSampler, input.uv).rgb) * input.color.rgb;
@@ -17,17 +28,25 @@ FragmentOutput sceneLightsOutput(VertexOutput input)
 #if !ENGINE_FORWARD_HDR_ALPHA && !ENGINE_FORWARD_HDR
     result.color.rgb = encodeSrgb(result.color.rgb / (1 + result.color.rgb));
 #endif
+#if ENGINE_FORWARD_SURFACE_DATA
+    SceneLightsOutput output;
+    output.color = result.color;
+    output.objectId = result.objectId;
+    output.surfaceData = float4(normal, input.material.y);
+    return output;
+#else
     return result;
+#endif
 }
 
 [shader("fragment")]
-FragmentOutput sceneLightsFragment(VertexOutput input)
+SceneLightsOutput sceneLightsFragment(VertexOutput input)
 {
     return sceneLightsOutput(input);
 }
 
 [shader("fragment")]
-FragmentOutput sceneLightsFacingFragment(VertexOutput input, bool front : SV_IsFrontFace)
+SceneLightsOutput sceneLightsFacingFragment(VertexOutput input, bool front : SV_IsFrontFace)
 {
     input.normal *= front ? 1 : -1;
     return sceneLightsOutput(input);

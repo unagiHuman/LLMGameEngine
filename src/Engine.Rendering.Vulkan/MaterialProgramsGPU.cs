@@ -143,6 +143,11 @@ public sealed unsafe partial class ForwardRenderer
             var resolved=ResolveMaterialProgram(material,pendingShadow);
             var packageForMaterial=resolved is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(resolved.ProgramId);
             var authored=packageForMaterial?.Fragment;
+            if (UsesForwardSurfaceData && scene.Lighting?.Hemisphere is not null &&
+                !(resolved is null && material.Blend == ForwardMaterialBlend.Opaque && IsStandardSurfaceLightMaterial(packageForMaterial)) &&
+                !HasNoImplicitHemisphereContribution(authored))
+                throw new RenderContractException("MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED",
+                    $"Material '{material.Id}' needs the built-in opaque surface, zero base RGB, or explicitly authored lighting radiance with Forward surface guides and hemisphere lighting.");
             if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
                 throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
             if (scene.Lighting is { Count: > 0 } && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && !packageForMaterial!.HasSceneLights)

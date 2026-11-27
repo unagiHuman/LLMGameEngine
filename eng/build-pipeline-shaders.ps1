@@ -94,6 +94,11 @@ $shadowShaders = foreach ($shader in $pbrShaders | Where-Object { $_.name.EndsWi
     $shadow.defines = @($shader.defines) + '-DENGINE_FORWARD_LOCAL_SHADOWS=1'
     $shadow
 }
+$surfaceLightDefines = @('-DENGINE_FORWARD_HDR=1', '-DENGINE_FORWARD_SURFACE_DATA=1')
+$pbrShaders += @(
+    @{name='hdr-surface-lights.frag.spv';source=$lightSource;entry='sceneLightsFragment';stage='fragment';defines=$surfaceLightDefines},
+    @{name='hdr-surface-facing-lights.frag.spv';source=$lightSource;entry='sceneLightsFacingFragment';stage='fragment';defines=$surfaceLightDefines}
+)
 $resolveSource = 'assets/shaders/pipeline/forward-msaa-guides.slang'
 $pbrShaders += @(
     @{name='gpu-skinning.comp.spv';source='assets/shaders/w66-forward/gpu-skinning.comp.slang';entry='skinMain';stage='compute'},

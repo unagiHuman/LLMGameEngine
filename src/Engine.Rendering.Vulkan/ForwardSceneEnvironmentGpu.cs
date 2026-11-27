@@ -75,8 +75,11 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
 
-        if (IsDeferred || UsesForwardSurfaceData || _pipelineSettings is null && (lighting is not null || background is not null || needsNamedFallback))
-            throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED", "Select HDR Forward without additional surface attachments.");
+        if (IsDeferred || _pipelineSettings is null && (lighting is not null || background is not null || needsNamedFallback))
+            throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED", "Select HDR Forward for scene environments and backgrounds.");
+        if (UsesForwardSurfaceData && (lighting is not null || needsLitFallback))
+            throw new RenderContractException("ENVIRONMENT_FORWARD_SURFACE_LIGHTING_UNSUPPORTED",
+                "An environment background can use Forward surface guides. Image-based lighting and its PBR material bindings require Forward without surface guides.");
         if (background is not null && _pipelinePaths?.ColorPipeline?.Passes.Any(pass =>
                 pass.Shader?.Program.EntryPoint is "atmosphereSkyColor" or "atmosphereLowComposite" or "atmosphereGpuTransport") == true)
             throw new RenderContractException("ENVIRONMENT_BACKGROUND_ATMOSPHERE_CONFLICT", "Select one background producer.");

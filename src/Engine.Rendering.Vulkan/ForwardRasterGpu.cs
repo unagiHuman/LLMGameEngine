@@ -17,6 +17,10 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<ulong, RasterPipelineRecipe> _rasterRecipes = [];
     private readonly Dictionary<(ulong BasePipeline, RasterPipelineState State), Pipeline> _rasterVariants = [];
 
+    private static bool IsStandardSurfaceLightMaterial(MaterialShaderPackage? package) =>
+        package is not null && package.Vertex.IrSha256 == StandardLegacyPackage.Value.Vertex &&
+        (package.Fragment.IrSha256 == StandardSurfaceHash.Value || package.Fragment.IrSha256 == StandardLegacyPackage.Value.Fragment);
+
     private string? StandardFacingShader(bool transparent = false)
     {
         if (UsesForwardSurfaceData || _defaultMaterialPackage is not null &&
@@ -66,7 +70,10 @@ public sealed unsafe partial class ForwardRenderer
         if (requestedLights && _rasterRecipes.TryGetValue(basePipeline.Handle, out var lightRecipe))
         {
             lightFragment = lightRecipe.FacingFragment;
-            packageLights = lightRecipe.SceneLightShader is { HasSceneLights: true };
+            packageLights = !UsesForwardSurfaceData && lightRecipe.SceneLightShader is { HasSceneLights: true };
+            if (UsesForwardSurfaceData && basePipeline.Handle == _forwardPipeline.Handle &&
+                IsStandardSurfaceLightMaterial(_defaultMaterialPackage))
+                lightFragment = "hdr-surface-facing.frag.spv";
             // The authoring session's built-in HDR surface uses the same vertex and base texture
             // ABI, but its regular raster recipe has no legacy facing variant.
             if (lightFragment is null && basePipeline.Handle == _forwardPipeline.Handle &&
@@ -94,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
         if (state.SceneLights)
         {
             bool facing = state.Side is ForwardSide.Back or ForwardSide.Double;
-            if (recipe.SceneLightShader is { HasSceneLights: true } package) fragment = package.SceneLightAsset(facing, state.LocalShadows);
+            if (packageLights) fragment = recipe.SceneLightShader!.SceneLightAsset(facing, state.LocalShadows);
             else
             {
                 string name = lightFragment!;

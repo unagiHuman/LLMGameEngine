@@ -45,6 +45,7 @@ try{
     ((Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json')) -or
      (Test-Path -LiteralPath (Join-Path $product 'skeleton-render-profile.txt')))){
   $sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv',
+   'shaders/hdr-surface-lights.frag.spv','shaders/hdr-surface-facing-lights.frag.spv',
    'shaders/render-cube-downsample.comp.spv','shaders/render-cube-prefilter.comp.spv',
    'shaders/scene-environment.frag.spv','shaders/scene-environment-background.vert.spv','shaders/scene-environment-background.frag.spv',
    'shaders/scene-environment-mask-shadow.vert.spv','shaders/scene-environment-mask-shadow.frag.spv',
