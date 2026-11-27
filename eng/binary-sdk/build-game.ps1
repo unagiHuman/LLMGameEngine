@@ -5,6 +5,34 @@ param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$R
 $ErrorActionPreference='Stop'
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
+function Open-AuthorIdentity([string]$generated,[string]$gameDirectory){
+    # Give MSBuild a stable Compile input when the verified Cook emits the same identity.
+    # Byte-check and read-lock this small derived file until MSBuild has finished with it.
+    $bytes=[IO.File]::ReadAllBytes($generated)
+    $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
+    $directory=Join-Path $gameDirectory 'obj/author-shader-identity-v1'
+    $path=Join-Path $directory "$hash.g.cs"
+    $staged=$path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
+    $stream=$null
+    try{
+        [void][IO.Directory]::CreateDirectory($directory)
+        if(-not [IO.File]::Exists($path)){
+            [IO.File]::WriteAllBytes($staged,$bytes)
+            try{[IO.File]::Move($staged,$path)}
+            catch [IO.IOException]{if(-not [IO.File]::Exists($path)){throw}}
+        }
+        $stream=[IO.File]::Open($path,'Open','Read','Read')
+        if($stream.Length -eq $bytes.Length -and [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($stream)) -ceq $hash){
+            $locked=$stream;$stream=$null
+            return $locked
+        }
+    }catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
+    finally{
+        if($stream){$stream.Dispose()}
+        if([IO.File]::Exists($staged)){[IO.File]::Delete($staged)}
+    }
+    return [IO.File]::Open($generated,'Open','Read','Read')
+}
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
@@ -65,6 +93,7 @@ $oldLocation=Get-Location
 $oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
 $shareSession=$false
+$identityLock=$null
 if($skeletonDev -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -ceq $oldNonce -and $oldReceipt){
     # Only the verified session sets the second nonce. Its parent retains read
     # locks for all payloads; if the manifest is not locked, do a full check.
@@ -124,7 +153,14 @@ try{
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
-    if($authorCooked){$buildArguments+=('-p:AuthorShaderIdentity='+(Join-Path $authorWork 'AuthorShaderIdentity.g.cs'))}
+    if($authorCooked){
+        $identity=Join-Path $authorWork 'AuthorShaderIdentity.g.cs'
+        if($Runtime -ceq 'CoreCLR' -and -not $ShaderIteration){
+            $identityLock=Open-AuthorIdentity $identity $gameRoot
+            $identity=$identityLock.Name
+        }
+        $buildArguments+=('-p:AuthorShaderIdentity='+$identity)
+    }
     if($Runtime -ceq 'NativeAOT'){$buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))}
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
@@ -196,6 +232,7 @@ try{
     }
     exit $buildExit
 }finally{
+    if($identityLock){$identityLock.Dispose()}
     if(Test-Path -LiteralPath $receipt){Remove-Item -LiteralPath $receipt}
     $env:ENGINE_BINARY_SDK_RECEIPT=$oldReceipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=$oldNonce
     Set-Location -LiteralPath $oldLocation.Path
