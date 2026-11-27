@@ -104,8 +104,9 @@ public sealed unsafe partial class ForwardRenderer
         if (lighting.RectAreaLights.Count > 0 && (IsDeferred || UsesForwardSurfaceData))
             throw new RenderContractException("FORWARD_RECT_AREA_PIPELINE", "LTC rectangle lights require Forward color and object ID attachments.");
         if (IsDeferred) throw new RenderContractException("FORWARD_SCENE_LIGHTING_PIPELINE", "Additional scene lighting requires Windows Forward.");
-        if (UsesForwardSurfaceData)
-            throw new RenderContractException("FORWARD_SCENE_LIGHTING_ATTACHMENT_LAYOUT", "Additional Forward scene lights require the color and object ID attachments without extra surface data.");
+        if (UsesForwardSurfaceData && lighting.DirectLights.Count > 0)
+            throw new RenderContractException("FORWARD_SCENE_LIGHTING_ATTACHMENT_LAYOUT",
+                "Forward surface guides support hemisphere lighting. Additional punctual lights, their shadows and cookies require Forward without surface guides.");
         ulong bytes = (ulong)lighting.BufferData.Length;
         if (bytes > _deviceLimits.MaxStorageBufferRange)
             throw new RenderContractException("FORWARD_LIGHT_DEVICE_RANGE", $"Scene light buffer needs {bytes} bytes. This device supports {_deviceLimits.MaxStorageBufferRange}.");

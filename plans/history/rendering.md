@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-27：[本格比較前の夜景 SSR](../engine-precompare-fixes-progress.md)。Windows Vulkan HDR Forward で SSR の面データと半球光、環境背景を同時に利用できるようにした。
+
 2026-11-27：[Three.js G10c](../engine-threejs-rectarea-text-progress.md)。Windows Vulkan Forward に矩形光の LTC と、DirectWrite の輪郭から押し出した文字メッシュを追加。比較・検証・公開結果は専用報告へ。
 
 2026-11-27：[Three.js G10a-3](../engine-threejs-physical-extras-3-progress.md)。Windows Forward と glTF に異方性 GGX、薄膜、クリアコートと鏡面反射のマップを追加。lit GLSL の物理出力と、r187 比較・検証・公開を専用記録にまとめた。

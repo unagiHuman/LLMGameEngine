@@ -38,7 +38,8 @@ function Export-BrowserSurfaceSdkPayload {
     }
     $taskRequiredShaders += @($taskRequiredShaders | Where-Object { $_.EndsWith('-lights.frag.spv') } |
         ForEach-Object { $_.Replace('-lights.frag.spv', '-local-shadows.frag.spv') })
-    $taskRequiredShaders += @('forward-msaa-guides.vert.spv','forward-msaa-id.frag.spv','forward-msaa-surface.frag.spv')
+    $taskRequiredShaders += @('forward-msaa-guides.vert.spv','forward-msaa-id.frag.spv','forward-msaa-surface.frag.spv',
+        'hdr-surface-lights.frag.spv','hdr-surface-facing-lights.frag.spv')
     foreach($taskRequiredShader in $taskRequiredShaders){
         $taskRequiredPath=Join-Path $taskSurfaceFixed ('a/'+$taskRequiredShader)
         if(-not(Test-Path -LiteralPath $taskRequiredPath -PathType Leaf)){throw ('SDK_FIXED_SHADER_MISSING: '+$taskRequiredPath)}
