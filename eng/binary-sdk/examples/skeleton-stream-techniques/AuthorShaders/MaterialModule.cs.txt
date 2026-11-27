@@ -87,9 +87,11 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         var graph = new ShaderGraphBuilder();
         var compiler = GlslInputs.Material(graph, graph.Constant(0f));
         compiler.BindResource("terrainPattern", graph.StorageBuffer("terrainPattern", TextureMipFilter.Linear));
+        compiler.BindResource("caustics", graph.StorageBuffer("caustics"));
         var surface = compiler.CompileLitMaterial("""
             #include "llmge/noise-v1.glsl"
             uniform sampler2D terrainPattern;
+            uniform sampler2D caustics;
             vec3 projectedStone(vec3 p, vec3 normal) {
                 vec3 w = pow(abs(normal),vec3(5.0));
                 w = w/max(dot(w,vec3(1.0)),0.0001);
@@ -103,6 +105,11 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
                 vec3 stone = projectedStone(2.1*p,normalize(vNormal));
                 materialBaseColor = mix(stone,0.47*stone + vec3(0.01,0.04,0.015),wet);
                 materialRoughness = mix(0.93,0.53,wet);
+                float waterHeight = p.x < 0.0 ? 0.3 : 0.0;
+                float depth = waterHeight-p.y;
+                float submerged = smoothstep(0.01,0.08,depth)*(1.0-smoothstep(1.13,1.4,abs(p.z)));
+                float focus = texture(caustics,p.xz*0.51+vec2(0.08,-0.032)*depth).r;
+                materialEmission = vec3(0.29,0.37,0.23)*submerged*focus*exp(-1.9*max(0.0,depth));
             }
             """, "stream-terrain.frag.glsl");
         return graph.BuildSurface("terrain", surface);

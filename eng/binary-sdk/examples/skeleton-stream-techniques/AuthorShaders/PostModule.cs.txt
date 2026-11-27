@@ -63,6 +63,24 @@ public sealed class PostModule : ISkeletonShaderTargets
         var detail = targets.DataTexture("terrain-pattern", tile, tile, texture, filter: TextureFilter.Linear,
             address: TextureAddress.Repeat, mipFilter: TextureMipFilter.Linear);
         targets.MaterialField("ground", "terrainPattern", detail, address: TextureAddress.Repeat);
+
+        var caustics = targets.GlslTarget("caustics", 128, 128, TextureFilter.Linear, TextureAddress.Repeat);
+        graph = new ShaderGraphBuilder();
+        glsl = GlslInputs.Pass(graph);
+        glsl.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
+        var pattern = glsl.CompilePass("""
+            uniform float seconds;
+            void main() {
+                vec2 p = vUv*6.2831853;
+                float a = sin(3.0*p.x + 4.0*p.y + 1.25*seconds + 0.6*sin(2.0*p.y));
+                float b = sin(-4.0*p.x + 3.0*p.y - 0.83*seconds + 0.7*cos(3.0*p.x));
+                float focus = exp(-33.0*a*a)*(0.42+0.58*exp(-16.0*b*b)) + 0.48*exp(-30.0*b*b);
+                gl_FragColor = vec4(focus,0.0,0.0,1.0);
+            }
+            """, "stream-caustics.glsl");
+        targets.Compute("caustic-pattern", cookPass(caustics.BuildGlslPass(graph, "buildCaustics", pattern)), caustics,
+            new Dictionary<string,float[]> { ["seconds"] = [0f] });
+        targets.MaterialField("ground", "caustics", caustics, address: TextureAddress.Repeat);
     }
 
     public ShaderProgram BuildShader()

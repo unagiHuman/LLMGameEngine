@@ -83,6 +83,7 @@ public sealed class GameRules
             new("lower", "reflectionFeed", lower.Id)], [new(700, 2), new(701, 2)]);
         ProjectWater("upper", UpperPlane);
         ProjectWater("lower", LowerPlane);
+        draw.SetShaderValue("caustic-pattern", "seconds", State.Tick / 64f);
 
         void ProjectWater(string id, RenderPlanarReflection plane)
         {
