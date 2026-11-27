@@ -1,5 +1,24 @@
 # Generic game skeleton
 
+## Edit and review the scene
+
+Open PowerShell 7 in the game directory. Start one development session and leave it running while you edit `GameRules.cs` or the GLSL in `AuthorShaders`.
+
+~~~powershell
+$sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
+$session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
+& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0
+# Save an edit, then use a fresh capture directory.
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1'
+& "$sdk/dev-game.ps1" stop -SessionDirectory $session
+~~~
+
+Read `SceneDraw.CaptureView` in `Describe` to choose each camera. Use `-Views 'wide,near'` for named presets or `-CaptureTicks '0..3'` for consecutive ticks. Look for `captures.tsv` and the PPMs in the capture directory. For large static meshes, opt in by reusing a `RetainedForwardMesh` and calling `draw.Builder.AddRetainedMesh`. Find the commands with `find-api.ps1 -Code scene-capture` and the API with `find-api.ps1 -Type RenderSceneBuilder -Member AddRetainedMesh`.
+
+Use `build-game.ps1` and `check-game.ps1 -Smoke` when checking a standalone product. Use `release-game.ps1` to build, verify and package NativeAOT for delivery. See [scene capture and delivery](../../docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
+
+## Rendering and game rules
+
 For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use its `find-api.ps1 -ThreeJs MeshStandardMaterial`.
 
 Windows game-skeleton enables `fxaa-v1` by default. The built-in Forward path uses it on GPU1 and GPU2. The author GLSL path uses the Forward and FXAA profile with no Bloom. `SceneLinear` post output is tone mapped and encoded before FXAA. `DisplaySrgb` post output goes directly to FXAA and stays encoded.

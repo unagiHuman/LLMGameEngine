@@ -1,27 +1,27 @@
 # Quickstart
 
-Use PowerShell 7 and set `$sdk` to the absolute path of your extracted SDK directory. Create a generic playable `game-skeleton` (default):
+Use PowerShell 7. Point `$sdk` at the extracted SDK directory and start one development session per scene. Save a C# or GLSL edit and capture the views from the running game.
 
 ~~~powershell
 & "$sdk/new-game.ps1" -Name MyGame # add -Physics for a rigid World
 Set-Location MyGame
-# Edit GameRules.cs: StateData, Step, Describe, Hud, Inspect. No host plumbing needed.
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 # Choose a new directory outside the game and SDK for this session.
 $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
-& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session
-# Save GameRules.cs, then update and capture from the running session.
-& "$sdk/dev-game.ps1" update -SessionDirectory $session -Capture ([IO.Path]::GetFullPath('../MyGame-edit-1.ppm', $PWD.Path))
+& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0
+# Save GameRules.cs or an AuthorShaders module. Pick a new capture directory for each edit.
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1'
 & "$sdk/dev-game.ps1" status -SessionDirectory $session
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
-# Product and verification steps:
-& "$sdk/build-game.ps1" -Project $PWD.Path
-pwsh ./check.ps1 -Smoke
 ~~~
+
+Choose camera presets in `GameRules.Describe` using `SceneDraw.CaptureView`. The starter scene uses its default camera until you add presets. Add `-CaptureTicks '0..3'` for four consecutive ticks. Use `AddRetainedMesh` with a reused `RetainedForwardMesh` snapshot for large static geometry. See the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames) and [retained mesh example](examples/skeleton-retained-mesh/README.md).
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
 
-Use PowerShell 7. Resolve the SDK pinned by this game from any directory:
+## Verify a product and prepare delivery
+
+Resolve the SDK pinned by the game, then build and smoke-test the product.
 
 ~~~powershell
 $locator = Get-Item -LiteralPath 'C:/absolute/path/to/MyGame/sdk-path.txt'
@@ -31,7 +31,7 @@ $game = $locator.DirectoryName
 & "$sdk/run-game.ps1" -Project $game -Smoke -Frames 120
 ~~~
 
-The wrappers select fixed .NET 10.0.403. Build prints a new product directory; use -ProductDirectory to run it again after validation. NativeAOT: add -Runtime NativeAOT (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
+The wrappers select fixed .NET 10.0.403. Build prints a new product directory; use -ProductDirectory to run it again after validation. For NativeAOT delivery, use `release-game.ps1` (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
 
 For a real-window representative input check use -Script <input.json> -Frames 12 after registering window.InspectState = game.Inspect; see [input format](docs/window-input.md). Script receipts include actual send times and the current Inspect state after the final input plus the specified frame count. Smoke receipts certify the frame bound and normal exit.
 

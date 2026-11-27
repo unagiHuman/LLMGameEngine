@@ -15,6 +15,8 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.Vulkan.ForwardWindowPresenter"], ["scene-capture","GAME_DEV_CAPTURE_BATCH","GAME_DEV_CAPTURE_BATCH_UNSUPPORTED","SKELETON_CAPTURE_BATCH","SKELETON_CAPTURE_BATCH_LIMIT","SKELETON_CAPTURE_EXISTS","SKELETON_CAPTURE_GPU","SKELETON_CAPTURE_TICKS","SKELETON_CAPTURE_VIEWS"], "docs/fast-edit-and-delivery.md#capture-scene-views-and-frames",
+            "Choose cameras with SceneDraw.CaptureView. Send dev-game.ps1 update -Views '1..9' -Capture <new-directory> or start the product with --capture-views. Add -CaptureTicks or --capture-ticks for several times."),
         new(["Engine.Rendering.Vulkan.ColorPipelineBuilder"], ["COLOR_HISTORY_CLOCK_UNIFORM","COLOR_HISTORY_CLOCK_DUPLICATE"], "docs/threejs-map.md",
             "Declare each clock once on the inspected user- pass ID. The clock must name an existing scalar float uniform with semantic None. Bind uDt with graph.Uniform<ShaderFloat>(\"uDt\") and declare targets.HistoryClock(\"user-foam\", \"uDt\"); unpack time from vec4 before binding."),
         new(["Engine.Rendering.Vulkan.ForwardRenderer","Engine.Rendering.Vulkan.ColorPipelineBuilder"], ["appearance-change"], "docs/threejs-map.md",

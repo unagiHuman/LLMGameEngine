@@ -334,6 +334,16 @@ function Get-DevFrameStats($hostInfo){
     if(-not $hasFrameStats){return $null}
     try{return Send-Host $hostInfo 'frame-stats' -AsJson}catch{return @{error=$_.Exception.Message}}
 }
+function Send-Capture($hostInfo,[string]$path,[string]$view,[string]$views,[string]$ticks){
+    if($views){
+        [IO.File]::WriteAllLines((Join-Path $hostInfo.control 'capture-batch.txt'),[string[]]@($path,$views,$ticks))
+        Send-Host $hostInfo 'capture-batch'
+        return
+    }
+    [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-view.txt'),$view)
+    [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-path.txt'),$path)
+    Send-Host $hostInfo 'capture'
+}
 function Stop-Host($hostInfo){
     if(-not $hostInfo){return}
     try{
@@ -479,14 +489,24 @@ try{
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $view=[string]$command.view;if($view -and $view -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'}
             if($view -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentCaptureView')){throw 'GAME_DEV_VIEW_UNSUPPORTED: regenerate a skeleton with the capture-view hook.'}
-            [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-view.txt'),$view)
+            $views=[string]$command.views
+            $captureTicks=if($null -ne $command.captureTicks){[string]$command.captureTicks}else{'0'}
+            if($views){
+                if($command.command -cne 'update' -or $view -or $views.Length -gt 16639 -or $captureTicks.Length -gt 4096 -or
+                    $views -cnotmatch '\A[a-zA-Z0-9_,.\-]+\z' -or $captureTicks -cnotmatch '\A[0-9,.]+\z'){
+                    throw 'GAME_DEV_CAPTURE_BATCH: expected views and a tick list on update.'
+                }
+                if(-not $script:active.hot -or -not [IO.File]::ReadAllText($program).Contains('case "capture-batch"')){
+                    throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: regenerate the skeleton host with this SDK.'
+                }
+            }elseif($null -ne $command.captureTicks){throw 'GAME_DEV_CAPTURE_BATCH: captureTicks requires views.'}
             $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
             $ignoredNext=Get-IgnoredInputs;$ignoredChanged=@(Changed $ignored $ignoredNext);$ignored=$ignoredNext
             if($ignoredChanged.Count){Write-Host ('GAME_DEV_IGNORED_INPUTS: '+(($ignoredChanged|Select-Object -First 8) -join ', '))}
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
-                [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
+                Send-Capture $script:active $capture $view $views $captureTicks
                 $captureClock.Stop()
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
             }
@@ -499,8 +519,7 @@ try{
                 $candidate=Start-Candidate $product $null $hotCapable;Wait-Ready $candidate
                 Send-Host $candidate 'resume';$startClock.Stop()
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
-                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
-                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+                Send-Capture $candidate $capture $view $views $captureTicks
                 $captureClock.Stop()
                 if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED'}
                 $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
@@ -516,8 +535,7 @@ try{
                 if($result.applied){$accepted=$next;$recovered=$false}
                 $captureError=$null;$captureClock=[Diagnostics.Stopwatch]::StartNew()
                 try{
-                    [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture)
-                    Send-Host $script:active 'capture'
+                    Send-Capture $script:active $capture $view $views $captureTicks
                 }catch{$captureError=$_.Exception.Message}
                 finally{$captureClock.Stop()}
                 $failureFile=if($result.file -and $assetChanges -contains ('assets/'+$result.file)){'assets/'+$result.file}
@@ -546,7 +564,7 @@ try{
                     $captureError=$null;$captureMs=$null
                     if($result.applied){
                         $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
-                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                        try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
                     Write-Host ('GAME_DEV_RESULT '+(@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress));continue
                 }
@@ -581,7 +599,7 @@ try{
                 $captureError=$null
                 if($result.applied){
                     $accepted=$checked;$recovered=$false
-                    try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
+                    try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}
                 }
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);tier=2;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;sourceHashes=$sourceHashes;packages=$packageEvidence.closure.packages;lockUpdated=$true;externalSideEffectsRolledBack=$false;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                 continue
@@ -599,7 +617,7 @@ try{
                     if($result.applied){
                         $accepted=$next;$recovered=$false
                         $captureClock=[Diagnostics.Stopwatch]::StartNew()
-                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                        try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
                     $statsClock=[Diagnostics.Stopwatch]::StartNew();$frameStats=Get-DevFrameStats $script:active;$statsClock.Stop()
                     Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress))
@@ -654,8 +672,7 @@ try{
                 $candidate=Start-Candidate $product $state;Wait-Ready $candidate
             }
             $startClock.Stop();$captureClock=[Diagnostics.Stopwatch]::StartNew()
-            [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
-            [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+            Send-Capture $candidate $capture $view $views $captureTicks
             $captureClock.Stop()
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             if($candidate.process.HasExited){throw 'GAME_DEV_CANDIDATE_FAILED: candidate exited after capture; accepted process remains active.'}
