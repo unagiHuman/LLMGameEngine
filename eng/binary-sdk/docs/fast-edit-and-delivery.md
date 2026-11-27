@@ -47,7 +47,7 @@ Use the generated Windows skeleton host. In Describe, read `SceneDraw.CaptureVie
 
 Use a new directory for each capture. Views accept comma-separated IDs and increasing numeric ranges. Ticks accept increasing lists or ranges from 0 through 38,400 at 64 ticks per second. Defaults capture every requested view at tick 0. Each call captures at most 256 images, in view order at each requested tick. The completed `captures.tsv` lists the PPM filenames. Inspect the command result and receipt before using the images.
 
-Product ticks start at launch. Session offsets start at the current tick, which can be selected at session start with `-FixedTick`. A positive offset advances the open session with empty input. Both hosts render intervening ticks on the same timeline, so History follows the order of views and ticks. Use the existing per-view product command when each image needs a fresh renderer or a different time history.
+Product ticks start at launch. Session offsets start at the current tick, which can be selected at session start with `-FixedTick`. A positive offset advances the open session with empty input. Both hosts render intervening ticks on the same timeline, so History follows the order of views and ticks. Use the product for long sequences that exceed the development command timeout. The existing per-view product command starts an independent renderer and timeline for each image.
 
 Use `-View name -Capture <new.ppm>` or `--capture-view` for the existing single-image workflows. For the foreground development protocol, send `{"command":"update","capture":"C:/path/edit-2","views":"1..9","captureTicks":"0..3"}`. Discover this workflow with `find-api.ps1 -Code scene-capture`.
 

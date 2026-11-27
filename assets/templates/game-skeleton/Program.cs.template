@@ -723,9 +723,9 @@ while (window.IsOpen)
 #if SKELETON_DEV
                     case "capture-batch":
                     {
-                        string[] request = File.ReadAllLines(Path.Combine(devControl, "capture-batch.txt"));
-                        if (request.Length != 3) throw new ArgumentException("SKELETON_CAPTURE_BATCH: expected directory, views and ticks.");
-                        var batch = SkeletonCaptureBatch.Parse(request[0], request[1], request[2]);
+                        string[] captureRequest = File.ReadAllLines(Path.Combine(devControl, "capture-batch.txt"));
+                        if (captureRequest.Length != 3) throw new ArgumentException("SKELETON_CAPTURE_BATCH: expected directory, views and ticks.");
+                        var batch = SkeletonCaptureBatch.Parse(captureRequest[0], captureRequest[1], captureRequest[2]);
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                         using var receipt = batch.Open();
                         long startTick = game.Tick;
