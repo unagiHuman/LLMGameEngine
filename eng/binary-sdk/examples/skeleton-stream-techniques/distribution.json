@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "views": [
+    {
+      "id": "near",
+      "args": ["--capture-view", "near", "{capture}", "{shaders}", "{runOutput}"],
+      "extension": "ppm",
+      "package": true
+    }
+  ],
+  "stats": {
+    "seconds": 3,
+    "args": ["--release-stats", "{seconds}", "{shaders}", "{runOutput}"],
+    "pattern": "DISTRIBUTION_STATS frames=(?<frames>\\d+) seconds=(?<seconds>[0-9.]+) meanMs=(?<mean>[0-9.]+) p95Ms=(?<p95>[0-9.]+)"
+  },
+  "allowedWarnings": [],
+  "sdkFiles": ["shaders/hdr-local-shadows.frag.spv"]
+}

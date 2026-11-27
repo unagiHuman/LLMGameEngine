@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing
+{
+    public PostModule(string identity) { }
+
+    public SkeletonPostSettings PostSettings => new(ToneMapOperator.AcesFilmic, 1f);
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
+    {
+        PostShaderPackage CookPass(ShaderProgram program) => cooker.Cook(program, RenderShaderKind.Compute).Package;
+        const int width = 64, height = 32;
+        var velocity = new float[width * height * 4];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int texel = (y * width + x) * 4;
+            float bank = MathF.Sin(MathF.PI * (y + .5f) / height);
+            velocity[texel] = .05f + .18f * bank;
+            velocity[texel + 1] = .037f * MathF.Sin(x * .21f) * bank;
+        }
+        var flow = targets.DataTexture("flow", width, height, velocity, TextureFilter.Linear);
+        var foam = targets.GlslTarget("foam", 256, 96, TextureFilter.Linear, previousFrame: "previousFoam");
+        targets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);
+
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Pass(graph);
+        glsl.BindResource("flow", flow.Sampler(graph, "flow"));
+        glsl.BindResource("previousFoam", graph.StorageBuffer("previousFoam"));
+        glsl.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
+        var density = glsl.CompilePass("""
+            uniform sampler2D flow;
+            uniform sampler2D previousFoam;
+            uniform float seconds;
+            void main() {
+                vec2 speed = texture(flow,vUv).rg;
+                vec2 upstream = clamp(vUv - speed/64.0,0.0,1.0);
+                float prior = texture(previousFoam,upstream).r;
+                float lip = exp(-4800.0*(vUv.x-0.52)*(vUv.x-0.52));
+                float breaks = 0.25 + 0.75*pow(0.5+0.5*sin(68.0*vUv.y),3.0);
+                gl_FragColor = vec4(min(1.0,0.975*prior+0.076*lip*breaks),speed,seconds);
+            }
+            """, "stream-foam.glsl");
+        targets.Compute("foam-advection", CookPass(foam.BuildGlslPass(graph, "advectFoam", density)), foam,
+            new Dictionary<string,float[]> { ["seconds"] = [0f] },
+            samples: new Dictionary<string, ColorSampleBinding>
+            {
+                ["flow"] = ColorSampleBinding.DataTexture(flow),
+                ["previousFoam"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Linear)
+            });
+        targets.HistoryClock("user-foam-advection", "seconds");
+        targets.MaterialField("upper", "foam", foam);
+        targets.MaterialField("lower", "foam", foam);
+
+        const int tile = 64;
+        var texture = new float[tile * tile * 4];
+        for (int y = 0; y < tile; y++)
+        for (int x = 0; x < tile; x++)
+        {
+            int texel = (y * tile + x) * 4;
+            float u = MathF.Tau * x / tile, v = MathF.Tau * y / tile;
+            texture[texel] = .5f + .19f * MathF.Sin(8*u + 3*v) + .18f * MathF.Cos(11*u - 7*v)
+                + .12f * MathF.Sin(17*u + 19*v);
+            texture[texel + 3] = 1;
+        }
+        var detail = targets.DataTexture("terrain-pattern", tile, tile, texture, filter: TextureFilter.Linear,
+            address: TextureAddress.Repeat, mipFilter: TextureMipFilter.Linear);
+        targets.MaterialField("ground", "terrainPattern", detail, address: TextureAddress.Repeat);
+
+        var caustics = targets.GlslTarget("caustics", 128, 128, TextureFilter.Linear, TextureAddress.Repeat);
+        graph = new ShaderGraphBuilder();
+        glsl = GlslInputs.Pass(graph);
+        glsl.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
+        var pattern = glsl.CompilePass("""
+            uniform float seconds;
+            void main() {
+                vec2 p = vUv*6.2831853;
+                float a = sin(3.0*p.x + 4.0*p.y + 1.25*seconds + 0.6*sin(2.0*p.y));
+                float b = sin(-4.0*p.x + 3.0*p.y - 0.83*seconds + 0.7*cos(3.0*p.x));
+                float focus = exp(-33.0*a*a)*(0.42+0.58*exp(-16.0*b*b)) + 0.48*exp(-30.0*b*b);
+                gl_FragColor = vec4(focus,0.0,0.0,1.0);
+            }
+            """, "stream-caustics.glsl");
+        targets.Compute("caustic-pattern", CookPass(caustics.BuildGlslPass(graph, "buildCaustics", pattern)), caustics,
+            new Dictionary<string,float[]> { ["seconds"] = [0f] });
+        targets.HistoryClock("user-caustic-pattern", "seconds");
+        targets.MaterialField("ground", "caustics", caustics, address: TextureAddress.Repeat);
+        return new SkeletonPostPass(targets.Bloom("stream-bloom", targets.SceneColor));
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        var color = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec3 sky = mix(vec3(0.33,0.52,0.66),vec3(0.075,0.22,0.41),smoothstep(0.0,0.72,1.0-vUv.y));
+                vec3 scene = texture(iChannel0,vUv).rgb;
+                if (!vSurfaceValid) {
+                    color = vec4(sky,1.0);
+                    return;
+                }
+                vec3 p = vWorldPosition;
+                float d = max(0.0,vViewDepth);
+                float band = p.x + 0.66*p.y + 0.22*p.z;
+                float beam = exp(-21.0*(band+0.78)*(band+0.78)) + 0.72*exp(-28.0*(band-0.35)*(band-0.35));
+                float entry = smoothstep(0.4,1.7,d);
+                float farHaze = 0.15*smoothstep(6.0,19.0,d);
+                vec3 shafts = vec3(0.31,0.24,0.15)*beam*entry*(1.0-exp(-0.26*d));
+                color = vec4(mix(scene,sky,farHaze)+shafts,1.0);
+            }
+            """, "stream-depth-shafts.glsl");
+        return graph.Build("streamPost", GlslOutputs.Color(graph, color));
+    }
+}

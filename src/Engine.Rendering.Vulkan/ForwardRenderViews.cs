@@ -66,9 +66,27 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (scene.Views is not { } views) return;
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
-            || UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || _usesMotion
+            || UsesTransparentTemporal || _usesMotion
             || Msaa != RenderMsaaSamples.Disabled || _recordingGpuFrame is not null || _splitSharedRecording)
             throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the synchronous Windows HDR Forward pass.");
+        if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth)
+        {
+            // Only the main view has the opaque snapshots and transparent LOAD pass.
+            if (views.CubeCapture is not null || views.OutputViews.Count != 0)
+                throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
+                    "Opaque scene sampling can be combined with offscreen 2D views only.");
+            foreach (var view in views.Views)
+            {
+                foreach (var instance in scene.Instances)
+                {
+                    var material = scene.Materials[instance.MaterialIndex];
+                    if (views.Includes(view, material.Id, instance.ObjectId) &&
+                        (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
+                        throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
+                            $"View '{view.Id}' includes '{material.Id}', which needs a transparent pass. Exclude it with the view layer mask.");
+                }
+            }
+        }
         if (scene.Instances.Any(instance => instance.HasInstanceValues))
             throw new RenderContractException("TARGET_RENDER_VIEW_INSTANCE_STREAMS");
         views.ValidateAttachments(settings.OutputWidth, settings.OutputHeight, checked((int)_deviceLimits.MaxImageDimension2D), ActiveDeviceBudget);
@@ -170,7 +188,10 @@ public sealed unsafe partial class ForwardRenderer
 
             DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
             {
-                new(DescriptorType.UniformBuffer, 1), new(DescriptorType.SampledImage, 1), new(DescriptorType.Sampler, 1)
+                new(DescriptorType.UniformBuffer, 1),
+                new(DescriptorType.SampledImage, 1u + (UsesOpaqueDepthPhase || _mayReadOpaqueViewDepth ? 1u : 0u)
+                    + (_mayReadOpaqueColor ? 1u : 0u)),
+                new(DescriptorType.Sampler, 1)
             };
             var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1,
                 PoolSizeCount = 3, PPoolSizes = sizes };
