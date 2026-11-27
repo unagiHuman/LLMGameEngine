@@ -48,6 +48,21 @@ public sealed class PostModule : ISkeletonShaderTargets
             });
         targets.MaterialField("upper", "foam", foam);
         targets.MaterialField("lower", "foam", foam);
+
+        const int tile = 64;
+        var texture = new float[tile * tile * 4];
+        for (int y = 0; y < tile; y++)
+        for (int x = 0; x < tile; x++)
+        {
+            int texel = (y * tile + x) * 4;
+            float u = MathF.Tau * x / tile, v = MathF.Tau * y / tile;
+            texture[texel] = .5f + .19f * MathF.Sin(8*u + 3*v) + .18f * MathF.Cos(11*u - 7*v)
+                + .12f * MathF.Sin(17*u + 19*v);
+            texture[texel + 3] = 1;
+        }
+        var detail = targets.DataTexture("terrain-pattern", tile, tile, texture, filter: TextureFilter.Linear,
+            address: TextureAddress.Repeat, mipFilter: TextureMipFilter.Linear);
+        targets.MaterialField("ground", "terrainPattern", detail, address: TextureAddress.Repeat);
     }
 
     public ShaderProgram BuildShader()

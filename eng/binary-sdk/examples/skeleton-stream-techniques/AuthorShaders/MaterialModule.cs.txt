@@ -9,12 +9,7 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
     public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms() =>
     [
         new("upper", Water("upper")), new("lower", Water("lower")),
-        new("ground", Lit("ground", """
-            void main() {
-                materialBaseColor = vec3(0.36, 0.24, 0.13);
-                materialRoughness = 0.9;
-            }
-            """)),
+        new("ground", Terrain()),
         new("rock", Lit("rock", """
             void main() {
                 materialBaseColor = vec3(0.31, 0.36, 0.41);
@@ -87,6 +82,32 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
             """, id + ".frag.glsl");
         return graph.BuildSurface(id, GlslOutputs.TranslucentMaterial(graph, rgba));
     }
+    private static ShaderProgram Terrain()
+    {
+        var graph = new ShaderGraphBuilder();
+        var compiler = GlslInputs.Material(graph, graph.Constant(0f));
+        compiler.BindResource("terrainPattern", graph.StorageBuffer("terrainPattern", TextureMipFilter.Linear));
+        var surface = compiler.CompileLitMaterial("""
+            #include "llmge/noise-v1.glsl"
+            uniform sampler2D terrainPattern;
+            vec3 projectedStone(vec3 p, vec3 normal) {
+                vec3 w = pow(abs(normal),vec3(5.0));
+                w = w/max(dot(w,vec3(1.0)),0.0001);
+                vec3 map = vec3(textureNoTile(terrainPattern,p.zy).r, textureNoTile(terrainPattern,p.xz).r,
+                                textureNoTile(terrainPattern,p.xy).r);
+                return mix(vec3(0.13,0.071,0.028),vec3(0.49,0.37,0.23),dot(w,map));
+            }
+            void main() {
+                vec3 p = vWorldPosition;
+                float wet = (1.0-smoothstep(1.0,1.65,abs(p.z))) * (1.0-smoothstep(0.26,0.49,p.y));
+                vec3 stone = projectedStone(2.1*p,normalize(vNormal));
+                materialBaseColor = mix(stone,0.47*stone + vec3(0.01,0.04,0.015),wet);
+                materialRoughness = mix(0.93,0.53,wet);
+            }
+            """, "stream-terrain.frag.glsl");
+        return graph.BuildSurface("terrain", surface);
+    }
+
     private static ShaderProgram Lit(string id, string source, bool physical = false)
     {
         var graph = new ShaderGraphBuilder();

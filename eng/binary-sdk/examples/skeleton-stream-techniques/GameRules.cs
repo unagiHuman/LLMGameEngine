@@ -15,6 +15,7 @@ public sealed class GameRules
     public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
 
     private static readonly Vector3 Sun = Vector3.Normalize(new Vector3(-4, 7, 3));
+    private static readonly RetainedForwardMesh Bank = new(ForwardGeometry.Cube("bank-mesh"));
     private static readonly RetainedForwardMesh Ground = new(Plane("bed", 12, 9, -.59f, 0));
     private static readonly RetainedForwardMesh Upstream = new(Plane("upper-mesh", 5, 2.8f, .3f, -2.5f));
     private static readonly RetainedForwardMesh Downstream = new(Plane("lower-mesh", 5, 2.8f, 0, 2.5f));
@@ -52,9 +53,10 @@ public sealed class GameRules
         draw.HemisphereLight(new(.41f, .59f, .88f), new(.44f, .30f, .19f), .65f);
         draw.Builder.AddRetainedMesh(Ground).AddMaterial(GroundMaterial)
             .AddInstance("stream-bed", "bed", "ground", Matrix4x4.Identity, 500, castShadow: false);
-        draw.Box("back-bank", new(0, -.06f, -2.16f), new(12, 1.02f, 1.45f), new(.23f, .15f, .075f, 1));
-        draw.Box("front-bank", new(0, -.29f, 2.25f), new(12, .52f, 1.7f), new(.30f, .20f, .105f, 1));
-        draw.Box("ledge", new(-2.47f, -.235f, 0), new(4.92f, .66f, 2.8f), new(.29f, .24f, .15f, 1));
+        draw.Builder.AddRetainedMesh(Bank)
+            .AddInstance("back-bank", "bank-mesh", "ground", Matrix4x4.CreateScale(6,.51f,.725f) * Matrix4x4.CreateTranslation(0,-.06f,-2.16f), 502, false)
+            .AddInstance("front-bank", "bank-mesh", "ground", Matrix4x4.CreateScale(6,.26f,.85f) * Matrix4x4.CreateTranslation(0,-.29f,2.25f), 503, false)
+            .AddInstance("ledge", "bank-mesh", "ground", Matrix4x4.CreateScale(2.46f,.33f,1.4f) * Matrix4x4.CreateTranslation(-2.47f,-.235f,0), 504, false);
         draw.Builder.AddMesh(Rock.Mesh).AddMaterial(RockMaterial)
             .AddInstance("rock-large", Rock.Id, "rock",
                 Matrix4x4.CreateScale(.69f, .62f, .56f) * Matrix4x4.CreateTranslation(-1.2f, .51f, -.49f), 505)
