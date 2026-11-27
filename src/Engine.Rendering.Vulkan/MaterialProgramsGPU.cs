@@ -147,16 +147,16 @@ public sealed unsafe partial class ForwardRenderer
                 !(resolved is null && material.Blend == ForwardMaterialBlend.Opaque && IsStandardSurfaceLightMaterial(packageForMaterial)) &&
                 !HasNoImplicitHemisphereContribution(authored))
                 throw new RenderContractException("MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED",
-                    $"Material '{material.Id}' needs the built-in opaque surface, zero base RGB, or explicitly authored lighting radiance with Forward surface guides and hemisphere lighting.");
+                    $"For '{material.Id}', remove world-normal and roughness reads from PostModule, or use the built-in opaque surface, zero base RGB or explicitly authored lighting radiance with Forward surface guides and hemisphere lighting.");
             if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
                 throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
             if (scene.Lighting is { Count: > 0 } && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && !packageForMaterial!.HasSceneLights)
                 throw new RenderContractException("MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED",
-                    $"Cook lit GLSL material '{material.Id}' with Forward scene lighting enabled.");
+                    $"Declare lit GLSL material '{material.Id}' in MaterialModule.BuildMaterialPrograms (ISkeletonMaterialPrograms) and rebuild or update with this SDK. For a standalone CookMaterial call use sceneLighting: true.");
             if (scene.Lighting?.LocalShadows.Count > 0 && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 !packageForMaterial!.HasLocalShadows)
                 throw new RenderContractException("MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED",
-                    $"Cook lit GLSL material '{material.Id}' with Forward local shadows enabled.");
+                    $"Declare lit GLSL material '{material.Id}' in MaterialModule.BuildMaterialPrograms (ISkeletonMaterialPrograms) and rebuild or update with this SDK. For a standalone CookMaterial call use localShadows: true.");
             if (scene.Lighting?.RectAreaLights.Count > 0 && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored))
             {
                 if (MaterialShaderAuthoring.ClassicLightingModel(authored) is not null)
@@ -168,7 +168,7 @@ public sealed unsafe partial class ForwardRenderer
             if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 packageForMaterial!.Manifest.FacingSourceSha256 is null)
                 throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",
-                    $"Cook lit GLSL material '{material.Id}' with its Back or Double ForwardRasterState.");
+                    $"For lit GLSL material '{material.Id}' in a skeleton, use ForwardSide.Front or Legacy in its RasterState. For a standalone CookMaterial call pass its Back or Double ForwardRasterState.");
             if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)&&(!IsDeferred||authored is null||!MaterialShaderAuthoring.IsStraightAlpha(authored)))throw new RenderContractException("SORTED_ALPHA_SURFACE_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsStraightAlpha(authored)&&UsesSortedAlphaLayer&&!RenderSceneTransparency.IsSorted(material.Blend))throw new RenderContractException("SORTED_ALPHA_PROGRAM_BLEND_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsMasked(authored)&&material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED");
