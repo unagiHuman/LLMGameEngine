@@ -13,5 +13,6 @@
     "args": ["--release-stats", "{seconds}", "{shaders}", "{runOutput}"],
     "pattern": "DISTRIBUTION_STATS frames=(?<frames>\\d+) seconds=(?<seconds>[0-9.]+) meanMs=(?<mean>[0-9.]+) p95Ms=(?<p95>[0-9.]+)"
   },
-  "allowedWarnings": []
+  "allowedWarnings": [],
+  "sdkFiles": ["shaders/hdr-local-shadows.frag.spv"]
 }

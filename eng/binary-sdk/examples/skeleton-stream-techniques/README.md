@@ -18,6 +18,8 @@ Copy-Item -LiteralPath "$example/AuthorShaders" -Destination $game -Recurse
 
 Use the CoreCLR or NativeAOT product directory printed by its wrapper to run `TechniqueComboC2.exe`. The product supports `--capture-views <new-directory> '1..9' <sdk-shaders> <new-run-directory>`. The `near` view shows refraction at the lip. `move1,move2,move3,move4` moves the camera in short steps.
 
+The release declaration includes the fixed HDR local-shadow shader for the standard materials on the tree trunks. `release-game.ps1` checks its hash against the pinned SDK before copying it to the product.
+
 | Technique | Where to look |
 | --- | --- |
 | T1 Planar reflection, refraction and absorption | `GameRules.Describe` declares two 806×454 offscreen HDR views, keeps each water surface and the other translucent draws out of both views via layers and supplies the reflection projection columns. `MaterialModule.Water` binds the reflection as a named color sampler and reads the main view's `opaqueColor` and `opaqueViewDepth`. GLSL computes the sun glint. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
