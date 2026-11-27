@@ -85,6 +85,32 @@ internal static class RenderSceneDeclarationChecks
             $"Invalid in-place content is rejected with {expected} (observed {actual}); the previous declaration and revision stay.");
         big.Vertices[9].Position.Y = savedY;
 
+        var retainedMesh = new RetainedForwardMesh(big);
+        var retainedScene = new RenderSceneBuilder(budget);
+        void DescribeRetained(RenderSceneBuilder b, RetainedForwardMesh mesh) => b.AddRetainedMesh(mesh)
+            .AddOpaqueMaterial("sand", Vector4.One).AddInstance("terrain", "terrain", "sand", Matrix4x4.Identity, 1)
+            .AddCamera("main", camera);
+        retainedScene.Declare(b => DescribeRetained(b, retainedMesh));
+        var retainedBefore = retainedScene.BuildFrame(binding, "main").ToForwardFrameInput();
+        big.Vertices[9].Position.Y = float.NaN;
+        var reusedSnapshot = retainedScene.Declare(b => DescribeRetained(b, retainedMesh));
+        var budgetFailure = Code(() => new RenderSceneBuilder().Declare(b => DescribeRetained(b, retainedMesh)));
+        var expectedBudgetFailure = Code(() => retainedBefore.Scene.Meshes[0].Validate());
+        Check("private-snapshot-reused", reusedSnapshot.Unchanged && reusedSnapshot.ComparedBytes == 0L
+            && expectedBudgetFailure != "accepted" && budgetFailure == expectedBudgetFailure,
+            "Retaining a private snapshot skips byte comparison; another owner still checks its budget.");
+        string rejectedSnapshot = Code(() => retainedScene.Declare(b => DescribeRetained(b, new RetainedForwardMesh(big))));
+        Check("invalid-snapshot-rejected", rejectedSnapshot == expected && retainedScene.Revision == reusedSnapshot.Revision
+            && SameFrame(retainedBefore, retainedScene.BuildFrame(binding, "main").ToForwardFrameInput()),
+            "A newly submitted invalid snapshot leaves the old frame and revision intact.");
+        big.Vertices[9].Position.Y = savedY + .125f;
+        var replacedSnapshot = retainedScene.Declare(b => DescribeRetained(b, new RetainedForwardMesh(big)));
+        var retainedAfter = retainedScene.BuildFrame(binding, "main").ToForwardFrameInput();
+        Check("valid-snapshot-replaced", replacedSnapshot.Replaced == 1
+            && retainedAfter.Scene.Meshes[0].Vertices[9].Position.Y == big.Vertices[9].Position.Y,
+            "A changed snapshot installs the new geometry through ordinary replacement.");
+        big.Vertices[9].Position.Y = savedY;
+
         // Omitting elements removes them; a uniform change replaces only the binding.
         withQuad = false; gain = 2;
         var omitted = scene.Declare(b => Describe(b, moved));

@@ -106,13 +106,24 @@ public sealed partial class RenderSceneBuilder
 
     /// <summary>Registration takes a copy of vertex/index arrays; later caller mutation cannot change this builder.</summary>
     public RenderSceneBuilder AddMesh(ForwardMesh mesh) => declaring ? DeclareMesh(mesh) : AddMeshCore(mesh);
-    private RenderSceneBuilder AddMeshCore(ForwardMesh mesh)
+
+    /// <summary>Register a private mesh snapshot. Declare the same snapshot again to keep its validated
+    /// contents without comparing vertex and index bytes.</summary>
+    public RenderSceneBuilder AddRetainedMesh(RetainedForwardMesh mesh)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        return declaring ? DeclareMesh(mesh.Mesh, retained: true) : AddMeshCore(mesh.Mesh, retained: true);
+    }
+
+    private RenderSceneBuilder AddMeshCore(ForwardMesh mesh, bool retained = false)
     {
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
         Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
         ValidateRegistrationBudget(checked(mesh.LogicalBytes));
-        var owned=CopyMesh(mesh);
+        // Each registration has its own bounds and validation receipts. The retained snapshot's
+        // arrays are privately owned and can back multiple registrations without another copy.
+        var owned = retained ? mesh with { } : CopyMesh(mesh);
         if(!meshes.ContainsKey(mesh.Id))ConservativeMeshProof.Attach(owned,deviceBudget);
         Add(meshes, mesh.Id, owned);
         Register(RenderSceneElementKind.Geometry, mesh.Id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);

@@ -16,7 +16,8 @@ public enum RenderCpuPreparationPhase
     MeshNormalNormalization,
     MeshContentHash,
     TerrainHeightSampling,
-    ForwardInstancePacking
+    ForwardInstancePacking,
+    SceneDeclaration
 }
 
 /// <summary>Thread-scoped diagnostic hooks. Default scopes have no clock, GC or allocation work.

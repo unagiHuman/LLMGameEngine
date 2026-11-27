@@ -90,12 +90,16 @@ public sealed partial class RenderSceneBuilder
     }
 
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
+        => SetGeometryCore(id, value, retained: false);
+
+    private RenderSceneBuilder SetGeometryCore(string id, ForwardMesh value, bool retained)
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);
         RequireMatchingId(id, value.Id); var previous=Find(meshes, id);
         // The replacement is checked against the same budget as AddMesh, counting only the size change.
         ValidateRegistrationBudget(checked(value.LogicalBytes - previous.LogicalBytes));
-        var copy = CopyMesh(value);ConservativeMeshProof.Attach(copy,deviceBudget);
+        var copy = retained ? value with { } : CopyMesh(value);
+        ConservativeMeshProof.Attach(copy, deviceBudget);
         meshes[id] = copy; InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
 
@@ -289,7 +293,7 @@ public sealed partial class RenderSceneBuilder
                 _ => []
             })).ToArray());
 
-    private RenderSceneBuilder CloneForEdit() => new(legacyBuilderValidation, deviceBudget)
+    private RenderSceneBuilder CloneForEdit(bool forDeclaration = false) => new(legacyBuilderValidation, deviceBudget)
     {
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),
         textures = new(textures, StringComparer.Ordinal), cameras = new(cameras, StringComparer.Ordinal), lights = new(lights, StringComparer.Ordinal),
@@ -297,16 +301,22 @@ public sealed partial class RenderSceneBuilder
         meshValidationReceipts=new(meshValidationReceipts,ReferenceEqualityComparer.Instance),meshScans=meshScans,meshScanReuses=meshScanReuses,
         vertexValidationReceipts=new(vertexValidationReceipts,StringComparer.Ordinal),vertexScans=vertexScans,vertexScanReuses=vertexScanReuses,
         cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks,
-        declarationOwned=new(declarationOwned),declaredMaterials=new(declaredMaterials,StringComparer.Ordinal),
+        // A declaration reads the previous set and collects its own set. TryEdit may modify it.
+        declarationOwned=forDeclaration ? declarationOwned : new(declarationOwned),
+        declaredMaterials=new(declaredMaterials,StringComparer.Ordinal),
         declarationOwnsUi=declarationOwnsUi,uiOutsideDeclaration=uiOutsideDeclaration
     };
     private RenderSceneEditResult EditFailure(string code, string message, long expectedRevision) => new(false, Revision, null,
         [RenderingAuthoringDiagnostics.Create(code, message, subject: "Scene", expected: expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
             actual: Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), revision: Revision)]);
-    private void BeginEdit(RenderSceneElementKind? kind, string? id)
+    private void CheckEditScope()
     {
         if (transactionActive || stagingClosed) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (Revision == long.MaxValue) throw new RenderContractException("SCENE_BUILDER_REVISION_BOUNDS");
+    }
+    private void BeginEdit(RenderSceneElementKind? kind, string? id)
+    {
+        CheckEditScope();
         diagnosticSubject = kind is null ? id : kind + ":" + id; diagnosticExpected = diagnosticActual = null;
         diagnosticPath = diagnosticSubject is null ? [] : [diagnosticSubject];
     }
