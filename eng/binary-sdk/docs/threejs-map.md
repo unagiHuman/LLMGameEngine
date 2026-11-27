@@ -191,6 +191,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-145) |
 | `God rays / light shafts` | `ShaderGlslCompiler.CompilePost` | 深度と復元したワールド座標で光の筋を合成する。骨組みの post にはシーン光の shadow map が渡らない。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-146) |
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-147) |
+| **Light and shadow** | | | |
+| `CSM / Cascaded Shadow Maps` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-148) |
 
 ## Example 1
 
@@ -1990,5 +1992,16 @@ System.Action<ColorPipelineBuilder, System.Func<ShaderProgram, PostShaderPackage
     targets.Compute("caustics", cook(field.BuildGlslPass(g, "caustics", color)), field);
     targets.MaterialField("ground", "caustics", field, address: TextureAddress.Repeat);
 };
+```
+
+## Example 148
+
+`CSM / Cascaded Shadow Maps`
+
+[ゲーム側の作例](../examples/skeleton-stream-techniques/README.md)
+
+```csharp
+using Engine.Rendering;
+_ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);
 ```
 

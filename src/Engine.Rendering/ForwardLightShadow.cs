@@ -13,6 +13,36 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     /// <summary>Optional world-to-device shadow matrix for a directional light. Use an orthographic projection and Pcf or PcfSoft.</summary>
     public Matrix4x4? DirectionalProjection { get; init; }
 
+    internal ForwardShadowCascades? Cascades { get; init; }
+
+    /// <summary>Fit contiguous view-depth slices of the main camera. Far depths are in world units.</summary>
+    /// <remarks>Extra views reuse the main view's maps and select cascades by its view depth.</remarks>
+    public static ForwardLightShadow DirectionalCascades(IReadOnlyList<float> farDepths, int mapSize = 1024,
+        float nearDepth = .1f, float blendFraction = .1f, float casterDepthPadding = 10,
+        float depthBias = .001f, int pcfRadius = 1, RenderShadowFilter filter = RenderShadowFilter.Interpolated)
+    {
+        ArgumentNullException.ThrowIfNull(farDepths);
+        if (farDepths.Count is < 1 or > RenderDirectionalShadow.MaximumCascades)
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_COUNT", "Provide one to four strictly increasing far depths for a directional light.");
+        if (!ValidMapSize(mapSize) || mapSize > RenderDirectionalShadow.MaximumSize)
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE", "Use a power-of-two cascade map size from 16 to 2048.");
+        var depths = farDepths.ToArray();
+        float previous = nearDepth;
+        foreach (float depth in depths)
+        {
+            if (!float.IsFinite(depth) || depth <= previous)
+                throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_SPLITS", "Provide finite far depths in increasing order after nearDepth.");
+            previous = depth;
+        }
+        if (!float.IsFinite(nearDepth) || nearDepth < 0 || !float.IsFinite(blendFraction) || blendFraction is < 0 or > .5f ||
+            !float.IsFinite(casterDepthPadding) || casterDepthPadding <= 0 || !float.IsFinite(depthBias) || depthBias is < 0 or > 1 ||
+            pcfRadius is < 0 or > 1 || filter is not (RenderShadowFilter.Nearest or RenderShadowFilter.Interpolated))
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_SETTINGS",
+                "Use a nonnegative near depth, blend from 0 to 0.5, positive caster padding, bias from 0 to 1, and radius 0 or 1 with Nearest or Interpolated.");
+        return new(mapSize) { Cascades = new(depths, mapSize, nearDepth, blendFraction, casterDepthPadding, depthBias, pcfRadius, filter) };
+    }
+
+
     /// <summary>Fit a PCF shadow to a world-space sphere. Use the same surface-to-light direction when declaring the light.</summary>
     /// <remarks>By default, the light-space X and Y center snap to world-anchored shadow texels. The depth range follows the sphere.</remarks>
     public static ForwardLightShadow Directional(Vector3 directionToLight, Vector3 center, float radius,
@@ -56,6 +86,16 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     internal void Validate(RenderLight light)
     {
+        if (Cascades is { } cascades)
+        {
+            if (light.Type != RenderLightType.Directional)
+                throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_LIGHT_TYPE",
+                    $"'{light.Id}' is {light.Type}. Assign DirectionalCascades to DirectionalLight and use a regular ForwardLightShadow for point or spot lights.");
+            if (MapSize != cascades.MapSize || DirectionalProjection is not null || Filter != ForwardLocalShadowFilter.Legacy ||
+                Bias != 0 || NormalBias != 0 || Radius != 1 || Near != .5f || Far != 500)
+                throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_SETTINGS", "Pass cascade options to DirectionalCascades.");
+            return;
+        }
         if (Filter == ForwardLocalShadowFilter.Variance)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED", "Variance shadow maps require a moments producer and filter passes unavailable in the Forward shadow array.");
         if (!Enum.IsDefined(Filter))

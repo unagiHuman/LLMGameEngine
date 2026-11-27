@@ -341,6 +341,18 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteNumber("far", shadow.Far);
                 if (shadow.Filter != ForwardLocalShadowFilter.Legacy) writer.WriteString("filter", shadow.Filter.ToString());
                 if (shadow.DirectionalProjection is { } projection) Numbers(writer, "directionalProjection", Matrix(projection));
+                if (shadow.Cascades is { } cascades)
+                {
+                    writer.WriteStartObject("cascades");
+                    Numbers(writer, "farDepths", cascades.FarDepths);
+                    writer.WriteNumber("nearDepth", cascades.NearDepth);
+                    writer.WriteNumber("blendFraction", cascades.BlendFraction);
+                    writer.WriteNumber("casterDepthPadding", cascades.CasterDepthPadding);
+                    writer.WriteNumber("depthBias", cascades.DepthBias);
+                    writer.WriteNumber("pcfRadius", cascades.PcfRadius);
+                    writer.WriteString("filter", cascades.Filter.ToString());
+                    writer.WriteEndObject();
+                }
                 writer.WriteEndObject();
             }
         writer.WriteEndArray();
@@ -356,16 +368,30 @@ public static partial class RenderSceneDocumentJson
             bool directional = shadow.TryGetProperty("directionalProjection", out _);
             if (filtered) fields = [.. fields, "filter"];
             if (directional) fields = [.. fields, "directionalProjection"];
+            bool cascaded = shadow.TryGetProperty("cascades", out var cascades);
+            if (cascaded) fields = [.. fields, "cascades"];
             Fields(shadow, fields);
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
                 Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
             {
                 Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
-                DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null
+                DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null,
+                Cascades = cascaded ? ReadForwardShadowCascades(shadow, cascades) : null
             });
         }
         return shadows;
     }
+
+    private static ForwardShadowCascades ReadForwardShadowCascades(JsonElement shadow, JsonElement cascades)
+    {
+        Fields(cascades, "farDepths", "nearDepth", "blendFraction", "casterDepthPadding", "depthBias", "pcfRadius", "filter");
+        var farDepths = Array(cascades, "farDepths", 1, RenderDirectionalShadow.MaximumCascades).Select(value => value.GetSingle()).ToArray();
+        return ForwardLightShadow.DirectionalCascades(farDepths, shadow.GetProperty("mapSize").GetInt32(),
+            Number(cascades, "nearDepth"), Number(cascades, "blendFraction"), Number(cascades, "casterDepthPadding"),
+            Number(cascades, "depthBias"), cascades.GetProperty("pcfRadius").GetInt32(),
+            EnumValue<RenderShadowFilter>(cascades, "filter")).Cascades!;
+    }
+
 
     private static ForwardRasterState ReadRasterState(JsonElement value)
     {

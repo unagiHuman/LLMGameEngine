@@ -38,3 +38,22 @@ The release declaration includes the fixed HDR local-shadow shader for the stand
 The `reload-proof` capture frames a static rock for the shader replacement check. The other views include the live foam history and spray.
 
 Use `find-api.ps1 -ThreeJs Reflector`, `-ThreeJs Water2`, `-ThreeJs GPUComputationRenderer`, `-ThreeJs Triplanar` and `-ThreeJs 'God rays'` for the API mappings. The C1 queries `planar reflection`, `foam advection`, `caustics`, `flow map`, `wet rocks`, `triplanar`, `biplanar`, `god rays` and `volumetric light` lead to this example.
+
+## Sun shadow cascades
+
+In `GameRules.Describe`, after setting the camera, declare a named sun.
+
+```csharp
+draw.DirectionalLight("sun", Sun, new(1, .89f, .72f),
+    ForwardLightShadow.DirectionalCascades([4f, 9f, 18f]), intensity: 3);
+```
+
+The increasing split endpoints are positive main-camera view depths in world units.
+Reflection views reuse the main camera's projection slices and blend by that camera's
+view depth. The default near depth is 0.1 world units. The 1,024 texel map size keeps
+the memory cost per slice bounded, and the 10-unit caster padding includes nearby
+off-screen casters. Ten percent of the shorter neighboring slice blends each boundary.
+Interpolated comparisons and a one-texel radius smooth edges. Set `filter` to
+`RenderShadowFilter.Nearest` or `pcfRadius` to zero to inspect comparisons with fewer taps.
+The default 0.001 device-depth bias offsets receivers toward the light.
+The existing single-map `ForwardLightShadow.Directional` remains available.

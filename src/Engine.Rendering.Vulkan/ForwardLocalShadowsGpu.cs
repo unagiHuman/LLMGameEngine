@@ -9,6 +9,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     private const uint ForwardLocalShadowSetIndex = 5;
     private const int LocalShadowBytesPerLight = 96;
+    private const int LocalShadowBaseBytes = ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight;
     private const string LocalShadowResource = "forward-local-shadow-depth";
     private static readonly (Vector3 Forward, Vector3 Right, Vector3 Down)[] PointShadowFaces =
     [
@@ -73,14 +74,15 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DESCRIPTOR_SETS", $"Local shadows require {ForwardLocalShadowSetIndex + 1} descriptor sets. This device supports {_deviceLimits.MaxBoundDescriptorSets}.");
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
-            .Sum(light => light.Type == RenderLightType.Point ? 6 : 1);
+            .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
+        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.Cascades is not null) * RenderDirectionalShadow.CascadeParameterBytes;
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers.");
         _localShadowTargets.TryGetValue(slot, out var previous);
         if (previous?.Image is { } image && image.Width == size && image.Layers == layers &&
-            (previous.HasAttributeFrames || !attributeFrames))
+            previous.Values!.Bytes >= (ulong)valueBytes && (previous.HasAttributeFrames || !attributeFrames))
         {
             _activeLocalShadows = previous;
             WarnIfDirectionalShadowIsEmpty(scene, lighting);
@@ -94,7 +96,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         try
         {
-            CreateLocalShadowTarget(candidate, size);
+            CreateLocalShadowTarget(candidate, size, valueBytes);
         }
         catch
         {
@@ -172,7 +174,10 @@ public sealed unsafe partial class ForwardRenderer
         return !outside.Contains(true);
     }
 
-    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size)
+    private static int LocalShadowLayerCount(RenderLight light, ForwardLightShadow shadow)
+        => shadow.Cascades?.FarDepths.Length ?? (light.Type == RenderLightType.Point ? 6 : 1);
+
+    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes)
     {
         EnsureLocalShadowLayout();
         var image = target.Image = Image(size, size, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit,
@@ -192,7 +197,7 @@ public sealed unsafe partial class ForwardRenderer
             Created();
             CreateShadowFrameBindings(slice, view, target.HasAttributeFrames);
         }
-        target.Values = Buffer(ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight, BufferUsageFlags.StorageBufferBit);
+        target.Values = Buffer((ulong)valueBytes, BufferUsageFlags.StorageBufferBit);
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2] { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1) };
         var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
         CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateLocalShadowPool");
@@ -247,12 +252,28 @@ public sealed unsafe partial class ForwardRenderer
             _activeShadowlessFrame = withoutShadow;
         }
         if (_activeLocalShadows is not { } target || input.Scene.Lighting is not { } lighting) return;
-        Span<float> values = stackalloc float[ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight / sizeof(float)];
+        Span<float> values = stackalloc float[checked((int)target.Values!.Bytes) / sizeof(float)];
         values.Clear();
-        int layer = 0, offset = 0;
+        int layer = 0, offset = 0, cascadeOffset = LocalShadowBaseBytes / sizeof(float);
         foreach (var light in lighting.DirectLights.Lights)
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
+            if (shadow.Cascades is { } cascades)
+            {
+                var camera = input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera;
+                var fitted = cascades.Fit(light, camera);
+                Vector(values, offset, new(-fitted.CascadeCount, (float)cascades.Filter, cascadeOffset / 4, layer));
+                var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
+                MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
+                cascadeOffset += metadata.Length / sizeof(float);
+                foreach (var cascade in fitted.Cascades)
+                {
+                    Matrix(frame, 16, cascade.ViewProjection);
+                    Write(target.Layers[layer++].Uniform!, uniform);
+                }
+                offset += LocalShadowBytesPerLight / sizeof(float);
+                continue;
+            }
             float near = shadow.Near, far = shadow.Far;
             Vector(values, offset, new(near, far, near * far, layer));
             // The sign of map size selects disk PCF without changing the legacy descriptor layout.
@@ -300,7 +321,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var light in lighting.DirectLights.Lights)
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
-            int faces = light.Type == RenderLightType.Point ? 6 : 1;
+            int faces = LocalShadowLayerCount(light, shadow);
             for (int face = 0; face < faces; face++)
                 RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)shadow.MapSize);
         }

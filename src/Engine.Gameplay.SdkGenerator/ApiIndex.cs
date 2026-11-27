@@ -74,6 +74,8 @@ internal static class ApiIndex
             "The SDK lookup returned no matching type, member, category or indexed code. Narrow or correct the query and inspect actual suggestions; the authoring catalog is one discoverable starting point."),
         new(["Engine.Rendering.ForwardCamera"], ["CAMERA_LIGHT_INVALID", "CAMERA_JITTER_INPUT"], "examples/moving-forward-shadow/README.md",
             "Camera matrices, directions and lighting must be finite and valid; jitter is limited to one pixel in each axis. Rebuild the candidate with nonzero directions and values in the documented ranges, then validate it before use."),
+        new(["Engine.Rendering.ForwardLightShadow"], ["FORWARD_DIRECTIONAL_CASCADE_COUNT", "FORWARD_DIRECTIONAL_CASCADE_LIGHT_TYPE", "FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE", "FORWARD_DIRECTIONAL_CASCADE_SPLITS", "FORWARD_DIRECTIONAL_CASCADE_SETTINGS"], "examples/skeleton-stream-techniques/README.md",
+            "Use SceneDraw.DirectionalLight with ForwardLightShadow.DirectionalCascades and one to four increasing main-camera far depths. Use a regular ForwardLightShadow for point and spot lights."),
         new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_LIGHT", "RENDER_SHADOW_SIZE", "RENDER_SHADOW_SAMPLING", "RENDER_SHADOW_FILTER"], "examples/moving-forward-shadow/README.md",
             "A named shadow requires a shadow-casting directional light, a supported map size, bias and filter. Inspect the declaration's limits and correct the candidate rather than disabling validation."),
         new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_DIRECTION", "RENDER_SHADOW_PROJECTION", "RENDER_SHADOW_PROJECTION_DIRECTION"], "examples/moving-forward-shadow/README.md",
