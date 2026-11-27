@@ -24,6 +24,7 @@ public sealed class GameRules
     private static readonly ForwardMaterial GroundMaterial = Material("ground", new(.36f, .24f, .13f, 1), .9f);
     private static readonly ForwardMaterial RockMaterial = Material("rock", new(.31f, .36f, .41f, 1), .45f);
     private static readonly ForwardMaterial LeafMaterial = Material("leaf", new(.18f, .42f, .10f, 1), .8f);
+    private static readonly ForwardMaterial SprayMaterial = Material("spray", Vector4.One, .75f);
     private static readonly ForwardMaterial UpperWater = Material("upper", Vector4.One, .2f);
     private static readonly ForwardMaterial LowerWater = Material("lower", Vector4.One, .2f);
     private static readonly RenderPlanarReflection UpperPlane = new(700, new(0, .3f, 0), Vector3.UnitY, .002f);
@@ -77,10 +78,11 @@ public sealed class GameRules
             .AddMaterial(UpperWater).AddMaterial(LowerWater)
             .AddInstance("upstream", "upper-mesh", "upper", Matrix4x4.Identity, 700, castShadow: false)
             .AddInstance("downstream", "lower-mesh", "lower", Matrix4x4.Identity, 701, castShadow: false);
+        DrawSpray(draw);
         var upper = RenderPlanarReflector.View("upper-reflection", UpperPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
         var lower = RenderPlanarReflector.View("lower-reflection", LowerPlane, RenderViewExtent.Fixed(806, 454)) with { Layers = 1 };
         draw.Views = new RenderViews([upper, lower], [new("upper", "reflectionFeed", upper.Id),
-            new("lower", "reflectionFeed", lower.Id)], [new(700, 2), new(701, 2)]);
+            new("lower", "reflectionFeed", lower.Id)], [new(700, 2), new(701, 2), new(702, 2)]);
         ProjectWater("upper", UpperPlane);
         ProjectWater("lower", LowerPlane);
         draw.SetShaderValue("caustic-pattern", "seconds", State.Tick / 64f);
@@ -93,6 +95,53 @@ public sealed class GameRules
             draw.SetMaterialShaderValue(id, "projectW", new Vector4(m.M14, m.M24, m.M34, m.M44));
             draw.SetMaterialShaderValue(id, "seconds", State.Tick / 64f);
         }
+    }
+
+    private void DrawSpray(SceneDraw draw)
+    {
+        const int droplets = 18, mist = 8, drifting = 10;
+        float seconds = State.Tick / 64f;
+        var particles = new List<(Vector3 Center, Vector2 Size)>(droplets + mist + drifting);
+        for (int i = 0; i < droplets; i++)
+        {
+            float age = (seconds * 2.8f + i * .618f) % 1;
+            float z = 2.5f * ((i * .713f) % 1 - .5f);
+            particles.Add((new(.08f + .42f * age, .047f + .52f * age * (1 - age), z + .17f * age),
+                new Vector2(.035f, .066f) * (1 - .59f * age)));
+        }
+        for (int i = 0; i < mist; i++)
+        {
+            float age = (seconds * .82f + i * .517f) % 1;
+            float z = 2.2f * ((i * .721f) % 1 - .5f);
+            particles.Add((new(.15f + .46f * age, .14f + .36f * age, z - .16f * age),
+                new Vector2(.24f, .13f) * (.6f + age)));
+        }
+        for (int i = 0; i < drifting; i++)
+        {
+            float age = (seconds * .17f + i * .417f) % 1;
+            float z = 2.3f * ((i * .247f) % 1 - .5f);
+            particles.Add((new(.6f + 4.05f * age, .027f, z + .12f * MathF.Sin(7 * age)), new(.045f, .035f)));
+        }
+        particles.Sort((a, b) => Vector3.DistanceSquared(b.Center, draw.Camera.Eye)
+            .CompareTo(Vector3.DistanceSquared(a.Center, draw.Camera.Eye)));
+        var vertices = new List<ForwardVertex>(4 * particles.Count);
+        var indices = new List<uint>(6 * particles.Count);
+        foreach (var (center, size) in particles)
+        {
+            if (Vector4.Transform(new Vector4(center, 1), draw.Camera.ViewProjection).W <= .15f) continue;
+            var sprite = ForwardGeometry.Sprite("sprite-quad", draw.Camera, center, size);
+            uint index = (uint)vertices.Count;
+            vertices.AddRange(sprite.Vertices);
+            foreach (uint offset in sprite.Indices) indices.Add(index + offset);
+        }
+        var points = vertices.ToArray();
+        var triangles = indices.ToArray();
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(points.AsSpan()));
+        hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(triangles.AsSpan()));
+        var mesh = new ForwardMesh("spray-mesh", points, triangles, Convert.ToHexStringLower(hash.GetHashAndReset()), nameof(DrawSpray));
+        draw.Builder.AddMesh(mesh).AddMaterial(SprayMaterial)
+            .AddInstance("spray", mesh.Id, "spray", Matrix4x4.Identity, 702, castShadow: false);
     }
 
     private static ForwardMesh Plane(string id, float width, float depth, float y, float x)
