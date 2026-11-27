@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-27：[Forward SSR の品質改善](../engine-ssr-quality-progress.md)。投影した画素列の深度交差を探索し、夜の街の濡れた路面の縞と欠けを減らした。既定設定の撮影、速度、互換性と公開は専用報告を参照。
+
 2026-11-27：[本格比較前の夜景 SSR](../engine-precompare-fixes-progress.md)。Windows Vulkan HDR Forward で SSR の面データと半球光、環境背景を同時に利用できるようにした。
 
 2026-11-27：[Three.js G10c](../engine-threejs-rectarea-text-progress.md)。Windows Vulkan Forward に矩形光の LTC と、DirectWrite の輪郭から押し出した文字メッシュを追加。比較・検証・公開結果は専用報告へ。

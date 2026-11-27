@@ -1613,6 +1613,14 @@ public sealed partial class ShaderGlslCompiler
                     var normal = graph.SampleNormal(resource, uv, at);
                     return new("vec4", ShaderGlslArithmetic.From(graph.Call<ShaderFloat4>(pack, at, ShaderValue.From(normal))));
                 }
+                if (resource.Binding.Kind == "depth2D" && !ReferenceEquals(resource, postViewDepth))
+                {
+                    if (graph.Node(lod.NodeId) is not { Operation: ShaderOperation.Constant, Values: [0f] })
+                        throw Error("SHADER_GLSL_SAMPLE_LOD0", at, "Device depth uses LOD zero.");
+                    var depth = graph.SampleDepth(resource, uv, at);
+                    var zero = graph.Constant(0f, at);
+                    return new("vec4", ShaderGlslArithmetic.From(graph.Vector4(depth, zero, zero, graph.Constant(1f, at), at)));
+                }
                 var sample = ReferenceEquals(resource, postViewDepth)
                     ? ShaderGlslPostView.Sample(graph, resource, uv, lod, at)
                     : graph.Sample(resource, uv, lod, at);
