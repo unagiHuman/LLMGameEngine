@@ -268,8 +268,8 @@ public sealed partial class ShaderGlslCompiler
             long attempted=graph.AttemptedDeclarationBytes;
             var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",FormattableString.Invariant($"DeviceBudget input {attempted}/{graph.InputBudgetBytes} bytes ({100.0*attempted/graph.InputBudgetBytes:F1}%)."),Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:attempted.ToString(CultureInfo.InvariantCulture));
             string hint=budget?"Reduce heavy function calls; move calculations to uniforms, textures, or another pass.":"Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep Compute loop state within 4 floats, avoid nested loops and heavy calls inside unrolled loops.";
-            if (!budget && !post && !pass)
-                hint = "In MaterialModule, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput); use ShaderNumericChecks.PerNode to check intermediate nodes.";
+            if (!budget && !pass)
+                hint = $"In {(post ? "PostModule" : "MaterialModule")}, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput). To locate intermediate NaN, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode).";
             string usage=budget?"":FormattableString.Invariant($" Nodes {graph.NodeCount}/{graph.MaximumNodeCount} ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%).");
             throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true,lower.InlineDescription()), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
@@ -343,7 +343,7 @@ public sealed partial class ShaderGlslCompiler
         internal ShaderMaterialSurface? LitSurface { get; private set; }
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
-            internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
+            internal readonly Dictionary<string,OutlinedFunction> Built=new(StringComparer.Ordinal);
             internal readonly Dictionary<string,string> Reasons=new(StringComparer.Ordinal);
             internal readonly HashSet<string> LoopInlined=new(StringComparer.Ordinal);
             private int next;
@@ -355,7 +355,10 @@ public sealed partial class ShaderGlslCompiler
                 return name;
             }
         }
+        internal sealed record OutlinedFunction(ShaderGraphFunction Graph, Token[] Captures);
         private sealed class FunctionResourceException : Exception;
+        private readonly List<Token> uniformCaptures = [];
+        private int explicitParameterCount;
         private int loopDepth;
         private ShaderSourceSpan current=new("<glsl>",1,1);
         internal ShaderSourceSpan Current => current;
@@ -409,7 +412,16 @@ public sealed partial class ShaderGlslCompiler
                 var b=pair.Value;
                 globals.Add(pair.Key, new(b.Type, () =>
                 {
-                    if(functionBody)throw new FunctionResourceException();
+                    if (functionBody)
+                    {
+                        var declaration = unit.Declarations.FirstOrDefault(d => d.Qualifier.Text == "uniform" && d.Identifier.Text == pair.Key);
+                        if (declaration is null || b.Value is null || !GraphType(b.Type)
+                            || runtimeConstructionDepth != 0 || explicitParameterCount + uniformCaptures.Count >= 16)
+                            throw new FunctionResourceException();
+                        string name = "glslCapture" + uniformCaptures.Count.ToString(CultureInfo.InvariantCulture);
+                        uniformCaptures.Add(declaration.Identifier);
+                        return FunctionInput(b.Type, name, declaration.Identifier.Span);
+                    }
                     if(b.Resource is not null)
                     {
                         var resource = b.Resource();
@@ -534,6 +546,11 @@ public sealed partial class ShaderGlslCompiler
         private Slot Lookup(Token name)
         {
             if (FindLocal(name.Text) is { } local) return local;
+            return LookupGlobal(name);
+        }
+
+        private Slot LookupGlobal(Token name)
+        {
             if (functionBody && name.Text == "gl_FragDepth") throw new FunctionResourceException();
             if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
                 throw Error(ShaderGlslPostView.PassDiagnostic,name.Span,ShaderGlslPostView.PassMessage,name.Text);
@@ -589,6 +606,15 @@ public sealed partial class ShaderGlslCompiler
             throw TypeError(at,"Value does not match declared type.",value.Type+" to "+type);
         }
         private static bool GraphType(string type)=>type is "float" or "vec2" or "vec3" or "vec4" or "bool";
+        private Data FunctionInput(string type, string name, ShaderSourceSpan source) => new(type, type switch
+        {
+            "float" => ShaderGlslArithmetic.From(graph.Input<ShaderFloat>(name, source: source)),
+            "vec2" => ShaderGlslArithmetic.From(graph.Input<ShaderFloat2>(name, source: source)),
+            "vec3" => ShaderGlslArithmetic.From(graph.Input<ShaderFloat3>(name, source: source)),
+            "vec4" => ShaderGlslArithmetic.From(graph.Input<ShaderFloat4>(name, source: source)),
+            "bool" => ShaderGlslArithmetic.From(graph.Input<ShaderBool>(name, source: source)),
+            _ => throw new InvalidOperationException()
+        });
         private bool HasLoop(Function function)
         {
             var visited=new HashSet<string>(StringComparer.Ordinal);
@@ -608,13 +634,13 @@ public sealed partial class ShaderGlslCompiler
             if(graph.HasGraphFunction(function.Name))return;
             foreach(var node in function.NodeData)
                 if(node.Operation==ShaderOperation.Call)
-                    Install(catalog.Built.Values.First(f=>f.Name==node.Name));
+                    Install(catalog.Built.Values.First(f=>f.Graph.Name==node.Name).Graph);
             graph.RegisterGraphFunction(function);
         }
-        private ShaderGraphFunction? Outline(Function function)
+        private OutlinedFunction? Outline(Function function)
         {
             string name=function.Identifier.Text;
-            if(catalog.Built.TryGetValue(name,out var existing)){Install(existing);return existing;}
+            if(catalog.Built.TryGetValue(name,out var existing)){Install(existing.Graph);return existing;}
             if(catalog.Reasons.ContainsKey(name))return null;
             if(function.Parameters.Length>16){catalog.Reasons[name]="parameter-count";return null;}
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
@@ -623,6 +649,9 @@ public sealed partial class ShaderGlslCompiler
             var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit) { LitPhysical = LitPhysical };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
+            body.explicitParameterCount = function.Parameters.Length;
+            body.translucentMaterial = translucentMaterial;
+            body.passEntry = passEntry;
             body.functionsWithWriteback.UnionWith(functionsWithWriteback);
             if (litMaterial)
             {
@@ -648,14 +677,7 @@ public sealed partial class ShaderGlslCompiler
                 for(int i=0;i<function.Parameters.Length;i++)
                 {
                     var p=function.Parameters[i];string input="glslArgument"+i.ToString(CultureInfo.InvariantCulture);
-                    ShaderGlslArithmetic.Value value=p.Type.Text switch {
-                        "float"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat>(input,source:p.Identifier.Span)),
-                        "vec2"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat2>(input,source:p.Identifier.Span)),
-                        "vec3"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat3>(input,source:p.Identifier.Span)),
-                        "vec4"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat4>(input,source:p.Identifier.Span)),
-                        "bool"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderBool>(input,source:p.Identifier.Span)),
-                        _=>throw new InvalidOperationException()};
-                    body.Declare(p.Identifier,p.Type.Text,new Data(p.Type.Text,value));
+                    body.Declare(p.Identifier,p.Type.Text,body.FunctionInput(p.Type.Text,input,p.Identifier.Span));
                 }
                 var frame=new Frame(function.Type.Text,body.Zero(function.Type.Text,function.Identifier.Span));body.frames.Push(frame);
                 try{_ = body.Execute(function.Body,True);}finally{body.frames.Pop();}
@@ -667,23 +689,28 @@ public sealed partial class ShaderGlslCompiler
                     "vec4"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat4>(result,function.Identifier.Span)),
                     "bool"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderBool>(result,function.Identifier.Span)),
                     _=>throw new InvalidOperationException()};
-                catalog.Built.Add(name,built);complete=true;Install(built);
+                var outlined = new OutlinedFunction(built, [.. body.uniformCaptures]);
+                catalog.Built.Add(name,outlined);complete=true;Install(built);
                 diagnostics.AddRange(body.diagnostics);loopCosts.AddRange(body.loopCosts);
-                return built;
+                return outlined;
             }
             catch(FunctionResourceException){catalog.Reasons[name]="resource-read";return null;}
             catch(ShaderBuildException) when(!complete){catalog.Reasons[name]="graph-unrepresentable";return null;}
             catch(RenderContractException) when(!complete){catalog.Reasons[name]="graph-unrepresentable";return null;}
         }
-        private Data CallOutlined(ShaderGraphFunction function,Function source,Data[] arguments,ShaderSourceSpan at)
+        private Data CallOutlined(OutlinedFunction function,Function source,Data[] arguments,ShaderSourceSpan at)
         {
-            var values=arguments.Select((argument,i)=>Numeric(Convert(argument,source.Parameters[i].Type.Text,source.Parameters[i].Identifier.Span),at)).Select(v=>math.ToFloat(v,at).Node).ToArray();
+            var explicitArguments = arguments.Select((argument,i) => Convert(argument,source.Parameters[i].Type.Text,source.Parameters[i].Identifier.Span));
+            // Resolve captures in the module scope even when the caller shadows a uniform name.
+            var values = explicitArguments.Concat(function.Captures.Select(capture => LookupGlobal(capture).Value))
+                .Select(value => math.ToFloat(Numeric(value,at),at).Node).ToArray();
+            string name = function.Graph.Name;
             var value=source.Type.Text switch {
-                "float"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat>(function.Name,at,values)),
-                "vec2"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat2>(function.Name,at,values)),
-                "vec3"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat3>(function.Name,at,values)),
-                "vec4"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat4>(function.Name,at,values)),
-                "bool"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderBool>(function.Name,at,values)),
+                "float"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat>(name,at,values)),
+                "vec2"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat2>(name,at,values)),
+                "vec3"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat3>(name,at,values)),
+                "vec4"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat4>(name,at,values)),
+                "bool"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderBool>(name,at,values)),
                 _=>throw new InvalidOperationException()};
             return new Data(source.Type.Text,value);
         }
