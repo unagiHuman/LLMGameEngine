@@ -1093,14 +1093,14 @@ internal static class AuthorShaderIdentity { internal static readonly bool Compi
 #endif
 
 // One renderer and one simulation timeline. Views are presented in order for each requested tick.
-internal sealed class SkeletonCaptureBatch(string directory, string[] views, long[] ticks)
+internal sealed class SkeletonCaptureBatch(string directory, string[] views, int[] ticks)
 {
     private const int MaxImages = 256;
     private const int MaxTick = 600 * 64;
     private readonly List<string> records = [];
     private int viewIndex, tickIndex;
     public string View => views[viewIndex];
-    public long Tick => ticks[tickIndex];
+    public int Tick => ticks[tickIndex];
 
     public static SkeletonCaptureBatch Parse(string directory, string views, string ticks)
     {
@@ -1108,7 +1108,7 @@ internal sealed class SkeletonCaptureBatch(string directory, string[] views, lon
         if (viewList.Any(view => view.Length is < 1 or > 64 || view.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '_' and not '-')) ||
             viewList.Distinct(StringComparer.OrdinalIgnoreCase).Count() != viewList.Length)
             throw new ArgumentException("SKELETON_CAPTURE_VIEWS: use distinct view IDs with ASCII letters, digits, underscores or hyphens.");
-        long[] tickList = Expand(ticks, MaxTick, "TICKS").Select(value => Number(value, MaxTick, "TICKS")).ToArray();
+        int[] tickList = Expand(ticks, MaxTick, "TICKS").Select(value => Number(value, MaxTick, "TICKS")).ToArray();
         if (!tickList.SequenceEqual(tickList.Distinct().Order()))
             throw new ArgumentException("SKELETON_CAPTURE_TICKS: use strictly increasing ticks.");
         if (viewList.Length * tickList.Length > MaxImages)
