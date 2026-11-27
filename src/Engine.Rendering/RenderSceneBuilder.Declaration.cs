@@ -43,6 +43,7 @@ public sealed partial class RenderSceneBuilder
     /// </summary>
     public RenderSceneDeclarationResult Declare(Action<RenderSceneBuilder> declare)
     {
+        using var diagnostic = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneDeclaration);
         ArgumentNullException.ThrowIfNull(declare);
         if (transactionActive || staged || declaring) throw new RenderContractException("SCENE_BUILDER_EDIT_REENTRANT",
             "A Scene declaration or transaction is already running on this builder. Declare once per frame on the retained builder, and edit only the builder passed to the callback.");
@@ -190,10 +191,13 @@ public sealed partial class RenderSceneBuilder
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0, bool receiveShadow = true)
     {
         CheckEditScope();
-        Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId);
+        Id(id); Id(meshId); Id(materialId);
+        bool existed = instances.TryGetValue(id, out var owned);
+        // The builder owns this value. Its exact bits carry the registration's transform check.
+        bool sameWorld = existed && Bits(owned!.World, world);
+        if (!sameWorld) Transform(world, id, objectId);
         ValidateRenderOrder(id, renderOrder);
         if (objectId == 0) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId=0; reason=zero; allowed=nonzero unique uint. Use typed PrimitiveScene.Bind for assigned ids.");
-        bool existed = instances.TryGetValue(id, out var owned);
         if (existed && !PreviouslyDeclared(RenderSceneElementKind.Instance, id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
         DeclareOnce(RenderSceneElementKind.Instance, id);
         if (!declaredObjectIds!.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID",
@@ -207,7 +211,7 @@ public sealed partial class RenderSceneBuilder
             Changed(RenderSceneChangeImpact.Topology); passAdded++; return this;
         }
         if (owned!.MeshId == meshId && owned.MaterialId == materialId && owned.ObjectId == objectId && owned.CastShadow == castShadow &&
-            owned.RenderOrder == renderOrder && owned.ReceiveShadow == receiveShadow && Bits(owned.World, world) && SameInstanceValues(owned, color, attributes, batch))
+            owned.RenderOrder == renderOrder && owned.ReceiveShadow == receiveShadow && sameWorld && SameInstanceValues(owned, color, attributes, batch))
         { passReused++; return this; }
         BeginEdit(RenderSceneElementKind.Instance, id);
         instances[id] = Entry(); if (owned.MeshId != meshId) vertexValidationReceipts.Remove(id);

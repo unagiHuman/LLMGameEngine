@@ -358,8 +358,7 @@ public sealed class GameShell : IDisposable
         => BuildFrame(width, height, this, candidate).ToForwardFrameInput();
 #endif
     // One builder is kept across frames. Every frame Rules.Describe declares the whole scene again through
-    // RenderSceneBuilder.Declare: identical meshes, materials and instances keep their validation.
-    // AddRetainedMesh lets an unchanged private mesh snapshot skip the byte comparison;
+    // RenderSceneBuilder.Declare: identical meshes (byte-compared), materials and instances keep their validation,
     // changed ones are validated again, and elements no longer declared are removed. A new builder is made when the
     // budget, the author composition, the rules owner or the physics scene changes.
     private RenderSceneBuilder? sceneBuilder;
