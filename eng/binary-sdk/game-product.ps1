@@ -53,6 +53,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $stage3ResolutionHashes=@{'Program.cs'='e15f0a8cd418a74431f9d0684bc40f3933572ea11e900c890bbb7731385407d3';'GameShell.cs'='1065c50dbfbc8c8c4673658879f1bbe54a266a21c2c21c8cc52117b278d9f66a'}
     $session1bHashes=@{'Program.cs'='05126ff76cc6c7c527904a8cd4c402fd3cad2e0eb0ae269551ec8feff4aadb60';'GameShell.cs'='e5ec123d0c4efd1b9ae6d18ee90dcf24275de0203d27da5952f157116317f2e9'}
     $session1cHashes=@{'Program.cs'='5a3c891fdd22482f183d437aacf34154c51dfe397c30f9b0bd5ceb84d9393de1';'GameShell.cs'='e5e47dd345d0ffd48998b93be8a247cfcd627dcc28239e68cb5942d98716dc09'}
+    $beforeD1Hashes=@{'Program.cs'='b98aa5e36e3ca938a5099c4a24c6b4f7c39953e4d5db483e4968e6fc8f56970f';'GameShell.cs'='08fc514ad64fb4ba5adcd63a315ee5df1a31bfa7b12edd8c481ae28774e39747'}
+    $beforeD1=$true
     $session1b=$true
     $session1c=$true
     foreach($name in @('GameShell.cs','Program.cs')){
@@ -62,7 +64,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
         $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
         $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
-        if((Get-SkeletonCanonicalHost $actual $expected $kind) -cne $expected){$current=$false}
+        $canonical=Get-SkeletonCanonicalHost $actual $expected $kind
+        if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
+        if($canonical -cne $expected){$current=$false}
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
         if($hash -cne $preReleaseHashes[$name]){$preRelease=$false}
         if($hash -cne $previousSessionHashes[$name]){$previousSession=$false}
@@ -73,10 +77,11 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $stage3PrewarmHashes[$name]){$stage3Prewarm=$false}
         if($hash -cne $stage3FocusHashes[$name]){$stage3Focus=$false}
         if($hash -cne $stage3ResolutionHashes[$name]){$stage3Resolution=$false}
+        if($hash -cne $beforeD1Hashes[$name]){$beforeD1=$false}
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    if(-not $current -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

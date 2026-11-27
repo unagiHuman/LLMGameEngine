@@ -47,7 +47,7 @@ public sealed partial record ForwardMesh
                 throw new RenderContractException("MESH_VERTEX_COLOR_COUNT", $"Mesh '{Id}' has {vertexColors.Length} colors for {Vertices.Length} vertices.");
             foreach (var color in vertexColors)
                 if (!RenderMath.Finite(color) || Vector4.Min(color, Vector4.Zero) != Vector4.Zero || Vector4.Max(color, Vector4.One) != Vector4.One)
-                    throw new RenderContractException("MESH_VERTEX_COLOR_VALUE", $"Mesh '{Id}' requires linear RGBA values in [0,1].");
+                    throw new RenderContractException("MESH_VERTEX_COLOR_VALUE", $"Mesh '{Id}' requires linear RGBA values in [0,1]. Hint: mesh = mesh with {{ VertexColors = null, VertexAttributes = [new ForwardAttribute(\"vertexData\", values)] }}; // values is Vector4[]; read vertexData in the vertex shader.");
         }
         if (CustomVertexData.Count > MaximumVertexAttributes)
             throw new RenderContractException("MESH_VERTEX_ATTRIBUTE_CAPACITY", $"Mesh '{Id}' declares {CustomVertexData.Count} custom attributes; maximum is {MaximumVertexAttributes}.");

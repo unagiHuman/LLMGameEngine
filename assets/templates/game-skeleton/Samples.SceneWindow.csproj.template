@@ -12,6 +12,7 @@
   <ItemGroup Condition="!Exists('skeleton-render-profile.txt')"><Content Remove="skeleton-render-profile.txt" /></ItemGroup>
   <PropertyGroup Condition="'$(AuthorShaderIdentity)' != ''"><DefineConstants>$(DefineConstants);AUTHOR_SHADER_PRODUCT</DefineConstants></PropertyGroup>
   <ItemGroup Condition="'$(AuthorShaderIdentity)' != ''"><Compile Include="$(AuthorShaderIdentity)" /></ItemGroup>
+  <PropertyGroup Condition="'$(SkeletonDevelopmentMarkers)' == 'true' and '$(PublishAot)' != 'true'"><DefineConstants>$(DefineConstants);SKELETON_NONFINITE_MARKERS</DefineConstants></PropertyGroup>
   <PropertyGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><DefineConstants>$(DefineConstants);SKELETON_DEV</DefineConstants><IsAotCompatible>false</IsAotCompatible></PropertyGroup>
   <ItemGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><Compile Remove="@(Compile)" /><Compile Include="Program.cs;GameShell.cs;SceneDraw.cs" /></ItemGroup>
   <Target Name="IncludeSkeletonDevelopmentHost" BeforeTargets="CoreCompile" Condition="'$(SkeletonDevelopmentHost)' == 'true'"><ItemGroup><Compile Include="$(SkeletonDevelopmentHostSource)" /></ItemGroup></Target>

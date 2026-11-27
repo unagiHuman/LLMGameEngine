@@ -102,7 +102,7 @@ public sealed partial class AuthorShaderComposition
 
             var cubes = package.Fragment.Resources.Where(resource => resource.Kind == "textureCube" && SceneEnvironmentCubes.Contains(resource.Name))
                 .ToDictionary(resource => resource.Name, _ => EmptySceneCube.Value, StringComparer.Ordinal);
-            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, cubes, null, FieldsFor(plan, declaration.Id));
+            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, cubes, null, FieldsFor(plan, declaration.Id), null, plan.MaterialFieldExtentBudget);
             Claim(declaration.Id, binding);
             foreach (var id in declaration.MaterialIds ?? [])
                 if (id != declaration.Id) Claim(id, binding);

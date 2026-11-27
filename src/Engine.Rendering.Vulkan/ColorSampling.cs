@@ -26,6 +26,13 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string,DescriptorSetLayout> _colorDescriptorLayouts=new(StringComparer.Ordinal);
     private readonly Dictionary<string,PipelineLayout> _colorLayouts=new(StringComparer.Ordinal);
     private Sampler _colorCubeSampler;
+    private bool UsesUpscaledPrimary(ColorPassDefinition pass, ColorSampleBinding binding)
+        => UpscaleBeforeDisplay && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb
+           && binding.Producer is not null && binding.Resource == pass.Input;
+
+    private string EffectiveColorSample(EffectStep step, ColorSampleBinding binding)
+        => step.Custom is { } pass && UsesUpscaledPrimary(pass, binding) ? DisplayHdrBuffer : binding.Resource;
+
     private float[] ColorUniformData(ColorPassDefinition pass)
     {
         int baseFloats=checked(pass.UniformValues.Length+pass.Samples.Count*16+RenderViewInputs.RequiredUniformFloatCount(pass.Shader!.Program));var shadow=pass.Samples.Values.SingleOrDefault(s=>s.ShadowProducer is not null)?.ShadowProducer;var metadata=shadow is null?[]:MaterialShaderAuthoring.ShadowMetadata(CurrentDirectionalShadow(shadow,code:"COLOR_SHADOW_PRODUCER_REQUIRED"));var data=new float[Math.Max(4,baseFloats+metadata.Length/4)];pass.UniformValues.CopyTo(data,0);if(metadata.Length!=0)MemoryMarshal.Cast<byte,float>(metadata.AsSpan()).CopyTo(data.AsSpan(baseFloats));
@@ -33,7 +40,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var resource in pass.Shader!.Program.Resources)
         {
             var binding=pass.Samples[resource.Name];var texture=binding.Asset;var cube=binding.CubeAsset;int offset=pass.UniformValues.Length+slot++*16;
-            var extent=binding.ImageProducer?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??binding.BufferProducer?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??binding.HistoryHandle?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??((int)_renderWidth,(int)_renderHeight);data[offset]=cube?.Size??texture?.Width??extent.Item1;data[offset+1]=cube?.Size??texture?.Height??extent.Item2;data[offset+2]=cube?.MipCount??texture?.MipCount??1;
+            var extent=UsesUpscaledPrimary(pass, binding) ? (_pipelineSettings!.OutputWidth, _pipelineSettings.OutputHeight) : binding.ImageProducer?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??binding.BufferProducer?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??binding.HistoryHandle?.Extent.Resolve((int)_renderWidth,(int)_renderHeight)??((int)_renderWidth,(int)_renderHeight);data[offset]=cube?.Size??texture?.Width??extent.Item1;data[offset+1]=cube?.Size??texture?.Height??extent.Item2;data[offset+2]=cube?.MipCount??texture?.MipCount??1;
             data[offset+3]=(float)binding.Filter;data[offset+4]=(float)binding.Address;
             if(ComputeShaderAuthoring.UsesPackedBuffers(pass.Shader.Manifest.BindingAbi))data[offset+5]=(float)(binding.BufferProducer?.Format??RenderBufferFormat.Rgba32Float);
             if(texture is not null||cube is not null)EnsureColorSampleImage(binding);
@@ -135,7 +142,7 @@ public sealed unsafe partial class ForwardRenderer
             if(binding.ShadowProducer is not null)
             {var maps=GenericShadowImages(binding);images[i]=new(){ImageView=maps[0].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i];}
             else if(RenderSurfaceSampling.IsStorageSample(binding.Kind))
-            { var buffer=_pipelineBuffers[binding.Resource];
+            { var buffer=_pipelineBuffers[EffectiveColorSample(step,binding)];
 #if SHADER_DEVELOPMENT_WORKER
                 if(privateBuffers is not null&&privateBuffers.TryGetValue(binding.Resource,out var replacement))buffer=replacement;
 #endif

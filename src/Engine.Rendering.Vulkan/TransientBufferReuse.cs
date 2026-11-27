@@ -33,7 +33,8 @@ public sealed unsafe partial class ForwardRenderer
         var ids=_pipelinePaths!.ColorPipeline is {} plan
             ?plan.Passes.SelectMany(p=>p.Kind=="image"?[ImagePackingResource(plan.Images.Single(i=>i.Resource==p.Output).Id)]:p.OutputResources).Prepend("extracted").Concat(plan.Deferred?.Outputs.Values.Select(o=>o.ResourceId)??[]).Concat(plan.Deferred?.Layers.Values.Select(layer=>layer.ColorResourceId)??[])
             :new[]{"extracted","tone"};
-        if(_pipelinePaths.PresentationUpscale is not null&&_pipelineSettings is {} s&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight))ids=ids.Append("scaled");
+        if(UpscaleBeforeDisplay)ids=ids.Append(DisplayHdrBuffer);
+        else if(_pipelinePaths.PresentationUpscale is not null&&_pipelineSettings is {} s&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight))ids=ids.Append("scaled");
         if(_pipelineBuffers.ContainsKey("fsr-easu"))ids=ids.Append("fsr-easu");
         return ids.Distinct(StringComparer.Ordinal).ToArray();
     }

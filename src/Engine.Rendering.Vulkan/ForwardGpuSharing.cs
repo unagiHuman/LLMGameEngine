@@ -26,7 +26,9 @@ public sealed unsafe partial class ForwardRenderer
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
         => ConfigureGpuSharingCore(consumerProcessId,width,height,false);
     internal SharedGpuConnection ConfigureLocalGpuSharing()
-        => ConfigureGpuSharingCore(Environment.ProcessId,_renderWidth,_renderHeight,true);
+        => ConfigureGpuSharingCore(Environment.ProcessId,
+            UpscaleBeforeDisplay ? (uint)_pipelineSettings!.OutputWidth : _renderWidth,
+            UpscaleBeforeDisplay ? (uint)_pipelineSettings!.OutputHeight : _renderHeight, true);
     private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation)
     {
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height);

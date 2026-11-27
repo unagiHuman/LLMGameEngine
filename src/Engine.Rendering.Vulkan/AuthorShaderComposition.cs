@@ -270,6 +270,33 @@ public sealed partial class AuthorShaderComposition
         inputOwner=renderer;inputTick=tick;inputWidth=width;inputHeight=height;validated=false;
     }
 
+    /// <summary>Build Forward at an explicit scale, with linear HDR reconstructed before the custom DisplaySrgb output.</summary>
+    public ForwardRenderer CreateRenderer(int width, int height, float renderScale = 1, bool presentation = false,
+        bool development = false, bool profileInitialization = false, string? pipelineCacheDirectory = null)
+    {
+        if (!float.IsFinite(renderScale) || renderScale < 0.5f || renderScale > 1)
+            throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "AuthorRenderScale must be between 0.5 and 1.");
+        var paths = development ? DevelopmentPipeline() : Pipeline;
+        var settings = new RenderPipelineSettings(width, height, width, height);
+        if (renderScale != 1)
+        {
+            settings = settings with
+            {
+                RenderWidth = (int)MathF.Round(width * renderScale),
+                RenderHeight = (int)MathF.Round(height * renderScale)
+            };
+            paths = paths with { UpscaleBeforeDisplay = true, PresentationUpscale = presentation ? RenderSpatialUpscale.Bilinear : null };
+        }
+        return ForwardRenderer.CreatePipeline(Forward, settings, paths, gpuPresentation: presentation,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+
+    /// <summary>Use marked output in Windows development. ENGINE_DEV_NONFINITE=reject restores strict validation.</summary>
+    public RenderPipelineShaderPaths DevelopmentPipeline()
+        => string.Equals(Environment.GetEnvironmentVariable("ENGINE_DEV_NONFINITE"), "reject", StringComparison.OrdinalIgnoreCase)
+            ? Pipeline
+            : Pipeline with { DevelopmentNonfiniteCompute = Path.Combine(Path.GetDirectoryName(validator)!, "development-nonfinite.comp.spv") };
+
     /// <summary>Validate the first rendered frame once; exceptions remain observable to the caller.</summary>
     public void ValidateInitial(ForwardRenderer renderer)
     {
@@ -280,6 +307,7 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Validate a rendered frame and record that the initial proof succeeded.</summary>
     public void ValidateFrame(ForwardRenderer renderer)
     {
+        if (renderer.DevelopmentNonfiniteMarkers) return;
         try { renderer.ValidatePipelineFiniteOutputs(validator); }
         catch(RenderContractException error) when(postPerNode && error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
         {

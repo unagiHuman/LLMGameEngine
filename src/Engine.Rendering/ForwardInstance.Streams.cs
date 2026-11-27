@@ -31,7 +31,7 @@ public sealed partial record ForwardInstance
     internal static void ValidateTint(string id, Vector3 tint)
     {
         if (!RenderMath.Finite(tint) || Vector3.Min(tint, Vector3.Zero) != Vector3.Zero || Vector3.Max(tint, Vector3.One) != Vector3.One)
-            throw new RenderContractException("INSTANCE_COLOR_VALUE", $"Instance '{id}' requires linear RGB in [0,1].");
+            throw new RenderContractException("INSTANCE_COLOR_VALUE", $"Instance '{id}' requires linear RGB in [0,1]. Hint: instance = instance with {{ InstanceColor = null, InstanceAttributes = [new(\"instanceData\", ShaderValueType.Float3, new Vector4(value, 0f))] }}; // value is Vector3; read instanceData in the vertex shader.");
     }
 
     internal void ValidateInstanceValues()

@@ -81,7 +81,7 @@ public sealed partial class AuthorShaderComposition
             var fields = plan.MaterialInputs.ToDictionary(field => field.SampleName, field => new RenderMaterialFieldBinding(
                 field.ResourceId, field.Width, field.Height, field.Filter, field.Address)
                 { LayerRows = field.LayerRows, SliceHeight = field.SliceHeight }, StringComparer.Ordinal);
-            materialBinding = new(MaterialProgramId, materialValues, null, null, null, null, fields);
+            materialBinding = new(MaterialProgramId, materialValues, null, null, null, null, fields, null, plan.MaterialFieldExtentBudget);
             MaterialShaderAuthoring.ValidateBinding(material.Fragment, material.Vertex, materialBinding);
         }
         pendingTextures.EnsureCapacity(textures.Count);

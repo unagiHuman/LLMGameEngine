@@ -38,6 +38,7 @@ public sealed partial class ColorPipelinePlan
     private readonly RenderMaterialFieldInput[] materialInputs;
     private readonly HashSet<string> materialPrepassIds;
     internal IReadOnlyList<RenderMaterialFieldInput> MaterialInputs=>materialInputs;
+    internal RenderBudgetPolicy? MaterialFieldExtentBudget => ResourceProfile == RenderResourceProfile.DeviceBudget ? BudgetPolicy : null;
     internal IReadOnlySet<string> MaterialPrepassIds=>materialPrepassIds;
     public bool UsesMaterialFields=>materialInputs.Length!=0;
     public RenderMaterialFieldInput[] InspectMaterialInputs()=>materialInputs.ToArray();
@@ -53,6 +54,8 @@ public sealed partial class ColorPipelinePlan
             if((buffer.Usage&RenderBufferUsage.StorageRead)==0||buffer.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||buffer.Lifetime!=RenderResourceLifetime.Retained
                 ||buffer.Extent.Width==0||input.Width!=buffer.Extent.Width||input.Height!=buffer.Extent.Height
                 ||input.LayerRows!=buffer.Extent.LayerRows||input.SliceHeight!=buffer.Extent.SliceHeight)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
+            new RenderMaterialFieldBinding(input.ResourceId, input.Width, input.Height, input.Filter, input.Address)
+                { LayerRows = input.LayerRows, SliceHeight = input.SliceHeight }.Validate(MaterialFieldExtentBudget);
             RequireProducer(input.ResourceId);
         }
         return required;

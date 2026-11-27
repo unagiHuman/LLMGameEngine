@@ -153,9 +153,16 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_defaultFxaaShaderPath is not null && (settings is not null || string.IsNullOrWhiteSpace(_defaultFxaaShaderPath)))
             throw new RenderContractException("FORWARD_FXAA_ARGUMENTS", "DefaultFxaaCompute is a nonempty fixed shader path for CreateDefault only.");
         if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
-        if(pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb)==true
-            &&(settings is null||settings.RenderWidth!=settings.OutputWidth||settings.RenderHeight!=settings.OutputHeight||model is not null))
-            throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "DisplaySrgb requires equal render and output extents and no neural reconstruction.");
+        var display = pipelinePaths?.ColorPipeline?.Passes.SingleOrDefault(p => p.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb);
+        bool scaledDisplay = settings is not null && (settings.RenderWidth != settings.OutputWidth || settings.RenderHeight != settings.OutputHeight);
+        if (display is not null && (model is not null || scaledDisplay && pipelinePaths!.UpscaleBeforeDisplay != true))
+            throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "Use UpscaleBeforeDisplay for an explicit bilinear reconstruction before the custom DisplaySrgb pass.");
+        if (pipelinePaths?.UpscaleBeforeDisplay == true && (display is null || model is not null || pipelinePaths.ColorPipeline!.Deferred is not null ||
+            pipelinePaths.PresentationUpscale is not (null or RenderSpatialUpscale.Bilinear) ||
+            display.Input != "extracted" && pipelinePaths.ColorPipeline.Passes.FirstOrDefault(p => p.Output == display.Input)?.OutputSpace != ShaderSemantic.LinearColor ||
+            display.AuxiliaryInput is not null || RenderViewInputs.RequiresImplicitDepth(display.Shader!.Program) ||
+            display.Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")))
+            throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "Scaled DisplaySrgb requires Forward, a linear HDR primary input, and normalized screen samplers for depth.");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         if(paths.MaterialPackage is {Vertex.HasGlslVertex:true} glslDefault&&MaterialShaderAuthoring.IsBound(glslDefault.Fragment,glslDefault.Vertex))
