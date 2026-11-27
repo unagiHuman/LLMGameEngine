@@ -50,9 +50,11 @@ public sealed partial class RenderSceneBuilder
             return this;
         }
 
+        Span<char> rowIndex = stackalloc char[10];
         for (int i = 0; i < worlds.Length; i++)
         {
-            string row = id + "/" + i.ToString("D10", CultureInfo.InvariantCulture);
+            i.TryFormat(rowIndex, out _, "D10", CultureInfo.InvariantCulture);
+            string row = string.Concat(id.AsSpan(), "/", rowIndex);
             var values = streams.Length == 0 ? null : new ForwardInstanceAttribute[streams.Length];
             for (int j = 0; j < streams.Length; j++)
                 values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);

@@ -35,9 +35,9 @@ public sealed partial class RenderSceneBuilder
     /// <summary>
     /// Re-declare the whole declared scene for this frame. The callback registers meshes, textures, materials,
     /// cameras, lights, instances and UI on the supplied staging builder exactly as on a new builder. Compared with
-    /// the previous declaration, an element whose value is identical is kept with its validation receipts (a mesh
-    /// is identical only when its metadata matches and its vertex and index bytes equal the builder's validated
-    /// private copy); a changed element is validated and copied in full and replaces the old one; a previously
+    /// the previous declaration, an element whose value is identical is kept with its validation receipts. A mesh
+    /// is compared by metadata and bytes unless it uses the same private <see cref="RetainedForwardMesh"/> buffers.
+    /// A changed element is validated in full and replaces the old one; a previously
     /// declared element that is not declared again is removed. Elements created by other edits are not removed.
     /// Any exception leaves the builder, its revision and its receipts unchanged and is rethrown.
     /// </summary>
@@ -46,9 +46,12 @@ public sealed partial class RenderSceneBuilder
         ArgumentNullException.ThrowIfNull(declare);
         if (transactionActive || staged || declaring) throw new RenderContractException("SCENE_BUILDER_EDIT_REENTRANT",
             "A Scene declaration or transaction is already running on this builder. Declare once per frame on the retained builder, and edit only the builder passed to the callback.");
-        var candidate = CloneForEdit();
-        candidate.declaring = true; candidate.declaredNow = []; candidate.boundNow = new(StringComparer.Ordinal);
-        candidate.declaredObjectIds = new(instances.Where(p => !declarationOwned.Contains((RenderSceneElementKind.Instance, p.Key))).Select(p => p.Value.ObjectId));
+        var candidate = CloneForEdit(forDeclaration: true);
+        candidate.declaring = true; candidate.declaredNow = new(declarationOwned.Count); candidate.boundNow = new(StringComparer.Ordinal);
+        candidate.declaredObjectIds = new(instances.Count);
+        foreach (var (id, instance) in instances)
+            if (!declarationOwned.Contains((RenderSceneElementKind.Instance, id)))
+                candidate.declaredObjectIds.Add(instance.ObjectId);
         candidate.declaredUi = [];
         transactionActive = true;
         try
@@ -84,17 +87,17 @@ public sealed partial class RenderSceneBuilder
     }
     private bool PreviouslyDeclared(RenderSceneElementKind kind, string id) => declarationOwned.Contains((kind, id));
 
-    private RenderSceneBuilder DeclareMesh(ForwardMesh mesh)
+    private RenderSceneBuilder DeclareMesh(ForwardMesh mesh, bool retained = false)
     {
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id); ArgumentNullException.ThrowIfNull(mesh); Id(mesh.Id);
-        if (!meshes.TryGetValue(mesh.Id, out var owned)) { AddMeshCore(mesh); DeclareOnce(RenderSceneElementKind.Geometry, mesh.Id); passAdded++; return this; }
+        if (!meshes.TryGetValue(mesh.Id, out var owned)) { AddMeshCore(mesh, retained); DeclareOnce(RenderSceneElementKind.Geometry, mesh.Id); passAdded++; return this; }
         if (!PreviouslyDeclared(RenderSceneElementKind.Geometry, mesh.Id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
         DeclareOnce(RenderSceneElementKind.Geometry, mesh.Id);
-        if (SameMesh(owned, mesh)) { passReused++; return this; }
-        SetGeometry(mesh.Id, mesh); passReplaced++; return this;
+        if ((retained && owned == mesh) || SameMesh(owned, mesh)) { passReused++; return this; }
+        SetGeometryCore(mesh.Id, mesh, retained); passReplaced++; return this;
     }
 
-    // Exact payload equality against the validated private copy; metadata through record equality with the arrays aligned.
+    // Exact payload equality against the validated private copy.
     private bool SameMesh(ForwardMesh owned, ForwardMesh mesh)
     {
         if (mesh.Vertices is null || mesh.Indices is null || owned.Vertices.Length != mesh.Vertices.Length || owned.Indices.Length != mesh.Indices.Length) return false;
@@ -186,7 +189,7 @@ public sealed partial class RenderSceneBuilder
     private RenderSceneBuilder DeclareInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow,
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0, bool receiveShadow = true)
     {
-        BeginEdit(RenderSceneElementKind.Instance, id);
+        CheckEditScope();
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId);
         ValidateRenderOrder(id, renderOrder);
         if (objectId == 0) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId=0; reason=zero; allowed=nonzero unique uint. Use typed PrimitiveScene.Bind for assigned ids.");
@@ -199,12 +202,14 @@ public sealed partial class RenderSceneBuilder
             attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow);
         if (!existed)
         {
+            BeginEdit(RenderSceneElementKind.Instance, id);
             Capacity(instances.Count, 4096); instances.Add(id, Entry()); Register(RenderSceneElementKind.Instance, id);
             Changed(RenderSceneChangeImpact.Topology); passAdded++; return this;
         }
         if (owned!.MeshId == meshId && owned.MaterialId == materialId && owned.ObjectId == objectId && owned.CastShadow == castShadow &&
             owned.RenderOrder == renderOrder && owned.ReceiveShadow == receiveShadow && Bits(owned.World, world) && SameInstanceValues(owned, color, attributes, batch))
         { passReused++; return this; }
+        BeginEdit(RenderSceneElementKind.Instance, id);
         instances[id] = Entry(); if (owned.MeshId != meshId) vertexValidationReceipts.Remove(id);
         Changed(owned.MeshId != meshId || owned.MaterialId != materialId || owned.ObjectId != objectId ? RenderSceneChangeImpact.Topology : RenderSceneChangeImpact.Values);
         passReplaced++; return this;
@@ -222,7 +227,8 @@ public sealed partial class RenderSceneBuilder
     {
         // Instances first so that removed resources are no longer referenced.
         foreach (var id in Undeclared(RenderSceneElementKind.Instance)) { RemoveInstance(id); passRemoved++; }
-        objectIds = new(instances.Values.Select(i => i.ObjectId));
+        if ((editImpact & RenderSceneChangeImpact.Topology) != 0)
+            objectIds = new(instances.Values.Select(i => i.ObjectId));
         foreach (var id in Undeclared(RenderSceneElementKind.Material)) { RemoveMaterial(id); declaredMaterials.Remove(id); passRemoved++; }
         foreach (var id in declaredMaterials.Keys.Where(id => declaredNow!.Contains((RenderSceneElementKind.Material, id)) && !boundNow!.Contains(id)).ToArray())
         {
@@ -241,6 +247,10 @@ public sealed partial class RenderSceneBuilder
     }
 
     private string[] Undeclared(RenderSceneElementKind kind)
-        => declarationOwned.Where(e => e.Kind == kind && !declaredNow!.Contains(e) && generations.ContainsKey(e)).Select(e => e.Id)
-            .Order(StringComparer.Ordinal).ToArray();
+    {
+        // Every accepted key already belonged to the previous declaration when no keys were added.
+        if (passAdded == 0 && declaredNow!.Count == declarationOwned.Count) return [];
+        return declarationOwned.Where(e => e.Kind == kind && !declaredNow!.Contains(e) && generations.ContainsKey(e))
+            .Select(e => e.Id).Order(StringComparer.Ordinal).ToArray();
+    }
 }

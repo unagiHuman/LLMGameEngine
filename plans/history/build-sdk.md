@@ -1,3 +1,5 @@
+2026-11-27：[骨組みの場面保持 W2](../engine-skeleton-retained-scene-progress.md)。静的メッシュを私有スナップショットとして再宣言する入口と作例を追加。渓流の計測、開発 session と SDK 公開の結果は専用報告を参照。
+
 2026-11-17：[大きな GLSL 第5回](../engine-glsl-large-progress.md#第5回最終出力の数値検査)。明示した GLSL 出力だけ最終値を検査し、B-2 の user-post は平均8.618／p95 9.251 ms。既定の生成・IR、両 Runtime の拒否・旧版保持と保存復元を確認。画像差と統合・公開結果は専用報告を参照。
 
 2026-11-17：[大きな GLSL 第4回](../engine-glsl-large-progress.md#第4回大規模-glsl-の-gpu-時間)。大規模生成の保護を維持しつつ B-2 の user-post を平均4,799→586 msへ短縮。既定画像・両 Runtime・非有限拒否を確認、WebGL の2倍以内と Nsight counter は未達・未取得。統合・公開結果は専用報告を参照。
