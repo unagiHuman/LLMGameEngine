@@ -1,9 +1,54 @@
+using System;
+using System.Collections.Generic;
 using Engine.Rendering;
 using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
 
-public sealed class PostModule : IShaderDevelopmentModule
+public sealed class PostModule : ISkeletonShaderTargets
 {
     public PostModule(string identity) { }
+
+    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass)
+    {
+        const int width = 64, height = 32;
+        var velocity = new float[width * height * 4];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int texel = (y * width + x) * 4;
+            float bank = MathF.Sin(MathF.PI * (y + .5f) / height);
+            velocity[texel] = .05f + .18f * bank;
+            velocity[texel + 1] = .037f * MathF.Sin(x * .21f) * bank;
+        }
+        var flow = targets.DataTexture("flow", width, height, velocity, TextureFilter.Linear);
+        var foam = targets.GlslTarget("foam", 256, 96, TextureFilter.Linear, previousFrame: "previousFoam");
+        targets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);
+
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Pass(graph);
+        glsl.BindResource("flow", flow.Sampler(graph, "flow"));
+        glsl.BindResource("previousFoam", graph.StorageBuffer("previousFoam"));
+        var density = glsl.CompilePass("""
+            uniform sampler2D flow;
+            uniform sampler2D previousFoam;
+            void main() {
+                vec2 speed = texture(flow,vUv).rg;
+                vec2 upstream = clamp(vUv - speed/64.0,0.0,1.0);
+                float prior = texture(previousFoam,upstream).r;
+                float lip = exp(-4800.0*(vUv.x-0.52)*(vUv.x-0.52));
+                float breaks = 0.25 + 0.75*pow(0.5+0.5*sin(68.0*vUv.y),3.0);
+                gl_FragColor = vec4(min(1.0,0.975*prior+0.076*lip*breaks),speed,1.0);
+            }
+            """, "stream-foam.glsl");
+        targets.Compute("foam-advection", cookPass(foam.BuildGlslPass(graph, "advectFoam", density)), foam,
+            samples: new Dictionary<string, ColorSampleBinding>
+            {
+                ["flow"] = ColorSampleBinding.DataTexture(flow),
+                ["previousFoam"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Linear)
+            });
+        targets.MaterialField("upper", "foam", foam);
+        targets.MaterialField("lower", "foam", foam);
+    }
 
     public ShaderProgram BuildShader()
     {
