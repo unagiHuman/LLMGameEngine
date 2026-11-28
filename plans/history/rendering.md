@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[エンジン固定 GPU 費用 P2](../engine-fixed-gpu-cost-progress.md#p2)。主ビューを描画別に計測し、固定 post の2組を融合する選択経路を追加。測定値・画像比較・公開は専用報告を参照。
+
 2026-11-28：[エンジン固定 GPU 費用 P1](../engine-fixed-gpu-cost-progress.md)。Vulkan の主ビュー・反射・共有転送を分けて測り、拡縮と UI pack を融合。同じ extent の共有転送と非公開の反射添付画像の読み書きを削減した。
 
 2026-11-28：[骨組みの太陽影 C3](../engine-skeleton-cascade-progress.md)。Windows Forward の主カメラに合わせたカスケード影、post の太陽影参照、追加ビューの変換のみのインスタンスを追加。検証・公開は専用報告を参照。

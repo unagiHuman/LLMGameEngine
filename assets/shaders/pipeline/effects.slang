@@ -4,9 +4,64 @@
 [[vk::binding(3,0)]] StructuredBuffer<float> auxiliary;
 struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
 [[vk::push_constant]] ConstantBuffer<Parameters> p;
-float4 pixel(int2 xy) { xy=clamp(xy,int2(0),int2(p.width-1,p.height-1));uint i=(xy.y*p.width+xy.x)*4;return float4(inputValues[i],inputValues[i+1],inputValues[i+2],inputValues[i+3]); }
-float4 samplePixel(float2 xy) { float2 q=clamp(xy,float2(0),float2(p.width-1,p.height-1));int2 a=int2(floor(q));float2 f=frac(q);return lerp(lerp(pixel(a),pixel(a+int2(1,0)),f.x),lerp(pixel(a+int2(0,1)),pixel(a+1),f.x),f.y); }
 float3 srgb(float3 l) {return float3(l.x<=.0031308?l.x*12.92:1.055*pow(l.x,1/2.4)-.055,l.y<=.0031308?l.y*12.92:1.055*pow(l.y,1/2.4)-.055,l.z<=.0031308?l.z*12.92:1.055*pow(l.z,1/2.4)-.055);}
+#ifdef ENGINE_FUSED_TONE_FXAA
+groupshared float4 toneTile[18 * 18];
+static int2 toneTileOrigin;
+float4 toneAt(int2 xy)
+{
+ int i=(xy.y*p.width+xy.x)*4;
+ float3 c=float3(inputValues[i],inputValues[i+1],inputValues[i+2])*p.exposure;
+ if(p.mode==1) // explicit profile ACES with its saved exposure
+ {
+  float3 x=max(c,0);
+  float3 numerator=x*(x*2.51+.03);
+  float3 denominator=x*(x*2.43+.59)+.14;
+  return float4(saturate(srgb(saturate(numerator/denominator))),1);
+ }
+ float l=dot(c,float3(.2126,.7152,.0722));
+ c=max((lerp(float3(l),c,p.saturation)-.18)*p.contrast+.18,0);
+ return float4(saturate(srgb(c/(1+c))),1);
+}
+float4 pixel(int2 xy)
+{
+ xy=clamp(xy,int2(0),int2(p.width-1,p.height-1));
+ int2 offset=xy-toneTileOrigin;
+ if(all(offset>=0)&&all(offset<18))return toneTile[offset.y*18+offset.x];
+ return toneAt(xy);
+}
+#else
+float4 pixel(int2 xy) { xy=clamp(xy,int2(0),int2(p.width-1,p.height-1));uint i=(xy.y*p.width+xy.x)*4;return float4(inputValues[i],inputValues[i+1],inputValues[i+2],inputValues[i+3]); }
+#endif
+
+#ifdef ENGINE_FUSED_EXTRACT_BLOOM
+[[vk::binding(4,0)]] RWStructuredBuffer<float4> extractedValues;
+groupshared float4 bloomTile[12 * 12];
+
+[shader("compute")]
+[numthreads(8,8,1)]
+void fusedExtractBloomMain(uint3 tid:SV_DispatchThreadID, uint3 lane:SV_GroupThreadID, uint laneIndex:SV_GroupIndex)
+{
+ int2 origin=int2(tid.xy)-int2(lane.xy)-2;
+ for(uint i=laneIndex;i<12*12;i+=64)
+ {
+  int2 xy=clamp(origin+int2(i%12,i/12),int2(0),int2(p.width-1,p.height-1));
+  bloomTile[i]=hdrImage.Load(int3(xy,0));
+ }
+ GroupMemoryBarrierWithGroupSync();
+ if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+ uint center=(lane.y+2)*12+lane.x+2;
+ uint index=tid.y*p.outWidth+tid.x;
+ float4 color=bloomTile[center];
+ extractedValues[index]=color; // Retain the inspected HDR plane, including alpha.
+ float3 bright=0;
+ for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++)
+  bright+=max(bloomTile[int(center)+y*12+x].rgb-p.threshold,0);
+ color.rgb+=bright*(p.intensity/25);
+ outputValues[index*4]=color.x;outputValues[index*4+1]=color.y;outputValues[index*4+2]=color.z;outputValues[index*4+3]=color.w;
+}
+#endif
+float4 samplePixel(float2 xy) { float2 q=clamp(xy,float2(0),float2(p.width-1,p.height-1));int2 a=int2(floor(q));float2 f=frac(q);return lerp(lerp(pixel(a),pixel(a+int2(1,0)),f.x),lerp(pixel(a+int2(0,1)),pixel(a+1),f.x),f.y); }
 float luma(float3 v){return dot(v,float3(.299,.587,.114));}
 bool finite4(float4 v){return all((asuint(v)&uint4(0x7f800000u))!=uint4(0x7f800000u));}
 float3 fxaa(int2 xy)
@@ -72,5 +127,34 @@ void fusedOutputPackMain(uint3 tid : SV_DispatchThreadID)
  }
  uint4 b=uint4(floor(saturate(v)*255+.5));
  outputValues[offset]=asfloat(b.x|(b.y<<8)|(b.z<<16)|(255u<<24));
+}
+#endif
+
+#ifdef ENGINE_FUSED_TONE_FXAA
+[[vk::binding(4,0)]] RWStructuredBuffer<float4> toneValues;
+
+[shader("compute")]
+[numthreads(8,8,1)]
+void fusedToneFxaaMain(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID, uint laneIndex : SV_GroupIndex)
+{
+ int2 origin=int2(group.xy)*16;
+ toneTileOrigin=origin-1;
+ for(uint i=laneIndex;i<18*18;i+=64)
+ {
+  int2 xy=clamp(toneTileOrigin+int2(i%18,i/18),int2(0),int2(p.width-1,p.height-1));
+  toneTile[i]=toneAt(xy);
+ }
+ GroupMemoryBarrierWithGroupSync();
+ // Recompute the uncommon wide FXAA taps that extend past the shared tile.
+ // The axial/diagonal taps used to find edges fit in the one-pixel halo.
+ for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++)
+ {
+  int2 xy=origin+int2(lane.xy)+int2(dx,dy)*8;
+  if(xy.x>=int(p.outWidth)||xy.y>=int(p.outHeight))continue;
+  uint index=xy.y*p.outWidth+xy.x;
+  toneValues[index]=pixel(xy);
+  float3 color=fxaa(xy);
+  outputValues[index*4]=color.x;outputValues[index*4+1]=color.y;outputValues[index*4+2]=color.z;outputValues[index*4+3]=1;
+ }
 }
 #endif

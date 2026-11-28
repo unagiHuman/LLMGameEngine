@@ -8,6 +8,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record GpuProfilePhase(string Name,double Milliseconds);
 public sealed record GpuProfileMemory(string Resource,ulong Bytes,ulong AllocationBytes,uint MemoryType,uint Heap,string Properties,string HeapProperties,ulong HeapBytes);
+public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples);
 public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,string Pipeline,uint Width,uint Height,double TotalMilliseconds,GpuProfilePhase[] CpuPhases,GpuProfilePhase[] FenceWaits,ForwardPassTiming[] Passes,ForwardGpuTimestamp[] Timestamps,GpuProfileMemory[] Memory)
 {
     public DeferredGpuStageTiming[] DeferredStages{get;init;}=[];
@@ -27,6 +28,8 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     /// <summary>Optional Forward subintervals and publication work outside the declared graph.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ForwardGpuTimestamp[]? DetailTimestamps { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
 }
 public sealed record GpuConsumerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,double TotalMilliseconds,GpuProfilePhase[] CpuPhases)
 {public SharedGpuPresentObservation? Presentation{get;init;}}
@@ -175,7 +178,8 @@ public sealed unsafe partial class ForwardRenderer
                 {DeferredStages=IsDeferred?_deferredGpuStageTimings:[],GpuStageMilliseconds=ProfileStageMilliseconds(),GpuFrameSpanMilliseconds=ProfileDeferredFrameSpan(),AllocationMode=DeferredAllocationMode,AllocationBytes=_allocation,
                     HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
                     SharedCopySubmission=publication is null?"separate":"post",DeferredFrameSubmission=DeferredFrameSubmissionMode,
-                    DetailTimestamps=_gpuProfileDetailsEnabled?ReadGpuProfileDetails():null};
+                    DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
+                    DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null};
                 _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
             }
             // Commit slot metadata last, after completed cache/History and optional profile output.

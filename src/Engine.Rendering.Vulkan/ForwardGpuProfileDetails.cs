@@ -7,16 +7,29 @@ public sealed unsafe partial class ForwardRenderer
 {
     private readonly bool _gpuProfileDetailsEnabled =
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_VIEWS") == "1";
+    private readonly bool _gpuProfileDrawsEnabled =
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAWS") == "1";
+    private readonly bool _gpuProfileCoverageRequested =
+        GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAW_COVERAGE") == "1";
+    private bool _gpuProfilePreciseCoverage;
+    private bool _recordMainDrawProfile;
     private QueryPool _gpuProfileDetailQueries;
+    private QueryPool _gpuProfileCoverageQueries;
     private int _gpuProfileDetailCapacity;
     private readonly List<string> _gpuProfileDetailIds = [];
+    private readonly List<int> _gpuProfileDrawQueries = [];
 
     private void InitializeGpuProfileDetails()
     {
-        if (!_gpuProfileActive || !_gpuProfileDetailsEnabled || _timestampBits == 0) return;
+        if (!_gpuProfileActive || !(_gpuProfileDetailsEnabled || _gpuProfileDrawsEnabled) || _timestampBits == 0) return;
         _gpuProfileDetailIds.Clear();
+        _gpuProfileDrawQueries.Clear();
         // The profiled shared path is synchronous. All uses of the old pool have completed.
         int capacity = checked(_renderViewTargets.Count + 3); // main, overlay, publication
+        // Each visible instance draws at most twice (two-sided materials). The other
+        // queries cover the attachment boundaries, background, UI and MSAA resolve.
+        if (_gpuProfileDrawsEnabled) capacity = checked(capacity + 2 * ForwardGeometryVisibleCount + 5);
         if (_gpuProfileDetailCapacity >= capacity) return;
         DestroyGpuProfileDetails();
         var create = new QueryPoolCreateInfo
@@ -28,15 +41,33 @@ public sealed unsafe partial class ForwardRenderer
         Check(_vk.CreateQueryPool(_device, in create, null, out _gpuProfileDetailQueries), "CreateGpuProfileDetailQueries");
         Created();
         _gpuProfileDetailCapacity = capacity;
+        if (_gpuProfileDrawsEnabled && _gpuProfilePreciseCoverage)
+        {
+            create.QueryType = QueryType.Occlusion;
+            create.QueryCount = (uint)capacity;
+            Check(_vk.CreateQueryPool(_device, in create, null, out _gpuProfileCoverageQueries), "CreateGpuProfileCoverageQueries");
+            Created();
+        }
+    }
+
+    private void ResetGpuProfileDrawQueries()
+    {
+        // Vulkan query resets must be outside a render pass.
+        if (!_gpuProfileDrawsEnabled || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
+        _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, 0, (uint)_gpuProfileDetailCapacity * 2);
+        if (_gpuProfileCoverageQueries.Handle != 0)
+            _vk.CmdResetQueryPool(_command, _gpuProfileCoverageQueries, 0, (uint)_gpuProfileDetailCapacity);
     }
 
     private int BeginGpuProfileDetail(string id, bool afterExistingCommands = true)
     {
         if (!_gpuProfileActive || _gpuProfileDetailQueries.Handle == 0) return -1;
         int index = _gpuProfileDetailIds.Count;
+        if (index >= _gpuProfileDetailCapacity)
+            throw new InvalidOperationException("Forward GPU detail query capacity exceeded.");
         _gpuProfileDetailIds.Add(id);
         uint query = (uint)index * 2;
-        _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
+        if (!_gpuProfileDrawsEnabled) _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
         _vk.CmdWriteTimestamp(_command, afterExistingCommands ? PipelineStageFlags.BottomOfPipeBit :
             PipelineStageFlags.TopOfPipeBit, _gpuProfileDetailQueries, query);
         return index;
@@ -46,6 +77,40 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (index >= 0)
             _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, _gpuProfileDetailQueries, (uint)index * 2 + 1);
+    }
+
+    private int BeginGpuProfileMainDraw(string materialId, string programId, uint objectId, int instances, int face)
+    {
+        if (!_recordMainDrawProfile) return -1;
+        int index = BeginGpuProfileDetail($"main-draw/{materialId}/{programId}/{objectId}/{instances}/{face}");
+        if (index >= 0 && _gpuProfileCoverageQueries.Handle != 0)
+        {
+            _gpuProfileDrawQueries.Add(index);
+            _vk.CmdBeginQuery(_command, _gpuProfileCoverageQueries, (uint)index, QueryControlFlags.PreciseBit);
+        }
+        return index;
+    }
+
+    private void EndGpuProfileMainDraw(int index)
+    {
+        if (index >= 0 && _gpuProfileCoverageQueries.Handle != 0)
+            _vk.CmdEndQuery(_command, _gpuProfileCoverageQueries, (uint)index);
+        EndGpuProfileDetail(index);
+    }
+
+    private GpuProfileDrawCoverage[]? ReadGpuProfileDrawCoverage()
+    {
+        if (_gpuProfileCoverageQueries.Handle == 0) return null;
+        var records = new GpuProfileDrawCoverage[_gpuProfileDrawQueries.Count];
+        for (int i = 0; i < records.Length; i++)
+        {
+            int query = _gpuProfileDrawQueries[i];
+            ulong samples = 0;
+            var result = _vk.GetQueryPoolResults(_device, _gpuProfileCoverageQueries, (uint)query, 1, 8, &samples, 8, QueryResultFlags.Result64Bit);
+            if (result == Result.ErrorDeviceLost) Check(result, "GpuProfileCoverageQuery");
+            records[i] = new(_gpuProfileDetailIds[query], result == Result.Success ? samples : null);
+        }
+        return records;
     }
 
     private ForwardGpuTimestamp[] ReadGpuProfileDetails()
@@ -66,6 +131,12 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyGpuProfileDetails()
     {
+        if (_gpuProfileCoverageQueries.Handle != 0)
+        {
+            _vk.DestroyQueryPool(_device, _gpuProfileCoverageQueries, null);
+            _gpuProfileCoverageQueries = default;
+            Destroyed();
+        }
         if (_gpuProfileDetailQueries.Handle == 0) return;
         _vk.DestroyQueryPool(_device, _gpuProfileDetailQueries, null);
         _gpuProfileDetailQueries = default;
