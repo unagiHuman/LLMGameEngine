@@ -196,7 +196,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (source is not null) location += $" source={source.File}:{source.Line}:{source.Column}";
             }
             Console.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
-            Console.WriteLine("Hint: " + AuthorShaderComposition.PerNodeHint);
+            Console.WriteLine("Hint: Skeleton GLSL templates normally check only final output. A development session automatically re-checks a material with a non-finite final output. "
+                + AuthorShaderComposition.PerNodeHint);
         }
         _reportedDevelopmentNonfinite |= invalid;
         return invalid;

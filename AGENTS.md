@@ -130,6 +130,8 @@ Unityのプロフェッショナル
 - UI事前検査：容量診断・残数 API と通常起動 smoke を実装し候補 SDK・主要回帰を確認。[進捗](plans/engine-ui-preflight-progress.md)／[履歴](plans/history/build-sdk.md)。統合・公開は専用報告を参照。
 - その他：[現在の週](plans/current-week.md)／[履歴](plans/history/misc.md)。過去の「現在地」「次」は各時点の記録。
 
+- シェーダー：[S4c](plans/engine-shader-budget-s4c-progress.md) で開発セッションの材質を自動再検査し、式の位置と所要時間を JSON と Hint に出す。確認・公開は[専用報告](artifacts/shader-budget/s4c/report.md)を参照。
+
 作業の結果は専用の進捗文書と plans/history/ に書き、AGENTS.md には現在地の1行だけを更新する。
 
 ## 描画開発の基本ルール

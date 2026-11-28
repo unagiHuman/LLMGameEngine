@@ -26,7 +26,7 @@ Example: [standard PBR maps](../examples/standard-pbr-maps/README.md), [transluc
 
 Shader graph nodes, including function bodies and call sites, have reached the selected capacity.
 
-Fix: Check `ShaderGlslCompiler.LastCost` and simplify or split the GLSL. For a larger shader, the skeleton MaterialModule and PostModule use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)`. To locate intermediate NaN with the same capacity, use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)`.
+Fix: Check `ShaderGlslCompiler.LastCost` and simplify or split the GLSL. The skeleton modules use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` to check only final output. A development session automatically re-checks a material that produces a non-finite value. Select `ShaderNumericChecks.PerNode` for manual inspection.
 
 API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`, `Engine.Rendering.ShaderCapacity`
 
@@ -36,7 +36,7 @@ Example: [skeleton render budget](../examples/skeleton-render-budget/README.md),
 
 A GPU pass produced NaN or infinity. Windows skeleton development marks affected screen pixels magenta and reports the producer, resource, count and an example coordinate on the first bad frame. A recoverable cooked marker can also identify the GLSL site. Fixed data outputs report element indices. The renderer holds the last accepted History.
 
-Fix: Check the GLSL producer. Constrain `pow` to a valid base and exponent (use `x*x` for a signed square), `sqrt` to nonnegative inputs, and `log` to positive inputs. Handle a zero denominator and zero-length vector before division or normalization. Set the skeleton module builder to `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)` to locate invalid intermediates.
+Fix: With FinalOutput, the normal check covers only final output. The development session automatically re-checks a non-finite material at the same tick and view. Read `nonfiniteRecheck` and the Hint for the node, GLSL location and elapsed time. Constrain `pow` to a valid base and exponent (use `x*x` for a signed square), `sqrt` to nonnegative inputs, and `log` to positive inputs. Handle a zero denominator and zero-length vector before division or normalization. Select `ShaderNumericChecks.PerNode` to inspect intermediates manually.
 
 API: `Engine.Rendering.Vulkan.AuthorShaderComposition`, `Engine.Rendering.ShaderNumericChecks`
 
@@ -46,7 +46,7 @@ Example: [development and delivery](fast-edit-and-delivery.md#non-finite-shader-
 
 The skeleton host rejected an invalid author-shader frame. The inner diagnostic names the affected rendering output. The CoreCLR and NativeAOT product defaults preserve this validation.
 
-Fix: Run the same view and tick in development to see the marked pixels. Use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode)` to locate invalid intermediates. Repair the domains of `pow`, `sqrt`, `log`, normalization and division. Set `ENGINE_DEV_NONFINITE=reject` before starting development to retain the last accepted renderer when a shader candidate fails.
+Fix: Run the same view and tick in a development session. A material using FinalOutput is automatically re-checked when its final output is non-finite. Read `nonfiniteRecheck` to locate the expression. Repair the domains of `pow`, `sqrt`, `log`, normalization and division. Set `ENGINE_DEV_NONFINITE=reject` before starting development for strict candidate rejection.
 
 API: `Engine.Rendering.Vulkan.AuthorShaderComposition`
 
