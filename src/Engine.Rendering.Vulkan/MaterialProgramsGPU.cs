@@ -84,9 +84,9 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<scene.Materials.Length;i++)
         {
             var material=scene.Materials[i];
-            var package = resolveIncoming
-                ? ResolveMaterialProgram(material) is { } binding ? _materialProgramLibrary!.Package(binding.ProgramId) : _defaultMaterialPackage
-                : _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
+            var package = _defaultMaterialPackage;
+            if (!resolveIncoming) package = _materials[material.Id].Program?.Package ?? package;
+            else if (ResolveMaterialProgram(material) is { } binding) package = _materialProgramLibrary!.Package(binding.ProgramId);
             if(package.Vertex.DisplacementBound is not >0)continue;
             if(bounds.Length==0)bounds=new float[scene.Materials.Length];
             bounds[i]=package.Vertex.DisplacementBound.Value;

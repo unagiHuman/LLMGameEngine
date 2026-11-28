@@ -108,7 +108,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- B-2 のフレーム費用は[専用進捗](plans/engine-b2-frame-cost-progress.md)に記録。開発セッションでは `dev-game.ps1 stats <秒>` でフレーム・CPU区間・GPUパス時間を計測できる。製品との比較と残作業は第7回の報告を参照。
+- B-2 のフレーム費用は[専用進捗](plans/engine-b2-frame-cost-progress.md#第8回)に記録。GPU1 Immediate で追加ビューのCPU検査と可視判定を前フレームのフェンス待ち前に実行する。製品と開発セッションの計測、公開と残作業は第8回の報告を参照。
 
 - Three.js G8：Forward SSAO を線形視深度差で判定し、接地と平面の検査を追加。比較画像・検証・SDK反映は[修正報告](artifacts/ssao-fix/report.md)、ほかの後処理は[G8報告](artifacts/threejs-postfx/report.md)を参照。
 

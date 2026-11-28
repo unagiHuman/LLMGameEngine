@@ -34,20 +34,24 @@ public sealed unsafe partial class ForwardRenderer
         PreparedOffscreenView[] Views, double PreparationMilliseconds);
 
     private PreparedRenderWorld? _nextSharedCull;
+    private const int SharedViewCullCapacity = 4096;
 
     internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
     {
         CheckOwner();
         if (_pendingSharedFrame is not { Completed: false } || _legacyOwnedMeshCopies || _usesMotion ||
-            _pipelinePaths?.ColorPipeline is not { } plan || plan.Composition?.Profile.HasForwardTaa == true)
+            _pipelinePaths?.ColorPipeline is not { } plan || plan.Composition?.Profile.HasForwardTaa == true ||
+            scene?.PrivateViews is not { Views.Count: > 0, CubeCapture: null, OutputViews.Count: 0 } views ||
+            views.Views.Count > RenderViews.DefaultViewCount)
             return null;
 
         long started = _gpuProfileEnabled ? Stopwatch.GetTimestamp() : 0;
         ValidateCompositionFrame(plan, scene, sceneId);
         var snapshot = scene.BorrowForRendering();
         var input = snapshot.Input;
-        if (input.Scene.Views is not { Views.Count: > 0, CubeCapture: null, OutputViews.Count: 0 } views ||
-            input.Scene.DeviceBudget is not null ||
+        // Keep the extra CPU work arrays within the stock workspace size. Larger DeviceBudget
+        // scenes still go through the same render and capacity checks after the fence.
+        if (input.Scene.Instances.Length > SharedViewCullCapacity ||
             input.Scene.Meshes.Any(mesh => !_meshes.TryGetValue(mesh.Id, out var target) ||
                 !ReferenceEquals(target.OwnedSource, mesh)))
             return null;
@@ -63,7 +67,7 @@ public sealed unsafe partial class ForwardRenderer
 
             // The retiring draw still owns its inspection data and Vulkan state. This scratch
             // contains only author-frame data and is consumed after that draw is presented.
-            (_nextSharedCull ??= new(4096)).Extract(input.Scene, displacement, true, MeshClipBounds);
+            (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, MeshClipBounds);
             var offscreen = views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement)).ToArray();
             double milliseconds = started == 0 ? 0 : Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds);
