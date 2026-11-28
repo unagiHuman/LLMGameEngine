@@ -80,6 +80,7 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
 {
     public ColorPipelinePlan? SkeletonTargets { get; init; }
     /// <summary>Whether the prepared Forward graph samples world-normal or roughness attachments.</summary>
+    public RenderBudgetPolicy? SkeletonDeviceBudget => SkeletonTargets is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public bool RequiresSkeletonScreenData => SkeletonTargets?.Inspect().Any(pass => pass.ReadsSurface) == true;
     public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
 #if SHADER_DEVELOPMENT_WORKER
@@ -106,7 +107,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         internal abstract void Fail(Exception error);
     }
     private sealed record SourceRequest(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
-        CancellationToken Token, bool ScreenData) : Request
+        CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget) : Request
     {
         internal override void Fail(Exception error)
         {
@@ -176,16 +177,23 @@ public sealed class ShaderDevelopmentReload : IDisposable
 
     /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
     public Task<ShaderDevelopmentResult> RequestAsync(string changedFile, CancellationToken cancellation = default)
-        => Enqueue(changedFile, cancellation, false);
+        => Enqueue(changedFile, cancellation, false, null);
 
     /// <summary>Cook the same MaterialModule with the additional Forward screen-data output.</summary>
     public Task<ShaderDevelopmentResult> RequestMaterialWithScreenDataAsync(string changedFile, CancellationToken cancellation = default)
     {
-        if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_SCREEN_DATA_MATERIAL_REQUIRED");
-        return Enqueue(changedFile, cancellation, true);
+        return RequestSkeletonMaterialAsync(changedFile, true, null, cancellation);
     }
 
-    private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData)
+    /// <summary>Cook the MaterialModule with the owning PostModule's declared budget and screen-data requirements.</summary>
+    public Task<ShaderDevelopmentResult> RequestSkeletonMaterialAsync(string changedFile, bool screenData, RenderBudgetPolicy? budget,
+        CancellationToken cancellation = default)
+    {
+        if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_SCREEN_DATA_MATERIAL_REQUIRED");
+        return Enqueue(changedFile, cancellation, screenData, budget);
+    }
+
+    private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? budget)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
@@ -199,7 +207,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -349,7 +357,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
-                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData);
+                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -365,7 +373,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         finally { compiler = null; }
     }
 
-    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData)
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
     {
         cancellation.ThrowIfCancellationRequested();
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
@@ -409,14 +417,14 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 if (module is ISkeletonShaderTargets)
                     throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
                 var declarations = named.BuildMaterialPrograms();
-                if (declarations is null || declarations.Count is < 1 or > MaterialProgramLibrary.MaximumPrograms)
-                    throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+                int count = declarations?.Count ?? 0;
+                MaterialProgramLibrary.ValidateCapacity(count, count, materialBudget);
                 authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
                 cooker.BeginJob();
-                var programs = new AuthorMaterialProgram[declarations.Count];
+                var programs = new AuthorMaterialProgram[count];
                 for (int i = 0; i < programs.Length; i++)
                 {
-                    var declaration = declarations[i];
+                    var declaration = declarations![i];
                     if (declaration?.Fragment is null)
                         throw new RenderContractException("SHADER_DEV_PROGRAM_REQUIRED", $"Named material declaration {i} requires a fragment.");
 #if SHADER_DEVELOPMENT_WORKER
@@ -494,12 +502,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file));
             var shader = (error as ShaderBuildException)?.Diagnostic;
             var contract = error as RenderContractException;
-            var origin = shader?.Source ?? error.Data[nameof(ShaderSourceSpan)] as ShaderSourceSpan;
+            var origin = shader?.Source ?? contract?.ShaderSource ?? error.Data[nameof(ShaderSourceSpan)] as ShaderSourceSpan;
             var diagnostic = new RenderLiveDiagnostic(shader?.Code ?? contract?.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error",
                 shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
                 NormalizeLocation(origin?.File ?? location?.GetFileName(),file),
                 origin?.Line ?? location?.GetFileLineNumber() ?? 0,
-                origin?.Column ?? location?.GetFileColumnNumber() ?? 0);
+                origin?.Column ?? location?.GetFileColumnNumber() ?? 0) { Hint = shader?.Hint ?? contract?.Hint };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
     }

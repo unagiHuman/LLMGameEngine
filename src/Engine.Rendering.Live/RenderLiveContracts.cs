@@ -95,5 +95,8 @@ public sealed record RenderLiveSourceInspection(string View,
 public sealed record RenderLiveParameterUpdate(string PassId, RenderShaderDefinition Values);
 
 public sealed record RenderLiveDiagnostic(string Code, string Severity, string Message,
-    string? File, int Line, int Column);
+    string? File, int Line, int Column)
+{
+    public string? Hint { get; init; }
+}
 

@@ -29,7 +29,8 @@ public static class MaterialProgramLibraryJson
             {
                 Keys(root, "schemaVersion", "library");
                 return Read(Encoding.UTF8.GetBytes(root.GetProperty("library").GetRawText()), baseDirectory,
-                    programResolver, textureResolver, cubeResolver, authorComposition: true, authorFieldBudget: authorFieldBudget);
+                    programResolver, textureResolver, cubeResolver, budget: authorFieldBudget,
+                    extended: authorFieldBudget is not null, authorComposition: true, authorFieldBudget: authorFieldBudget);
             }
             if((version is 7 or 8) && !authorComposition)
             {
@@ -43,7 +44,8 @@ public static class MaterialProgramLibraryJson
             Keys(root,version>=4?["schemaVersion","programs","defaults","shadows"]:["schemaVersion","programs","defaults"]);
             var shadows=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);
             if(version>=4){var maps=root.GetProperty("shadows");Object(maps,1);foreach(var p in maps.EnumerateObject()){var map=RenderDirectionalShadow.ParseJson(p.Value.GetRawText());if(map.Id!=p.Name)throw new RenderContractException("RENDER_SHADOW_ID");shadows.Add(p.Name,map);}}
-            var programs=new Dictionary<string,MaterialShaderPackage>(StringComparer.Ordinal);var entries=root.GetProperty("programs");Object(entries,materialAbi?(int)Math.Min(budget!.InputBytes/256,int.MaxValue):8);
+            var programs=new Dictionary<string,MaterialShaderPackage>(StringComparer.Ordinal);var entries=root.GetProperty("programs");Object(entries,materialAbi || authorComposition && budget is not null
+                ? (int)Math.Min(budget!.InputBytes / MaterialProgramLibrary.DeclarationBytes, int.MaxValue) : MaterialProgramLibrary.MaximumPrograms);
             foreach(var p in entries.EnumerateObject())programs.Add(p.Name,programResolver(p.Value.GetString()??throw new RenderContractException("MATERIAL_LIBRARY_REFERENCE")));
             var defaults=new Dictionary<string,MaterialProgramBinding>(StringComparer.Ordinal);var assignments=root.GetProperty("defaults");Object(assignments,budget is null?128:(int)Math.Min(budget.InputBytes/256,int.MaxValue));
             foreach(var assignment in assignments.EnumerateObject())

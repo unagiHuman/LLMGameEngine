@@ -283,6 +283,10 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock;stderr=$process.StandardError.ReadToEndAsync()}
     }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
+function Read-ShaderRejection($hostInfo){
+    $path=Join-Path $hostInfo.control 'shader-rejection.json'
+    if([IO.File]::Exists($path)){return ((Invoke-ControlIo {[IO.File]::ReadAllText($path)})|ConvertFrom-Json)}
+}
 function Wait-Prepared($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'prepared.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
     while(-not [IO.File]::Exists($ready)){
@@ -395,6 +399,10 @@ try{
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     $script:active=Start-Candidate $product $null $hotCapable
     try{Wait-Ready $script:active}catch{
+        $diagnostic=Read-ShaderRejection $script:active
+        if($diagnostic){
+            Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';applied=$false;reason=$_.Exception.Message;code=$diagnostic.code;diagnostic=$diagnostic}|ConvertTo-Json -Depth 8 -Compress))
+        }
         if(-not $hotCapable -or $_.Exception.Message -notmatch 'GAME_DEV_TIER3_REQUIRED'){throw}
         Stop-Host $script:active;$product=Build-Candidate $false;$script:active=Start-Candidate $product $null $false;Wait-Ready $script:active
     }
@@ -581,6 +589,7 @@ try{
                         try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
                     $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}
+                    if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic;$reply.retainedPrevious=$true}
                     Add-MaterialDiagnostic $script:active $reply
                     Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
                 }
@@ -702,8 +711,9 @@ try{
             Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
         }catch{
             if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
-            $message=$_.Exception.Message
+            $message=$_.Exception.Message;$diagnostic=$null
             if($candidate){
+                $diagnostic=Read-ShaderRejection $candidate
                 if($candidateWasShown -and -not $candidate.process.HasExited -and $script:active -and -not $script:active.process.HasExited){
                     try{
                         Send-Host $candidate 'snapshot'
@@ -718,7 +728,9 @@ try{
             }
             if($paused -and $script:active -and -not $script:active.process.HasExited){try{Send-Host $script:active 'resume'}catch{Write-Warning $_.Exception.Message}}
             if($message -match 'GAME_DEV_STATE_INCOMPATIBLE'){$message+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
-            Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;fallbackReason=$fallbackReason;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}|ConvertTo-Json -Compress))
+            $reply=@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;fallbackReason=$fallbackReason;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}
+            if($diagnostic){$reply.code=$diagnostic.code;$reply.diagnostic=$diagnostic;$reply.retainedPrevious=[bool]$script:active}
+            Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress))
         }finally{Close-DevManagedPackageEvidence $packageEvidence}
     }
     $normalEnd=$true

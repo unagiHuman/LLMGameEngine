@@ -64,14 +64,16 @@ DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
 GameShell? devPackageShell = null;
 long devPackagePresentTicks = 0;
 Stopwatch? devPackageWait = null;
-void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false)
+void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false, Engine.Rendering.Live.RenderLiveDiagnostic? diagnostic = null)
 {
     using var stream = new MemoryStream();
     using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
     {
         writer.WriteStartObject(); writer.WriteNumber("tier", tier); writer.WriteBoolean("applied", applied);
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
-        writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false); writer.WriteEndObject(); writer.Flush();
+        writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
+        if (diagnostic is not null) { writer.WritePropertyName("diagnostic"); DevelopmentSkeletonShaders.WriteDiagnostic(writer, diagnostic); }
+        writer.WriteEndObject(); writer.Flush();
     }
     QueueDevelopmentResponse(Path.Combine(control, "response.txt"), stream.ToArray());
     FlushDevelopmentResponse();
@@ -305,7 +307,26 @@ DevelopmentTiming(devControl, "load-or-initial-state", developmentStage); develo
 #if SKELETON_DEV
 // SKELETON_DEV_SHADER_INITIAL_VALIDATION_V1: validate candidate frames before adoption.
 string? shaderWork = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_WORK");
-using var developmentShaders = shaderWork is null ? null : new DevelopmentSkeletonShaders(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_SDK"), shaderWork, game.ShaderPaths(), supportsNamedMaterials: true, renderScale: GameShell.AuthorRenderScale);
+DevelopmentSkeletonShaders? preparedShaders = null;
+try
+{
+    if (shaderWork is not null)
+        preparedShaders = new(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_SDK"), shaderWork, game.ShaderPaths(), supportsNamedMaterials: true, renderScale: GameShell.AuthorRenderScale);
+}
+catch (Engine.Rendering.Live.ShaderDevelopmentRejectedException error) when (devControl is not null)
+{
+    string failure = Path.Combine(devControl, "failure.txt");
+    string diagnostic = Path.Combine(devControl, "shader-rejection.json");
+    using (var stream = File.Create(diagnostic + ".tmp"))
+    using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+        DevelopmentSkeletonShaders.WriteDiagnostic(writer, error.Diagnostic);
+    File.Move(diagnostic + ".tmp", diagnostic);
+    File.WriteAllText(failure + ".tmp", DevelopmentSkeletonShaders.FormatDiagnostic(error.Diagnostic));
+    File.Move(failure + ".tmp", failure);
+    Environment.ExitCode = 1;
+    return;
+}
+using var developmentShaders = preparedShaders;
 bool developmentShaderPending = false;
 #endif
 var renderer = useGpu1 ? (devControl is not null
@@ -942,7 +963,7 @@ while (window.IsOpen)
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
-                WriteDevUpdate(devControl!, completed.Fallback ? 3 : 0, completed.Applied, completed.Reason, completed.Applied ? DateTime.UtcNow.Ticks : 0);
+                WriteDevUpdate(devControl!, completed.Fallback ? 3 : 0, completed.Applied, completed.Reason, completed.Applied ? DateTime.UtcNow.Ticks : 0, diagnostic: completed.Diagnostic);
             }
         }
 #endif

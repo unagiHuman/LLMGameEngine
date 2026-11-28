@@ -10,15 +10,15 @@ var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iterat
 string root = Path.Combine(sdk, "tools", "surface-cook", "root");
 string cache = Path.Combine(game, ".cache", "shader", profile == ShaderCookProfile.Standard ? "author-standard" : "author-iteration");
 string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(); }
-ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, bool screenData = false)
+ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, ShaderDevelopmentResult? post = null)
 {
     string file = Path.Combine(game, "AuthorShaders", module + ".cs.txt");
     using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile);
     service.Ready.GetAwaiter().GetResult();
-    var result = (screenData ? service.RequestMaterialWithScreenDataAsync(file) : service.RequestAsync(file)).GetAwaiter().GetResult();
+    var result = (post is null ? service.RequestAsync(file) : service.RequestSkeletonMaterialAsync(file, post.RequiresSkeletonScreenData, post.SkeletonDeviceBudget)).GetAwaiter().GetResult();
     if (!result.Prepared)
     {
-        foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
+        foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
         throw new InvalidOperationException(module + ": " + result.Code);
     }
     foreach(var d in result.Diagnostics.Where(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"))
@@ -35,7 +35,7 @@ try
     string materialHash = Convert.ToHexString(SHA256.HashData(materialSource)).ToLowerInvariant();
     string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
-    var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post.RequiresSkeletonScreenData);
+    var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post);
     if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)
         throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
     void Save(string folder, Dictionary<string, byte[]> files)
@@ -67,4 +67,9 @@ try
     if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
     json.WriteEndObject();
 }
-catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
+catch (Exception error)
+{
+    Console.Error.WriteLine(error.Message);
+    if (error is Engine.Rendering.RenderContractException { Hint: { } hint }) Console.Error.WriteLine("Hint: " + hint);
+    Environment.ExitCode = 1;
+}

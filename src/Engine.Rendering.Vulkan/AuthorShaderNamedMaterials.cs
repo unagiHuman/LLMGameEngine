@@ -76,8 +76,8 @@ public sealed partial class AuthorShaderComposition
     public static MaterialProgramLibrary BuildNamedMaterialLibrary(IReadOnlyList<AuthorMaterialProgram> declarations, ColorPipelinePlan plan)
     {
         ArgumentNullException.ThrowIfNull(declarations);
-        if (declarations.Count < 1 || declarations.Count > MaterialProgramLibrary.MaximumPrograms)
-            throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+        var budget = plan.ResourceProfile == RenderResourceProfile.DeviceBudget ? plan.BudgetPolicy : null;
+        MaterialProgramLibrary.ValidateCapacity(declarations.Count, declarations.Count, budget);
 
         var packages = new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal);
         var defaults = new Dictionary<string, MaterialProgramBinding>(StringComparer.Ordinal);
@@ -107,7 +107,7 @@ public sealed partial class AuthorShaderComposition
             foreach (var id in declaration.MaterialIds ?? [])
                 if (id != declaration.Id) Claim(id, binding);
         }
-        var library = new MaterialProgramLibrary(packages, defaults, null, null, isAuthorComposition: true);
+        var library = new MaterialProgramLibrary(packages, defaults, null, budget, isAuthorComposition: true);
         ValidateNamedMaterialFields(plan, library);
         return library;
 
