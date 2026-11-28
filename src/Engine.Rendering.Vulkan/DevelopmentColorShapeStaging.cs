@@ -75,7 +75,7 @@ public sealed unsafe partial class ForwardRenderer
                 var data=MemoryMarshal.AsBytes(entry.Value.AsSpan());var buffer=ShapeCandidateBuffer((ulong)data.Length,BufferUsageFlags.StorageBufferBit);
                 ShapeCandidateWrite(buffer,data);mappedBytes+=data.Length;buffers.Add(entry.Key,buffer);bytesStaged=checked(bytesStaged+(ulong)data.Length);
             }
-            recreated=buffers.Keys.Order(StringComparer.Ordinal).ToArray();replayed=steps.Where(s=>s.Mode!=0).Select(s=>s.Id).ToArray();
+            recreated=buffers.Keys.Order(StringComparer.Ordinal).ToArray();replayed=OutputPackProofSteps(steps).Where(s=>s.Mode!=0).Select(s=>s.Id).ToArray();
             uint dispatchCount=checked((uint)steps.Count(s=>s.Mode is not(7 or 9 or 15)));
             uint images=0,extraBuffers=0;
             foreach(var sample in steps.Where(s=>s.Custom?.Shader is not null).SelectMany(s=>s.Custom!.Samples.Values))
@@ -92,7 +92,8 @@ public sealed unsafe partial class ForwardRenderer
                 CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeStagingSet");Created();sets++;permanentSets.Add(step.Id,set);
                 bool custom=step.Custom?.Shader is not null;
                 var aux=custom?Source(ColorUniformId(step.Id)):_pipelineUi!;
-                var secondary=Source(custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource);
+                var secondary=Source(step.Id==FusedOutputPackPass?"scaled":
+                    custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource);
                 WriteReplacementColorDescriptors(set,Source(step.Input),Source(step.Output),aux,secondary,custom);
                 if(custom)WriteColorSampleDescriptors(step,set,buffers);
             }
@@ -236,7 +237,7 @@ public sealed unsafe partial class ForwardRenderer
         var finiteAsset=SpirvAsset.Read(validator,5);ValidateFiniteValidationMetadata(finiteAsset);
         if(finiteAsset.Sha256!=_finiteValidationShaderHash)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_CHANGED");
         if(steps.Any(s=>s.Mode is not(0 or 1 or 2 or 3 or 4 or 5 or 6 or 7)))throw new RenderContractException("COLOR_SHADER_SHAPE_REPLAY_UNSUPPORTED");
-        var replay=steps.Where(s=>s.Mode!=0).ToArray();
+        var replay=OutputPackProofSteps(steps).Where(s=>s.Mode!=0).ToArray();
         if(replay.Length>8)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
         var scratch=new Dictionary<string,NativeBuffer>(staged,StringComparer.Ordinal);
         ulong scratchBytes=FiniteValidationFlagBytes*2;

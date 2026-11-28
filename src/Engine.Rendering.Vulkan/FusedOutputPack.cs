@@ -13,6 +13,7 @@ public sealed unsafe partial class ForwardRenderer
     private SpirvAsset? SelectFusedOutputPack(SpirvAsset effects)
     {
         if (IsDeferred || _neuralModel is not null || UpscaleBeforeDisplay || _pipelinePaths!.PresentationUpscale is not null
+            || _pipelinePaths.OwnedEffects is not null
             || UsesFsr1Upscale || UsesNisUpscale || DevelopmentNonfiniteMarkers
             || !string.Equals(effects.Sha256, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase)
             || Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OUTPUT_PACK") == "1")
@@ -42,5 +43,21 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _effectLayout, 0, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, _effectLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
         BudgetDispatch(_command, (parameters.OutWidth + 7) / 8, (parameters.OutHeight + 7) / 8, 1);
+    }
+
+    // Candidate proofs keep the original scratch budget and validate the scaled float plane
+    // before packing. Their buffers never alias the accepted renderer's outputs.
+    private static IEnumerable<EffectStep> OutputPackProofSteps(IEnumerable<EffectStep> steps)
+    {
+        foreach (var step in steps)
+        {
+            if (step.Id != FusedOutputPackPass)
+            {
+                yield return step;
+                continue;
+            }
+            yield return new("scale-pass", step.Input, "scaled", 4);
+            yield return new("ui-pack-pass", "scaled", step.Output, 5);
+        }
     }
 }
