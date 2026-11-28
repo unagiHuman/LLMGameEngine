@@ -196,12 +196,6 @@ public static partial class MaterialShaderAuthoring
         ValidateSurface(fragment,vertex);
         var fs=ShaderCompiler.GenerateMaterialFragment(fragment,vertex,AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
         if(!fs.Success||!vs.Success)throw new RenderContractException("MATERIAL_SHADER_GENERATION");
-        string Scope(string source,ShaderProgram program,string prefix)
-        {
-            source=source.Replace("_engineEncodeSrgb","_engine"+prefix+"EncodeSrgb");
-            foreach(var function in program.NativeFunctions)source=Regex.Replace(source,"\\b"+Regex.Escape(function.Name)+"\\b","_engine"+prefix+"Native_"+function.Name);
-            return source;
-        }
         string Once(string source,string original,string replacement)
         {
             if(source.Split(original).Length!=2)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
@@ -325,7 +319,7 @@ public static partial class MaterialShaderAuthoring
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
+        string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
@@ -336,6 +330,14 @@ public static partial class MaterialShaderAuthoring
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
         result=WrapTemporalSurface(result,fragment);
         return RequiresOpaqueDepth(fragment)||MaterialSceneSampling.ReadsDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
+    }
+
+    private static string ScopeSurfaceFunctions(string source, ShaderProgram program, string prefix)
+    {
+        source = source.Replace("_engineEncodeSrgb", "_engine" + prefix + "EncodeSrgb");
+        foreach (var function in program.NativeFunctions)
+            source = Regex.Replace(source, "\\b" + Regex.Escape(function.Name) + "\\b", "_engine" + prefix + "Native_" + function.Name);
+        return source;
     }
     private const string GlslPhysicalFragment = """
         ;

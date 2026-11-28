@@ -113,4 +113,41 @@ public static partial class MaterialShaderAuthoring
             +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+source[start..end]
             +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
     }
+
+    internal static int? MaskedShadowAlpha(ShaderProgram fragment)
+    {
+        // Eager scalar/vector FinalOutput expressions have a topological evaluation
+        // order. Sampling, derivatives and structured control can depend on where
+        // execution diverges, so retain their original shadow fragment.
+        if (!CastsMaskedShadow(fragment) || fragment.NumericChecks != ShaderNumericChecks.FinalOutput ||
+            fragment.DevelopmentCheckedFunction is not null || fragment.ResourceData.Length != 0 ||
+            fragment.GraphFunctionData.Count != 0 || fragment.UsesConditionalRegions || fragment.UsesFoldRanges ||
+            fragment.UsesGlslRuntimeControl || fragment.UsesFragmentDerivatives || fragment.UsesGlslFragmentDerivatives)
+            return null;
+        foreach (var function in fragment.NativeData)
+            if (ShaderValidation.UsesFragmentDerivatives(function.Expression)) return null;
+
+        var nodes = fragment.NodeData;
+        var color = nodes[fragment.SurfaceOutputs!.BaseColor];
+        if (color.Operation != ShaderOperation.Compose || color.Arguments is not [_, int alpha]) return null;
+        var opacity = nodes[alpha];
+        return opacity.Type == ShaderValueType.Float && opacity.Operation != ShaderOperation.Constant ? alpha : null;
+    }
+
+    internal static string WrapProjectedMaskedShadow(string legacy, ShaderProgram fragment, ShaderProgram vertex, int alpha)
+    {
+        var generated = ShaderCompiler.GenerateMaskedShadowFragment(fragment, vertex, AbiFor(fragment, vertex), alpha);
+        string surface = "_engineSurface " + fragment.EntryPoint + "(";
+        int definition = generated.GeneratedSource.IndexOf(surface, StringComparison.Ordinal);
+        int entry = legacy.LastIndexOf("[shader(\"fragment\")] void maskedShadowFragmentMain(", StringComparison.Ordinal);
+        if (!generated.Success || definition < 0 || entry < 0) return legacy;
+
+        const string cutout = "_engineMaskedShadowSurface";
+        string function = ScopeSurfaceFunctions(generated.GeneratedSource[definition..], fragment, "Fragment");
+        function = "_engineSurface " + cutout + function[(surface.Length - 1)..];
+        string wrapper = legacy[entry..].Replace("_engineAuthoredSurface=" + fragment.EntryPoint + "(",
+            "_engineAuthoredSurface=" + cutout + "(", StringComparison.Ordinal);
+        // A fragment that survives alpha still takes the exact legacy validity check.
+        return legacy[..entry] + function + wrapper;
+    }
 }

@@ -336,7 +336,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
         bool masked=MaterialShaderAuthoring.CastsMaskedShadow(fragment);
         string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
-        string source = IndependentTextureSampling.UpgradeMaterialSource(masked?MaterialShaderAuthoring.WrapMaskedShadow(raw,fragment):raw), output = Path.GetFullPath(outputDirectory);
+        string source = MaterialShaderPackage.CookedMaterialSource(fragment, vertex, raw, masked), output = Path.GetFullPath(outputDirectory);
         if (Encoding.UTF8.GetByteCount(source) > ShaderProductLimits.For(fragment,vertex!)) throw new RenderContractException("MATERIAL_SOURCE_SIZE");
         Destination(output, "vertex.spv"); string sourcePath = Path.Combine(output, "material.slang");
         File.WriteAllText(Path.Combine(output, "fragment.ir.json"), fragment.CanonicalJson, new UTF8Encoding(false));

@@ -113,7 +113,10 @@ public sealed class MaterialShaderPackage
         if(m.MaskedShadowVersion==1&&!MaterialShaderAuthoring.CastsMaskedShadow(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(MaterialShaderAuthoring.IsGlslDiscard(fragment)&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||MaterialSource(m,MaskedSource(m,fragment,MaterialShaderAuthoring.Wrap(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))!=Encoding.UTF8.GetString(source))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+        if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||
+            !MatchesMaterialSource(m, fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource),
+                Encoding.UTF8.GetString(source)))
+            throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         if(m.BaseSchema is 2 or 4)
         {
             byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"));
@@ -168,7 +171,28 @@ public sealed class MaterialShaderPackage
         return new(path,m,fragment,vertex,assets,reflection,owned) { HasRectAreaLights = hasRectArea };
     }
     private static byte[] Read(string path,int maximum=1048576)=>ShaderProductLimits.Read(path,maximum);
-    private static string MaskedSource(MaterialShaderManifest m,ShaderProgram fragment,string source)=>m.MaskedShadowVersion==1?MaterialShaderAuthoring.WrapMaskedShadow(source,fragment):source;
+    private static bool MatchesMaterialSource(MaterialShaderManifest manifest, ShaderProgram fragment, ShaderProgram vertex,
+        string forward, string hdr, string actual)
+    {
+        string raw = MaterialShaderAuthoring.Wrap(fragment, vertex, forward, hdr);
+        bool masked = manifest.MaskedShadowVersion == 1;
+        string legacy = masked ? MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment) : raw;
+        return actual == MaterialSource(manifest, legacy) || masked && manifest.TextureSamplingVersion == IndependentTextureSampling.Version &&
+            actual == CookedMaterialSource(fragment, vertex, raw, masked);
+    }
+
+    internal static string CookedMaterialSource(ShaderProgram fragment, ShaderProgram vertex, string raw, bool masked)
+    {
+        if (!masked) return IndependentTextureSampling.UpgradeMaterialSource(raw);
+        string legacy = MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment);
+        if (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is { } alpha)
+        {
+            string projected = IndependentTextureSampling.UpgradeMaterialSource(
+                MaterialShaderAuthoring.WrapProjectedMaskedShadow(legacy, fragment, vertex, alpha));
+            if (Encoding.UTF8.GetByteCount(projected) <= ShaderProductLimits.For(fragment, vertex)) return projected;
+        }
+        return IndependentTextureSampling.UpgradeMaterialSource(legacy);
+    }
     private static string MaterialSource(MaterialShaderManifest m,string source)=>m.TextureSamplingVersion==2?IndependentTextureSampling.UpgradeMaterialSource(source):source;
     internal static string FacingSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr)
         => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, forward, hdr));
