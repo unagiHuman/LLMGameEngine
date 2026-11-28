@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[エンジン固定 GPU 費用 P1](../engine-fixed-gpu-cost-progress.md)。Vulkan の主ビュー・反射・共有転送を分けて測り、拡縮と UI pack を融合。同じ extent の共有転送と非公開の反射添付画像の読み書きを削減した。
+
 2026-11-28：[骨組みの太陽影 C3](../engine-skeleton-cascade-progress.md)。Windows Forward の主カメラに合わせたカスケード影、post の太陽影参照、追加ビューの変換のみのインスタンスを追加。検証・公開は専用報告を参照。
 
 2026-11-28：[渓流の描画技法 C2](../engine-skeleton-technique-combo-progress.md)。半透明水面を不透明物の平面反射ビューと組み合わせ、標準骨組みの渓流作例に泡の履歴、投影、集光、深度 post、粒子と葉の遷移を接続。検証と公開は専用報告へ。
