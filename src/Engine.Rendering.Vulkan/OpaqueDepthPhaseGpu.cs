@@ -251,6 +251,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordTransparentForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
+        int firstDraw = draws;
+        BeginRasterWork();
         // LOAD needs attachment access masks; Apply extends the original Depth barrier to read-only Depth tests.
         OpaqueAttachmentLoadBarrier("color",_color,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
         if(Msaa!=RenderMsaaSamples.Disabled)PrepareMultisampleTransparentAttachments();
@@ -266,6 +268,7 @@ public sealed unsafe partial class ForwardRenderer
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);
         RecordForwardUi(uiCount,ref draws);_vk.CmdEndRenderPass(_command);
+        EndRasterWork("transparent-pass", draws - firstDraw);
     }
 
     private void OpaqueAttachmentLoadBarrier(string id,NativeImage image,ImageLayout layout,PipelineStageFlags stage,AccessFlags source,AccessFlags destination)

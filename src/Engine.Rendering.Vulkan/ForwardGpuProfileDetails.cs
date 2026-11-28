@@ -27,6 +27,8 @@ public sealed unsafe partial class ForwardRenderer
         _gpuProfileDrawQueries.Clear();
         // The profiled shared path is synchronous. All uses of the old pool have completed.
         int capacity = checked(_renderViewTargets.Count + 3); // main, overlay, publication
+        if (_gpuProfileDetailsEnabled && ProfileSceneWork)
+            capacity = checked(capacity + 1 + (_activeLocalShadows?.Layers.Length ?? 0));
         // Each visible instance draws at most twice (two-sided materials). The other
         // queries cover the attachment boundaries, background, UI and MSAA resolve.
         if (_gpuProfileDrawsEnabled) capacity = checked(capacity + 2 * ForwardGeometryVisibleCount + 5);

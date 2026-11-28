@@ -277,6 +277,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         uint size=extent??target.Image.Width;
         bool profileScene = ProfileSceneWork;
+        int timing = profileScene && _gpuProfileDetailsEnabled
+            ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
         int casterDraws = 0, casterInstances = 0, culled = 0;
         Matrix4x4? projection = extent is null ? input.Scene.Camera.LightViewProjection : target.CullingProjection;
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
@@ -285,6 +287,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!input.ShadowEnabled && extent is null)
         {
             _vk.CmdEndRenderPass(_command);
+            EndGpuProfileDetail(timing);
             if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0));
             return;
         }
@@ -327,16 +330,20 @@ public sealed unsafe partial class ForwardRenderer
             i += count - 1;
         }
         _vk.CmdEndRenderPass(_command);
+        EndGpuProfileDetail(timing);
         if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances) { CulledInstances = culled });
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)
     {
         int viewTiming = BeginGpuProfileDetail("view-main");
+        int firstDraw = draws;
+        BeginRasterWork();
         _recordMainDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled;
         try { RecordForward(input, target, instances, uiCount, ref draws, ref instanceDraws); }
         finally { _recordMainDrawProfile = false; }
         EndGpuProfileDetail(viewTiming);
+        EndRasterWork("view-main", draws - firstDraw);
     }
 
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
@@ -501,6 +508,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false)
     {
+        if (_gpuProfileRasterInstances is { } instances) _gpuProfileRasterInstances = instances + count;
         var sourceMesh=scene.Meshes[instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
         GpuSkinTarget? skin=null;
         if(sourceMesh.UsesGpuDeformation)_gpuSkins.TryGetValue(meshId,out skin);
