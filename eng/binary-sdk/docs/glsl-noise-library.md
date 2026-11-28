@@ -13,13 +13,18 @@
 | `worley(vec2 p)` | vec2、最近点までの F1 と 2 番目の F2。ユークリッド距離。0 ≤ F1 ≤ √2、F1 ≤ F2 ≤ √3.25。 |
 | `domainWarp2(vec2 p, float strength)`、`domainWarp3(vec3 p, float strength)` | 同次元の座標。各成分の変位は [-abs(strength), abs(strength)]。 |
 | `textureNoTile(sampler2D map, vec2 uv)` | vec4。3 つのサンプルを重み付きで混ぜる。結果は各成分のサンプルの最小値から最大値まで。 |
+| `triplanarNoTile(sampler2D map, vec3 p, vec3 axisWeights)` | vec4。ZY／XZ／XY の投影を混ぜる。重みが残る軸だけを読み、1 画素あたり 3、6、または 9 サンプル。 |
 | `aastep(float edge, float value)` | float、[0, 1]。半幅は `max(0.5 * fwidth(value), 0.000001)`。 |
 
 ハッシュは座標を整数セルにし、4093 と 4091 の剰余を別々に混合します。整数積を float で整数を正確に表せる範囲に収めてから正規化し、座標を三角関数に通さずに乱数化します。連続した模様にはハッシュを直接表示せず、value、gradient、simplex の補間済みの値を使います。Worley はセルごとに 1 点を置き、周囲 5×5 セルを調べます。
 
 `textureNoTile` は repeat の sampler 1 枚を受けます。格子を三角形に分け、頂点ごとに回転とオフセットを決めて、3 サンプルの重みを連続的に変えます。3 読み取りとも元の UV の `dFdx`／`dFdy` を渡すため、格子の境界で mip の選択が飛びません。mip は数値テクスチャで宣言できます。mip なしと RGBA8 は LOD 0 です。
 
-`textureNoTile`、`aastep`、`dFdx`、`dFdy`、`fwidth`、`textureGrad` は Windows の opaque／半透明材質フラグメント専用です。ほかのステージでは `SHADER_GLSL_DERIVATIVE_STAGE`。WebGPU では GLSL ノイズ集と明示微分をそれぞれ `TARGET_WEBGPU_GLSL_NOISE_UNSUPPORTED` と `TARGET_WEBGPU_GLSL_DERIVATIVE_UNSUPPORTED` で診断します。
+`triplanarNoTile` には有限な座標と軸の重みを渡します。例えば地形では `pow(abs(normalize(vNormal)), vec3(5.0))` を使います。各軸の重みを [0, 1] に収めて正規化し、合計が 0.000001 以下なら XZ 投影を選びます。軸の正規化重みが 1% 以下なら読みを省き、1〜2% は滑らかに減衰させ、残った軸を再正規化します。元の 3 軸ブレンドから減る重みは合計 4% 以下です。成分が [0, 1] のテクスチャでは、照明と色処理前の各成分差は数学上 0.04 以下です。テクスチャのコントラストや照明によって表示上の差は変わります。
+
+`triplanarNoTile` は分岐前に座標勾配を求め、各投影へ渡します。傾きが揃う地形では読みが減りやすく、同じ GPU の実行グループで斜面と平面が混ざると効果が小さくなります。計測手順と比較用の切替は[渓流作例](../examples/skeleton-stream-techniques/README.md#triplanar-terrain)を参照してください。
+
+`textureNoTile`、`triplanarNoTile`、`aastep`、`dFdx`、`dFdy`、`fwidth`、`textureGrad` は Windows の opaque／半透明材質フラグメント専用です。ほかのステージでは `SHADER_GLSL_DERIVATIVE_STAGE`。WebGPU では GLSL ノイズ集と明示微分をそれぞれ `TARGET_WEBGPU_GLSL_NOISE_UNSUPPORTED` と `TARGET_WEBGPU_GLSL_DERIVATIVE_UNSUPPORTED` で診断します。
 
 資源を読まない関数は本体を一度だけ保存し、引数を用意した後の呼び出しは 1 node です。`textureNoTile` はサンプルを展開します。`ShaderProgram.GraphFunctions` で本体の node 数、`ShaderGlslCompiler.LastCost` で呼び出しを含む node 数を確認できます。
 

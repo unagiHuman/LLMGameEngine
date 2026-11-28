@@ -96,15 +96,21 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         compiler.BindResource("terrainPattern", graph.StorageBuffer("terrainPattern", TextureMipFilter.Linear));
         compiler.BindResource("caustics", graph.StorageBuffer("caustics"));
         var surface = compiler.CompileLitMaterial("""
+            #define LLMGE_STREAM_FAST_TRIPLANAR 1
             #include "llmge/noise-v1.glsl"
             uniform sampler2D terrainPattern;
             uniform sampler2D caustics;
             vec3 projectedStone(vec3 p, vec3 normal) {
                 vec3 w = pow(abs(normal),vec3(5.0));
+            #if LLMGE_STREAM_FAST_TRIPLANAR
+                float grain = triplanarNoTile(terrainPattern,p,w).r;
+            #else
                 w = w/max(dot(w,vec3(1.0)),0.0001);
                 vec3 map = vec3(textureNoTile(terrainPattern,p.zy).r, textureNoTile(terrainPattern,p.xz).r,
                                 textureNoTile(terrainPattern,p.xy).r);
-                return mix(vec3(0.13,0.071,0.028),vec3(0.49,0.37,0.23),dot(w,map));
+                float grain = dot(w,map);
+            #endif
+                return mix(vec3(0.13,0.071,0.028),vec3(0.49,0.37,0.23),grain);
             }
             void main() {
                 vec3 p = vWorldPosition;

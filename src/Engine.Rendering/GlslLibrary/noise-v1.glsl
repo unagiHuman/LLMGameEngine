@@ -210,3 +210,38 @@ float aastep(float edge, float value) {
     float width = max(0.5*fwidth(value),0.000001);
     return smoothstep(-width,width,value-edge);
 }
+
+// The three projections share derivatives of p, evaluated before any divergent branch.
+vec4 llmgeProjectedNoTile(sampler2D map, vec2 uv, vec2 dx, vec2 dy) {
+    vec2 cell = floor(uv*0.5);
+    vec2 f = fract(uv*0.5);
+    float upper = step(1.0,f.x+f.y);
+    vec3 low = vec3(1.0-f.x-f.y, f.x, f.y);
+    vec3 high = vec3(f.x+f.y-1.0, 1.0-f.y, 1.0-f.x);
+    vec3 weights = clamp(mix(low,high,upper),0.0,1.0);
+    weights = weights*weights;
+    weights /= weights.x+weights.y+weights.z;
+    vec4 a = textureGrad(map,llmgeTileUv(uv,cell+upper),dx,dy);
+    vec4 b = textureGrad(map,llmgeTileUv(uv,cell+vec2(1.0,0.0)),dx,dy);
+    vec4 c = textureGrad(map,llmgeTileUv(uv,cell+vec2(0.0,1.0)),dx,dy);
+    return a*weights.x+b*weights.y+c*weights.z;
+}
+
+vec4 triplanarNoTile(sampler2D map, vec3 p, vec3 axisWeights) {
+    vec3 dx = dFdx(p);
+    vec3 dy = dFdy(p);
+    vec3 weights = clamp(axisWeights,0.0,1.0);
+    float total = dot(weights,vec3(1.0));
+    weights = total > 0.000001 ? weights/max(total,0.000001) : vec3(0.0,1.0,0.0);
+    weights *= smoothstep(vec3(0.01),vec3(0.02),weights);
+    weights /= dot(weights,vec3(1.0));
+
+    vec4 result = vec4(0.0);
+    // A one-iteration runtime block keeps the texture reads inside GPU branches.
+    do {
+        if (weights.x > 0.0) result += weights.x*llmgeProjectedNoTile(map,p.zy,dx.zy,dy.zy);
+        if (weights.y > 0.0) result += weights.y*llmgeProjectedNoTile(map,p.xz,dx.xz,dy.xz);
+        if (weights.z > 0.0) result += weights.z*llmgeProjectedNoTile(map,p.xy,dx.xy,dy.xy);
+    } while (false);
+    return result;
+}

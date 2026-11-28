@@ -14,3 +14,7 @@
 
 - `ENGINE_GPU_PROFILE_DRAWS=1` で描画別 GPU 時刻、`ENGINE_GPU_PROFILE_DRAW_COVERAGE=1` も指定すると対応 GPU で深度を通過したサンプル数を記録する。いずれも GPU1 診断。 [GPU プロファイル仕様](../spec/gpu-profile-output-v2.md)
 - Windows Vulkan Forward の標準フル解像度パスは `ENGINE_RENDER_FUSE_TONE_FXAA=1` で tone と FXAA、`ENGINE_RENDER_FUSE_EXTRACT_BLOOM=1` で HDR 抽出と Bloom を同一 dispatch にできる。既定は両方オフ。tone の後の値を FXAA の近傍で読み、抽出後の HDR と tone の中間面も書き出す。中間面を別のパスや History が読む構成、開発の非有限検査、旧 SDK のシェーダーセットは既存経路を使う。
+
+## S4b
+
+Windows Vulkan Forward は、対応する tone＋FXAA と HDR 抽出＋Bloom を既定で融合する。個別に従来の dispatch へ戻すには、起動前に `ENGINE_RENDER_FUSE_TONE_FXAA=0`、`ENGINE_RENDER_FUSE_EXTRACT_BLOOM=0` を指定する。対応しない構成は自動で従来経路を使う。 [計測・画像・公開記録](../artifacts/shader-budget/s4b/report.md)

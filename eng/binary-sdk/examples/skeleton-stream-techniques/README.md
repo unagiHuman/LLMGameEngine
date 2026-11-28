@@ -24,7 +24,7 @@ The release declaration includes the fixed HDR local-shadow shader for the stand
 | --- | --- |
 | T1 Planar reflection, refraction and absorption | `GameRules.Describe` declares two 806×454 offscreen HDR views, keeps each water surface and the other translucent draws out of both views via layers and supplies the reflection projection columns. `MaterialModule.Water` binds the reflection as a named color sampler and reads the main view's `opaqueColor` and `opaqueViewDepth`. GLSL computes the sun glint. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
 | T2 Flow map and foam advection | `PostModule` builds a vector `DataTexture` and a 256×96 `GlslTarget`. Compute samples upstream in the previous numeric history and adds froth below the ledge. The water reads density, velocity and the clock from the same field. The foam and caustics clocks use `HistoryClock`, and foam history advances once per rendered frame. [Post module](AuthorShaders/PostModule.cs.txt) |
-| T5 Triplanar projection and wet terrain | `MaterialModule.Terrain` blends three world-space `textureNoTile` projections using normal weights. The banks and bed share a repeating numeric texture with mipmaps. Position controls wet color and roughness. [Material module](AuthorShaders/MaterialModule.cs.txt) [Post module](AuthorShaders/PostModule.cs.txt) |
+| T5 Triplanar projection and wet terrain | `MaterialModule.Terrain` blends world-space projections using normal weights. The banks and bed share a repeating numeric texture with mipmaps. Position controls wet color and roughness. [Triplanar terrain](#triplanar-terrain) [Material module](AuthorShaders/MaterialModule.cs.txt) |
 | T3 Caustics | `PostModule` writes a periodic 128×128 numeric target on the GPU. The terrain samples it with a repeating material field and attenuates the result by water depth. [Post module](AuthorShaders/PostModule.cs.txt) |
 | T4 Light shafts | `PostModule.BuildShader` uses opaque view depth and reconstructed world position for procedural light bands and haze. A shadow-map ray march requires its own shadow input. [Post module](AuthorShaders/PostModule.cs.txt) |
 | T6 Cutout leaves, wind and shadows | The lit material shares its UV cutout with the shadow caster. The scene sun owns one directional shadow map and the tick clock moves the leaf cards. [Rules](GameRules.cs) [Material module](AuthorShaders/MaterialModule.cs.txt) |
@@ -38,6 +38,12 @@ The release declaration includes the fixed HDR local-shadow shader for the stand
 The `reload-proof` capture frames a static rock for the shader replacement check. The other views include the live foam history and spray.
 
 Use `find-api.ps1 -ThreeJs Reflector`, `-ThreeJs Water2`, `-ThreeJs GPUComputationRenderer`, `-ThreeJs Triplanar` and `-ThreeJs 'God rays'` for the API mappings. The C1 queries `planar reflection`, `foam advection`, `caustics`, `flow map`, `wet rocks`, `triplanar`, `biplanar`, `god rays` and `volumetric light` lead to this example.
+
+## Triplanar terrain
+
+The terrain uses `triplanarNoTile` by default. It reads three samples per active projection, for three, six or nine per pixel. A normalized axis weight of 1% or less skips that projection. Set `LLMGE_STREAM_FAST_TRIPLANAR` to `0` in `AuthorShaders/MaterialModule.cs.txt` and rebuild to compare the nine-sample blend. [GLSL sampling details](../../docs/glsl-noise-library.md)
+
+For per-draw GPU timing in the Windows GPU1 host, set `ENGINE_GPU_PROFILE_DIRECTORY` to a new output directory, plus `ENGINE_GPU_PROFILE_VIEWS=1` and `ENGINE_GPU_PROFILE_DRAWS=1`. Capture `move1,move2,move3,move4` at 1920×1080 with `--capture-ticks 24,48,72,96 --gpu1 --present fifo`. In the producer profile, sum the `main-draw/ground/…` timestamps per frame and compare the medians after the first 32 frames. Record the GPU clocks and keep the same capture settings. Use views `near,5` at tick 0 to compare the visible change.
 
 ## Sun shadow cascades
 
