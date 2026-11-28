@@ -251,40 +251,49 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null)
     {
         uint size=extent??target.Image.Width;
-        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(size);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
+        // The empty map still provides initialized depth for the declared readers and captures.
+        if (!input.ShadowEnabled && extent is null)
+        {
+            _vk.CmdEndRenderPass(_command);
+            return;
+        }
+        Viewport(size);
+        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);
+        DescriptorSet frame=target.Set;
+        _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         bool boundMask = false;
-        if (input.ShadowEnabled || extent is not null)
-            for (int i = 0; i < instances.Count; i++)
+        for (int i = 0; i < instances.Count; i++)
+        {
+            if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
+            var material = input.Scene.Materials[instances[i].MaterialIndex];
+            bool mirrored = UsesMirroredFaces(material, instances[i]);
+            bool restoreBase = boundMask;
+            boundMask = BindSceneEnvironmentMaskShadow(material, target.Set, mirrored);
+            if (!boundMask && _materialProgramLibrary is not null)
             {
-                if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
-                var material = input.Scene.Materials[instances[i].MaterialIndex];
-                bool mirrored = UsesMirroredFaces(material, instances[i]);
-                bool restoreBase = boundMask;
-                boundMask = BindSceneEnvironmentMaskShadow(material, target.Set, mirrored);
-                if (!boundMask && _materialProgramLibrary is not null)
-                {
-                    BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
-                    _materialProgramsDrawnShadow.Add(material.Id);
-                }
-                else if (!boundMask && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment))
-                    BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
-                else if (!boundMask && (restoreBase || material.RasterState != default))
-                {
-                    var pipeline = RasterPipeline(_shadowPipeline, material.RasterState, shadow: true, mirrored: mirrored);
-                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
-                    _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
-                    boundMask = material.RasterState != default;
-                }
-                int count = 1;
-                if (input.Instanced && instances[i].BatchInstance)
-                    while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
-                        instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
-                        UsesMirroredFaces(material, instances[i + count]) == mirrored)
-                        count++;
-                Draw(input.Scene, instances[i], i, count);
-                i += count - 1;
+                BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
+                _materialProgramsDrawnShadow.Add(material.Id);
             }
+            else if (!boundMask && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment))
+                BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
+            else if (!boundMask && (restoreBase || material.RasterState != default))
+            {
+                var pipeline = RasterPipeline(_shadowPipeline, material.RasterState, shadow: true, mirrored: mirrored);
+                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
+                _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
+                boundMask = material.RasterState != default;
+            }
+            int count = 1;
+            if (input.Instanced && instances[i].BatchInstance)
+                while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
+                    instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
+                    UsesMirroredFaces(material, instances[i + count]) == mirrored)
+                    count++;
+            Draw(input.Scene, instances[i], i, count);
+            i += count - 1;
+        }
         _vk.CmdEndRenderPass(_command);
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
