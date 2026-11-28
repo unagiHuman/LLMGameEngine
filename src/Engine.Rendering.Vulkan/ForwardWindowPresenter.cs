@@ -54,18 +54,24 @@ public sealed class ForwardWindowPresenter : IDisposable
     /// sees the same state as after Present. Renderers whose frame cannot be split draw synchronously here.</summary>
     public void BeginPresent(RenderSceneFrame frame, string sceneId)
     {
-        ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
+        ObjectDisposedException.ThrowIf(disposed, this);
+        CompletePresent(captureDiagnostic: false, nextFrame: true);
         renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence); pendingPresent = true;
     }
     /// <summary>Wait for the frame submitted by BeginPresent and show it. Returns null when no frame is pending.</summary>
     public SharedGpuPresentObservation? EndPresent(bool captureDiagnostic = false)
+        => CompletePresent(captureDiagnostic, nextFrame: false);
+
+    private SharedGpuPresentObservation? CompletePresent(bool captureDiagnostic, bool nextFrame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (!pendingPresent) return null;
         pendingPresent = false;
         var publication = renderer.EndDrawSharedGpuFrame();
-        var release = presenter.Present(publication, captureDiagnostic);
-        renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
+        var release = nextFrame ? presenter.PresentBeforeNextLocalFrame(publication)
+            : presenter.Present(publication, captureDiagnostic);
+        renderer.AcknowledgeSharedGpuRelease(release);
+        return nextFrame ? null : presenter.Observation();
     }
     public bool PresentPending => pendingPresent;
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
