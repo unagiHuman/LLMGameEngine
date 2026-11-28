@@ -13,11 +13,14 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0
 # Save GameRules.cs or an AuthorShaders module. Pick a new capture directory for each edit.
 & "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1'
+& "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session
 & "$sdk/dev-game.ps1" status -SessionDirectory $session
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
 Choose camera presets in `GameRules.Describe` using `SceneDraw.CaptureView`. The starter scene uses its default camera until you add presets. Add `-CaptureTicks '0..3'` for four consecutive ticks. Use `AddRetainedMesh` with a reused `RetainedForwardMesh` snapshot for large static geometry. See the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames) and [retained mesh example](examples/skeleton-retained-mesh/README.md).
+
+The stats command samples the running CoreCLR window after an edit and returns FPS, frame percentiles, CPU sections and GPU time per pass. See the [development measurement workflow](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
 

@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+      [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
@@ -9,6 +10,7 @@ if(($Views -or $CaptureTicks) -and ($Command -cne 'update' -or -not $Views -or $
 }
 if($Command){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
+    if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
     foreach($name in @('Capture','View','Views','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE

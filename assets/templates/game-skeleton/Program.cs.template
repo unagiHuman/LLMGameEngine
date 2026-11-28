@@ -383,6 +383,7 @@ var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.Tota
 var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false, devPackageCommitGateUsed = false;
 // SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
 var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
+DevelopmentFrameSample? devFrameSample = null;
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -775,6 +776,15 @@ while (window.IsOpen)
                         }
                         answer = "OK"; break;
                     }
+                    // SKELETON_DEV_FRAME_SAMPLE_V1: timed profiling of the active CoreCLR window.
+                    case string sample when sample.StartsWith("sample-frames ", StringComparison.Ordinal):
+                        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_STATS_GPU1_REQUIRED");
+                        if (devPaused || !devReady || devUpdatePending || developmentShaderPending || devFrameSample is not null)
+                            throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        if (!int.TryParse(sample.AsSpan("sample-frames ".Length), out int sampleSeconds) || sampleSeconds is < 1 or > 60)
+                            throw new ArgumentException("GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.");
+                        devFrameSample = new DevelopmentFrameSample(sampleSeconds);
+                        answer = null; break;
                     case "frame-stats":
                         var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
                         answer = System.Text.Json.JsonSerializer.Serialize(new {
@@ -892,7 +902,11 @@ while (window.IsOpen)
                 }
             }
         }
-        var frame = candidateFrame ?? game.Frame(window.Width,window.Height);
+        long sceneBuildStart = devFrameSample is null ? 0 : Stopwatch.GetTimestamp();
+        bool useOwnedScene = candidateFrame is null && !developmentShaderPending && releaseCaptureView is null
+            && game.UsesHdrForward && synchronous is not null;
+        var ownedScene = useOwnedScene ? game.SceneFrame(window.Width, window.Height) : null;
+        var frame = useOwnedScene ? null : candidateFrame ?? game.Frame(window.Width, window.Height);
 #else
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
         var scene = game.SceneFrame(window.Width,window.Height);
@@ -903,12 +917,30 @@ while (window.IsOpen)
         long candidatePresentTicks = 0;
         try
         {
-        frame = game.ApplyAuthorFrame(renderer, frame);
-        if (threaded is not null)
+        if (ownedScene is not null)
         {
-            if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+            ownedScene = game.ApplyAuthorScene(renderer, ownedScene);
+            if (devFrameSample is { } sample)
+            {
+                double sceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
+                sample.Add(sceneBuildMs, synchronous!.PresentWithTimings(ownedScene, AuthorShaderComposition.SceneId));
+            }
+            else synchronous!.Present(ownedScene, AuthorShaderComposition.SceneId);
         }
-        else synchronous!.Present(frame, captureDiagnostic: releaseCaptureNow);
+        else
+        {
+            frame = game.ApplyAuthorFrame(renderer, frame!);
+            if (threaded is not null)
+            {
+                if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+            }
+            else if (devFrameSample is { } sample)
+            {
+                double sceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
+                sample.Add(sceneBuildMs, synchronous!.PresentWithTimings(frame));
+            }
+            else synchronous!.Present(frame, captureDiagnostic: releaseCaptureNow);
+        }
 #else
         scene = game.ApplyAuthorScene(renderer, scene);
         if (threaded is not null)
@@ -959,7 +991,7 @@ while (window.IsOpen)
                 game.DevelopmentSetRenderer(renderer!, next);
                 renderer = next;
                 game.SetAuthorComposition(composition);
-            }, frame.Overlay, game.DevelopmentCandidateScene);
+            }, frame!.Overlay, game.DevelopmentCandidateScene);
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
@@ -1050,7 +1082,19 @@ while (window.IsOpen)
         string reason = "GAME_DEV_GENERATION_QUARANTINED: restored checkpoint after " + e.GetType().Name + ": " + e.Message;
         File.WriteAllText(Path.Combine(devControl!, "recovery.json"), System.Text.Json.JsonSerializer.Serialize(new { restored = true, reason, externalSideEffectsRolledBack = false }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
         if (wasPending) WriteDevUpdate(devControl!, 1, false, reason);
+        if (devFrameSample is not null)
+        {
+            devFrameSample = null;
+            QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
+                System.Text.Encoding.UTF8.GetBytes("ERROR " + reason));
+        }
         debt = 0; last = clock.Elapsed.TotalSeconds;
+    }
+    if (devFrameSample is { Complete: true } finished)
+    {
+        devFrameSample = null;
+        QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
+            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode));
     }
 #endif
 }

@@ -21,6 +21,7 @@ $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -R
 if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
 $hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
+$hasFrameSample=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_SAMPLE_V1')
 $hasCombinedShaders=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('case "shader-both"')
 $hasAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
@@ -421,6 +422,12 @@ try{
                 $recovered=$true;Write-Host ('GAME_DEV_EVENT '+(@{mode='restored';pid=$script:active.process.Id;detail=$recovery}|ConvertTo-Json -Depth 8 -Compress))
             }
             if($command.command -ceq 'stop'){break}
+            if($command.command -ceq 'stats'){
+                if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
+                if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}
+                $stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='stats';pid=$script:active.process.Id;stats=$stats}|ConvertTo-Json -Depth 32 -Compress));continue
+            }
             if($command.command -ceq 'collect'){
                 if(-not $script:active.hot){throw 'GAME_DEV_COLLECT_UNAVAILABLE'}
                 Send-Host $script:active 'collect'

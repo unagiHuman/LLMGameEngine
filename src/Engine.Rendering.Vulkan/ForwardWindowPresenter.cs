@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -97,6 +98,26 @@ public sealed class ForwardWindowPresenter : IDisposable
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
     }
+    /// <summary>Present one ordinary frame and return CPU intervals and GPU pass timestamps. The measurements
+    /// use the existing draw and presentation fences and do not capture image data.</summary>
+    public WindowFrameTimings PresentWithTimings(ForwardFrameInput frame)
+        => PresentMeasured(frame, null, null);
+
+    /// <summary>Measure an ordinary presentation using the validated author's scene snapshot.</summary>
+    public WindowFrameTimings PresentWithTimings(RenderSceneFrame frame, string sceneId)
+        => PresentMeasured(null, frame, sceneId);
+
+    private WindowFrameTimings PresentMeasured(ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        EndPresent();
+        var draw = renderer.MeasureWindowDraw(input, scene, sceneId, ++sequence);
+        long start = Stopwatch.GetTimestamp();
+        var release = presenter.Present(draw.Frame);
+        double present = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        renderer.AcknowledgeSharedGpuRelease(release);
+        return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes);
+    }
     public void Resize(uint width, uint height)
     { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
     /// <summary>Reject unsupported modes before changing the active mode.</summary>
@@ -141,3 +162,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }
 }
+
+/// <summary>CPU wall times and available GPU pass timestamps from a measured local-window frame.</summary>
+public sealed record WindowFrameTimings(double ProducerPreparationMs, double ProducerFenceMs,
+    double PresentMs, ForwardPassTiming[] Passes);
