@@ -367,3 +367,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-24：[Three.js G1 の粗い金属](../engine-threejs-environment-progress.md#粗い金属の環境光)。標準 Forward と明示材質 graph の新しい入口に、GGX 多重散乱、知覚粗さによる LOD、ENV2 の Cook を追加。比較と公開の記録は共通 root の専用報告を参照。
 
 2026-11-27：[Three.js G10b の glTF モーフ](../engine-threejs-morph-progress.md)。Vulkan の共有頂点変形にターゲット、名前での操作とミキサーを接続。
+
+2026-11-28：[B-2 フレーム費用 第5回](../engine-b2-frame-cost-progress.md)。影マップごとのGPU時間と主・反射・透過の描画数を記録。切り抜き影のalpha先行評価で、クロック一致9組のすべてで影区間が短くなった。視点9は全フレームで+0.56 ms。代表影深度とB-2の既定PNGは一致。統合・公開は共通rootの専用報告を参照。
