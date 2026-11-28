@@ -207,6 +207,20 @@
       "baselineTerm": "CSM",
       "answer": "ForwardLightShadow.DirectionalCascades or the skeleton stream techniques example.",
       "accept": ["DirectionalCascades", "examples/skeleton-stream-techniques/README.md"]
+    },
+    {
+      "query": "textureNoTile",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "Texture tiling",
+      "answer": "The surface projection guide explains the fixed nine reads and links to the lighter triplanar terrain example.",
+      "accept": ["#surface-projection"]
+    },
+    {
+      "query": "triplanarNoTile",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "Triplanar",
+      "answer": "The surface projection guide leads to the optional triplanar function and its per-draw GPU timing steps.",
+      "accept": ["#surface-projection"]
     }
   ]
 }

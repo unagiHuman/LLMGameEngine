@@ -2,7 +2,7 @@
 
 # rendering の作業履歴
 
-2026-11-28：[シェーダー予算 S4b](../../artifacts/shader-budget/s4b/report.md)。対応する Windows Vulkan Forward の tone＋FXAA と HDR 抽出＋Bloom を既定で融合。従来経路への切替と自動フォールバックを維持。
+2026-11-28：[シェーダー予算 S4b](../../artifacts/shader-budget/s4b/report.md)。対応する Windows Vulkan Forward の tone＋FXAA と HDR 抽出＋Bloom を既定で融合。GLSL に重みの小さい投影を省く `triplanarNoTile` を追加し、渓流作例の切替と描画別の計測手順を用意。
 
 2026-11-28 [GLSL の予算 S4](../../artifacts/shader-budget/s4/report.md)。大規模な透過 GLSL の PerNode 検査を独立した Slang 関数呼び出しに保ち、削減前の水 4,182 ノードの O2 Cook を確認。実機、互換性、公開と残りは専用報告を参照。
 

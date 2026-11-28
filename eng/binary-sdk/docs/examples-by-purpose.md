@@ -90,11 +90,11 @@ The stream uses reconstructed position and opaque depth to composite artistic sh
 
 ## Surface projection
 
-Search terms: biplanar; triplanar; top and side projection; texture projection
+Search terms: biplanar; triplanar; top and side projection; texture projection; textureNoTile; triplanarNoTile
 
 In an authored GLSL material, derive two or three projected UVs from the position and blend their samples using normal weights. Combine with `textureNoTile` in the [GLSL noise library example](../examples/glsl-noise-library/README.md). Use `find-api.ps1 -ThreeJs 'Texture tiling'` for the repeat-texture sampling API. Projection and blend weights are authored GLSL.
 
-The stream terrain uses normal weights and three textureNoTile projections. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+The stream terrain uses normal weights. Three `textureNoTile` projections read nine samples per pixel. Choose `triplanarNoTile` to skip low-weight projections and read three, six or nine samples. The stream example includes a switch and per-draw GPU timing instructions. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md#triplanar-terrain) [GLSL filter notes](glsl-noise-library.md)
 
 ## Wet surfaces
 

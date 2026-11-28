@@ -1534,7 +1534,7 @@ public sealed partial class ShaderGlslCompiler
             if(functions.TryGetValue(name,out var function))
             {
                 if(name is "main" or "mainImage")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Entry functions cannot be called.",name);
-                if (function.Library && name is "textureNoTile" or "aastep") RequireMaterialDerivative(at, name);
+                if (function.Library && name is "textureNoTile" or "triplanarNoTile" or "aastep") RequireMaterialDerivative(at, name);
                 if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
                 try
                 {
@@ -1549,8 +1549,15 @@ public sealed partial class ShaderGlslCompiler
                     Data returned;
                     Push();scopeFloors.Push(scopes.Count-1);try
                     {
-                        for(int i=0;i<arguments.Length;i++)
-                        {var p=function.Parameters[i];Declare(p.Identifier,p.Type.Text,Convert(arguments[i],p.Type.Text,p.Identifier.Span));}
+                        for (int i = 0; i < arguments.Length; i++)
+                        {
+                            var parameter = function.Parameters[i];
+                            // A sampler stays bound to its resource inside runtime control flow.
+                            bool samplerInput = parameter.Qualifier.Text == "in" &&
+                                parameter.Type.Text is "sampler2D" or "samplerCube";
+                            Declare(parameter.Identifier, parameter.Type.Text,
+                                Convert(arguments[i], parameter.Type.Text, parameter.Identifier.Span), constant: samplerInput);
+                        }
                         var frame=new Frame(function.Type.Text,function.Type.Text=="void"?null:Zero(function.Type.Text,at));frames.Push(frame);
                         // Local parameters belong to this invocation. Mask external side effects with
                         // the caller's flow so writes in inactive branches leave live values intact.
