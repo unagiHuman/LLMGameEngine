@@ -464,6 +464,9 @@ public sealed unsafe partial class ForwardRenderer
         const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         foreach (var target in _renderViewTargets)
         {
+            int viewTiming = _gpuProfileDetailQueries.Handle != 0
+                ? BeginGpuProfileDetail("view-offscreen-" + target.Key.Id)
+                : -1;
             var raster = target.Raster!;
             var depth = target.Depth!;
             RecordRenderViewRaster(target, ref draws, ref instanceDraws);
@@ -490,6 +493,7 @@ public sealed unsafe partial class ForwardRenderer
                 Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
                     PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
                     AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
+            EndGpuProfileDetail(viewTiming);
         }
     }
 

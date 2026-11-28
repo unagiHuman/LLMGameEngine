@@ -405,6 +405,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
             DestroyGpuSkinning();
+            DestroyGpuProfileDetails();
             if (_textureUpdateQueries.Handle != 0) { _vk.DestroyQueryPool(_device, _textureUpdateQueries, null); Destroyed(); }
             DestroyRenderViews();
             DestroyOutputViewports();

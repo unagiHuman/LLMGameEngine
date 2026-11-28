@@ -154,6 +154,7 @@ public sealed unsafe partial class ForwardRenderer
         WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
         var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
         graph=AddLocalShadowGraph(graph,RenderGraphCapacity.Standard);
+        InitializeGpuProfileDetails();
         var cpu=new double[graph.Passes.Length];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,(uint)(graph.Passes.Length*2));
         for(int p=0;p<graph.Passes.Length;p++)
         {
@@ -162,7 +163,11 @@ public sealed unsafe partial class ForwardRenderer
             switch(pass)
             {
                 case "shadow-pass":RecordShadow(input,shadowTarget,instances);RecordLocalShadows(input,instances);break;
-                case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
+                case "forward-pass":
+                    int viewTiming = BeginGpuProfileDetail("view-main");
+                    RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);
+                    EndGpuProfileDetail(viewTiming);
+                    break;
                 case "forward-fxaa-pass":RecordDefaultFxaa();break;
                 case "forward-fxaa-copy":CopyDefaultFxaa();break;
                 case "readback-pass":RecordReadback(shadowTarget,colorOnly);break;

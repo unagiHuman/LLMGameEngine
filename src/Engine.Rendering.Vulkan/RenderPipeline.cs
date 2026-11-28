@@ -457,6 +457,7 @@ public sealed unsafe partial class ForwardRenderer
             RecordMaterialSourceBarrier(deferredFrame);
         }
         if(deferredFrame is not null)RecordDeferredFrameSource(deferredFrame);
+        InitializeGpuProfileDetails();
         BeginTransientValidation();
         BeginDevelopmentNonfinite();
         for(int i=0;i<graph.Passes.Length;i++)
@@ -468,7 +469,9 @@ public sealed unsafe partial class ForwardRenderer
             {
                 RecordForwardCube(ref draws, ref instanceDraws);
                 RecordRenderViews(ref draws, ref instanceDraws);
+                int viewTiming = BeginGpuProfileDetail("view-main");
                 RecordForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+                EndGpuProfileDetail(viewTiming);
                 RecordOutputViewports(ref draws, ref instanceDraws);
             }
             else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}else if(pass.Id=="output-copy-pass")CopyPipelineOutput();else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);

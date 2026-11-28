@@ -64,7 +64,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateSharedGpuSource(source,sourceWidth,sourceHeight);
         try
         {
-            Begin();RecordSharedGpuPublication(publication,source,sourceWidth,sourceHeight,sourceLayout);
+            Begin();RecordSharedGpuPublication(publication,source,sourceWidth,sourceHeight,sourceLayout,standalone:true);
             SubmitSharedGpuPublication(publication);return CommitSharedGpuPublication(publication);
         }
         catch{PoisonSubmittedSharedPublication(publication);throw;}
@@ -92,8 +92,9 @@ public sealed unsafe partial class ForwardRenderer
     private static void ValidateSharedGpuSource(Image source,uint sourceWidth,uint sourceHeight)
     {if(source.Handle==0||sourceWidth==0||sourceHeight==0)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");}
     // The caller owns Begin/End; this can append to the Post command without resetting it.
-    private void RecordSharedGpuPublication(SharedGpuPublication publication,Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout)
+    private void RecordSharedGpuPublication(SharedGpuPublication publication,Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout,bool standalone=false)
     {
+        int timing = BeginGpuProfileDetail("shared-copy-pass", afterExistingCommands: !standalone);
         ValidateSharedGpuPublication(publication);ValidateSharedGpuSource(source,sourceWidth,sourceHeight);
         var slot=publication.Slot;var connection=publication.Connection;
         if(slot.Initialized)
@@ -105,6 +106,7 @@ public sealed unsafe partial class ForwardRenderer
         SharedGpuNative.Blit(_vk,_command,source,sourceWidth,sourceHeight,slot.Image,connection.Width,connection.Height);
         if(sourceLayout!=ImageLayout.TransferSrcOptimal)SharedGpuNative.Barrier(_vk,_command,source,ImageLayout.TransferSrcOptimal,sourceLayout,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferReadBit,AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit,PipelineStageFlags.TransferBit,PipelineStageFlags.AllCommandsBit);
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferDstOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,DeviceInfo.QueueFamily,SharedGpuNative.ExternalFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
+        EndGpuProfileDetail(timing);
     }
     private void SubmitSharedGpuPublication(SharedGpuPublication publication)
     {

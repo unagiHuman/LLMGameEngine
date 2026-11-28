@@ -24,6 +24,9 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public string SharedCopySubmission{get;init;}="separate";
     /// <summary>Whether Deferred Source and Post share one submission or retain the diagnostic comparison path.</summary>
     public string DeferredFrameSubmission{get;init;}="forward";
+    /// <summary>Optional Forward subintervals and publication work outside the declared graph.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardGpuTimestamp[]? DetailTimestamps { get; init; }
 }
 public sealed record GpuConsumerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,double TotalMilliseconds,GpuProfilePhase[] CpuPhases)
 {public SharedGpuPresentObservation? Presentation{get;init;}}
@@ -171,7 +174,8 @@ public sealed unsafe partial class ForwardRenderer
                 var record=new GpuProducerFrameProfile(Environment.ProcessId,frame.ConnectionId,frame.Sequence,_pipelineSettings is null?"forward":"pipeline",_renderWidth,_renderHeight,GpuProfileOutput.Milliseconds(_gpuProfileStart,Stopwatch.GetTimestamp()),_gpuProfilePhases.ToArray(),_gpuProfileFenceWaits.ToArray(),_gpuProfilePasses,_gpuProfileTimestamps,ProfileMemory())
                 {DeferredStages=IsDeferred?_deferredGpuStageTimings:[],GpuStageMilliseconds=ProfileStageMilliseconds(),GpuFrameSpanMilliseconds=ProfileDeferredFrameSpan(),AllocationMode=DeferredAllocationMode,AllocationBytes=_allocation,
                     HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
-                    SharedCopySubmission=publication is null?"separate":"post",DeferredFrameSubmission=DeferredFrameSubmissionMode};
+                    SharedCopySubmission=publication is null?"separate":"post",DeferredFrameSubmission=DeferredFrameSubmissionMode,
+                    DetailTimestamps=_gpuProfileDetailsEnabled?ReadGpuProfileDetails():null};
                 _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
             }
             // Commit slot metadata last, after completed cache/History and optional profile output.
