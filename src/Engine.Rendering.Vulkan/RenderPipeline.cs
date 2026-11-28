@@ -271,9 +271,13 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (step.Id == FusedOutputPackPass)
             {
-                passes.Add(new(step.Id,"Fused bilinear scale and UI pack",
+                // The public composition refers to both lowering stages. The first
+                // stage transitions the source; only the second dispatches a kernel.
+                passes.Add(new("scale-pass","Prepare source for fused bilinear scale",
+                    [new(step.Input,"compute-read")],[],"ForwardRenderer.ApplyPipelineBarrier",""));
+                passes.Add(new("ui-pack-pass","Fused bilinear scale and UI pack",
                     [new(step.Input,"compute-read"),new("ui","compute-read"),new("scaled","compute-write"),new(step.Output,"compute-write")],
-                    [],"ForwardRenderer.DispatchEffect",_fusedOutputPackHash));
+                    ["scale-pass"],"ForwardRenderer.DispatchFusedOutputPack",_fusedOutputPackHash));
                 continue;
             }
             GraphAccess[] accesses=step.Mode==0?[new("color","compute-sampled-read"),new(step.Output,"compute-write")]:step.Mode==5?[new(step.Input,"compute-read"),new("ui","compute-read"),new(step.Output,"compute-write")]:step.Mode==12?[new(step.Input,"compute-read"),new(_neuralRgbSource,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:step.Mode>=10?[new(step.Input,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:[new(step.Input,"compute-read"),new(step.Output,"compute-write")];
@@ -295,7 +299,8 @@ public sealed unsafe partial class ForwardRenderer
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;
             passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)?_spatialShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
         }
-        foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[_effectSteps[^1].Id],"ColorPipelineBuilder.StoreHistory",""));
+        string lastEffect = _effectSteps[^1].Id == FusedOutputPackPass ? "ui-pack-pass" : _effectSteps[^1].Id;
+        foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[lastEffect],"ColorPipelineBuilder.StoreHistory",""));
         passes.Add(new("output-copy-pass","Packed GPU buffer to final texture",[new("packed","transfer-read"),new("output","transfer-write")],[],"ForwardRenderer.CopyPipelineOutput",""));passes.Add(new("readback-pass","Final RGBA8 only",[new("output","transfer-read"),new("pipeline-readback","transfer-write")],[],"ForwardRenderer.CopyPipelineReadback",""));if(diagnostics)passes.Add(new("diagnostic-copy-pass","Same-frame native depth/IDs/shadow",[new("depth","transfer-read"),new("objectId","transfer-read"),new("shadow","transfer-read"),new("diagnostic-readback","transfer-write")],["readback-pass"],"ForwardRenderer.CopyPipelineDiagnostics",""));
         passes.Add(new("host-pass","Completed fence / host",diagnostics?[new("pipeline-readback","host-read"),new("diagnostic-readback","host-read")]:[new("pipeline-readback","host-read")],[],"ForwardRenderer.CapturePipeline",""));if(gpuOnly){passes.RemoveAll(p=>p.Id is "readback-pass" or "host-pass");resources.RemoveAll(r=>r.Id=="pipeline-readback");}AddGeometryGraph(resources,passes);AddMaterialFieldGraph(resources,passes);AddOpaqueDepthPhaseGraph(resources,passes,readColor,readDepth,transmission);AddTransparentTemporalGraph(resources,passes);if(UsesForwardPostShadows){for(int i=0;i<passes.Count;i++)passes[i]=AddLocalShadowAccess(passes[i]);}var compiled=RenderGraphCompiler.Compile(new(resources.ToArray(),passes.ToArray()),PipelineGraphCapacity,_pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes??RenderBudgetPolicy.DefaultInputBytes);return UsesOpaqueDepthPhase||readColor||readDepth?compiled with{Scope=compiled.Scope+" Backend-owned opaque-color/color are ordered versions of one HDR attachment; explicit LOAD barriers preserve contents."}:compiled;
     }
@@ -500,6 +505,8 @@ public sealed unsafe partial class ForwardRenderer
                 EndGpuProfileDetail(viewTiming);
                 RecordOutputViewports(ref draws, ref instanceDraws);
             }
+            else if (pass.Id == "ui-pack-pass" && _fusedOutputPackPipeline.Handle != 0)
+                DispatchFusedOutputPack((uint)input.Ui.Length);
             else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")
             {
@@ -706,11 +713,6 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DispatchEffect(EffectStep step,uint uiCount)
     {
-        if (step.Id == FusedOutputPackPass)
-        {
-            DispatchFusedOutputPack(step.Id, uiCount);
-            return;
-        }
         var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=FrameEffectSet(step.Id);_vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);_vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&p);BudgetDispatch(_command,UsesNisUpscale&&spatial?(p.OutWidth+31)/32:(p.OutWidth+7)/8,UsesNisUpscale&&spatial?(p.OutHeight+23)/24:(p.OutHeight+7)/8,1);
         if (step.Custom?.Shader?.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
             RecordNumericMips(_pipelineBuffers[step.Output], layout, p.OutWidth, p.OutHeight);
