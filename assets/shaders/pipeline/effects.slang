@@ -45,3 +45,32 @@ void effectsMain(uint3 tid:SV_DispatchThreadID)
  else if(p.mode==5){v=pixel(xy);float2 uv=(float2(xy)+.5)/float2(p.outWidth,p.outHeight);for(uint i=0;i<p.uiCount;i++){uint j=i*8;float4 rect=float4(auxiliary[j],auxiliary[j+1],auxiliary[j+2],auxiliary[j+3]);if(all(uv>=rect.xy)&&all(uv<rect.xy+rect.zw))v=float4(saturate(srgb(max(float3(auxiliary[j+4],auxiliary[j+5],auxiliary[j+6]),0))),1);}uint4 b=uint4(floor(saturate(v)*255+.5));outputValues[tid.y*p.outWidth+tid.x]=asfloat(b.x|(b.y<<8)|(b.z<<16)|(255u<<24));return;}
  outputValues[index]=v.x;outputValues[index+1]=v.y;outputValues[index+2]=v.z;outputValues[index+3]=v.w;
 }
+
+#ifdef ENGINE_FUSED_OUTPUT_PACK
+[[vk::binding(4,0)]] RWStructuredBuffer<float> scaledValues;
+
+[shader("compute")]
+[numthreads(8,8,1)]
+void fusedOutputPackMain(uint3 tid : SV_DispatchThreadID)
+{
+ if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+ int2 xy=int2(tid.xy);
+ float2 source=(float2(xy)+.5)*float2(p.width,p.height)/float2(p.outWidth,p.outHeight)-.5;
+ float4 v=samplePixel(source);
+ uint offset=tid.y*p.outWidth+tid.x;
+ uint index=offset*4;
+ // Retain the pre-UI float tensor for public inspection.
+ scaledValues[index]=v.x;scaledValues[index+1]=v.y;scaledValues[index+2]=v.z;scaledValues[index+3]=v.w;
+
+ float2 uv=(float2(xy)+.5)/float2(p.outWidth,p.outHeight);
+ for(uint i=0;i<p.uiCount;i++)
+ {
+  uint j=i*8;
+  float4 rect=float4(auxiliary[j],auxiliary[j+1],auxiliary[j+2],auxiliary[j+3]);
+  if(all(uv>=rect.xy)&&all(uv<rect.xy+rect.zw))
+   v=float4(saturate(srgb(max(float3(auxiliary[j+4],auxiliary[j+5],auxiliary[j+6]),0))),1);
+ }
+ uint4 b=uint4(floor(saturate(v)*255+.5));
+ outputValues[offset]=asfloat(b.x|(b.y<<8)|(b.z<<16)|(255u<<24));
+}
+#endif

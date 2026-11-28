@@ -58,6 +58,9 @@ try{
    'shaders/standard-transmission-hdr.frag.spv','shaders/standard-transmission-hdr-facing.frag.spv',
    'shaders/standard-transmission-hdr-lights.frag.spv','shaders/standard-transmission-hdr-facing-lights.frag.spv',
    'shaders/standard-transmission-hdr-local-shadows.frag.spv','shaders/standard-transmission-hdr-facing-local-shadows.frag.spv')
+  if (Test-Path -LiteralPath (Join-Path $sdk 'shaders/fused-output-pack.comp.spv')) {
+   $sdkFiles += 'shaders/fused-output-pack.comp.spv'
+  }
   foreach ($prefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr',
       'standard-pbr-extras-hdr','standard-pbr-extras-ldr','standard-transmission-extras-hdr') {
    foreach ($suffix in '','-facing','-lights','-facing-lights','-local-shadows','-facing-local-shadows') {

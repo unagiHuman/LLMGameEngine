@@ -17,7 +17,7 @@ function Export-BrowserSurfaceSdkPayload {
         'render-cube-downsample.comp.spv','render-cube-prefilter.comp.spv',
         'geometry-validate.comp.spv','gpu-skinning.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv','development-nonfinite.comp.spv',
         'hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json',
-        'forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')
+        'forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json','fused-output-pack.comp.spv')
     $taskRequiredShaders += @('forward-facing.frag.spv','hdr-facing.frag.spv','hdr-alpha-facing.frag.spv',
         'scene-environment-facing.frag.spv','standard-pbr-hdr-facing.frag.spv','standard-pbr-ldr-facing.frag.spv')
     $taskRequiredShaders += @('forward-lights.frag.spv','forward-facing-lights.frag.spv',
