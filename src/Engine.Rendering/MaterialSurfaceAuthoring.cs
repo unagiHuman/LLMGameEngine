@@ -54,7 +54,10 @@ public static partial class MaterialShaderAuthoring
     {
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
         if (ReadsForwardGeometry(fragment) && CastsMaskedShadow(fragment))
+        {
+            if (IsGlslDiscard(fragment)) ValidateMaskedShadowInputs(fragment);
             throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Camera view and derivative material inputs cannot run during the shadow pass.");
+        }
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
         if(vertex.UsesGlslVertexFields&&!UsesDeviceAbi(fragment)&&FieldResources(fragment,vertex).Length>MaterialProgramBinding.MaximumFields)

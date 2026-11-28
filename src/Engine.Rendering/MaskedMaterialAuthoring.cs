@@ -38,6 +38,7 @@ public static partial class MaterialShaderAuthoring
         if (MaterialAttributeInputs.TryAttribute(new(name, type, semantic, "input"), out var attribute))
             return attribute.PerInstance ? "instance attribute" : "vertex attribute";
         if (name == FrontFacingInput) return "projected face orientation";
+        if (name is FlatNormalInput or FlatViewNormalInput) return "derivative-based normal";
         return "screen-space or view-dependent input";
     }
 
@@ -46,6 +47,7 @@ public static partial class MaterialShaderAuthoring
         "worldViewDirection" => "vViewDirection",
         ViewDepthInput => "vMaterialViewDepth",
         ViewNormalInput or FlatViewNormalInput => "vMaterialViewNormal",
+        FlatNormalInput => "vNormal",
         ViewDirectionInput => "vMaterialViewDirection",
         DeviceDepthInput => "vMaterialDeviceDepth",
         MaterialSceneSampling.ScreenUv => "vScreenUv",
@@ -79,10 +81,7 @@ public static partial class MaterialShaderAuthoring
         return new ShaderSourceSpan(fragment.EntryPoint, 1, 1);
     }
 
-    /// <summary>Opt-in caster projection of the exact Surface evaluation. Existing vertex-only packages retain their bytes.
-    /// The explicit surfaceObserver is the primary raster eye in both color and shadow, never the light eye.
-    /// Other view-dependent inputs and lighting/field resources remain excluded.</summary>
-    public static string WrapMaskedShadow(string source,ShaderProgram fragment)
+    private static void ValidateMaskedShadowInputs(ShaderProgram fragment)
     {
         bool glsl = IsGlslDiscard(fragment);
         var resource = fragment.Resources.FirstOrDefault(r => r.Kind != "texture2D");
@@ -98,6 +97,14 @@ public static partial class MaterialShaderAuthoring
             var location = ShadowInputSource(fragment, name);
             throw DiscardShadowError(ShadowInputName(name), kind, location);
         }
+    }
+
+    /// <summary>Opt-in caster projection of the exact Surface evaluation. Existing vertex-only packages retain their bytes.
+    /// The explicit surfaceObserver is the primary raster eye in both color and shadow, never the light eye.
+    /// Other view-dependent inputs and lighting/field resources remain excluded.</summary>
+    public static string WrapMaskedShadow(string source,ShaderProgram fragment)
+    {
+        ValidateMaskedShadowInputs(fragment);
         int entry=source.IndexOf("FragmentOutput fragmentMain(",StringComparison.Ordinal);
         int start=entry<0?-1:source.IndexOf("_engineSurfaceInvalid=false;",entry,StringComparison.Ordinal);
         int end=start<0?-1:source.IndexOf("if(!_engineSurfaceValid(_engineAuthoredSurface))",start,StringComparison.Ordinal);
