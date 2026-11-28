@@ -89,6 +89,32 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 }
 $aot=if($Runtime -ceq 'NativeAOT'){'true'}else{'false'}
+$vswhere=$null
+if($Runtime -ceq 'NativeAOT'){
+    . (Join-Path $sdk 'nativeaot-toolchain.ps1')
+    $vswhere=Get-NativeAotVswhere
+}
+function Invoke-GameBuild([string[]]$Arguments,[ref]$ExitCode){
+    if(-not $vswhere){
+        & $Dotnet @Arguments
+        $ExitCode.Value=$LASTEXITCODE
+        return
+    }
+    $executable=(Get-Command -Name $Dotnet -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $start=[Diagnostics.ProcessStartInfo]::new($executable)
+    $start.WorkingDirectory=(Get-Location).ProviderPath
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true
+    $start.Environment['PATH']=Add-NativeAotInstallerPath $vswhere $start.Environment['PATH']
+    foreach($argument in $Arguments){$start.ArgumentList.Add($argument)}
+    $process=[Diagnostics.Process]::Start($start)
+    try{
+        while($null -ne ($line=$process.StandardOutput.ReadLine())){Write-Output $line}
+        $process.WaitForExit()
+        $ExitCode.Value=$process.ExitCode
+    }finally{$process.Dispose()}
+}
 $oldLocation=Get-Location
 $oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
@@ -170,11 +196,11 @@ try{
     # Preserve each stdout record and stderr stream; collect only bounded
     # compiler-error lines from this invocation, with no second MSBuild run.
     $compilerMessages=[Collections.Generic.List[string]]::new()
-    & $Dotnet @buildArguments | ForEach-Object {
+    $buildExit=0
+    Invoke-GameBuild $buildArguments ([ref]$buildExit) | ForEach-Object {
         if($compilerMessages.Count -lt 8 -and $_ -match 'error\s+CS(?:1061|0117):' -and $_.Length -le 16384){$compilerMessages.Add([string]$_)}
         $_
     }
-    $buildExit=$LASTEXITCODE
     if($buildExit -ne 0 -and $compilerMessages.Count){
         try { . (Join-Path $sdk 'build-failure-hints.ps1'); Write-SdkCompilerHints -SdkRoot $sdk -CompilerMessages $compilerMessages.ToArray() }
         catch { Write-Verbose ('Compiler hint unavailable: '+$_.Exception.Message) }

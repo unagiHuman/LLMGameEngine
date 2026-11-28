@@ -1,5 +1,6 @@
 # NativeAOT Windows x64 tool discovery is shared only within this process tree.
 # Receipts are rechecked on import/reuse; this is not a persistent toolchain cache.
+. (Join-Path $PSScriptRoot '../binary-sdk/nativeaot-toolchain.ps1')
 if (-not (Get-Variable taskNativeBuildEnvironments -Scope Script -ErrorAction SilentlyContinue)) {
     $script:taskNativeBuildEnvironments = @{}
 }
@@ -146,8 +147,8 @@ function Get-EngineNativeBuildEnvironment {
         $taskSdkRoot = Join-Path $taskPackages ('microsoft.windows.sdk.cpp.x64/' + $taskSdkVersion + '/c')
         $taskPackageLibraries = @((Join-Path $taskSdkRoot 'um/x64'), (Join-Path $taskSdkRoot 'ucrt/x64'))
     }
-    $taskVswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    foreach ($taskFile in @($taskDiscovery, $taskTargets, $taskVswhere)) {
+    $taskVswhere = Get-NativeAotVswhere
+    foreach ($taskFile in @($taskDiscovery, $taskTargets)) {
         if (-not (Test-Path -LiteralPath $taskFile -PathType Leaf)) { throw ('NativeAOT tool prerequisite missing: ' + $taskFile) }
     }
     $taskKey = $taskDiscovery.ToLowerInvariant() + '|' + $taskSdkVersion
@@ -181,7 +182,7 @@ function Get-EngineNativeBuildEnvironment {
         if ($taskDiscovery -match '["%\^&|<>!\r\n]') { throw 'Invalid NativeAOT discovery path.' }
         # cmd.exe uses its own quoting grammar; ArgumentList would backslash-escape
         # these quotes as if the batch interpreter were a normal argv consumer.
-        $taskResult = Invoke-EngineNativeProcess -Executable $env:ComSpec -WorkingDirectory $taskRoot -RawArguments ('/d /v:off /s /c "chcp 65001 >nul & call "' + $taskDiscovery + '" x64"')
+        $taskResult = Invoke-EngineNativeProcess -Executable $env:ComSpec -WorkingDirectory $taskRoot -Variables @{PATH = Add-NativeAotInstallerPath $taskVswhere $env:PATH} -RawArguments ('/d /v:off /s /c "chcp 65001 >nul & call "' + $taskDiscovery + '" x64"')
         $taskLines = @($taskResult.StandardOutput -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         if ($taskResult.ExitCode -ne 0 -or $taskLines.Count -ne 2 -or -not $taskLines[0].EndsWith('#')) {
             throw ('NativeAOT tool discovery failed or returned an unsupported format. ' + $taskResult.StandardError.Trim())
@@ -246,7 +247,7 @@ function Invoke-EngineNativeBuildCommand {
         if (-not (Test-EngineNativeEnvironmentState $taskState $WorkingDirectory)) { throw 'NativeAOT tools changed before the build; rediscover and retry.' }
         $taskReceipt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($taskState | ConvertTo-Json -Depth 8 -Compress)))
         $taskVariables = @{
-            PATH = $taskState.ToolsDirectory + ';' + $env:PATH
+            PATH = $taskState.ToolsDirectory + ';' + (Add-NativeAotInstallerPath $taskState.Vswhere $env:PATH)
             LIB = $taskState.LibraryPath
             IlcUseEnvironmentalTools = 'true'
             ENGINE_NATIVE_BUILD_ENVIRONMENT_V1 = $taskReceipt
