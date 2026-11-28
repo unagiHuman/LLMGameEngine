@@ -2017,7 +2017,8 @@ _ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);
 ```csharp
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
-_ = (AuthorShaderComposition composition) => composition.QueuePostShaderValue("gain", ShaderValueType.Float, new(0.8f, 0, 0, 0));
+System.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue("gain", ShaderValueType.Float, new(0.8f, 0, 0, 0));
+_ = setGain;
 ```
 
 ## Example 150

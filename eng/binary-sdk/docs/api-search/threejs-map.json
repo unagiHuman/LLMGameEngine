@@ -2161,7 +2161,7 @@
       "name": "ShaderMaterial.uniforms / ShaderPass.uniforms",
       "engine": "SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue",
       "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = (AuthorShaderComposition composition) => composition.QueuePostShaderValue(\"gain\", ShaderValueType.Float, new(0.8f, 0, 0, 0));",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nSystem.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue(\"gain\", ShaderValueType.Float, new(0.8f, 0, 0, 0));\n_ = setGain;",
       "refs": ["P:Engine.Rendering.Vulkan.SkeletonPostPass.Uniforms", "M:Engine.Rendering.Vulkan.AuthorShaderComposition.QueuePostShaderValue(System.String,Engine.Rendering.ShaderValueType,System.Numerics.Vector4)"],
       "searchTerms": ["ShaderMaterial.uniforms postprocessing pass", "ShaderPass.uniforms", "final post uniform", "SetPostShaderValue", "per-frame post uniform"],
       "noEquivalent": false
