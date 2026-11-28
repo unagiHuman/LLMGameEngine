@@ -14,6 +14,8 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly byte[] _uniformBytes=new byte[208]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private ForwardClipBounds? MeshClipBounds(ForwardMesh mesh)
+        => _meshes.TryGetValue(mesh.Id, out var target) ? target.ClipBounds : null;
     private void EnsureMesh(ForwardMesh mesh)
     {
         _meshes.TryGetValue(mesh.Id,out var current);
@@ -64,6 +66,7 @@ public sealed unsafe partial class ForwardRenderer
             // A failed write cannot issue a false new-content receipt or reuse counter.
             vertexData.CopyTo(old.VertexBytes);old.Hash=hash;
             old.VertexStreams=mesh.HasVertexStreams?mesh:null;
+            old.ClipBounds=ForwardClipBounds.Capture(mesh.Vertices);
             _cpuMeshVertexOnlyUpdates++;_cpuMeshVertexOnlyUploadBytes+=vertexData.Length;_cpuMeshIndexUploadReuses++;
             return;
         }
@@ -79,10 +82,11 @@ public sealed unsafe partial class ForwardRenderer
             old.VertexStreams=mesh.HasVertexStreams?mesh:null;
             // These comparison snapshots are owned by the renderer. Commit
             // their contents only after both writes have succeeded.
-            vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);return;
+            vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);
+            old.ClipBounds=ForwardClipBounds.Capture(mesh.Vertices);return;
         }
 
-        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices,VertexStreams=mesh.HasVertexStreams?mesh:null};
+        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices,VertexStreams=mesh.HasVertexStreams?mesh:null,ClipBounds=ForwardClipBounds.Capture(mesh.Vertices)};
         try
         {
             target.Vertices = Buffer((ulong)vertices.Length, BufferUsageFlags.VertexBufferBit);
@@ -149,7 +153,7 @@ public sealed unsafe partial class ForwardRenderer
         PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
-        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene));
+        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene),true,MeshClipBounds);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
         var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
@@ -248,12 +252,33 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
+    private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection)
+    {
+        var mesh = scene.Meshes[instance.MeshIndex];
+        var world = instance.World;
+        if (instance.DisableFrustumCulling || instance.GpuGrassWind || instance.LodCrossfade is not null
+            || mesh.UsesGpuDeformation || HasGeneratedGeometry
+            || world.M14 != 0 || world.M24 != 0 || world.M34 != 0 || world.M44 != 1
+            || MeshClipBounds(mesh) is not { } bounds)
+            return false;
+
+        var material = scene.Materials[instance.MaterialIndex];
+        var package = _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
+        if (package is null || !RenderGrassPopulation.IsIdentityVertex(package.Vertex)) return false;
+
+        // Shadow shaders evaluate the world transform and light transform separately.
+        // Keep the full light-depth range and reject only wholly outside a side of
+        // the actual caster projection, which already includes cascade padding.
+        return bounds.TryProject(world, out var worldBounds)
+            && worldBounds.TryProject(projection, out var clip) && clip.OutsideSides;
+    }
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null,
         string? lightId = null, int face = 0)
     {
         uint size=extent??target.Image.Width;
         bool profileScene = ProfileSceneWork;
-        int casterDraws = 0, casterInstances = 0;
+        int casterDraws = 0, casterInstances = 0, culled = 0;
+        Matrix4x4? projection = extent is null ? input.Scene.Camera.LightViewProjection : target.CullingProjection;
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
         // The empty map still provides initialized depth for the declared readers and captures.
@@ -271,6 +296,7 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < instances.Count; i++)
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
+            if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view)) { culled++; continue; }
             var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
             bool restoreBase = boundMask;
@@ -293,14 +319,15 @@ public sealed unsafe partial class ForwardRenderer
             if (input.Instanced && instances[i].BatchInstance)
                 while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
                     instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
-                    UsesMirroredFaces(material, instances[i + count]) == mirrored)
+                    UsesMirroredFaces(material, instances[i + count]) == mirrored &&
+                    (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView)))
                     count++;
             Draw(input.Scene, instances[i], i, count);
             if (profileScene) { casterDraws++; casterInstances += count; }
             i += count - 1;
         }
         _vk.CmdEndRenderPass(_command);
-        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances));
+        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances) { CulledInstances = culled });
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)

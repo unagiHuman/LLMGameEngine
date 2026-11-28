@@ -397,7 +397,7 @@ public sealed unsafe partial class ForwardRenderer
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
             Views = null, Instances = target.SkipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
-        _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false);
+        _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false, MeshClipBounds);
         target.Visible.Clear();
         for (int index = 0; index < _renderViewCulling.VisibleCount; index++) target.Visible.Add(_renderViewCulling.At(index));
         ProfileScenePhase(ref sceneProfile, "additional-view-visibility");

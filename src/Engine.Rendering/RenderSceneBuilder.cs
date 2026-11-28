@@ -102,7 +102,8 @@ public sealed partial class RenderSceneBuilder
 
     private sealed record MaterialEntry(ForwardMaterial Material, string? TextureId, bool GeneratedIdentity);
     private sealed record InstanceEntry(string MeshId, string MaterialId, Matrix4x4 World, uint ObjectId, bool CastShadow,
-        Vector3? Color = null, IReadOnlyList<ForwardInstanceAttribute>? Attributes = null, bool Batch = false, float RenderOrder = 0, bool ReceiveShadow = true);
+        Vector3? Color = null, IReadOnlyList<ForwardInstanceAttribute>? Attributes = null, bool Batch = false, float RenderOrder = 0,
+        bool ReceiveShadow = true, bool DisableFrustumCulling = false);
 
     /// <summary>Registration takes a copy of vertex/index arrays; later caller mutation cannot change this builder.</summary>
     public RenderSceneBuilder AddMesh(ForwardMesh mesh) => declaring ? DeclareMesh(mesh) : AddMeshCore(mesh);
@@ -230,11 +231,17 @@ public sealed partial class RenderSceneBuilder
 
     public RenderSceneBuilder AddInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId,
         bool castShadow, float renderOrder, bool receiveShadow)
-        => declaring ? DeclareInstance(id, meshId, materialId, world, objectId, castShadow, renderOrder: renderOrder, receiveShadow: receiveShadow)
-            : AddInstanceCore(id, meshId, materialId, world, objectId, castShadow, renderOrder: renderOrder, receiveShadow: receiveShadow);
+        => AddInstance(id, meshId, materialId, world, objectId, castShadow, renderOrder, receiveShadow, true);
+
+    /// <summary>Set frustumCulled to false to keep this instance in camera and shadow submissions.</summary>
+    public RenderSceneBuilder AddInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId,
+        bool castShadow, float renderOrder, bool receiveShadow, bool frustumCulled)
+        => declaring ? DeclareInstance(id, meshId, materialId, world, objectId, castShadow, renderOrder: renderOrder, receiveShadow: receiveShadow, disableFrustumCulling: !frustumCulled)
+            : AddInstanceCore(id, meshId, materialId, world, objectId, castShadow, renderOrder: renderOrder, receiveShadow: receiveShadow, disableFrustumCulling: !frustumCulled);
 
     private RenderSceneBuilder AddInstanceCore(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow,
-        Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0, bool receiveShadow = true)
+        Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
+        bool receiveShadow = true, bool disableFrustumCulling = false)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
@@ -242,7 +249,7 @@ public sealed partial class RenderSceneBuilder
         if (instances.ContainsKey(id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
         if (objectId == 0) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId=0; reason=zero; allowed=nonzero unique uint. Use typed PrimitiveScene.Bind for assigned ids.");
         if (!objectIds.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId={objectId}; reason=duplicate; existingInstance={instances.First(p => p.Value.ObjectId == objectId).Key}. Use distinct ids or a nonoverlapping PrimitiveScene.Bind range.");
-        instances.Add(id, new(meshId, materialId, world, objectId, castShadow, color, attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow));
+        instances.Add(id, new(meshId, materialId, world, objectId, castShadow, color, attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow, disableFrustumCulling));
         Register(RenderSceneElementKind.Instance, id); Changed(RenderSceneChangeImpact.Topology);
         return this;
     }
@@ -341,7 +348,8 @@ public sealed partial class RenderSceneBuilder
         {
             MotionIdentity = owner.MotionId + ":" + Generation(RenderSceneElementKind.Instance, pair.Key).ToString(System.Globalization.CultureInfo.InvariantCulture),
             InstanceColor = pair.Value.Color, OwnedInstanceAttributes = pair.Value.Attributes, BatchInstance = pair.Value.Batch,
-            RenderOrder = pair.Value.RenderOrder, ReceiveShadow = pair.Value.ReceiveShadow
+            RenderOrder = pair.Value.RenderOrder, ReceiveShadow = pair.Value.ReceiveShadow,
+            DisableFrustumCulling = pair.Value.DisableFrustumCulling
         }).ToArray();
         var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera)
             {DeviceBudget=deviceBudget,DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,

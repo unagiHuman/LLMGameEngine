@@ -188,7 +188,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     private RenderSceneBuilder DeclareInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow,
-        Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0, bool receiveShadow = true)
+        Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
+        bool receiveShadow = true, bool disableFrustumCulling = false)
     {
         CheckEditScope();
         Id(id); Id(meshId); Id(materialId);
@@ -203,7 +204,7 @@ public sealed partial class RenderSceneBuilder
         if (!declaredObjectIds!.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID",
             $"instance={id}; objectId={objectId}; reason=duplicate; existingInstance={instances.FirstOrDefault(p => p.Key != id && p.Value.ObjectId == objectId && (declaredNow!.Contains((RenderSceneElementKind.Instance, p.Key)) || !PreviouslyDeclared(RenderSceneElementKind.Instance, p.Key))).Key ?? "declared earlier in this declaration"}. Use distinct ids or a nonoverlapping PrimitiveScene.Bind range.");
         InstanceEntry Entry() => new(meshId, materialId, world, objectId, castShadow, color,
-            attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow);
+            attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow, disableFrustumCulling);
         if (!existed)
         {
             BeginEdit(RenderSceneElementKind.Instance, id);
@@ -211,7 +212,8 @@ public sealed partial class RenderSceneBuilder
             Changed(RenderSceneChangeImpact.Topology); passAdded++; return this;
         }
         if (owned!.MeshId == meshId && owned.MaterialId == materialId && owned.ObjectId == objectId && owned.CastShadow == castShadow &&
-            owned.RenderOrder == renderOrder && owned.ReceiveShadow == receiveShadow && sameWorld && SameInstanceValues(owned, color, attributes, batch))
+            owned.RenderOrder == renderOrder && owned.ReceiveShadow == receiveShadow && owned.DisableFrustumCulling == disableFrustumCulling
+            && sameWorld && SameInstanceValues(owned, color, attributes, batch))
         { passReused++; return this; }
         BeginEdit(RenderSceneElementKind.Instance, id);
         instances[id] = Entry(); if (owned.MeshId != meshId) vertexValidationReceipts.Remove(id);

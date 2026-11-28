@@ -125,6 +125,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 }
 public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
+    /// <summary>Keep this instance in view and shadow submissions even when its bounds are outside the frustum.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisableFrustumCulling { get; init; }
     public bool ReceiveShadow { get; init; } = true;
     /// <summary>Ascending draw priority within a queue. Equal priorities keep the original ordering.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
