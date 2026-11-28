@@ -41,6 +41,11 @@ public sealed class SceneDraw
     public void SetShaderValue(string pass, string name, Vector3 value) => SetValue(pass, name, ShaderValueType.Float3, new(value, 0));
     public void SetShaderValue(string pass, string name, Vector4 value) => SetValue(pass, name, ShaderValueType.Float4, value);
     public void SetShaderValue(string pass, string name, bool value) => SetValue(pass, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+    public void SetPostShaderValue(string name, float value) => SetPostValue(name, ShaderValueType.Float, new(value, 0, 0, 0));
+    public void SetPostShaderValue(string name, Vector2 value) => SetPostValue(name, ShaderValueType.Float2, new(value, 0, 0));
+    public void SetPostShaderValue(string name, Vector3 value) => SetPostValue(name, ShaderValueType.Float3, new(value, 0));
+    public void SetPostShaderValue(string name, Vector4 value) => SetPostValue(name, ShaderValueType.Float4, value);
+    public void SetPostShaderValue(string name, bool value) => SetPostValue(name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
     public void SetMaterialShaderValue(string name, float value) => SetValue(null, name, ShaderValueType.Float, new(value, 0, 0, 0));
     public void SetMaterialShaderValue(string name, Vector2 value) => SetValue(null, name, ShaderValueType.Float2, new(value, 0, 0));
     public void SetMaterialShaderValue(string name, Vector3 value) => SetValue(null, name, ShaderValueType.Float3, new(value, 0));
@@ -51,6 +56,16 @@ public sealed class SceneDraw
     public void SetMaterialShaderValue(string program, string name, Vector3 value) => SetNamedValue(program, name, ShaderValueType.Float3, new(value, 0));
     public void SetMaterialShaderValue(string program, string name, Vector4 value) => SetNamedValue(program, name, ShaderValueType.Float4, value);
     public void SetMaterialShaderValue(string program, string name, bool value) => SetNamedValue(program, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+
+    private void SetPostValue(string name, ShaderValueType type, Vector4 value)
+    {
+        try
+        {
+            if (ShaderComposition is null) throw new RenderContractException("SKELETON_SHADER_VALUE_NAME", $"No post shader is active. Declare '{name}' in PostModule and initialize it in SkeletonPostPass.Uniforms.");
+            ShaderComposition.QueuePostShaderValue(name, type, value);
+        }
+        catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
+    }
 
     private void SetNamedValue(string program, string name, ShaderValueType type, Vector4 value)
     {

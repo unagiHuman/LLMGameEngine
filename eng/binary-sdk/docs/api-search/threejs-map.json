@@ -2155,6 +2155,46 @@
       "searchTerms": ["CSM", "shadow cascades", "skeleton shadow cascades"],
       "noEquivalent": false,
       "examplePath": "examples/skeleton-stream-techniques/README.md"
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "ShaderMaterial.uniforms / ShaderPass.uniforms",
+      "engine": "SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue",
+      "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\n_ = (AuthorShaderComposition composition) => composition.QueuePostShaderValue(\"gain\", ShaderValueType.Float, new(0.8f, 0, 0, 0));",
+      "refs": ["P:Engine.Rendering.Vulkan.SkeletonPostPass.Uniforms", "M:Engine.Rendering.Vulkan.AuthorShaderComposition.QueuePostShaderValue(System.String,Engine.Rendering.ShaderValueType,System.Numerics.Vector4)"],
+      "searchTerms": ["ShaderMaterial.uniforms postprocessing pass", "ShaderPass.uniforms", "final post uniform", "SetPostShaderValue", "per-frame post uniform"],
+      "noEquivalent": false
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "projectionMatrix * viewMatrix in a fragment shader",
+      "engine": "ShaderGlslCompiler.BindMaterialCameraProjection",
+      "difference": "Windows Forward の材質で mat4 cameraViewProjection が描画中の view を参照する。GLSL の行列とベクトルの積でワールド座標を clip へ変換する。NDC の深度は 0〜1、上端の NDC y は -1。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nglsl.BindMaterialCameraProjection();\nvar rgba = glsl.CompileMaterial(\"\"\"\nvoid main() {\n    vec4 clip = cameraViewProjection * vec4(vWorldPosition, 1.0);\n    gl_FragColor = vec4(vec3(clip.z / max(clip.w, 0.001)), 1.0);\n}\n\"\"\");\n_ = g.BuildSurface(\"clipDepth\", GlslOutputs.Material(g, rgba));",
+      "refs": ["M:Engine.Rendering.ShaderGlslCompiler.BindMaterialCameraProjection"],
+      "searchTerms": ["camera view projection matrix fragment ShaderMaterial", "cameraViewProjection", "world to clip", "projectionMatrix", "viewMatrix"],
+      "noEquivalent": false
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "WebGLRenderTarget.texture / DepthTexture in a later material",
+      "engine": "GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial",
+      "difference": "Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileTranslucentMaterial(\"\"\"\nuniform sampler2D opaqueColor;\nuniform sampler2D opaqueViewDepth;\nvoid main() {\n    float depth = texture(opaqueViewDepth, vScreenUv).r;\n    vec3 color = texture(opaqueColor, vScreenUv).rgb;\n    gl_FragColor = vec4(color, step(vViewDepth, depth) * 0.5);\n}\n\"\"\");\n_ = g.BuildSurface(\"sampleOpaque\", GlslOutputs.TranslucentMaterial(g, rgba));",
+      "refs": ["T:Engine.Rendering.GlslInputs", "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String)"],
+      "searchTerms": ["opaque scene color depth screen UV", "opaqueColor", "opaqueViewDepth", "vScreenUv", "DepthTexture"],
+      "noEquivalent": false
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "GLSL refract / reflect",
+      "engine": "ShaderGlslCompiler.CompileMaterial",
+      "difference": "GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileMaterial(\"\"\"\nvoid main() {\n    vec3 direction = refract(-normalize(vViewDirection), normalize(vNormal), 0.8);\n    gl_FragColor = vec4(abs(direction), 1.0);\n}\n\"\"\");\n_ = g.BuildSurface(\"directionColor\", GlslOutputs.Material(g, rgba));",
+      "refs": ["M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"],
+      "searchTerms": ["refract GLSL", "refract", "reflect", "total internal reflection"],
+      "noEquivalent": false
     }
   ]
 }

@@ -277,6 +277,34 @@
       "baselineTerm": "ForwardPassTiming",
       "answer": "The development stats result includes GPU time per pass, available timestamp counts, and the scene build, preparation, fence and present CPU intervals.",
       "accept": ["#measure-development-frame-cost"]
+    },
+    {
+      "query": "ShaderMaterial.uniforms postprocessing pass",
+      "baselineMode": "Type",
+      "baselineTerm": "SkeletonPostPass",
+      "answer": "Initialize custom final-post uniforms with SkeletonPostPass.Uniforms and update them in Describe with SceneDraw.SetPostShaderValue.",
+      "accept": ["QueuePostShaderValue", "SetPostShaderValue"]
+    },
+    {
+      "query": "camera view projection matrix fragment ShaderMaterial",
+      "baselineMode": "Type",
+      "baselineTerm": "ShaderGlslCompiler",
+      "answer": "BindMaterialCameraProjection exposes the active Windows Forward view's cameraViewProjection as a GLSL mat4.",
+      "accept": ["BindMaterialCameraProjection"]
+    },
+    {
+      "query": "opaque scene color depth screen UV",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "DepthTexture",
+      "answer": "CompileTranslucentMaterial reads opaqueColor and linear opaqueViewDepth at vScreenUv in Windows HDR Forward.",
+      "accept": ["opaqueViewDepth"]
+    },
+    {
+      "query": "refract GLSL",
+      "baselineMode": "Type",
+      "baselineTerm": "ShaderGlslCompiler",
+      "answer": "GLSL refract and reflect are supported. Refract returns the zero vector for total internal reflection.",
+      "accept": ["GLSL refract / reflect"]
     }
   ]
 }

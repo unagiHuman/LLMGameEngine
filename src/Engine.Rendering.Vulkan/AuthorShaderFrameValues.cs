@@ -62,7 +62,7 @@ public sealed partial class AuthorShaderComposition
             foreach (var parameter in pass.Shader.Program.Parameters)
             {
                 if (parameter.Kind != "uniform" || pass.Id == PostPassId && parameter.Name is "glslTime" or "glslResolution") continue;
-                string authorId = pass.Id.StartsWith("user-", StringComparison.Ordinal) ? pass.Id[5..] : pass.Id;
+                string authorId = AuthorPassName(pass.Id);
                 passUniforms.Add((authorId, parameter.Name), new(parameter, pass.Id));
             }
         }
@@ -86,6 +86,21 @@ public sealed partial class AuthorShaderComposition
         }
         pendingTextures.EnsureCapacity(textures.Count);
         pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count + namedUniforms.Count);
+    }
+
+    private static string AuthorPassName(string id) => id.StartsWith("user-", StringComparison.Ordinal) ? id[5..] : id;
+
+    /// <summary>Queue a custom uniform for the final skeleton post pass. Declare its initial value in SkeletonPostPass.Uniforms.</summary>
+    public void QueuePostShaderValue(string name, ShaderValueType type, Vector4 value)
+    {
+        if (name is "glslTime" or "glslResolution")
+            throw new RenderContractException("SKELETON_POST_RESERVED_UNIFORM", $"'{name}' is supplied by the skeleton. Use a different name for an author value.");
+        string owner = AuthorPassName(PostPassId);
+        UniformUpdate? uniform = name is null ? null : passUniforms.GetValueOrDefault((owner, name));
+        if (uniform is null)
+            throw new RenderContractException("SKELETON_SHADER_VALUE_NAME",
+                $"No final post uniform named '{name}'. Bind it in BuildShader and initialize it in SkeletonPostPass.Uniforms.");
+        QueueUniform(uniform, owner, name, type, value);
     }
 
     /// <summary>Clear unfinished Describe values before collecting the next frame.</summary>

@@ -13,9 +13,12 @@ public static partial class MaterialShaderAuthoring
     internal const string FlatViewNormalInput = "materialFlatViewNormal";
     internal const string ViewDirectionInput = "materialViewDirection";
     internal const string DeviceDepthInput = "materialDeviceDepth";
+    internal static readonly string[] CameraProjectionColumns =
+        ["materialCameraViewProjection0", "materialCameraViewProjection1", "materialCameraViewProjection2", "materialCameraViewProjection3"];
     internal static bool ReadsForwardGeometry(ShaderProgram fragment) =>
-        HasOutputFog(fragment) || fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput
-            or FlatViewNormalInput or ViewDirectionInput or DeviceDepthInput);
+        HasOutputFog(fragment) || fragment.Parameters.Any(p => p.Kind == "input" &&
+            (p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput or FlatViewNormalInput or ViewDirectionInput or DeviceDepthInput
+                || CameraProjectionColumns.Contains(p.Name)));
     internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
 
     /// <summary>Opaque unlit texture and base color, with neutral geometry data for other passes.</summary>
@@ -83,6 +86,7 @@ public static partial class MaterialShaderAuthoring
                 FlatNormalInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
                 ViewDepthInput or DeviceDepthInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 ViewNormalInput or FlatViewNormalInput or ViewDirectionInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.None,
+                _ when p.Kind == "input" && CameraProjectionColumns.Contains(p.Name) => p.Type == ShaderValueType.Float4 && p.Semantic == ShaderSemantic.None,
                 FrontFacingInput=>p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "surfaceObserver"=>CastsMaskedShadow(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
@@ -211,6 +215,8 @@ public static partial class MaterialShaderAuthoring
             FlatViewNormalInput=>"_engineMaterialToView(_engineFlatNormal)",
             ViewDirectionInput=>"_engineMaterialToView(normalizedOr(frame.eyeExposure.xyz-i.world,frame.viewDirectionOrtho.xyz))",
             DeviceDepthInput=>"i.position.z",
+            _ when p.Kind == "input" && Array.IndexOf(CameraProjectionColumns, p.Name) is var column && column >= 0
+                => $"frame.viewRows[{column}]",
             "surfaceObserver"=>"frame.eyeExposure.xyz",
             FrontFacingInput=>"_engineFrontFacing",
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
