@@ -530,18 +530,54 @@ public sealed class RenderSceneFrame
         CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact;
     }
 
+    // Each attachment validates its changed fields and dependencies before reusing the
+    // previous snapshot's immutable scene and binding checks.
+    private RenderSceneFrame(RenderSceneFrame previous, ForwardFrameInput next)
+    {
+        input = next;
+        cameraProof = previous.cameraProof;
+        cameraVertexReuses = previous.cameraVertexReuses;
+        cameraVertexScans = previous.cameraVertexScans;
+        cameraMeshReuses = previous.cameraMeshReuses;
+        CameraId = previous.CameraId;
+        LightId = previous.LightId;
+        AuthoringRevision = previous.AuthoringRevision;
+        ChangeImpact = previous.ChangeImpact;
+    }
+
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
 
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
-        => Revalidated(input with { Scene = input.Scene with { Environment = lighting, EnvironmentBackground = background } });
+    {
+        var scene = input.Scene with { Environment = lighting, EnvironmentBackground = background };
+        var next = input with { Scene = scene };
+        if (cameraProof is null) return Revalidated(next);
+        ValidateAttachmentBudget(scene);
+        scene.ValidateEnvironmentView();
+        return new(this, next);
+    }
 
     /// <summary>Replace additional Forward lights on this owned scene snapshot.</summary>
     public RenderSceneFrame WithLighting(ForwardSceneLighting? lighting)
-        => Revalidated(input with { Scene = input.Scene with { Lighting = lighting is { Count: > 0 } ? lighting : null } });
+    {
+        lighting = lighting is { Count: > 0 } ? lighting : null;
+        var next = input with { Scene = input.Scene with { Lighting = lighting } };
+        if (cameraProof is null) return Revalidated(next);
+        lighting?.ValidateBudget(input.Scene.DeviceBudget);
+        return new(this, next);
+    }
     /// <summary>Attach immutable additional render views to this owned scene snapshot.</summary>
     public RenderSceneFrame WithViews(RenderViews? views)
-        => ReferenceEquals(views, input.Scene.Views) ? this : Revalidated(input with { Scene = input.Scene with { Views = views } });
+    {
+        if (ReferenceEquals(views, input.Scene.Views)) return this;
+        var scene = input.Scene with { Views = views };
+        var next = input with { Scene = scene };
+        if (cameraProof is null) return Revalidated(next);
+        ValidateAttachmentBudget(scene);
+        scene.ValidateViewReferences();
+        return new(this, next);
+    }
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.
@@ -573,12 +609,36 @@ public sealed class RenderSceneFrame
     /// camera and their completed validation receipts are kept; the renderer checks the overlay exactly as it checks
     /// <see cref="ForwardFrameInput.Overlay"/>.</summary>
     public RenderSceneFrame WithOverlay(UiLayer? overlay)
-        => ReferenceEquals(overlay,input.Overlay)?this:Revalidated(input with{Overlay=overlay});
+    {
+        if (ReferenceEquals(overlay, input.Overlay)) return this;
+        var next = input with { Overlay = overlay };
+        return cameraProof is null ? Revalidated(next) : new(this, next);
+    }
     // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
     internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
     internal ForwardEnvironment? PrivateEnvironment => input.Scene.Environment;
     internal RenderSceneFrame WithMaterials(ForwardMaterial[] materials)
-        => Revalidated(input with{Scene=input.Scene with{Materials=materials}});
+    {
+        var scene = input.Scene with { Materials = materials };
+        var next = input with { Scene = scene };
+        var previous = input.Scene.Materials;
+        if (cameraProof is null || materials.Length != previous.Length) return Revalidated(next);
+        bool instanceRulesChanged = false;
+        for (int i = 0; i < materials.Length; i++)
+        {
+            if (materials[i]?.Id != previous[i].Id) return Revalidated(next);
+            instanceRulesChanged |= materials[i].Blend != previous[i].Blend ||
+                materials[i].AuthorOrderedPremultiplied != previous[i].AuthorOrderedPremultiplied;
+        }
+        ValidateAttachmentBudget(scene);
+        scene.ValidateMaterials();
+        if (instanceRulesChanged) scene.ValidateInstanceMaterials();
+        scene.ValidateViewReferences();
+        return new(this, next);
+    }
+
+    private void ValidateAttachmentBudget(ForwardScene scene)
+        => RenderSceneBudget.Validate(scene, checked((long)input.Ui.Length * 144));
     // Same meshes and instances as this frame: the full frame validation runs again, reusing only the exact
     // private mesh and vertex receipts (as WithCamera does). Without a proof the complete validator runs.
     private RenderSceneFrame Revalidated(ForwardFrameInput next)
@@ -602,14 +662,16 @@ public sealed class RenderSceneFrame
         },
         Ui = input.Ui.ToArray()
     };
-    // Only this immutable frame can create this token. Its fresh private copy never travels through
-    // a public ForwardFrameInput, and the renderer must check the exact copy before using the proof.
+    // Only this immutable frame can issue the token. Neither a private copy nor the borrowed
+    // snapshot can travel through a public ForwardFrameInput export.
     internal sealed class RenderInput
     {
         internal ForwardFrameInput Input { get; }
+        internal bool BorrowsSnapshot => ReferenceEquals(Input, source.input);
         private readonly RenderSceneFrame source;
         private RenderInput(RenderSceneFrame source,ForwardFrameInput input) { this.source=source;Input=input; }
         internal static RenderInput Copy(RenderSceneFrame frame,Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => new(frame,frame.CopyInput(copyMeshes,copyMaterials));
+        internal static RenderInput Borrow(RenderSceneFrame frame) => new(frame, frame.input);
         internal void Require(ForwardFrameInput candidate)
         {
             if (!ReferenceEquals(Input, candidate)) throw new RenderContractException("CPU_PREPARATION_INPUT");
@@ -648,6 +710,7 @@ public sealed class RenderSceneFrame
         }
     }
     internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => RenderInput.Copy(this,copyMeshes,copyMaterials);
+    internal RenderInput BorrowForRendering() => RenderInput.Borrow(this);
     public RenderSceneFrame WithTemporalReset(string reason)
     {var next=input with{TemporalResetReason=reason};return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
     /// <summary>Keep a declared Cascade selection view separate from this snapshot's raster camera. Null restores the raster-camera contract.</summary>

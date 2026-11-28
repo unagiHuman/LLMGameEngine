@@ -77,6 +77,48 @@ internal static partial class Program
         Reject("typed-frame-with-invalid-reset",()=>original.WithTemporalReset(""));
         Check("typed-frame-private-validation-scope",true,"Every owned-frame constructor validates the complete exact frame. Backend program, View, Motion and actual Shadow projection checks remain renderer responsibilities.");
         BuilderVertexReceiptCpuChecks();
+        OwnedSceneAttachmentChecks();
+    }
+
+    private static void OwnedSceneAttachmentChecks()
+    {
+        const int count = 3000;
+        var template = Input(new string('a', 64));
+        var mesh = new RetainedForwardMesh(ForwardGeometry.Quad("shared"));
+        var material = template.Scene.Materials[0] with { Id = "plane" };
+        var worlds = new Matrix4x4[count];
+        Array.Fill(worlds, Matrix4x4.Identity);
+        var builder = new RenderSceneBuilder();
+        void Declare(RenderSceneBuilder next)
+        {
+            next.AddRetainedMesh(mesh).AddMaterial(material).AddCamera("view", template.Scene.Camera);
+            next.AddInstances("rows", "shared", "plane", worlds, 1);
+        }
+        builder.Declare(Declare);
+        var first = builder.BuildFrame(template.Binding, "view");
+        var before = builder.InspectValidation();
+        builder.Declare(Declare);
+        var second = builder.BuildFrame(template.Binding, "view");
+        var after = builder.InspectValidation();
+        Check("typed-frame-thousands-use-prior-receipts",
+            after.VertexScans == before.VertexScans && after.VertexScanReuses - before.VertexScanReuses == count
+                && ReferenceEquals(first.BorrowForRendering().Input.Scene.Meshes[0], second.BorrowForRendering().Input.Scene.Meshes[0]),
+            "A complete redeclaration of 3000 transforms keeps the exact private mesh and validation receipts.");
+
+        var privateInput = second.BorrowForRendering().Input;
+        var exported = second.ToForwardFrameInput();
+        Check("typed-frame-render-borrow-is-private",
+            !ReferenceEquals(privateInput.Scene.Meshes[0].Vertices, exported.Scene.Meshes[0].Vertices) &&
+            !ReferenceEquals(privateInput.Scene.Instances, exported.Scene.Instances),
+            "Public exports cannot modify the renderer's borrowed immutable storage.");
+        var view = new RenderView2D("other", template.Scene.Camera, RenderViewExtent.Fixed(32, 32));
+        var changedViews = new RenderViews([view], [], [new((uint)count + 1, 2)]);
+        Reject("typed-frame-view-change-revalidates", () => second.WithViews(changedViews));
+        Reject("typed-frame-material-change-revalidates", () => second.WithMaterials([material with { Blend = ForwardMaterialBlend.AlphaBlend }]));
+        worlds[0] = Matrix4x4.CreateTranslation(float.NaN, 0, 0);
+        Reject("typed-frame-world-change-revalidates", () => builder.Declare(Declare));
+        Check("typed-frame-invalid-change-keeps-scene", builder.BuildFrame(template.Binding, "view").InstanceCount == count,
+            "A rejected declaration or attachment cannot mutate the last validated scene.");
     }
 
     private static void BuilderVertexReceiptCpuChecks()

@@ -200,8 +200,28 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null,
         Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
     {
-        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);foreach(var material in Materials)material.Validate();if(DeviceBudget is null&&Materials.Sum(m=>m.StandardTextureBytes)>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);ValidateMaterials();}
         ValidateDynamicCore(true,reuseVertices,proveBounds);
+    }
+    internal void ValidateMaterials()
+    {
+        foreach (var material in Materials) material.Validate();
+        if (DeviceBudget is null && Materials.Sum(m => m.StandardTextureBytes) > 64 * 1024 * 1024)
+            throw new RenderContractException("TEXTURE_SCENE_BUDGET");
+    }
+
+    internal void ValidateViewReferences()
+    {
+        if (Views is null && Environment?.ViewCaptureId is { } captureId)
+            throw new RenderContractException("RENDER_CUBE_ENVIRONMENT_SOURCE", captureId);
+        Views?.ValidateScene(this);
+    }
+
+    internal void ValidateEnvironmentView()
+    {
+        if (Environment?.ViewCaptureId is { } captureId &&
+            (Views?.CubeCapture is not { Prefilter: not null } cube || cube.Id != captureId))
+            throw new RenderContractException("RENDER_CUBE_ENVIRONMENT_SOURCE", captureId);
     }
     private void ValidateShape()
     {
@@ -248,25 +268,37 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
                 RenderInstanceDiagnostics.TransformReason(instance.World,out inverse);
             if(reason is null&&string.IsNullOrWhiteSpace(instance.SourceEntityId))reason="empty sourceEntityId";
             if(reason is not null)throw new RenderContractException("INSTANCE_INVALID",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason={reason}; world={instance.World}");
-            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
-            if(Materials[instance.MaterialIndex].Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
-            {
-                if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
-                if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
-            }
-            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
-            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED","Premultiplied draws require an identity instance transform. "+MaterialShaderAuthoring.GlslTranslucentSupport);
-            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
-                &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
-                throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);
+            ValidateInstanceMaterial(instance, ref premultipliedInstances);
             var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
             if(reuseVertices?.Invoke(instance)==true)continue;
             if(proveBounds?.Invoke(instance,clip,lightClip,normal)==true)continue;
             foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");}
         }
-        if (Views is null && Environment?.ViewCaptureId is { } captureId)
-            throw new RenderContractException("RENDER_CUBE_ENVIRONMENT_SOURCE", captureId);
-        Views?.ValidateScene(this);
+        ValidateViewReferences();
+    }
+
+    internal void ValidateInstanceMaterials()
+    {
+        if (LodCrossfadeEnabled) RenderLodCrossfade.Validate(this);
+        if (GpuGrassWindTick is not null) RenderGrassWind.Validate(this);
+        int premultipliedInstances = 0;
+        foreach (var instance in Instances) ValidateInstanceMaterial(instance, ref premultipliedInstances);
+    }
+
+    private void ValidateInstanceMaterial(ForwardInstance instance, ref int premultipliedInstances)
+    {
+        var blend = Materials[instance.MaterialIndex].Blend;
+        if(instance.CastShadow&&blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
+        if(blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
+        {
+            if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
+            if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
+        }
+        if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
+        if(blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED","Premultiplied draws require an identity instance transform. "+MaterialShaderAuthoring.GlslTranslucentSupport);
+        if(blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
+            &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
+            throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);
     }
 }
 public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
