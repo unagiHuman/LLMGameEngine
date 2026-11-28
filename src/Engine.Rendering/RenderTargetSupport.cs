@@ -262,8 +262,8 @@ public static class RenderTargetSupport
             if (authoringPlan?.InspectMaterialPrograms().Any(material => MaterialShaderAuthoring.ReadsForwardGeometry(material.Fragment)) == true)
             {
                 executable = false; shaderCompatible = false;
-                Diagnostic("TARGET_WEBGPU_MATERIAL_FORWARD_GEOMETRY", "Material flat normals and material view depth require Windows Forward.",
-                    "target", "Windows Vulkan Forward", "WebGPU");
+                Diagnostic("TARGET_WEBGPU_MATERIAL_FORWARD_GEOMETRY", "Camera view and derivative material inputs require Windows Forward.",
+                    "target", "Windows Vulkan Forward", "WebGPU", "Select Windows Forward or remove the Forward-only material input.");
             }
             if (authoringPlan?.InspectMaterialPrograms().Any(material => MaterialShaderAuthoring.ClassicLightingModel(material.Fragment) is not null) == true)
             {

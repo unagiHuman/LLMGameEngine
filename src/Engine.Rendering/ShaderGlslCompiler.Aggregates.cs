@@ -54,17 +54,27 @@ public sealed partial class ShaderGlslCompiler
     }
 
     internal void BindCameraMatrix(string name, bool inverse)
+        => BindCameraColumns(name, column =>
+        {
+            graph.NoteGlslPostView();
+            return RenderViewShader.MatrixColumn(graph, column, inverse);
+        });
+
+    /// <summary>Expose cameraViewProjection to a Windows Forward material as a GLSL mat4.
+    /// The matrix is for the active render view, with Vulkan clip depth and upper-left UV.</summary>
+    public void BindMaterialCameraProjection()
+        => BindCameraColumns("cameraViewProjection", column => graph.ReuseInput<ShaderFloat4>(
+            MaterialShaderAuthoring.CameraProjectionColumns[column], ShaderSemantic.None));
+
+    private void BindCameraColumns(string name, Func<int, ShaderExpr<ShaderFloat4>> read)
     {
         var columns = Enumerable.Range(0, 4).Select(column =>
         {
             ShaderValue? value = null;
-            return new Bound("vec4", () =>
-            {
-                graph.NoteGlslPostView();
-                return value ??= ShaderValue.From(RenderViewShader.MatrixColumn(graph, column, inverse));
-            });
+            return new Bound("vec4", () => value ??= ShaderValue.From(read(column)));
         }).ToArray();
-        bindings.Add(name, new("mat4", null, Elements: columns));
+        if (!bindings.TryAdd(name, new("mat4", null, Elements: columns)))
+            throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
     }
 
     private void AddAggregateBinding<T>(string name, string type, string elementType, ShaderExpr<T>[] elements) where T : struct

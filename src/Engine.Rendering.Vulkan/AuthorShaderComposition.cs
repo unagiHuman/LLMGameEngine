@@ -156,9 +156,9 @@ public sealed partial class AuthorShaderComposition
             throw new RenderContractException("SKELETON_POST_RESERVED_UNIFORM", "glslTime and glslResolution are supplied by the skeleton.");
         var other=post.Program.Parameters.Where(p=>p.Kind=="uniform"&&!uniforms.ContainsKey(p.Name)).Select(p=>p.Name).ToArray();
         if(other.Length!=0)throw new RenderContractException("COLOR_PLAN_UNIFORMS",
-            $"the final post shader declares uniforms {string.Join(", ",other)}. The game-skeleton post pass supplies only glslTime (float) and glslResolution (vec2). "
-            +"For other per-frame values, add a pass with ColorPipelineBuilder.Compute(id, program, target, initialValues) in PostModule, set it with SceneDraw.SetShaderValue(id, name, value) and sample its target in the post shader; "
-            +"or use a material program uniform (SceneDraw.SetMaterialShaderValue).");
+            $"The final post shader is missing initial values for {string.Join(", ",other)}. "
+            +"Provide them in SkeletonPostPass.Uniforms in ConfigurePost, then use SceneDraw.SetPostShaderValue(name, value) during Describe. "
+            +"glslTime and glslResolution are supplied by the skeleton.");
         var samples = author?.Samples?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
             ?? new(StringComparer.Ordinal);
         RenderHistory? history = null;

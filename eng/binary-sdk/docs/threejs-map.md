@@ -193,6 +193,11 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-147) |
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-148) |
+| **GLSL inputs** | | | |
+| `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。 | [C#](#example-149) |
+| `projectionMatrix * viewMatrix in a fragment shader` | `ShaderGlslCompiler.BindMaterialCameraProjection` | Windows Forward の材質で mat4 cameraViewProjection が描画中の view を参照する。GLSL の行列とベクトルの積でワールド座標を clip へ変換する。NDC の深度は 0〜1、上端の NDC y は -1。 | [C#](#example-150) |
+| `WebGLRenderTarget.texture / DepthTexture in a later material` | `GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial` | Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。 | [C#](#example-151) |
+| `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-152) |
 
 ## Example 1
 
@@ -2003,5 +2008,71 @@ System.Action<ColorPipelineBuilder, System.Func<ShaderProgram, PostShaderPackage
 ```csharp
 using Engine.Rendering;
 _ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);
+```
+
+## Example 149
+
+`ShaderMaterial.uniforms / ShaderPass.uniforms`
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+System.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue("gain", ShaderValueType.Float, new(0.8f, 0, 0, 0));
+_ = setGain;
+```
+
+## Example 150
+
+`projectionMatrix * viewMatrix in a fragment shader`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+glsl.BindMaterialCameraProjection();
+var rgba = glsl.CompileMaterial("""
+void main() {
+    vec4 clip = cameraViewProjection * vec4(vWorldPosition, 1.0);
+    gl_FragColor = vec4(vec3(clip.z / max(clip.w, 0.001)), 1.0);
+}
+""");
+_ = g.BuildSurface("clipDepth", GlslOutputs.Material(g, rgba));
+```
+
+## Example 151
+
+`WebGLRenderTarget.texture / DepthTexture in a later material`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var rgba = glsl.CompileTranslucentMaterial("""
+uniform sampler2D opaqueColor;
+uniform sampler2D opaqueViewDepth;
+void main() {
+    float depth = texture(opaqueViewDepth, vScreenUv).r;
+    vec3 color = texture(opaqueColor, vScreenUv).rgb;
+    gl_FragColor = vec4(color, step(vViewDepth, depth) * 0.5);
+}
+""");
+_ = g.BuildSurface("sampleOpaque", GlslOutputs.TranslucentMaterial(g, rgba));
+```
+
+## Example 152
+
+`GLSL refract / reflect`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var rgba = glsl.CompileMaterial("""
+void main() {
+    vec3 direction = refract(-normalize(vViewDirection), normalize(vNormal), 0.8);
+    gl_FragColor = vec4(abs(direction), 1.0);
+}
+""");
+_ = g.BuildSurface("directionColor", GlslOutputs.Material(g, rgba));
 ```
 
