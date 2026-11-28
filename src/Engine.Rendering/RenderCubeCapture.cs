@@ -12,6 +12,9 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
     public const int DefaultMaximumFaceSize = 128;
     public const int DeviceBudgetMaximumFaceSize = 512;
 
+    /// <summary>When Update is false, capture once on a renderer without this completed cube and otherwise retain it.</summary>
+    public bool CaptureIfMissing { get; init; }
+
     internal void Validate()
     {
         RenderLight.ValidateId(Id);

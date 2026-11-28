@@ -307,7 +307,7 @@ public sealed class RenderViews
         var cubes = new Dictionary<string, TextureCubeAsset>(binding.Cubes, StringComparer.Ordinal);
         foreach (var input in cubeReaders)
             if (!resources.Any(resource => resource.Name == input.SampleName && resource.Kind == "textureCube" && resource.Semantic == ShaderSemantic.LinearColor)
-                || !cubes.TryAdd(input.SampleName, CubeSlot.Value))
+                || !cubes.TryAdd(input.SampleName, CubeSamplerLayout))
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", $"{materialId}/{input.SampleName} requires an unbound linear-color samplerCube.");
         return new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, cubes,
             binding.Shadows, binding.Fields, binding.DeviceBudget);
@@ -319,6 +319,8 @@ public sealed class RenderViews
         RenderViewPlane.Depth => DepthSlot,
         _ => throw new RenderContractException("RENDER_VIEW_PLANE")
     };
+
+    internal static TextureCubeAsset CubeSamplerLayout => CubeSlot.Value;
 
     internal long ValidateAttachments(int outputWidth, int outputHeight, int maxDimension, RenderBudgetPolicy? policy)
     {

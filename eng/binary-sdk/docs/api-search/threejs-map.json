@@ -1123,10 +1123,12 @@
       "category": "Environment and post",
       "name": "CubeCamera / WebGLCubeRenderTarget",
       "engine": "RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube",
-      "difference": "6面を線形 HDR の GPU cube に描く。Update を指定したフレームだけ撮影し、名前付き samplerCube で読める。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, ExcludeObjectId: 3);\nvar views = RenderViews.ForCube(capture, [new(\"mirror\", \"environmentMap\")]);",
+      "difference": "6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, Update: false, Layers: 1) { CaptureIfMissing = true };\nvar views = RenderViews.ForCube(capture, [new(\"mirror\", \"environmentMap\")]);",
       "refs": [
         "T:Engine.Rendering.RenderCubeCapture",
+        "P:Engine.Rendering.RenderCubeCapture.CaptureIfMissing",
+        "T:Engine.Rendering.RenderCubeMaterialInput",
         "T:Engine.Rendering.RenderViews",
         "T:Engine.Rendering.Vulkan.ForwardRenderer"
       ],
@@ -1134,7 +1136,9 @@
       "examplePath": "examples/render-views/README.md#gpu-cube",
       "searchTerms": [
         "CubeCamera",
-        "WebGLCubeRenderTarget"
+        "WebGLCubeRenderTarget",
+        "CaptureIfMissing",
+        "scene cube capture with opaque scene sampling"
       ]
     },
     {

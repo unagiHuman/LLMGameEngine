@@ -12,6 +12,7 @@ public static partial class RenderSceneDocumentJson
         Numbers(writer, "origin", [capture.Origin.X, capture.Origin.Y, capture.Origin.Z]);
         writer.WriteNumber("faceSize", capture.FaceSize);
         writer.WriteBoolean("update", capture.Update);
+        if (capture.CaptureIfMissing) writer.WriteBoolean("captureIfMissing", true);
         writer.WriteNumber("near", capture.Near);
         writer.WriteNumber("far", capture.Far);
         writer.WriteNumber("layers", capture.Layers);
@@ -50,7 +51,10 @@ public static partial class RenderSceneDocumentJson
         ReadCubeView(JsonElement root, long inputBytes)
     {
         var cube = root.GetProperty("cube");
-        Fields(cube, "id", "origin", "faceSize", "update", "near", "far", "layers", "excludeObjectId", "prefilter", "materialInputs", "environment");
+        string[] fields = ["id", "origin", "faceSize", "update", "near", "far", "layers", "excludeObjectId",
+            "prefilter", "materialInputs", "environment"];
+        bool hasCaptureIfMissing = cube.TryGetProperty("captureIfMissing", out var captureIfMissing);
+        Fields(cube, hasCaptureIfMissing ? [.. fields, "captureIfMissing"] : fields);
         var exclude = cube.GetProperty("excludeObjectId");
         var filter = cube.GetProperty("prefilter");
         RenderCubePrefilter? options = null;
@@ -61,7 +65,10 @@ public static partial class RenderSceneDocumentJson
         }
         var capture = new RenderCubeCapture(Text(cube, "id"), Vector3Value(cube, "origin"), cube.GetProperty("faceSize").GetInt32(),
             cube.GetProperty("update").GetBoolean(), Number(cube, "near"), Number(cube, "far"), cube.GetProperty("layers").GetUInt32(),
-            exclude.ValueKind == JsonValueKind.Null ? null : exclude.GetUInt32(), options);
+            exclude.ValueKind == JsonValueKind.Null ? null : exclude.GetUInt32(), options)
+        {
+            CaptureIfMissing = hasCaptureIfMissing && captureIfMissing.GetBoolean()
+        };
         var inputs = Array(cube, "materialInputs", 0, (int)Math.Min(int.MaxValue, inputBytes / 128)).Select(input =>
         {
             Fields(input, "materialId", "sampleName");

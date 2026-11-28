@@ -151,7 +151,8 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareForwardRasterPipelines(ForwardFrameInput input)
     {
         var scene = input.Scene;
-        bool reverse = scene.Views is { } views && (views.CubeCapture?.Update == true || views.Views.Any(view => view.Reflection is not null));
+        bool reverse = scene.Views is { } views &&
+            (views.CubeCapture is { } capture && WillCaptureCube(capture) || views.Views.Any(view => view.Reflection is not null));
         if (!reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
         var previous = _rasterVariants.Keys.ToHashSet();
