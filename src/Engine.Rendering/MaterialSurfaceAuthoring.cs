@@ -227,7 +227,8 @@ public static partial class MaterialShaderAuthoring
             _=>GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
         const string defaultInvalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
-        string invalid=fragment.HasGlslTranslucentMaterial
+        bool taggedFault = fragment.HasGlslTranslucentMaterial || fragment.DevelopmentCheckedFunction is not null;
+        string invalid=taggedFault
             ?defaultInvalid.Replace("asfloat(uint4(0x7fc00000u))",ShaderGlslTranslucentChecks.FragmentColor(fragment),StringComparison.Ordinal)
             :defaultInvalid;
         string vertexInvalid=GlslVertexInvalidFragment(vertex);
@@ -241,6 +242,7 @@ public static partial class MaterialShaderAuthoring
             vertexInvalid=vertexInvalid.Replace("_engineVertexInvalidColor(i._engineVertexStatus)",ShaderGlslTranslucentChecks.VertexColor(vertex),StringComparison.Ordinal);
         string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":writesDepth
             ? "!isfinite(_engineAuthoredSurface.deviceDepth)||_engineAuthoredSurface.deviceDepth<0||_engineAuthoredSurface.deviceDepth>1||" : "";
+        if(taggedFault&&!fragment.HasGlslTranslucentMaterial)invalidSurface="_engineTranslucentFault!=0u||"+invalidSurface;
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
         bool lit = IsGlslLit(fragment);

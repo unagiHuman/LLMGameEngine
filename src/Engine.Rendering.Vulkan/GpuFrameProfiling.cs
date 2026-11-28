@@ -184,10 +184,20 @@ public sealed unsafe partial class ForwardRenderer
             }
             // Commit slot metadata last, after completed cache/History and optional profile output.
             // A pre-commit exception must never make a signalled binary semaphore reusable.
-            return publication is {} completed?CommitSharedGpuPublication(completed):frame;
+            if (publication is {} completed) frame = CommitSharedGpuPublication(completed);
+#if SHADER_DEVELOPMENT_WORKER
+            _pendingDevelopmentMaterialDiagnostic?.Invoke();
+#endif
+            return frame;
         }
         catch{if(split)_pendingSharedFrame=null;if(publication is {} failed)PoisonSubmittedSharedPublication(failed);throw;}
-        finally{_gpuProfileActive=false;_splitSharedRecording=false;}
+        finally
+        {
+#if SHADER_DEVELOPMENT_WORKER
+            _pendingDevelopmentMaterialDiagnostic = null;
+#endif
+            _gpuProfileActive=false;_splitSharedRecording=false;
+        }
     }
 }
 

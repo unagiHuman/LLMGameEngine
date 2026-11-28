@@ -292,6 +292,35 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public static MaterialShaderPackage CookMaterialToDirectory(ShaderProgram fragment, ShaderProgram vertex, string engineRoot,
         string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookMaterialCore(fragment, vertex, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }
+
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Cook one temporary material proof using the original package variants and budgets.</summary>
+    public MaterialShaderPackage CookDevelopmentMaterialDiagnostic(MaterialShaderPackage original, ShaderStage stage,
+        string? function, CancellationToken cancellation = default)
+    {
+        Own();
+        var fragment = original.DevelopmentFragment ?? original.Fragment;
+        var vertex = original.DevelopmentVertex ?? original.Vertex;
+        if ((stage == ShaderStage.Vertex ? vertex : fragment).NumericChecks != ShaderNumericChecks.FinalOutput)
+            throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_UNAVAILABLE");
+        if (stage == ShaderStage.Vertex) vertex = vertex.WithNumericChecks(ShaderNumericChecks.PerNode, function ?? "");
+        else fragment = fragment.WithNumericChecks(ShaderNumericChecks.PerNode, function ?? "");
+        string output = Path.Combine(outputRoot, "diagnostic-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
+        if (File.Exists(output) || Directory.Exists(output))
+            throw new RenderContractException("SHADER_OUTPUT_EXISTS", "The diagnostic Cook requires a new output directory.");
+        try
+        {
+            return CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, CompilerForJob(), original.HasScreenData,
+                CompilerStarted, CompilerCompleted, ReflectionEncoding, ShaderCookProfile.Iteration, developmentCompiler,
+                facing: original.Manifest.FacingSourceSha256 is not null, sceneLights: original.HasSceneLights,
+                localShadows: original.HasLocalShadows);
+        }
+        finally
+        {
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+#endif
     private static MaterialShaderPackage CookMaterialCore(ShaderProgram fragment, ShaderProgram vertex, string engineRoot,
         string outputDirectory, CancellationToken cancellation, string verifiedCompiler,bool screenData=false, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, ShaderCookProfile profile = ShaderCookProfile.Standard
@@ -408,7 +437,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
 #if SHADER_DEVELOPMENT_WORKER
         long packageStart = Stopwatch.GetTimestamp();
-        try { return MaterialShaderPackage.Load(path); }
+        try
+        {
+            return fragment.DevelopmentCheckedFunction is not null || vertex.DevelopmentCheckedFunction is not null
+                ? MaterialShaderPackage.LoadDevelopmentDiagnostic(path, fragment, vertex)
+                : MaterialShaderPackage.Load(path);
+        }
         finally { packageTiming?.Invoke(Stopwatch.GetElapsedTime(packageStart).TotalMilliseconds); }
 #else
         return MaterialShaderPackage.Load(path);

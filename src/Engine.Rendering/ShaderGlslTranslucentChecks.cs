@@ -15,8 +15,8 @@ internal static class ShaderGlslTranslucentChecks
     {
         // Slang O2 can inline graph callees as well as their fault checks into
         // the entry body. Count those bodies even when the entry alone is small.
-        bool outline = program.NumericChecks == ShaderNumericChecks.PerNode &&
-            program.TotalNodeCount > ShaderGraphBuilder.MaximumNodes;
+        bool outline = program.DevelopmentCheckedFunction is not null ||
+            program.NumericChecks == ShaderNumericChecks.PerNode && program.TotalNodeCount > ShaderGraphBuilder.MaximumNodes;
         ShaderGlslVertexChecks.EmitFiniteHelpers(source, program, "_engineTranslucent", outline);
     }
 }

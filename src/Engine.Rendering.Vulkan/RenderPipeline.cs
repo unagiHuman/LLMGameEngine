@@ -420,7 +420,11 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("pipeline-frame-isolation");
 
         if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
-        if (_pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true)
+        if (_pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true
+#if SHADER_DEVELOPMENT_WORKER
+            && !_developmentReuseSubmittedCamera
+#endif
+            )
         {
             if (input.Scene.Views is not null) throw new RenderContractException("FORWARD_TAA_SINGLE_VIEW_REQUIRED");
             var index = _scheduledTemporalValid ? _scheduledHistoryFrames : _historyFrames;
@@ -583,7 +587,7 @@ public sealed unsafe partial class ForwardRenderer
         CommitForwardCubeInspection();
         CommitOutputViewports();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);
-        if (CompleteDevelopmentNonfinite())
+        if (CompleteDevelopmentNonfinite(input, graph, publication is not null))
         {
             if (_computeReuse.Count != 0) ResetComputeReuse("development-nonfinite");
         }
