@@ -65,7 +65,9 @@ public static class RenderSceneBudget
             : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes)
                 + (scene.Environment is null ? 0 : EnvironmentDfg.LogicalBytes);
 
-    public static void Validate(ForwardScene scene)
+    public static void Validate(ForwardScene scene) => Validate(scene, 0);
+
+    internal static void Validate(ForwardScene scene, long additionalInputBytes)
     {
         scene.Environment?.Validate();
         scene.EnvironmentBackground?.Validate();
@@ -75,7 +77,7 @@ public static class RenderSceneBudget
             if (scene.EnvironmentCubes().Any(cube => cube.Size > TextureCubeAsset.MaximumSize))
                 throw new RenderContractException("ENVIRONMENT_CUBE_BUDGET_REQUIRED");
         }
-        if(scene.DeviceBudget is{} policy){policy.ValidateInput(InputBytes(scene));return;}
+        if(scene.DeviceBudget is{} policy){policy.ValidateInput(checked(InputBytes(scene) + additionalInputBytes));return;}
         foreach(var material in scene.Materials)
         {
             if(material.BaseTexture is{} texture&&(texture.Width>1024||texture.Height>1024))throw new RenderContractException("TEXTURE_SHAPE");

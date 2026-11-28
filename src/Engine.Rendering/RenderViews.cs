@@ -243,8 +243,7 @@ public sealed class RenderViews
         var objectIds = scene.Instances.Select(instance => instance.ObjectId).ToHashSet();
         if (CubeCapture?.ExcludeObjectId is { } excluded && !objectIds.Contains(excluded))
             throw new RenderContractException("RENDER_CUBE_EXCLUDE_OBJECT", excluded.ToString());
-        if (scene.Environment?.ViewCaptureId is { } captureId && (CubeCapture?.Id != captureId || CubeCapture.Prefilter is null))
-            throw new RenderContractException("RENDER_CUBE_ENVIRONMENT_SOURCE", captureId);
+        scene.ValidateEnvironmentView();
         foreach (var input in CubeMaterialInputs)
         {
             if (!materials.TryGetValue(input.MaterialId, out var material))
@@ -260,9 +259,12 @@ public sealed class RenderViews
             var view = Views[index];
             if (view.Reflection is { } plane && !objectIds.Contains(plane.ObjectId))
                 throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
+            if (!MaterialInputs.Any(input => viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
+                continue;
             foreach (var instance in scene.Instances)
             {
                 string materialId = scene.Materials[instance.MaterialIndex].Id;
+                if (!readsByMaterial[materialId].Any()) continue;
                 if (!Includes(view, materialId, instance.ObjectId)) continue;
                 foreach (var input in readsByMaterial[materialId])
                     if (viewOrder[input.ViewId] >= index)

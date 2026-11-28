@@ -16,11 +16,11 @@ public sealed unsafe partial class ForwardRenderer
     private readonly byte[] _uniformBytes=new byte[208]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
     private ForwardClipBounds? MeshClipBounds(ForwardMesh mesh)
         => _meshes.TryGetValue(mesh.Id, out var target) ? target.ClipBounds : null;
-    private void EnsureMesh(ForwardMesh mesh)
+    private void EnsureMesh(ForwardMesh mesh, bool immutableSnapshot = false)
     {
         _meshes.TryGetValue(mesh.Id,out var current);
-        bool owned=!_legacyCpuPreparation&&_ownedFrameMeshes.Contains(mesh);
-        // A private immutable copy identical by reference to the one whose bytes this target holds
+        bool owned=!_legacyCpuPreparation&&(immutableSnapshot||_ownedFrameMeshes.Contains(mesh));
+        // A private immutable mesh identical by reference to the one whose bytes this target holds
         // needs no byte comparison. Any other input clears the proof before the target can change.
         if(owned&&current is not null&&ReferenceEquals(current.OwnedSource,mesh)){_cpuMeshByteReuses++;return;}
         if(current is not null)current.OwnedSource=null;

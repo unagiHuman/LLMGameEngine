@@ -344,7 +344,7 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(!_gpuPresentation)throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
         return ProfiledDrawSharedGpuFrame(input,sequence);
     }
-    /// <summary>Draw a validated immutable authoring frame through one private render copy. Public mutable inputs keep their complete validation path.</summary>
+    /// <summary>Draw a validated immutable authoring frame. Public mutable inputs keep their complete validation path.</summary>
     public SharedGpuFrame DrawSharedGpuFrame(RenderSceneFrame scene,string sceneId,long sequence)
     {
         Own();if(!_gpuPresentation)throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
@@ -372,6 +372,14 @@ public sealed unsafe partial class ForwardRenderer
     // than the cache holds keep the per-frame copy.
     private SharedGpuFrame DrawOwnedSharedGpuFrame(RenderSceneFrame scene,long sequence,long? profileStart)
     {
+        if (_pipelineSettings is not null && !IsDeferred && !_legacyOwnedMeshCopies && !_legacySharedCopy &&
+            _recordingGpuFrame is null && !HasPendingGpuFrames)
+        {
+            // The synchronous pipeline reads this finalized snapshot through submission and
+            // completion. Its arrays are privately owned; only public exports need a copy.
+            var snapshot = scene.BorrowForRendering();
+            return ProfiledDrawSharedGpuFrame(snapshot.Input, sequence, snapshot, profileStart);
+        }
         var cache=_legacyOwnedMeshCopies||_recordingGpuFrame is not null||HasPendingGpuFrames?null:_synchronousMeshCopies??=new();
         if(cache is null){var copied=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(copied.Input,sequence,copied,profileStart);}
         RenderOwnedMeshCopyCache.Batch? batch=null;
@@ -450,7 +458,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("pipeline-asset-capacity");
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
-        foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
+        foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
         PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
