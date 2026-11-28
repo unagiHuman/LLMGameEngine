@@ -238,7 +238,7 @@ public sealed unsafe partial class ForwardRenderer
         var old=current.Passes.Single(p=>p.Id==id);var next=candidate.Passes.Single(p=>p.Id==id);
         int stepIndex=_effectSteps.FindIndex(p=>p.Id==id);
         if(stepIndex<0)return Unsupported("COLOR_SHADER_REPLACEMENT_EFFECT_REQUIRED",id);
-        var replay=_effectSteps.Skip(stepIndex).ToArray();
+        var replay=OutputPackProofSteps(_effectSteps.Skip(stepIndex)).ToArray();
 #if SHADER_DEVELOPMENT_WORKER
         if(replay.Length>8||replay[0].Mode!=6||replay.Skip(1).Any(p=>p.Mode is not(1 or 2 or 3 or 4 or 5 or 6 or 7)
             ||p.Mode==6&&p.Custom?.Shader is null))

@@ -31,6 +31,7 @@ public sealed unsafe partial class ForwardRenderer
     private NativeBuffer? _neuralWeights;
     private string _neuralRgbSource="tone";
     private NativeImage? _pipelineOutput;
+    private readonly bool _legacyOutputSharedCopy = Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OUTPUT_SHARED_COPY") == "1";
     private NativeBuffer? _pipelineUi,_pipelineReadback,_pipelineTensorReadback;
     private ForwardReadbackObservation? _pipelineTensorReadbackObservation;
     private QueryPool _pipelineQueries;
@@ -113,12 +114,15 @@ public sealed unsafe partial class ForwardRenderer
             AddEffect("tone-color-pass",last,"tone",2);last="tone";
             if(s.Fxaa){AddEffect("fxaa-pass",last,"fxaa",3);last="fxaa";}
         }
+        var effectShader=_pipelinePaths!.OwnedEffects??SpirvAsset.Read(_pipelinePaths.EffectsCompute,5);
+        var fusedOutputPack=SelectFusedOutputPack(effectShader);
         _neuralRgbSource=last;
         ConfigureComputeReuse();
         if(_neuralModel is null)
         {
             if(UsesFsr1Upscale){AddEffect("fsr-easu-pass",last,"fsr-easu",4);last="fsr-easu";}
-            if (!UpscaleBeforeDisplay) AddEffect("scale-pass",last,"scaled",4);
+            if (fusedOutputPack is not null) AllocateEffectBuffer("scaled",4,4,null);
+            else if (!UpscaleBeforeDisplay) AddEffect("scale-pass",last,"scaled",4);
         }
         else
         {
@@ -128,7 +132,10 @@ public sealed unsafe partial class ForwardRenderer
             AddEffect("neural-merge-pass",last,"scaled",12);
         }
         // Mode 5 writes one packed RGBA8 uint per pixel, not a Float4 tensor.
-        AddEffect("ui-pack-pass",UpscaleBeforeDisplay ? last : "scaled","packed",5,channels:CompactDeferredAllocations?1:4);
+        if (fusedOutputPack is not null)
+            AddEffect(FusedOutputPackPass,last,"packed",5);
+        else
+            AddEffect("ui-pack-pass",UpscaleBeforeDisplay ? last : "scaled","packed",5,channels:CompactDeferredAllocations?1:4);
         ConfigureGeometryCompute();
         if(HasMaterialFields)ValidateMaterialFieldSubmission();
         ConfigureTransientBufferReuse();
@@ -145,13 +152,17 @@ public sealed unsafe partial class ForwardRenderer
             WriteEffectDescriptors(step,set);
         }
         if(_authoredImages.Count>0){var pack=_pipelinePaths!.OwnedImagePacking??SpirvAsset.Read(_pipelinePaths.ImagePackingCompute??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,"resource-pack.comp.spv"),5);_imagePackingShaderHash=pack.Sha256;_imagePackingPipeline=ComputePipeline(pack,_effectLayout);}
-        var effectShader=_pipelinePaths!.OwnedEffects??SpirvAsset.Read(_pipelinePaths.EffectsCompute,5);_effectShaderHash=effectShader.Sha256;
+        _effectShaderHash=effectShader.Sha256;
         // An older/custom effects binary does not implement the reconstruction selector. Never
         // silently run its bilinear path when the caller explicitly asks for this capability.
-        const string spatialUpscaleEffectsSha256="7b6caec8654baffe886f506f763b4bcdf3e18c359f0d4198a355209af39da426";
-        if(_pipelinePaths.PresentationUpscale is not null&&!string.Equals(effectShader.Sha256,spatialUpscaleEffectsSha256,StringComparison.OrdinalIgnoreCase))
+        if(_pipelinePaths.PresentationUpscale is not null&&!string.Equals(effectShader.Sha256,StandardEffectsSha256,StringComparison.OrdinalIgnoreCase))
             throw new RenderContractException("GPU_PRESENT_UPSCALE_SHADER_UNSUPPORTED", "use the matching engine effects shader");
         _effectPipeline=ComputePipeline(effectShader,_effectLayout);
+        if (fusedOutputPack is not null)
+        {
+            _fusedOutputPackPipeline=ComputePipeline(fusedOutputPack,_effectLayout);
+            _fusedOutputPackHash=fusedOutputPack.Sha256;
+        }
         if(UsesFsr1Upscale||UsesNisUpscale)
         {
             bool fsr=UsesFsr1Upscale;var asset=(fsr?_pipelinePaths.OwnedFsr1:_pipelinePaths.OwnedNis)??SpirvAsset.Read((fsr?_pipelinePaths.Fsr1Compute:_pipelinePaths.NisCompute)??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,fsr?"fsr1-upscale.comp.spv":"nis-upscale.comp.spv"),5);
@@ -258,6 +269,17 @@ public sealed unsafe partial class ForwardRenderer
         if(_deferredGuides is not null&&UsesSurfaceImage)passes.Add(new("deferred-guide-copy","GPU numeric Surface guide buffer to sampled image",[new(DeferredGuideBuffer,"transfer-read"),new("surface-data","transfer-write")],[],"ForwardRenderer.RecordDeferredGuideCopy",_pipelinePaths!.ColorPipeline!.Deferred!.Guides!.Manifest.CacheKey));
         foreach(var step in _effectSteps)
         {
+            if (step.Id == FusedOutputPackPass)
+            {
+                // The public composition refers to both lowering stages. The first
+                // stage transitions the source; only the second dispatches a kernel.
+                passes.Add(new("scale-pass","Prepare source for fused bilinear scale",
+                    [new(step.Input,"compute-read")],[],"ForwardRenderer.ApplyPipelineBarrier",""));
+                passes.Add(new("ui-pack-pass","Fused bilinear scale and UI pack",
+                    [new(step.Input,"compute-read"),new("ui","compute-read"),new("scaled","compute-write"),new(step.Output,"compute-write")],
+                    ["scale-pass"],"ForwardRenderer.DispatchFusedOutputPack",_fusedOutputPackHash));
+                continue;
+            }
             GraphAccess[] accesses=step.Mode==0?[new("color","compute-sampled-read"),new(step.Output,"compute-write")]:step.Mode==5?[new(step.Input,"compute-read"),new("ui","compute-read"),new(step.Output,"compute-write")]:step.Mode==12?[new(step.Input,"compute-read"),new(_neuralRgbSource,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:step.Mode>=10?[new(step.Input,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:[new(step.Input,"compute-read"),new(step.Output,"compute-write")];
             if(step.Mode==15)accesses=PremultipliedLayerAccesses(step);
             else if(step.Mode==9)accesses=[new(step.Input,"transfer-read"),new(step.Output,"transfer-write")];
@@ -277,7 +299,8 @@ public sealed unsafe partial class ForwardRenderer
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;
             passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)?_spatialShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
         }
-        foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[_effectSteps[^1].Id],"ColorPipelineBuilder.StoreHistory",""));
+        string lastEffect = _effectSteps[^1].Id == FusedOutputPackPass ? "ui-pack-pass" : _effectSteps[^1].Id;
+        foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[lastEffect],"ColorPipelineBuilder.StoreHistory",""));
         passes.Add(new("output-copy-pass","Packed GPU buffer to final texture",[new("packed","transfer-read"),new("output","transfer-write")],[],"ForwardRenderer.CopyPipelineOutput",""));passes.Add(new("readback-pass","Final RGBA8 only",[new("output","transfer-read"),new("pipeline-readback","transfer-write")],[],"ForwardRenderer.CopyPipelineReadback",""));if(diagnostics)passes.Add(new("diagnostic-copy-pass","Same-frame native depth/IDs/shadow",[new("depth","transfer-read"),new("objectId","transfer-read"),new("shadow","transfer-read"),new("diagnostic-readback","transfer-write")],["readback-pass"],"ForwardRenderer.CopyPipelineDiagnostics",""));
         passes.Add(new("host-pass","Completed fence / host",diagnostics?[new("pipeline-readback","host-read"),new("diagnostic-readback","host-read")]:[new("pipeline-readback","host-read")],[],"ForwardRenderer.CapturePipeline",""));if(gpuOnly){passes.RemoveAll(p=>p.Id is "readback-pass" or "host-pass");resources.RemoveAll(r=>r.Id=="pipeline-readback");}AddGeometryGraph(resources,passes);AddMaterialFieldGraph(resources,passes);AddOpaqueDepthPhaseGraph(resources,passes,readColor,readDepth,transmission);AddTransparentTemporalGraph(resources,passes);if(UsesForwardPostShadows){for(int i=0;i<passes.Count;i++)passes[i]=AddLocalShadowAccess(passes[i]);}var compiled=RenderGraphCompiler.Compile(new(resources.ToArray(),passes.ToArray()),PipelineGraphCapacity,_pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes??RenderBudgetPolicy.DefaultInputBytes);return UsesOpaqueDepthPhase||readColor||readDepth?compiled with{Scope=compiled.Scope+" Backend-owned opaque-color/color are ordered versions of one HDR attachment; explicit LOAD barriers preserve contents."}:compiled;
     }
@@ -457,21 +480,42 @@ public sealed unsafe partial class ForwardRenderer
             RecordMaterialSourceBarrier(deferredFrame);
         }
         if(deferredFrame is not null)RecordDeferredFrameSource(deferredFrame);
+        InitializeGpuProfileDetails();
         BeginTransientValidation();
         BeginDevelopmentNonfinite();
+        // The shared slot has the same RGBA8 UNORM texel layout. No local output image is
+        // needed by this GPU1 path when the frame has no image overlay or retained metadata.
+        bool directSharedOutput = !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
+            _recordingGpuFrame is null && input.Overlay is not { Quads.Count: > 0 } &&
+            publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineOutput!.Width &&
+            sharedOutput.Connection.Height == _pipelineOutput.Height;
         for(int i=0;i<graph.Passes.Length;i++)
         {
-            var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_pipelineQueries,(uint)i*2);foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
+            var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_pipelineQueries,(uint)i*2);
+            foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))
+                if (!directSharedOutput || barrier.ResourceId != "output") ApplyPipelineBarrier(barrier,shadow);
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
             if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass"){RecordShadow(input,shadow,instances);RecordLocalShadows(input,instances);}else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")
             {
                 RecordForwardCube(ref draws, ref instanceDraws);
                 RecordRenderViews(ref draws, ref instanceDraws);
+                int viewTiming = BeginGpuProfileDetail("view-main");
                 RecordForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+                EndGpuProfileDetail(viewTiming);
                 RecordOutputViewports(ref draws, ref instanceDraws);
             }
-            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}else if(pass.Id=="output-copy-pass")CopyPipelineOutput();else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
+            else if (pass.Id == "ui-pack-pass" && _fusedOutputPackPipeline.Handle != 0)
+                DispatchFusedOutputPack((uint)input.Ui.Length);
+            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
+            else if(pass.Id=="output-copy-pass")
+            {
+                if (directSharedOutput)
+                    RecordSharedGpuPublication(publication!.Value, default, 0, 0, ImageLayout.Undefined, packed: _pipelineBuffers["packed"]);
+                else
+                    CopyPipelineOutput();
+            }
+            else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
             RecordTransientValidation(pass.Id);
             RecordDevelopmentNonfinite(pass);
             if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_pipelineQueries,(uint)i*2+1);cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
@@ -484,7 +528,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         else if(publication is {} sharedPublication)
         {
-            RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
+            if (!directSharedOutput)
+                RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
         }
         else{if(deferredFrame is not null)_gpuProfileSubmission="deferred-frame";Submit();}
@@ -678,7 +723,14 @@ public sealed unsafe partial class ForwardRenderer
         var source=_pipelineBuffers[step.Input];var destination=_pipelineBuffers[step.Output];if(source.Bytes!=destination.Bytes)throw new RenderContractException("RENDER_BUFFER_COPY_EXTENT");
         var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,destination.Handle,1,in copy);return true;
     }
-    private void CopyPipelineOutput(){var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_pipelineOutput!.Width,_pipelineOutput.Height,1)};_vk.CmdCopyBufferToImage(_command,_pipelineBuffers["packed"].Handle,_pipelineOutput.Handle,ImageLayout.TransferDstOptimal,1,in copy);}
+    private void CopyPipelineOutput()
+        => CopyPackedOutput(_pipelineBuffers["packed"], _pipelineOutput!.Handle, _pipelineOutput.Width, _pipelineOutput.Height);
+
+    private void CopyPackedOutput(NativeBuffer packed, Image output, uint width, uint height)
+    {
+        var copy = new BufferImageCopy { ImageSubresource = new(ImageAspectFlags.ColorBit,0,0,1), ImageExtent = new(width,height,1) };
+        _vk.CmdCopyBufferToImage(_command, packed.Handle, output, ImageLayout.TransferDstOptimal, 1, in copy);
+    }
     private void EnsurePipelineReadbackCapacity()
     {
         ulong bytes=checked((ulong)_pipelineSettings!.OutputWidth*(uint)_pipelineSettings.OutputHeight*4);
@@ -826,5 +878,6 @@ public sealed unsafe partial class ForwardRenderer
         if(_authoredPostPipeline.Handle!=0){_vk.DestroyPipeline(_device,_authoredPostPipeline,null);Destroyed();}if(_imagePackingPipeline.Handle!=0){_vk.DestroyPipeline(_device,_imagePackingPipeline,null);Destroyed();}if(_effectPipeline.Handle!=0){_vk.DestroyPipeline(_device,_effectPipeline,null);Destroyed();}if(_effectLayout.Handle!=0){_vk.DestroyPipelineLayout(_device,_effectLayout,null);Destroyed();}if(_effectDescriptorLayout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,_effectDescriptorLayout,null);Destroyed();}if(_pipelineQueries.Handle!=0){_vk.DestroyQueryPool(_device,_pipelineQueries,null);Destroyed();}
         if(_neuralPipeline.Handle!=0){_vk.DestroyPipeline(_device,_neuralPipeline,null);Destroyed();}
         if(_spatialPipeline.Handle!=0){_vk.DestroyPipeline(_device,_spatialPipeline,null);Destroyed();}
+        FreePipeline(_fusedOutputPackPipeline);
     }
 }

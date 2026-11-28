@@ -127,7 +127,9 @@ public sealed unsafe partial class ForwardRenderer
             passes.Add(new("image-ui-host", "Completed UI color host visibility", [new("ui-readback", "host-read")], ["image-ui-readback"], "ForwardRenderer.ExecuteUiOverlay", ""));
         }
         var graph = RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()));
-        if(_recordingGpuFrame is null&&!_splitSharedRecording)Begin();
+        bool standalone = _recordingGpuFrame is null && !_splitSharedRecording;
+        if (standalone) Begin();
+        int timing = BeginGpuProfileDetail("image-ui-pass", afterExistingCommands: !standalone);
         foreach (var pass in graph.Passes)
         {
             foreach (var barrier in graph.Barriers.Where(b => b.BeforePass == pass.Id))
@@ -167,6 +169,7 @@ public sealed unsafe partial class ForwardRenderer
             prior == ImageLayout.ColorAttachmentOptimal ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.TransferBit,
             last == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ColorAttachmentWriteBit,
             prior == ImageLayout.TransferDstOptimal ? AccessFlags.TransferWriteBit : prior == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
+        EndGpuProfileDetail(timing);
         if (publication is { } shared) { RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior); SubmitSharedGpuPublication(shared); }
         else Submit();
         var observation = new UiOverlayObservation(layer.Quads.Count, _overlayTextures.Count, (ulong)_overlayTextures.Values.Sum(t => (long)t.LogicalBytes), _submitted, graph,

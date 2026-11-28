@@ -12,7 +12,8 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorBufferInfo* buffers=stackalloc DescriptorBufferInfo[4];WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[5];
         bool custom=step.Custom?.Shader is not null;
         var aux=custom?_pipelineBuffers[ColorUniformId(step.Id)]:step.Mode>=10?_neuralWeights!:_pipelineUi!;
-        var rgb=_pipelineBuffers[custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource];
+        var rgb=_pipelineBuffers[step.Id==FusedOutputPackPass?"scaled":
+            custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource];
         var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:_color.View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};
         buffers[0]=new(_pipelineBuffers[step.Input].Handle,0,_pipelineBuffers[step.Input].Bytes);buffers[1]=new(_pipelineBuffers[step.Output].Handle,0,_pipelineBuffers[step.Output].Bytes);
         buffers[2]=new(aux.Handle,0,aux.Bytes);buffers[3]=new(rgb.Handle,0,rgb.Bytes);

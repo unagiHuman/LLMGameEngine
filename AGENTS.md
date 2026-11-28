@@ -1,3 +1,5 @@
+2026-11-28：[エンジン固定 GPU 費用 P1](plans/engine-fixed-gpu-cost-progress.md)。Vulkan のビュー別計測、拡縮と UI pack の融合、共有転送と反射ビューの削減。実測・互換性・公開は専用報告を参照。
+
 2026-11-28：[GLSL 関数化と骨組み S2・S3](plans/engine-shader-real-functions-progress.md)。GLSL の数値 uniform を関数引数として渡し、SDK の骨組み用材質・post 雛形の設定を更新。計測と公開は専用報告を参照。
 
 2026-11-27：[骨組みの技法検索 C1](artifacts/technique-combo/c1/report.md)。目的別の入口、診断コード、自由文検索と SDK の採点を追加。撮影と公開は専用報告を参照。

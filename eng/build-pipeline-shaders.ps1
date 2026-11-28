@@ -101,6 +101,7 @@ $pbrShaders += @(
 )
 $resolveSource = 'assets/shaders/pipeline/forward-msaa-guides.slang'
 $pbrShaders += @(
+    @{name='fused-output-pack.comp.spv';source='assets/shaders/pipeline/effects.slang';entry='fusedOutputPackMain';stage='compute';defines=@('-DENGINE_FUSED_OUTPUT_PACK=1')},
     @{name='gpu-skinning.comp.spv';source='assets/shaders/w66-forward/gpu-skinning.comp.slang';entry='skinMain';stage='compute'},
     @{name='forward-msaa-guides.vert.spv';source=$resolveSource;entry='resolveVertex';stage='vertex'},
     @{name='forward-msaa-id.frag.spv';source=$resolveSource;entry='resolveGuides';stage='fragment'},
