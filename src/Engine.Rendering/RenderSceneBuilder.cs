@@ -617,6 +617,7 @@ public sealed class RenderSceneFrame
     // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
     internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
     internal ForwardEnvironment? PrivateEnvironment => input.Scene.Environment;
+    internal RenderViews? PrivateViews => input.Scene.Views;
     internal RenderSceneFrame WithMaterials(ForwardMaterial[] materials)
     {
         var scene = input.Scene with { Materials = materials };

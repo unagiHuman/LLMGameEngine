@@ -232,7 +232,8 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds)
+    private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
+        PreparedOffscreenView[]? prepared = null)
     {
         if (input.Scene.Views is not { } views)
         {
@@ -262,7 +263,10 @@ public sealed unsafe partial class ForwardRenderer
             if (created.Count != 0 || old.Count != 0 || !_renderViewBaseInputs.SequenceEqual(views.MaterialInputs))
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
             for (int i = 0; i < next.Count; i++)
-                PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds);
+            {
+                if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds);
+                else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize);
+            }
         }
         catch
         {
@@ -371,41 +375,78 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
-        RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null)
+    internal sealed record PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
+        ForwardInstance[] Visible, int CulledCount);
+
+    private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds)
     {
-        long sceneProfile = BeginSceneProfile();
+        var (input, skipReason, reverseWinding) = RenderViewInput(main, views, view, displacementBounds, null);
+        _renderViewCulling.Extract(input.Scene, displacementBounds, validatedFrame: false, meshBounds);
+        var visible = new ForwardInstance[_renderViewCulling.VisibleCount];
+        for (int i = 0; i < visible.Length; i++) visible[i] = _renderViewCulling.At(i);
+        return new(input, skipReason, reverseWinding, visible, _renderViewCulling.CulledCount);
+    }
+
+    private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize)
+    {
+        target.Input = prepared.Input;
+        target.SkipReason = prepared.SkipReason;
+        target.ReverseWinding = prepared.ReverseWinding;
+        target.Visible.Clear();
+        target.Visible.AddRange(prepared.Visible);
+        target.VisibleCount = prepared.Visible.Length;
+        target.CulledCount = prepared.CulledCount;
+        UploadOffscreenView(target, shadowSize);
+    }
+
+    private static (ForwardFrameInput Input, string? SkipReason, bool ReverseWinding) RenderViewInput(
+        ForwardFrameInput main, RenderViews views, RenderView2D view, float[] displacementBounds, ForwardInstance[]? selectedInstances)
+    {
         var source = main.Scene.Camera;
         var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
             LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient };
-        target.SkipReason = null;
-        target.ReverseWinding = false;
+        string? skipReason = null;
+        bool reverseWinding = false;
         if (view.Reflection is { } reflector)
         {
             var surface = main.Scene.Instances.Single(instance => instance.ObjectId == reflector.ObjectId);
             var plane = reflector.Plane();
-            if (System.Numerics.Plane.DotCoordinate(plane, source.Eye) <= 0) target.SkipReason = "back-facing";
+            if (System.Numerics.Plane.DotCoordinate(plane, source.Eye) <= 0) skipReason = "back-facing";
             else if (!PreparedRenderWorld.IsVisible(main.Scene, surface, 0,
                 displacementBounds.Length == 0 ? 0 : displacementBounds[surface.MaterialIndex]))
-                target.SkipReason = "offscreen";
+                skipReason = "offscreen";
             else
             {
                 camera = RenderPlanarReflector.Camera(source, reflector);
-                target.ReverseWinding = true;
+                reverseWinding = true;
             }
         }
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
-            Views = null, Instances = target.SkipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
+            Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
-        _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false, MeshClipBounds);
+        return (main with { Scene = scene }, skipReason, reverseWinding);
+    }
+
+    private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
+        RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null)
+    {
+        long sceneProfile = BeginSceneProfile();
+        (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds, selectedInstances);
+        _renderViewCulling.Extract(target.Input.Scene, displacementBounds, validatedFrame: false, MeshClipBounds);
         target.Visible.Clear();
         for (int index = 0; index < _renderViewCulling.VisibleCount; index++) target.Visible.Add(_renderViewCulling.At(index));
         ProfileScenePhase(ref sceneProfile, "additional-view-visibility");
         target.VisibleCount = target.Visible.Count;
         target.CulledCount = _renderViewCulling.CulledCount;
-        target.Input = main with { Scene = scene };
+        UploadOffscreenView(target, shadowSize);
+        ProfileScenePhase(ref sceneProfile, "additional-view-instance-upload");
+    }
+
+    private void UploadOffscreenView(RenderViewTarget target, uint shadowSize)
+    {
         Span<byte> uniform = stackalloc byte[208];
-        PackFrameUniform(target.Input, shadowSize, uniform);
+        PackFrameUniform(target.Input!, shadowSize, uniform);
         Write(target.Uniform!, uniform);
         if (target.ShadowlessFrame?.Uniform is { } shadowless)
         {
@@ -417,10 +458,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
             var bytes = _instanceBytes.AsSpan(0, size);
-            PackForwardInstances(scene, target.Visible, bytes);
+            PackForwardInstances(target.Input!.Scene, target.Visible, bytes);
             Write(target.Instances!, bytes);
         }
-        ProfileScenePhase(ref sceneProfile, "additional-view-instance-upload");
     }
 
     private Dictionary<string, DescriptorSet> CreateRenderViewBaseSets(IReadOnlyList<RenderViewMaterialInput> inputs,

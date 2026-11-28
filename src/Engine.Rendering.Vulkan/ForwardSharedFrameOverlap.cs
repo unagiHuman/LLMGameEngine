@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -27,7 +28,66 @@ public sealed unsafe partial class ForwardRenderer
         => _splitSharedRequested && _pipelineSettings is not null && !_legacySharedCopy && !IsDeferred
             && !DevelopmentNonfiniteMarkers && !_legacyFrameMetadata && !_legacyCpuPreparation && _recordingGpuFrame is null && !HasPendingGpuFrames;
 
-    internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence)
+    internal sealed record PreparedSharedViewFrame(RenderSceneFrame.RenderInput Snapshot,
+        Dictionary<string, MaterialProgramBinding>? ViewBindings, RenderViewInputs? ColorView,
+        Dictionary<string, IReadOnlyDictionary<string, float[]>> Uniforms, float[] Displacement,
+        PreparedOffscreenView[] Views, double PreparationMilliseconds);
+
+    private PreparedRenderWorld? _nextSharedCull;
+    private const int SharedViewCullCapacity = 4096;
+
+    internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
+    {
+        CheckOwner();
+        if (_pendingSharedFrame is not { Completed: false } || _legacyOwnedMeshCopies || _usesMotion ||
+            _pipelinePaths?.ColorPipeline is not { } plan || plan.Composition?.Profile.HasForwardTaa == true ||
+            scene?.PrivateViews is not { Views.Count: > 0, CubeCapture: null, OutputViews.Count: 0 } views ||
+            views.Views.Count > RenderViews.DefaultViewCount)
+            return null;
+
+        long started = _gpuProfileEnabled ? Stopwatch.GetTimestamp() : 0;
+        ValidateCompositionFrame(plan, scene, sceneId);
+        var snapshot = scene.BorrowForRendering();
+        var input = snapshot.Input;
+        // Keep the extra CPU work arrays within the stock workspace size. Larger DeviceBudget
+        // scenes still go through the same render and capacity checks after the fence.
+        if (input.Scene.Instances.Length > SharedViewCullCapacity) return null;
+
+        snapshot.Require(input);
+        ValidateRenderViews(input.Scene);
+        var bindings = RenderViewProgramBindings(input.Scene);
+        _renderViewProgramBindings = bindings;
+        try
+        {
+            var (view, uniforms) = ValidatePipelineFrameValues(input);
+            var displacement = ForwardDisplacementBounds(input.Scene, resolveIncoming: true);
+
+            // The retiring draw still owns its inspection data and Vulkan state. This scratch
+            // contains only author-frame data and is consumed after that draw is presented.
+            Dictionary<ForwardMesh, ForwardClipBounds>? changedBounds = null;
+            ForwardClipBounds? IncomingBounds(ForwardMesh mesh)
+            {
+                if (_meshes.TryGetValue(mesh.Id, out var target) && ReferenceEquals(target.OwnedSource, mesh))
+                    return target.ClipBounds;
+                changedBounds ??= new(ReferenceEqualityComparer.Instance);
+                if (!changedBounds.TryGetValue(mesh, out var bounds))
+                {
+                    bounds = ForwardClipBounds.Capture(mesh.Vertices);
+                    changedBounds.Add(mesh, bounds);
+                }
+                return bounds;
+            }
+
+            (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
+            var offscreen = views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
+            double milliseconds = started == 0 ? 0 : Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds);
+        }
+        finally { _renderViewProgramBindings = null; }
+    }
+
+    internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence,
+        PreparedSharedViewFrame? prepared = null)
     {
         Own();
         if (_pendingSharedFrame is not null)
@@ -35,7 +95,9 @@ public sealed unsafe partial class ForwardRenderer
         _splitSharedRequested = true;
         try
         {
-            var frame = DrawSharedGpuFrame(scene, sceneId, sequence);
+            var frame = prepared is null
+                ? DrawSharedGpuFrame(scene, sceneId, sequence)
+                : ProfiledDrawSharedGpuFrame(prepared.Snapshot.Input, sequence, prepared.Snapshot, sharedPreparation: prepared);
             if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }

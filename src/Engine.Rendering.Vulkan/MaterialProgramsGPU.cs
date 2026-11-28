@@ -77,13 +77,16 @@ public sealed unsafe partial class ForwardRenderer
             &&ReferenceEquals(found.Program,program)&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
         proof=null!;return false;
     }
-    private float[] ForwardDisplacementBounds(ForwardScene scene)
+    private float[] ForwardDisplacementBounds(ForwardScene scene, bool resolveIncoming = false)
     {
         float[] bounds=[];
         if(_defaultMaterialPackage is null||_materialProgramLibrary is null&&_defaultMaterialPackage.Vertex.DisplacementBound is not >0)return bounds;
         for(int i=0;i<scene.Materials.Length;i++)
         {
-            var package=_materials[scene.Materials[i].Id].Program?.Package??_defaultMaterialPackage;
+            var material=scene.Materials[i];
+            var package = _defaultMaterialPackage;
+            if (!resolveIncoming) package = _materials[material.Id].Program?.Package ?? package;
+            else if (ResolveMaterialProgram(material) is { } binding) package = _materialProgramLibrary!.Package(binding.ProgramId);
             if(package.Vertex.DisplacementBound is not >0)continue;
             if(bounds.Length==0)bounds=new float[scene.Materials.Length];
             bounds[i]=package.Vertex.DisplacementBound.Value;
