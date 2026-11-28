@@ -41,7 +41,7 @@ Use `find-api.ps1 -ThreeJs Reflector`, `-ThreeJs Water2`, `-ThreeJs GPUComputati
 
 ## Triplanar terrain
 
-Set `LLMGE_STREAM_FAST_TRIPLANAR` to `1` in `AuthorShaders/MaterialModule.cs.txt` and rebuild to try the lighter `triplanarNoTile` blend. It reads three samples per active projection, for three, six or nine per pixel. A normalized axis weight of 1% or less skips that projection. The default `0` uses all nine samples. [GLSL sampling details](../../docs/glsl-noise-library.md)
+The terrain uses `triplanarNoTile` by default. It reads three samples per active projection, for three, six or nine per pixel. A normalized axis weight of 1% or less skips that projection. Set `LLMGE_STREAM_FAST_TRIPLANAR` to `0` in `AuthorShaders/MaterialModule.cs.txt` and rebuild to compare the nine-sample blend. [GLSL sampling details](../../docs/glsl-noise-library.md)
 
 For per-draw GPU timing in the Windows GPU1 host, set `ENGINE_GPU_PROFILE_DIRECTORY` to a new output directory, plus `ENGINE_GPU_PROFILE_VIEWS=1` and `ENGINE_GPU_PROFILE_DRAWS=1`. Capture `move1,move2,move3,move4` at 1920×1080 with `--capture-ticks 24,48,72,96 --gpu1 --present fifo`. In the producer profile, sum the `main-draw/ground/…` timestamps per frame and compare the medians after the first 32 frames. Record the GPU clocks and keep the same capture settings. Use views `near,5` at tick 0 to compare the visible change.
 

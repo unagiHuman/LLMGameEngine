@@ -96,7 +96,7 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         compiler.BindResource("terrainPattern", graph.StorageBuffer("terrainPattern", TextureMipFilter.Linear));
         compiler.BindResource("caustics", graph.StorageBuffer("caustics"));
         var surface = compiler.CompileLitMaterial("""
-            #define LLMGE_STREAM_FAST_TRIPLANAR 0
+            #define LLMGE_STREAM_FAST_TRIPLANAR 1
             #include "llmge/noise-v1.glsl"
             uniform sampler2D terrainPattern;
             uniform sampler2D caustics;
