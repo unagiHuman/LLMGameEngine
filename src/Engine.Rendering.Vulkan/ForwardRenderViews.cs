@@ -374,6 +374,7 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
         RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null)
     {
+        long sceneProfile = BeginSceneProfile();
         var source = main.Scene.Camera;
         var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
             LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient };
@@ -399,6 +400,7 @@ public sealed unsafe partial class ForwardRenderer
         _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false);
         target.Visible.Clear();
         for (int index = 0; index < _renderViewCulling.VisibleCount; index++) target.Visible.Add(_renderViewCulling.At(index));
+        ProfileScenePhase(ref sceneProfile, "additional-view-visibility");
         target.VisibleCount = target.Visible.Count;
         target.CulledCount = _renderViewCulling.CulledCount;
         target.Input = main with { Scene = scene };
@@ -418,6 +420,7 @@ public sealed unsafe partial class ForwardRenderer
             PackForwardInstances(scene, target.Visible, bytes);
             Write(target.Instances!, bytes);
         }
+        ProfileScenePhase(ref sceneProfile, "additional-view-instance-upload");
     }
 
     private Dictionary<string, DescriptorSet> CreateRenderViewBaseSets(IReadOnlyList<RenderViewMaterialInput> inputs,

@@ -326,7 +326,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
             int faces = LocalShadowLayerCount(light, shadow);
             for (int face = 0; face < faces; face++)
-                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)shadow.MapSize);
+                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)shadow.MapSize, light.Id, face);
         }
     }
 

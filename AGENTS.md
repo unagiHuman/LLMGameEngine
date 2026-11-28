@@ -106,6 +106,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- B-2 のフレーム費用は[専用進捗](plans/engine-b2-frame-cost-progress.md)に記録。CPU の準備の内訳とカラー・影の作業量は任意の GPU 計測出力で確認できる。
+
 - Three.js G8：Forward SSAO を線形視深度差で判定し、接地と平面の検査を追加。比較画像・検証・SDK反映は[修正報告](artifacts/ssao-fix/report.md)、ほかの後処理は[G8報告](artifacts/threejs-postfx/report.md)を参照。
 
 - 描画 API：[G9 進捗](plans/engine-threejs-common-gaps-progress.md)。明示の Vulkan スキニングと前姿勢、複数 emitter の明示予算・加算合成を追加。実測、互換性照合、公開の結果は[残りの作業報告](artifacts/threejs-common-gaps-rest/report.md)を参照。 [渓流 C2](plans/engine-skeleton-technique-combo-progress.md)は、半透明水面の平面反射と渓流の骨組み作例を追加。 [GLSL の予算 S4](artifacts/shader-budget/s4/report.md)は、大規模な透過 GLSL の PerNode コンパイルを修正。確認、公開と残りは専用報告を参照。
