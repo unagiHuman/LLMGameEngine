@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[シェーダー予算 S4b](../../artifacts/shader-budget/s4b/report.md)。対応する Windows Vulkan Forward の tone＋FXAA と HDR 抽出＋Bloom を既定で融合。従来経路への切替と自動フォールバックを維持。
+
 2026-11-28 [GLSL の予算 S4](../../artifacts/shader-budget/s4/report.md)。大規模な透過 GLSL の PerNode 検査を独立した Slang 関数呼び出しに保ち、削減前の水 4,182 ノードの O2 Cook を確認。実機、互換性、公開と残りは専用報告を参照。
 
 2026-11-28：[エンジン固定 GPU 費用 P2](../engine-fixed-gpu-cost-progress.md#p2)。主ビューを描画別に計測し、固定 post の2組を融合する選択経路を追加。測定値・画像比較・公開は専用報告を参照。

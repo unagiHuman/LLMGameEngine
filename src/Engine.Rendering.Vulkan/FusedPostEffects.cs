@@ -30,10 +30,10 @@ public sealed unsafe partial class ForwardRenderer
             || !string.Equals(effects.Sha256, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_TONE_FXAA") == "1")
+        if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_TONE_FXAA") is null or "1")
             TryFusePostEffect(2, 3, "fused-tone-fxaa.comp.spv",
                 "39241c5ea8ed9f0d5ce763de820fab1bf7799499811f39c841577f06ac32eab0", "Fused tone and FXAA");
-        if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_EXTRACT_BLOOM") == "1")
+        if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_EXTRACT_BLOOM") is null or "1")
             TryFusePostEffect(0, 1, "fused-extract-bloom.comp.spv",
                 "221edfb8c710ed9b74c6be99b1072e63118ab6f6667a20633dbdb68ced001e08", "Fused HDR extract and bloom");
     }
