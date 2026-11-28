@@ -42,7 +42,7 @@ internal static class ShaderGlslVertexChecks
     internal static void EmitHelpers(List<string> source,ShaderProgram vertex)
     {
         var (low,high)=Signature(vertex);
-        EmitFiniteHelpers(source,vertex,"_engineVertex");
+        EmitFiniteHelpers(source,vertex,"_engineVertex", outline: vertex.DevelopmentCheckedFunction is not null);
         source.Add("""
             uint _engineVertexFaultChecksum(uint site) { return ((site*2654435761u)^(site>>7))&1023u; }
             float4 _engineVertexFaultVarying(uint site)
@@ -80,14 +80,17 @@ internal static class ShaderGlslVertexChecks
                 source.Add($"{attribute}{type} {prefix}Divide({type} a,{type} b,uint site) {{ if({any("(asuint(b)&0x7fffffffu)==0u")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(a/b,site); }}");
                 source.Add($"{attribute}{type} {prefix}Sqrt({type} a,uint site) {{ if({any("a<0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(sqrt(a),site); }}");
                 source.Add($"{attribute}{type} {prefix}Log({type} a,uint site) {{ if({any("a<=0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(log(a),site); }}");
+                if (program.DevelopmentCheckedFunction is not null)
+                    source.Add($"{attribute}{type} {prefix}Pow({type} a,float b,uint site) {{ if({any("a<0")}||(b<=0&&{any("a==0")})) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(pow(a,b),site); }}");
             }
         }
     }
 
-    internal static string CheckedExpression(ShaderNode node,string expression,int site,string prefix="_engineVertex")
+    internal static string CheckedExpression(ShaderNode node,string expression,int site,string prefix="_engineVertex",bool checkPowDomain=false)
         =>node.Operation switch
         {
             ShaderOperation.Divide=>FormattableString.Invariant($"{prefix}Divide(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
+            ShaderOperation.Pow when checkPowDomain=>FormattableString.Invariant($"{prefix}Pow(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
             ShaderOperation.Sqrt or ShaderOperation.Log=>FormattableString.Invariant($"{prefix}{node.Operation}(_engineN{node.Arguments[0]},{site}u)"),
             _=>FormattableString.Invariant($"{prefix}Checked({expression},{site}u)")
         };

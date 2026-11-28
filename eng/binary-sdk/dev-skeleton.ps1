@@ -344,6 +344,18 @@ function Send-Capture($hostInfo,[string]$path,[string]$view,[string]$views,[stri
     [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-path.txt'),$path)
     Send-Host $hostInfo 'capture'
 }
+function Add-MaterialDiagnostic($hostInfo,[hashtable]$result){
+    if(-not $hostInfo.shaderEnabled){return}
+    $path=Join-Path $hostInfo.control 'shader-work/material-nonfinite.json'
+    if([IO.File]::Exists($path)){
+        $diagnostic=Invoke-ControlIo {
+            $receipt=$path+'.read'
+            [IO.File]::Move($path,$receipt)
+            try{[IO.File]::ReadAllText($receipt)|ConvertFrom-Json}finally{[IO.File]::Delete($receipt)}
+        }
+        $result.nonfiniteRecheck=$diagnostic
+    }
+}
 function Stop-Host($hostInfo){
     if(-not $hostInfo){return}
     try{
@@ -508,7 +520,9 @@ try{
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 Send-Capture $script:active $capture $view $views $captureTicks
                 $captureClock.Stop()
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
+                $reply=@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}
+                Add-MaterialDiagnostic $script:active $reply
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
             }
             if($coldRestart){
                 $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $hotCapable;$buildClock.Stop()
@@ -566,7 +580,9 @@ try{
                         $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
                         try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress));continue
+                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}
+                    Add-MaterialDiagnostic $script:active $reply
+                    Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
                 }
                 $fallbackReason=[string]$result.reason;Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }

@@ -1,3 +1,5 @@
+2026-11-28：[シェーダーの非有限値 S4c](../engine-shader-budget-s4c-progress.md)。開発セッションで FinalOutput の材質を自動再検査し、GLSL の位置と所要時間を報告。互換確認と統合・公開は専用報告を参照。
+
 2026-11-28：[骨組みのシェーダー設定 S2・S3](../engine-shader-real-functions-progress.md)。数値 uniform を参照する GLSL 関数を明示引数で扱い、SDK の骨組みの材質・post 雛形に DeviceBudget と FinalOutput を選択。計測、確認、公開結果は専用報告を参照。
 
 2026-11-27：[骨組みの技法検索 C1](../../artifacts/technique-combo/c1/report.md)。SDK 内の目的別索引と診断の対処手順を自由文・識別子で検索できるようにした。開発セッション、CoreCLR、NativeAOT の撮影と統合・公開は専用報告を参照。

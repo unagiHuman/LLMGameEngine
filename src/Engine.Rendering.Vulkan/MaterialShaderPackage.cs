@@ -52,6 +52,25 @@ public sealed class MaterialShaderPackage
         =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0);
     private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
     {PackagePath=path;manifest=m;Fragment=fragment;Vertex=vertex;assets=binaries;Reflection=reflection;ownedFiles=files;}
+#if SHADER_DEVELOPMENT_WORKER
+    internal ShaderProgram? DevelopmentFragment { get; private init; }
+    internal ShaderProgram? DevelopmentVertex { get; private init; }
+
+    /// <summary>Retain the authored source spans for a dev-session proof. Saved material IR keeps its existing format.</summary>
+    public MaterialShaderPackage WithDevelopmentSource(ShaderProgram fragment, ShaderProgram? vertex)
+    {
+        if (fragment.NumericChecks != ShaderNumericChecks.FinalOutput && vertex?.NumericChecks != ShaderNumericChecks.FinalOutput)
+            return this;
+        if (fragment.IrSha256 != Fragment.IrSha256 || vertex is not null && vertex.IrSha256 != Vertex.IrSha256)
+            throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_SOURCE");
+        return new(PackagePath, manifest, Fragment, Vertex, assets, Reflection, ownedFiles)
+        {
+            HasRectAreaLights = HasRectAreaLights,
+            DevelopmentFragment = fragment.NumericChecks == ShaderNumericChecks.FinalOutput ? fragment : null,
+            DevelopmentVertex = vertex?.NumericChecks == ShaderNumericChecks.FinalOutput ? vertex : null
+        };
+    }
+#endif
     public static MaterialShaderPackage Load(string path)
     {
         try{return LoadCore(path,null);}
@@ -62,7 +81,11 @@ public sealed class MaterialShaderPackage
         try{return LoadCore("portable-material/package.json",files);}
         catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException){throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");}
     }
-    private static MaterialShaderPackage LoadCore(string path,IReadOnlyDictionary<string,byte[]>? files)
+    internal static MaterialShaderPackage LoadDevelopmentDiagnostic(string path, ShaderProgram fragment, ShaderProgram vertex)
+        => LoadCore(path, null, fragment, vertex);
+
+    private static MaterialShaderPackage LoadCore(string path,IReadOnlyDictionary<string,byte[]>? files,
+        ShaderProgram? diagnosticFragment = null, ShaderProgram? diagnosticVertex = null)
     {
         path=Path.GetFullPath(path);string folder=Path.GetDirectoryName(path)!;
         var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);int productLimit=1048576;
@@ -81,7 +104,8 @@ public sealed class MaterialShaderPackage
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json"),ShaderProductLimits.MaximumIrBytes),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json"),ShaderProductLimits.MaximumIrBytes);
         if(PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
-        var fragment=ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes));var vertex=ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
+        var fragment=diagnosticFragment??ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes));
+        var vertex=diagnosticVertex??ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
         productLimit=ShaderProductLimits.For(fragment,vertex);ShaderProductLimits.Check(fragmentBytes.Length,fragment);ShaderProductLimits.Check(vertexBytes.Length,vertex);
         byte[] source=ReadOwned(Path.Combine(folder,"material.slang")),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
         if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||!KnownHdrHash(PostShaderPackage.Hash(hdrSource))||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");

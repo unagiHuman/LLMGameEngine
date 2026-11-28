@@ -101,8 +101,30 @@ public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diag
 /// candidate API; preparation alone never replaces the accepted generation.</summary>
 public sealed class ShaderDevelopmentReload : IDisposable
 {
-    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
-        CancellationToken Cancellation, bool ScreenData);
+    private abstract record Request
+    {
+        internal abstract void Fail(Exception error);
+    }
+    private sealed record SourceRequest(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
+        CancellationToken Token, bool ScreenData) : Request
+    {
+        internal override void Fail(Exception error)
+        {
+            if (error is OperationCanceledException && Token.IsCancellationRequested) Completion.TrySetCanceled(Token);
+            else Completion.TrySetException(error);
+        }
+    }
+#if SHADER_DEVELOPMENT_WORKER
+    private sealed record DiagnosticRequest(MaterialShaderPackage Package, ShaderStage Stage, string? Function,
+        TaskCompletionSource<MaterialShaderPackage> Completion, CancellationToken Token) : Request
+    {
+        internal override void Fail(Exception error)
+        {
+            if (error is OperationCanceledException && Token.IsCancellationRequested) Completion.TrySetCanceled(Token);
+            else Completion.TrySetException(error);
+        }
+    }
+#endif
     private readonly BlockingCollection<Request> requests = new(1);
     private readonly string file, typeName, root, output, persistent;
 #if SHADER_DEVELOPMENT_WORKER
@@ -177,10 +199,28 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new(id, promise, cancellation, screenData))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
+
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Prepare a diagnostic for one cooked material, without changing the saved source or accepted request.</summary>
+    public Task<MaterialShaderPackage> RequestMaterialDiagnosticAsync(MaterialShaderPackage package, ShaderStage stage,
+        string? function, CancellationToken cancellation = default)
+    {
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (kind != ShaderDevelopmentKind.Material || !ready.Task.IsCompletedSuccessfully || applying)
+                throw new InvalidOperationException("SHADER_DEV_MATERIAL_DIAGNOSTIC_UNAVAILABLE");
+            var completion = new TaskCompletionSource<MaterialShaderPackage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!requests.TryAdd(new DiagnosticRequest(package, stage, function, completion, cancellation)))
+                throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            return completion.Task;
+        }
+    }
+#endif
 
     /// <summary>Install a prepared Color plan through the existing GPU-owner candidate validation.
     /// Unsupported bindings and resource changes retain the accepted pipeline and return its diagnostic.
@@ -299,19 +339,28 @@ public sealed class ShaderDevelopmentReload : IDisposable
             {
                 try
                 {
-                    var result = Prepare(live, cooker, request.Sequence, request.Cancellation, request.ScreenData);
-                    lock (stateGate) { if (request.Sequence == sequence) latestPrepared = result; }
-                    request.Completion.TrySetResult(result);
+#if SHADER_DEVELOPMENT_WORKER
+                    if (request is DiagnosticRequest diagnostic)
+                    {
+                        cooker.BeginJob();
+                        diagnostic.Completion.TrySetResult(cooker.CookDevelopmentMaterialDiagnostic(
+                            diagnostic.Package, diagnostic.Stage, diagnostic.Function, diagnostic.Token));
+                        continue;
+                    }
+#endif
+                    var source = (SourceRequest)request;
+                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData);
+                    lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
+                    source.Completion.TrySetResult(result);
                 }
-                catch (OperationCanceledException) when (request.Cancellation.IsCancellationRequested) { request.Completion.TrySetCanceled(request.Cancellation); }
-                catch (Exception error) { request.Completion.TrySetException(error); }
+                catch (Exception error) { request.Fail(error); }
             }
         }
         catch (Exception error)
         {
             requests.CompleteAdding();
             ready.TrySetException(error);
-            while (requests.TryTake(out var pending)) pending.Completion.TrySetException(error);
+            while (requests.TryTake(out var pending)) pending.Fail(error);
         }
         finally { compiler = null; }
     }
@@ -378,6 +427,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     // original variant for scenes without additional Forward lights.
                     var package = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
                         vertex: declaration.Vertex, cancellation: cancellation).Package;
+#if SHADER_DEVELOPMENT_WORKER
+                    package = package.WithDevelopmentSource(declaration.Fragment, declaration.Vertex);
+#endif
                     programs[i] = new(declaration.Id, package, declaration.MaterialIds?.ToArray(),
                         declaration.InitialUniforms?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
                 }
@@ -401,7 +453,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
             ColorPipelinePlan? targets = null;
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
-            else material = cooker.CookMaterial(shader, vertex, cancellation, screenData).Package;
+            else
+            {
+                material = cooker.CookMaterial(shader, vertex, cancellation, screenData).Package;
+#if SHADER_DEVELOPMENT_WORKER
+                material = material.WithDevelopmentSource(shader, vertex);
+#endif
+            }
             RenderBudgetPolicy? budget = null;
             if (module is ISkeletonRenderBudget declared)
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",

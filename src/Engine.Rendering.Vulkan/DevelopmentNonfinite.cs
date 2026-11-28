@@ -158,7 +158,7 @@ public sealed unsafe partial class ForwardRenderer
         BudgetDispatch(_command, x, y, 1);
     }
 
-    private bool CompleteDevelopmentNonfinite()
+    private bool CompleteDevelopmentNonfinite(ForwardFrameInput input, CompiledRenderGraph graph, bool sharedPublication)
     {
         if (_developmentReadback is null) return false;
         var reports = MemoryMarshal.Cast<byte, uint>(ReadPipelineBuffer(_developmentReadback, checked((int)_developmentReadback.Bytes)));
@@ -168,6 +168,19 @@ public sealed unsafe partial class ForwardRenderer
             var report = reports.Slice(output.Index * DevelopmentReportWords, DevelopmentReportWords);
             if (report[0] == 0) continue;
             invalid = true;
+#if SHADER_DEVELOPMENT_WORKER
+            if (id == "extracted" && DevelopmentMaterialNonfinite is { } diagnose && !_developmentMaterialFaultObserved)
+            {
+                uint pixel = report[1];
+                uint[] sample = report[2..].ToArray();
+                // Reading an opaque pixel's ObjectId submits a transfer. A shared
+                // frame must commit its own submit serial before that can happen.
+                if (sharedPublication)
+                    _pendingDevelopmentMaterialDiagnostic = () => ReportDevelopmentMaterialFault(input, graph, pixel, sample, diagnose);
+                else
+                    ReportDevelopmentMaterialFault(input, graph, pixel, sample, diagnose);
+            }
+#endif
             if (_reportedDevelopmentNonfinite) continue;
             var step = _effectSteps.FirstOrDefault(s => s.Output == id || s.Custom?.OutputResources.Contains(id) == true);
             string pass = step?.Id ?? id;
@@ -183,7 +196,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (source is not null) location += $" source={source.File}:{source.Line}:{source.Column}";
             }
             Console.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
-            Console.WriteLine("Hint: " + AuthorShaderComposition.PerNodeHint);
+            Console.WriteLine("Hint: Skeleton GLSL templates normally check only final output. A development session automatically re-checks a material with a non-finite final output. "
+                + AuthorShaderComposition.PerNodeHint);
         }
         _reportedDevelopmentNonfinite |= invalid;
         return invalid;

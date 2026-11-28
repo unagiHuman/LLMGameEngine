@@ -6,6 +6,7 @@ using Engine.Rendering.Vulkan;
 internal sealed class DevelopmentSkeletonShaders : IDisposable
 {
     private readonly string materialFile, postFile, shaders, validator;
+    private readonly string diagnosticReceipt;
     private readonly ForwardShaderPaths original;
     private readonly bool supportsNamedMaterials;
     private readonly ShaderDevelopmentReload material, post;
@@ -28,6 +29,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
+        diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
         string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
         shaders = Path.Combine(sdk, "shaders");
@@ -77,9 +79,85 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         return CreateRenderer(composition);
     }
 
-    private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate) =>
-        candidate.CreateRenderer(settings.OutputWidth, settings.OutputHeight, renderScale, presentation: true,
+    private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate, Action<string>? rejectDiagnosticFailure = null)
+    {
+        var renderer = candidate.CreateRenderer(settings.OutputWidth, settings.OutputHeight, renderScale, presentation: true,
             development: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
+        if (renderer.DevelopmentNonfiniteMarkers)
+            renderer.DevelopmentMaterialNonfinite = (owner, input, fault) =>
+            {
+                string? failure = RecheckMaterial(candidate.Forward, owner, input, fault);
+                if (failure is not null) rejectDiagnosticFailure?.Invoke(failure);
+            };
+        return renderer;
+    }
+
+    private string? RecheckMaterial(ForwardShaderPaths paths, ForwardRenderer owner, ForwardFrameInput input,
+        DevelopmentMaterialFault original)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        DevelopmentMaterialFault? site = null;
+        string? failure = null;
+        int captures = 0;
+        var expanded = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            string? function = null;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            do
+            {
+                var diagnostic = material.RequestMaterialDiagnosticAsync(original.Package, original.Stage, function, deadline.Token)
+                    .GetAwaiter().GetResult();
+                site = owner.CaptureDevelopmentMaterialFault(paths, input, original, diagnostic);
+                captures++;
+                if (site?.NodeId is null || site.Source is null)
+                    throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_NO_SITE");
+                function = site.CalledFunction;
+                if (function is not null && !expanded.Add(function))
+                    throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_NO_EXPRESSION");
+            } while (function is not null);
+        }
+        catch (Exception error)
+        {
+            failure = error.Message;
+        }
+        clock.Stop();
+        string location = site?.Source is { } source ? $"{source.File}:{source.Line}:{source.Column}" : "";
+        string hint = failure is null
+            ? $"First non-finite node {site!.NodeId} ({site.Operation}) at {location}."
+            : $"Material re-check failed ({failure}). Inspect the domain of pow, sqrt, log, normalization and division.";
+        var view = input.Scene.Camera;
+        var receipt = new
+        {
+            program = original.ProgramId ?? original.Package.Fragment.EntryPoint,
+            stage = original.Stage.ToString(), tick = input.Binding.Tick,
+            view = new { eye = new[] { view.Eye.X, view.Eye.Y, view.Eye.Z },
+                direction = new[] { view.ViewDirection.X, view.ViewDirection.Y, view.ViewDirection.Z } },
+            x = site?.X ?? original.X, y = site?.Y ?? original.Y,
+            nodeId = failure is null ? site?.NodeId : null,
+            operation = failure is null ? site?.Operation : null,
+            file = failure is null ? site?.Source?.File : null,
+            line = failure is null ? site?.Source?.Line : null,
+            column = failure is null ? site?.Source?.Column : null,
+            expandedFunctions = expanded.ToArray(), captures, elapsedMs = clock.Elapsed.TotalMilliseconds, failure, hint
+        };
+        try
+        {
+            var options = new System.Text.Json.JsonSerializerOptions
+            {
+                TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+            };
+            File.WriteAllText(diagnosticReceipt + ".tmp", System.Text.Json.JsonSerializer.Serialize(receipt, options));
+            File.Move(diagnosticReceipt + ".tmp", diagnosticReceipt, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            failure ??= "SHADER_DEV_MATERIAL_DIAGNOSTIC_RECEIPT: " + error.Message;
+            Console.Error.WriteLine(failure);
+        }
+        Console.WriteLine($"Hint: {hint} Re-check took {clock.Elapsed.TotalMilliseconds:F1} ms.");
+        return failure;
+    }
 
     public void ValidateFrame(ForwardRenderer renderer) => composition.ValidateFrame(renderer);
     public void UpdateFrame(ForwardRenderer renderer, long tick) => composition.UpdateFrame(renderer, tick);
@@ -142,7 +220,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     using var materialSourceLock = OpenSource(materialFile, materialHash);
                     using var postSourceLock = OpenSource(postFile, postHash);
                     var next = CreateComposition(nextMaterial, nextPost);
-                    var candidateRenderer = CreateRenderer(next);
+                    string? diagnosticFailure = null;
+                    var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure);
                     ForwardRenderer? retired = null;
                     try
                     {
@@ -150,7 +229,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
                         input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
                         var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
-                        retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, next.ValidateFrame);
+                        retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, owner =>
+                        {
+                            next.ValidateFrame(owner);
+                            if (diagnosticFailure is not null)
+                                throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
+                        });
                         adoptedComposition = true;
                         composition = next;
                         paths = next.Forward;
@@ -221,7 +305,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 && error.Code is not ("COLOR_SHADER_REPLACEMENT_FINITE_RESULT" or "COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH")
                 && !error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_NONFINITE", StringComparison.Ordinal)
                 || error.Code.StartsWith("SHADER_DEV_MATERIAL_", StringComparison.Ordinal)
-                && error.Code != "SHADER_DEV_MATERIAL_PROOF_TEARDOWN"
+                && error.Code is not ("SHADER_DEV_MATERIAL_PROOF_TEARDOWN" or "SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED")
                 || error.Code == "COLOR_SHADER_PARAMETER";
             return Finish(false, unsupported, error.Message);
         }

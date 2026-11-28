@@ -45,6 +45,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 - **Render faster:** `game-skeleton` uses GPU1/FIFO by default and accepts `--gpu2` after shader and output paths. Timing, resolution, LOD and present choices depend on the renderer; [performance guide](docs/render-performance.md).
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
 - **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).
+- **Trace shader NaN:** the GLSL skeleton normally checks only final output. A development session automatically re-checks a material that produces a non-finite value. Run `find-api.ps1 -Query "NaN"`.
 - **Deliver:** game-owned adapters and a matching receipt are required after NativeAOT Build; see the [distribution checklist](docs/distribution-checklist.md).
 
 Minimal public building blocks:

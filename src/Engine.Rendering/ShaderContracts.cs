@@ -183,6 +183,9 @@ public sealed class ShaderProgram
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }
+    // Private diagnostic products are verified with this same in-memory program.
+    // An empty name checks the entry, with outlined function calls checked at their return.
+    internal string? DevelopmentCheckedFunction { get; private init; }
     private readonly ShaderDiagnostic[] authoringWarnings;
     /// <summary>Transient authoring notices; they do not alter shader IR or cooked bytes.</summary>
     public ShaderDiagnostic[] AuthoringWarnings => [..authoringWarnings];
@@ -337,8 +340,9 @@ public sealed class ShaderProgram
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
             HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget);
-    internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget);
+    internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks, string? developmentCheckedFunction = null)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget)
+        { DevelopmentCheckedFunction = developmentCheckedFunction };
 
     internal ShaderProgram WithNumericTextures(ShaderResourceBinding[] bindings, NumericTextureLayout target)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, bindings, SurfaceOutputs, ComputePairOutputs,

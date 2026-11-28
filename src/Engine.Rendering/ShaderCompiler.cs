@@ -66,7 +66,8 @@ public static class ShaderCompiler
             bool structuredControl = program.UsesConditionalRegions || program.UsesFoldRanges;
             bool glslVertex=program.HasGlslVertex;
             bool glslTranslucent=program.HasGlslTranslucentMaterial;
-            bool glslRaster=glslVertex||glslTranslucent;
+            string? checkedFunction = program.DevelopmentCheckedFunction;
+            bool glslRaster=glslVertex||glslTranslucent||checkedFunction is not null;
             string faultPrefix=glslVertex?"_engineVertex":"_engineTranslucent";
             var discarded=glslVertex&&!structuredControl?ShaderGlslVertexChecks.DiscardedNodes(program,usedVaryings):[];
             bool UsedVarying(ShaderGlslVarying varying)=>varying.NodeId is not null&&(usedVaryings is null||usedVaryings.Contains(varying.Name));
@@ -104,7 +105,7 @@ public static class ShaderCompiler
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&program.Stage!=ShaderStage.Vertex&&MaterialShaderAuthoring.IsMasked(program)!=(bindingAbi==MaterialShaderAuthoring.MaskedSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MASKED_ABI","Masked Surface requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(surface&&MaterialShaderAuthoring.IsPremultiplied(program)!=(bindingAbi is MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||surface&&MaterialShaderAuthoring.IsTemporal(program)!=(bindingAbi==MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)))throw ShaderErrors.Fail("SHADER_PREMULTIPLIED_ABI","Premultiplied Surface output requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(materialFields&&bindingAbi!=MaterialShaderAuthoring.FieldSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.MaskedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedTemporalBindingAbi||!materialFields&&program.Stage!=ShaderStage.Vertex&&bindingAbi==MaterialShaderAuthoring.FieldSurfaceBindingAbi&& !linkedVertexFields))throw ShaderErrors.Fail("SHADER_MATERIAL_FIELD_ABI","Material numeric fields require their explicit field Surface ABI.",actual:bindingAbi);
-            string? divideHelper = finalOnly || glslTranslucent || program.UsesGlslVertexFields ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
+            string? divideHelper = finalOnly || glslTranslucent || checkedFunction is not null || program.UsesGlslVertexFields ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
             if (sampled && bindingAbi != MaterialShaderAuthoring.DeviceBindingAbi && bindingAbi != ShaderGraphBuilder.SampledBindingAbi && bindingAbi != ColorShaderAuthoring.ViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.CoordinateSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceCoordinateBindingAbi && bindingAbi != ColorShaderAuthoring.MotionBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceBufferBindingAbi && bindingAbi != RenderShadowSampling.ColorBindingAbi && bindingAbi != MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.BoundSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ResourceSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.FieldSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.MaskedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedTemporalBindingAbi && !storageCompute)
                 throw ShaderErrors.Fail("SHADER_SAMPLE_ABI", "Sampled resources require the explicit sampled-color binding ABI.", expected: ShaderGraphBuilder.SampledBindingAbi, actual: bindingAbi);
             if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
@@ -234,7 +235,7 @@ public static class ShaderCompiler
             }
             bool graphLocalCheck = program.RequiresGraphFunctionChecks && !storageCompute && !surface && !colorMathGuard;
             if(glslVertex)ShaderGlslVertexChecks.EmitHelpers(lines,program);
-            if(glslTranslucent)ShaderGlslTranslucentChecks.EmitHelpers(lines,program);
+            if(glslTranslucent || checkedFunction is not null && !glslVertex)ShaderGlslTranslucentChecks.EmitHelpers(lines,program);
             if (graphLocalCheck&&!glslVertex)
             {
                 lines.Add("static bool _engineGraphInvalid;");
@@ -249,15 +250,17 @@ public static class ShaderCompiler
             int functionSiteOffset=program.NodeData.Length;
             foreach (var function in program.GraphFunctionData)
             {
+                bool checkBody = !finalOnly && (checkedFunction is null || checkedFunction == function.Name);
                 // Keep shared SDK noise bodies from expanding again in Slang, including nested fBm calls.
-                string attribute = function.IsGlslNoiseLibrary ? "[noinline] " : "";
+                string attribute = checkedFunction is null ? (function.IsGlslNoiseLibrary ? "[noinline] " : "")
+                    : checkBody ? "" : "[noinline] ";
                 lines.Add($"{attribute}{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
                 lines.Add("{");
                 var functionNodes = function.NodeData.ToArray();
                 var functionScope = function.ScopeProgram();
                 string CheckedGraph(string expression, ShaderValueType type,int? nodeId=null)
                 {
-                    if (finalOnly || !ShaderTypes.Numeric(type)) return expression;
+                    if (!checkBody || !ShaderTypes.Numeric(type)) return expression;
                     if(glslRaster)
                     {
                         int site=functionSiteOffset+(nodeId??function.OutputNodeId)+1;
@@ -276,8 +279,8 @@ public static class ShaderCompiler
                         return;
                     }
                     string expression = Expression(node,divideHelper);
-                    expression=glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)?
-                        ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1,faultPrefix):CheckedGraph(expression,node.Type,node.Id);
+                    expression=glslRaster&&checkBody&&ShaderTypes.Numeric(node.Type)?
+                        ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1,faultPrefix, checkedFunction is not null):CheckedGraph(expression,node.Type,node.Id);
                     lines.Add($"    {((finalOnly||glslRaster) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                     map.Add(new(start, lines.Count, node.Id, node.Source));
                 }
@@ -406,15 +409,15 @@ public static class ShaderCompiler
                     if(storageCompute&&!finalOnly)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
                     map.Add(new(lineStart,lines.Count,node.Id,node.Source));return;
                 }
-                if(!finalOnly && !glslTranslucent && program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
+                if(!finalOnly && !glslTranslucent && checkedFunction is null && program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
                     expression=(surface?"_engineSurface":"_engineCompute")+(node.Operation==ShaderOperation.Sqrt?"Sqrt(":"Log(")+"_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
                 if(!finalOnly&&storageCompute&&node.Operation==ShaderOperation.Exp)expression="_engineComputeExp(_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
                 if(!finalOnly && storageCompute && ShaderTypes.Numeric(node.Type) && !ShaderComputeConstantProofs.ReusesFiniteConstant(program,node)) expression = "_engineComputeCheck(" + expression + ")";
-                else if(!finalOnly && !glslTranslucent && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
+                else if(!finalOnly && !glslTranslucent && checkedFunction is null && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
                 if(!finalOnly&&program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
                 if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
                 if(glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)&&node.Operation is not ShaderOperation.Constant)
-                    expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1,faultPrefix);
+                    expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1,faultPrefix, checkedFunction is not null);
                 string precision=(finalOnly||glslRaster)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
                 lines.Add($"    {precision}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));

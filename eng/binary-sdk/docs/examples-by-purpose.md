@@ -48,6 +48,12 @@ The SDK examples are starting points for the public API. They do not certify nat
 
 Use `find-api.ps1 -Query 'foam advection'` to search by technique, `-ThreeJs` for the names below, `-Code` for a diagnostic, and `-Type` with optional `-Member` for exact signatures. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
 
+## Non-finite GLSL material output
+
+Search terms: NaN; nonfiniteRecheck
+
+Skeleton GLSL materials normally check only final output. When a development session detects a non-finite value, it re-checks the material at the same tick and view. The session JSON field `nonfiniteRecheck` and the Hint report the first failing node, GLSL file, line and column, and elapsed time. A failed re-check rejects the shader candidate and keeps the previous renderer. See [non-finite shader output](fast-edit-and-delivery.md#non-finite-shader-output).
+
 ## Planar reflection
 
 Search terms: reflection; mirror; reflector; planar mirror; planar reflection

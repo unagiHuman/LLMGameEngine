@@ -221,6 +221,20 @@
       "baselineTerm": "Triplanar",
       "answer": "The surface projection guide leads to the optional triplanar function and its per-draw GPU timing steps.",
       "accept": ["#surface-projection"]
+    },
+    {
+      "query": "NaN",
+      "baselineMode": "Type",
+      "baselineTerm": "ShaderNumericChecks",
+      "answer": "The GLSL material output guide explains automatic dev-session re-checks and where to find the offending expression.",
+      "accept": ["#non-finite-glsl-material-output"]
+    },
+    {
+      "query": "nonfiniteRecheck",
+      "baselineMode": "Type",
+      "baselineTerm": "AuthorShaderComposition",
+      "answer": "The GLSL material output guide explains the session JSON field and Hint, including the node, source location and elapsed time.",
+      "accept": ["#non-finite-glsl-material-output"]
     }
   ]
 }
