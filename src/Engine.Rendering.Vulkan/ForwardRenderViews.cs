@@ -470,12 +470,16 @@ public sealed unsafe partial class ForwardRenderer
         const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         foreach (var target in _renderViewTargets)
         {
+            string? profileId = _gpuProfileActive ? "view-offscreen-" + target.Key.Id : null;
             int viewTiming = _gpuProfileDetailQueries.Handle != 0
-                ? BeginGpuProfileDetail("view-offscreen-" + target.Key.Id)
+                ? BeginGpuProfileDetail(profileId!)
                 : -1;
             var raster = target.Raster!;
             var depth = target.Depth!;
+            int firstDraw = draws;
+            BeginRasterWork();
             RecordRenderViewRaster(target, ref draws, ref instanceDraws);
+            if (profileId is not null) EndRasterWork(profileId, draws - firstDraw);
 
             if (target.Conversion is { } half)
             {

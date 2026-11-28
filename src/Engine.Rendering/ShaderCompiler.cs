@@ -37,11 +37,16 @@ public static class ShaderCompiler
     internal static ShaderBuildResult GenerateMaterialFragment(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
         =>GenerateCore(fragment,null,bindingAbi,null,vertex.UsesGlslVertexFields);
 
+    internal static ShaderBuildResult GenerateMaskedShadowFragment(ShaderProgram fragment, ShaderProgram vertex,
+        string bindingAbi, int shadowAlpha)
+        => GenerateCore(fragment, null, bindingAbi, null, vertex.UsesGlslVertexFields, shadowAlpha);
+
     internal static ShaderBuildResult GenerateMaterialVertex(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
         =>GenerateCore(vertex,null,bindingAbi,vertex.HasGlslVertex?
             fragment.GlslVaryings.Select(v=>v.Name).ToHashSet(StringComparer.Ordinal):null);
 
-    private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings,bool linkedVertexFields=false)
+    private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings,bool linkedVertexFields=false,
+        int? shadowAlpha = null)
     {
         ArgumentNullException.ThrowIfNull(program); profile ??= new();
         try
@@ -423,7 +428,22 @@ public static class ShaderCompiler
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
             var coordinateGroups=new Dictionary<string,int>(StringComparer.Ordinal);
-            if(program.UsesFoldRanges)
+            if (shadowAlpha is { } alpha)
+            {
+                var nodes = program.NodeData;
+                var coverage = new bool[nodes.Length];
+                coverage[alpha] = true;
+                for (int id = alpha; id >= 0; id--)
+                    if (coverage[id])
+                        foreach (int argument in nodes[id].Arguments) coverage[argument] = true;
+
+                foreach (var node in nodes)
+                    if (coverage[node.Id]) EmitOne(node, coordinateGroups);
+                lines.Add($"    [branch] if (_engineN{alpha} < 0.5) discard;");
+                foreach (var node in nodes)
+                    if (!coverage[node.Id]) EmitOne(node, coordinateGroups);
+            }
+            else if(program.UsesFoldRanges)
             {
                 var shaderNodes=program.NodeData.ToArray();var regions=ShaderFoldRanges.Validate(program);
                 lines.Add("    _engineWhenInvalid=false;");
@@ -1085,7 +1105,7 @@ internal static class ShaderValidation
         if (UsesFragmentDerivatives(expression) && (function.Stages.Length != 1 || function.Stages[0] != ShaderStage.Fragment))
             throw Error("SHADER_DERIVATIVE_STAGE", "Native ddx/ddy expressions must declare Fragment as their only supported stage.", actual: function.Name);
     }
-    private static bool UsesFragmentDerivatives(string expression) => NativeFragmentDerivatives.IsMatch(expression);
+    internal static bool UsesFragmentDerivatives(string expression) => NativeFragmentDerivatives.IsMatch(expression);
     // Native() rejects expressions beyond 4096 characters before any regex runs.
     // All three unchanged patterns use the linear-time NonBacktracking engine. The
     // infinite wall-clock timeout is safe only with both that engine and the input

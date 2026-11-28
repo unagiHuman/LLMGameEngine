@@ -20,4 +20,6 @@
 
 同期 Windows Vulkan Forward パイプラインでは `ENGINE_GPU_PROFILE_SCENE=1` を加えると、`sceneWork` に投入インスタンス数、主・追加ビューのCPU抽出結果、カラー draw 数とそのうちのバッチ draw 数を記録する。`preparationPhases` は `validate-assets-scene-uniforms` の部分区間で、追加ビューの visibility とインスタンス転送はビューごとに記録する。`shadowPasses` はカメラの互換シャドウとシーンライトの各面に実際に記録した draw 数とインスタンス数を含む。シーンライトの配列は `lightId` と `face` で識別できる。独立した Directional Shadow 製品の draw 数は `InspectDirectionalShadows` で確認できる。
 
+`sceneWork.rasterPasses` は主ビュー、追加のオフスクリーンビュー、独立した透過パスの draw 数と、発行したメッシュインスタンス数を記録する。背景の全画面描画は draw 数に含む。さらに `ENGINE_GPU_PROFILE_VIEWS=1` を指定すると、`detailTimestamps` の `shadow/<lightId>/<face>` が各影マップの描画区間を示す。カメラ互換マップでは `lightId` に `camera` を使う。影とビューの部分区間は、対応するパスの計測に含まれる。
+
 `BeginPresent` で GPU1 の送信と完了が分かれるフレームでは、`draw-submit` と `draw-fence-and-commit` を個別に出す。両区間の間に実行したゲーム側の処理は producer の `totalMilliseconds` に含めない。呼び出し時に実際に残っていたフェンス待ちは `fenceWaits`、GPU のパス時間は `passes` に記録する。
