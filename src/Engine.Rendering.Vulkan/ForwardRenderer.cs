@@ -391,7 +391,27 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Submit()
     {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
     private void Wait()
-    {if(_recordingGpuFrame is not null)return;DrainGpuFrames();if(_submitted==0||_submitted==_completed){CompletePendingSharedFrame();return;}long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));CompletePendingSharedFrame();}
+    {
+        if (_recordingGpuFrame is not null) return;
+        DrainGpuFrames();
+        bool resumeProfile = _gpuProfileEnabled && !_gpuProfileActive && !_splitSharedRecording
+            && _pendingSharedFrame is { Completed: false };
+        if (resumeProfile)
+        {
+            // The caller may have built the next scene during the gap between Submit and Wait.
+            _gpuProfileCursor = Stopwatch.GetTimestamp();
+            _gpuProfileActive = true;
+        }
+        try
+        {
+            if (_submitted != _completed)
+            {
+                long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));
+            }
+            CompletePendingSharedFrame();
+        }
+        finally { if (resumeProfile) _gpuProfileActive = false; }
+    }
     public void Dispose()
     {
 #if SHADER_DEVELOPMENT_WORKER

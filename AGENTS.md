@@ -1,3 +1,5 @@
+2026-11-28：[B-2 のフレーム費用 第3回](plans/engine-b2-frame-cost-progress.md#第3回)。GPU1の追加ビューの送信をCPU準備と重ねる。計測と公開は専用報告へ。
+
 2026-11-28：[骨組みの材質プログラムと切り抜き影](plans/engine-skeleton-material-capacity-progress.md)。PostModule の入力予算、インスタンス属性を使った影、開発セッションの拒否診断、Windows NativeAOT の工具検出を接続。
 
 2026-11-28：[エンジン固定 GPU 費用 P2・S4b](plans/engine-fixed-gpu-cost-progress.md#s4b)。Vulkan の主ビューを描画別に計測し、対応する tone＋FXAA と抽出＋Bloom を既定で融合。実測・互換性・公開は専用報告を参照。

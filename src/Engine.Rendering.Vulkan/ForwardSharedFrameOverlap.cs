@@ -8,7 +8,7 @@ namespace Engine.Rendering.Vulkan;
 // EndDrawSharedGpuFrame or the next owner call: Own() first waits for the Fence and runs it. A caller therefore
 // observes the same committed renderer state as after the synchronous call; only its own CPU work in between
 // (for example the next Simulation step and scene declaration) overlaps the GPU. Frames that the synchronous
-// path cannot defer (Deferred, profile, legacy, frames-in-flight, metadata) are drawn synchronously.
+// path cannot defer (Deferred, legacy, frames-in-flight, metadata) are drawn synchronously.
 public sealed unsafe partial class ForwardRenderer
 {
     private sealed class PendingSharedFrame
@@ -24,7 +24,7 @@ public sealed unsafe partial class ForwardRenderer
     private long _splitSharedSubmissions, _splitSharedFallbacks;
 
     private bool SplitSharedEligible
-        => _splitSharedRequested && _pipelineSettings is not null && !_legacySharedCopy && !IsDeferred && !_gpuProfileEnabled
+        => _splitSharedRequested && _pipelineSettings is not null && !_legacySharedCopy && !IsDeferred
             && !DevelopmentNonfiniteMarkers && !_legacyFrameMetadata && !_legacyCpuPreparation && _recordingGpuFrame is null && !HasPendingGpuFrames;
 
     internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence)
