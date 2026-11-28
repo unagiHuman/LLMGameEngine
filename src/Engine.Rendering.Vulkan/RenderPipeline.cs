@@ -462,16 +462,25 @@ public sealed unsafe partial class ForwardRenderer
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
+        long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];var displacementBounds=IsDeferred?Array.Empty<float>():ForwardDisplacementBounds(input.Scene);_prepared.Extract(input.Scene,displacementBounds);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
+        ProfileScenePhase(ref sceneProfile, "main-instance-extraction");
         var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
+        ProfileScenePhase(ref sceneProfile, "scene-graph");
         PrepareRenderViews(input, shadow, shadowSize, displacementBounds);
+        sceneProfile = BeginSceneProfile();
         PrepareForwardCube(input, shadow, shadowSize, displacementBounds);
         PrepareOutputViewports(input, shadow, shadowSize, displacementBounds);
-        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadow);WriteDirectionalShadowUniforms();WriteInstances(input.Scene,instances);WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
+        ProfileScenePhase(ref sceneProfile, "cube-and-output-views");
+        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadow);WriteDirectionalShadowUniforms();
+        ProfileScenePhase(ref sceneProfile, "frame-and-shadow-uniforms");
+        WriteInstances(input.Scene,instances);
+        ProfileScenePhase(ref sceneProfile, "main-instance-upload");
+        WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         WriteForwardPostShadows();
         WriteRenderViewPostParameters(input.Scene.Views);
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();RecordDataTextureCopies();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));

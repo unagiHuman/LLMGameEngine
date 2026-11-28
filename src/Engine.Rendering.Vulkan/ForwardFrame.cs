@@ -248,15 +248,19 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
-    private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null)
+    private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null,
+        string? lightId = null, int face = 0)
     {
         uint size=extent??target.Image.Width;
+        bool profileScene = ProfileSceneWork;
+        int casterDraws = 0, casterInstances = 0;
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
         // The empty map still provides initialized depth for the declared readers and captures.
         if (!input.ShadowEnabled && extent is null)
         {
             _vk.CmdEndRenderPass(_command);
+            if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0));
             return;
         }
         Viewport(size);
@@ -292,9 +296,11 @@ public sealed unsafe partial class ForwardRenderer
                     UsesMirroredFaces(material, instances[i + count]) == mirrored)
                     count++;
             Draw(input.Scene, instances[i], i, count);
+            if (profileScene) { casterDraws++; casterInstances += count; }
             i += count - 1;
         }
         _vk.CmdEndRenderPass(_command);
+        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances));
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)

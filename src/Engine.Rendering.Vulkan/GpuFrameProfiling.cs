@@ -9,6 +9,10 @@ namespace Engine.Rendering.Vulkan;
 public sealed record GpuProfilePhase(string Name,double Milliseconds);
 public sealed record GpuProfileMemory(string Resource,ulong Bytes,ulong AllocationBytes,uint MemoryType,uint Heap,string Properties,string HeapProperties,ulong HeapBytes);
 public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples);
+public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances);
+public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
+public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
+    int ColorDrawCalls, int BatchedColorDrawCalls, GpuProfilePhase[] PreparationPhases, GpuProfileShadowWork[] ShadowPasses);
 public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,string Pipeline,uint Width,uint Height,double TotalMilliseconds,GpuProfilePhase[] CpuPhases,GpuProfilePhase[] FenceWaits,ForwardPassTiming[] Passes,ForwardGpuTimestamp[] Timestamps,GpuProfileMemory[] Memory)
 {
     public DeferredGpuStageTiming[] DeferredStages{get;init;}=[];
@@ -30,6 +34,8 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public ForwardGpuTimestamp[]? DetailTimestamps { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileSceneWork? SceneWork { get; init; }
 }
 public sealed record GpuConsumerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,double TotalMilliseconds,GpuProfilePhase[] CpuPhases)
 {public SharedGpuPresentObservation? Presentation{get;init;}}
@@ -65,6 +71,29 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardPassTiming[] _gpuProfilePasses=[];
     private ForwardGpuTimestamp[] _gpuProfileTimestamps=[];
     private string _gpuProfileSubmission="draw";
+    private readonly bool _gpuProfileSceneRequested = Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SCENE") == "1";
+    private readonly List<GpuProfilePhase> _gpuProfileScenePhases = [];
+    private readonly List<GpuProfileShadowWork> _gpuProfileShadows = [];
+    private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
+
+    private long BeginSceneProfile() => ProfileSceneWork ? Stopwatch.GetTimestamp() : 0;
+
+    private void ProfileScenePhase(ref long start, string name)
+    {
+        if (start == 0) return;
+        long end = Stopwatch.GetTimestamp();
+        _gpuProfileScenePhases.Add(new(name, GpuProfileOutput.Milliseconds(start, end)));
+        start = end;
+    }
+
+    private GpuProfileSceneWork CaptureSceneWork(ForwardScene scene)
+    {
+        var main = new GpuProfileViewWork("main", _prepared.VisibleCount, _prepared.CulledCount, null);
+        var views = _renderViewTargets.Select(view => new GpuProfileViewWork(view.Key.Id, view.VisibleCount,
+            view.CulledCount, view.SkipReason)).ToArray();
+        return new(scene.Instances.Length, main, views, _pipelineDraws, _pipelineInstanceDraws,
+            _gpuProfileScenePhases.ToArray(), _gpuProfileShadows.ToArray());
+    }
     private void ProfileMark(string name)
     {
         if(!_gpuProfileActive)return;
@@ -157,6 +186,7 @@ public sealed unsafe partial class ForwardRenderer
         SharedGpuPublication? publication=null;bool split=SplitSharedEligible&&input.Scene.Views is null;
         _gpuProfileActive=_gpuProfileEnabled;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
+        if (ProfileSceneWork) { _gpuProfileScenePhases.Clear(); _gpuProfileShadows.Clear(); }
         try
         {
             SharedGpuFrame frame;
@@ -179,7 +209,8 @@ public sealed unsafe partial class ForwardRenderer
                     HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
                     SharedCopySubmission=publication is null?"separate":"post",DeferredFrameSubmission=DeferredFrameSubmissionMode,
                     DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
-                    DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null};
+                    DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
+                    SceneWork=ProfileSceneWork ? CaptureSceneWork(input.Scene) : null};
                 _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
             }
             // Commit slot metadata last, after completed cache/History and optional profile output.

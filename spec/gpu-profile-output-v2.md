@@ -17,3 +17,5 @@
 `ENGINE_GPU_PROFILE_DIRECTORY` と `ENGINE_GPU_PROFILE_DRAWS=1` を指定すると、GPU1 producer の `detailTimestamps` に主ビューの描画、添付画像の開始・終了、背景、インライン UI、MSAA guide resolve の区間が出る。描画は材質・プログラム・最初の Object ID・instance 数・面で識別する。主ビューと描画の時間をフレーム合計に重複して足さない。タイムスタンプによる負荷は、描画別設定を外した計測で評価する。
 
 `ENGINE_GPU_PROFILE_DRAW_COVERAGE=1` を加えると、精密 occlusion query 対応 GPU で `drawCoverage` に各 draw の通過サンプル数が出る。単一サンプルで同じ画素を複数の draw が通過した場合は複数回数える。深度で棄却された fragment shader の実行や、複数 draw のカバー面積の和集合を評価する場合は別の観測が要る。描画時間と通過数は別走行で取る。
+
+同期 Windows Vulkan Forward パイプラインでは `ENGINE_GPU_PROFILE_SCENE=1` を加えると、`sceneWork` に投入インスタンス数、主・追加ビューのCPU抽出結果、カラー draw 数とそのうちのバッチ draw 数を記録する。`preparationPhases` は `validate-assets-scene-uniforms` の部分区間で、追加ビューの visibility とインスタンス転送はビューごとに記録する。`shadowPasses` はカメラの互換シャドウとシーンライトの各面に実際に記録した draw 数とインスタンス数を含む。シーンライトの配列は `lightId` と `face` で識別できる。独立した Directional Shadow 製品の draw 数は `InspectDirectionalShadows` で確認できる。
