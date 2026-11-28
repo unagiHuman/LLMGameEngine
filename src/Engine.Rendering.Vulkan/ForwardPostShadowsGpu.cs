@@ -18,7 +18,7 @@ public sealed unsafe partial class ForwardRenderer
                      .Select(sample => sample.ForwardShadowLightId).OfType<string>().Distinct(StringComparer.Ordinal))
         {
             if (scene.Lighting is null || !scene.Lighting.LocalShadows.TryGetValue(lightId, out var shadow)
-                || shadow.DirectionalProjection is null && shadow.Cascades is null)
+                || shadow.DirectionalProjection is null && shadow.CascadeCount == 0)
                 throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_LIGHT",
                     $"Post requests '{lightId}'. Declare that sun with SceneDraw.DirectionalLight and a Directional or DirectionalCascades shadow.");
         }

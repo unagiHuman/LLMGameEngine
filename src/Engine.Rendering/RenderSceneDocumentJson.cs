@@ -353,6 +353,11 @@ public static partial class RenderSceneDocumentJson
                     writer.WriteString("filter", cascades.Filter.ToString());
                     writer.WriteEndObject();
                 }
+                if (shadow.ExplicitCascades is { } explicitCascades)
+                {
+                    writer.WritePropertyName("explicitCascades");
+                    explicitCascades.WriteTo(writer);
+                }
                 writer.WriteEndObject();
             }
         writer.WriteEndArray();
@@ -370,13 +375,16 @@ public static partial class RenderSceneDocumentJson
             if (directional) fields = [.. fields, "directionalProjection"];
             bool cascaded = shadow.TryGetProperty("cascades", out var cascades);
             if (cascaded) fields = [.. fields, "cascades"];
+            bool explicitCascaded = shadow.TryGetProperty("explicitCascades", out var explicitCascades);
+            if (explicitCascaded) fields = [.. fields, "explicitCascades"];
             Fields(shadow, fields);
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
                 Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
             {
                 Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
                 DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null,
-                Cascades = cascaded ? ReadForwardShadowCascades(shadow, cascades) : null
+                Cascades = cascaded ? ReadForwardShadowCascades(shadow, cascades) : null,
+                ExplicitCascades = explicitCascaded ? RenderDirectionalShadow.ParseJson(explicitCascades.GetRawText()) : null
             });
         }
         return shadows;
