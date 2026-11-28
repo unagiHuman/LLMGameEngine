@@ -11,6 +11,12 @@ internal static class ShaderGlslTranslucentChecks
     internal static string VertexColor(ShaderProgram vertex)
         =>FormattableString.Invariant($"float4(asfloat(0x7fc00000u),-{Signature(vertex)+VertexTag+1}.0,-(float(asuint(_engineVertexInvalidColor(i._engineVertexStatus).w)&0x3fffffu)+1.0),1.0)");
 
-    internal static void EmitHelpers(List<string> source,ShaderProgram program)
-        =>ShaderGlslVertexChecks.EmitFiniteHelpers(source,program,"_engineTranslucent");
+    internal static void EmitHelpers(List<string> source, ShaderProgram program)
+    {
+        // GLSL runtime regions cannot use the straight-line chunk splitter. Keep
+        // Slang O2 from expanding their repeated fault checks into the entry body.
+        bool outline = program.NumericChecks == ShaderNumericChecks.PerNode &&
+            program.UsesGlslRuntimeControl && program.TotalNodeCount > ShaderGraphBuilder.MaximumNodes;
+        ShaderGlslVertexChecks.EmitFiniteHelpers(source, program, "_engineTranslucent", outline);
+    }
 }

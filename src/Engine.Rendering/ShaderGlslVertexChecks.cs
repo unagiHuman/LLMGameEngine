@@ -65,20 +65,21 @@ internal static class ShaderGlslVertexChecks
             """));
     }
 
-    internal static void EmitFiniteHelpers(List<string> source,ShaderProgram program,string prefix)
+    internal static void EmitFiniteHelpers(List<string> source,ShaderProgram program,string prefix,bool outline=false)
     {
+        string attribute = outline ? "[noinline] " : "";
         source.Add($"static uint {prefix}Fault;");
         source.Add($"void {prefix}RecordFault(uint site) {{ if({prefix}Fault==0u) {prefix}Fault=site; }}");
         foreach(string type in new[]{"float","float2","float3","float4"})
         {
             string any(string condition)=>type=="float"?condition:$"any({condition})";
             source.Add($"bool {prefix}Finite({type} v) {{ return all((asuint(v)&0x7f800000u)!=0x7f800000u); }}");
-            source.Add($"{type} {prefix}Checked({type} v,uint site) {{ if(!{prefix}Finite(v)) {{ {prefix}RecordFault(site); return {type}(0); }} return v; }}");
+            source.Add($"{attribute}{type} {prefix}Checked({type} v,uint site) {{ if(!{prefix}Finite(v)) {{ {prefix}RecordFault(site); return {type}(0); }} return v; }}");
             if(program.NumericChecks==ShaderNumericChecks.PerNode)
             {
-                source.Add($"{type} {prefix}Divide({type} a,{type} b,uint site) {{ if({any("(asuint(b)&0x7fffffffu)==0u")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(a/b,site); }}");
-                source.Add($"{type} {prefix}Sqrt({type} a,uint site) {{ if({any("a<0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(sqrt(a),site); }}");
-                source.Add($"{type} {prefix}Log({type} a,uint site) {{ if({any("a<=0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(log(a),site); }}");
+                source.Add($"{attribute}{type} {prefix}Divide({type} a,{type} b,uint site) {{ if({any("(asuint(b)&0x7fffffffu)==0u")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(a/b,site); }}");
+                source.Add($"{attribute}{type} {prefix}Sqrt({type} a,uint site) {{ if({any("a<0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(sqrt(a),site); }}");
+                source.Add($"{attribute}{type} {prefix}Log({type} a,uint site) {{ if({any("a<=0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(log(a),site); }}");
             }
         }
     }
