@@ -111,7 +111,7 @@ public sealed class MaterialShaderPackage
         if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||!KnownHdrHash(PostShaderPackage.Hash(hdrSource))||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
 
         if(m.MaskedShadowVersion==1&&!MaterialShaderAuthoring.CastsMaskedShadow(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        if(MaterialShaderAuthoring.IsGlslDiscard(fragment)&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||
             !MatchesMaterialSource(m, fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource),

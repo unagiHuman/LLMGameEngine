@@ -120,7 +120,7 @@ The stream terrain also drives wet albedo and roughness from world position. [Sk
 
 Search terms: alpha to coverage; alpha-to-coverage; alphatocoverage; cutout shadows; foliage
 
-Use `CompileLitMaterial` with `discard` as in [skeleton scene lights](../examples/skeleton-scene-lights/README.md). [Forward MSAA](../examples/forward-msaa/README.md) enables multisample geometry coverage. Material alpha-to-coverage is unavailable; the cutout example shares a binary predicate between the color and shadow passes.
+Use `CompileLitMaterial` with `discard` for a binary alpha test. For Three.js `Material.alphaToCoverage`, select [Forward MSAA](../examples/forward-msaa/README.md), use `BuildAlphaToCoverageSurface` with `materialOpacity`, and set `ForwardRasterState.AlphaToCoverage` on the material.
 
 The stream foliage uses a complementary binary dither in both passes for the Forward leaf transition. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
 

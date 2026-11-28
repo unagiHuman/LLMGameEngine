@@ -1663,14 +1663,28 @@
       "category": "Renderer",
       "name": "MSAA / WebGLRenderTarget.samples",
       "engine": "RenderPipelineSettings.Msaa / RenderMsaaSamples",
-      "difference": "Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。",
-      "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings { Msaa = RenderMsaaSamples.Four };",
+      "difference": "Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。",
+      "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Msaa = RenderMsaaSamples.Four };",
       "refs": ["P:Engine.Rendering.RenderPipelineSettings.Msaa","T:Engine.Rendering.RenderMsaaSamples"],
-      "noEquivalent": true,
+      "noEquivalent": false,
       "searchTerms": [
         "multisample",
         "antialias MSAA"
       ],
+      "examplePath": "examples/forward-msaa/README.md"
+    },
+    {
+      "category": "Shader",
+      "name": "Material.alphaToCoverage",
+      "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
+      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildAlphaToCoverageSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { materialOpacity = vUv.x; }\"));\n_ = new ForwardRasterState { AlphaToCoverage = true };",
+      "refs": [
+        "P:Engine.Rendering.ForwardRasterState.AlphaToCoverage",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildAlphaToCoverageSurface(System.String,Engine.Rendering.ShaderMaterialSurface,System.Boolean)"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask"],
       "examplePath": "examples/forward-msaa/README.md"
     },
     {

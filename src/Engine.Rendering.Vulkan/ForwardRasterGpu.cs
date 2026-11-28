@@ -8,7 +8,8 @@ public sealed unsafe partial class ForwardRenderer
     private const int MaximumRasterVariants = 256;
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
-        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false);
+        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
+        bool SingleSampleView = false, bool AlphaToCoverage = false);
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
@@ -59,10 +60,11 @@ public sealed unsafe partial class ForwardRenderer
     };
 
     private Pipeline RasterPipeline(Pipeline basePipeline, ForwardRasterState material, bool shadow = false,
-        bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true)
+        bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true, bool singleSampleView = false)
     {
+        singleSampleView = !shadow && (singleSampleView || RecordingSingleSampleView);
         bool requestedLights = !shadow && _activeForwardLights is not null;
-        if (material == default && !mirrored && !requestedLights) return basePipeline;
+        if (material == default && !mirrored && !requestedLights && !singleSampleView) return basePipeline;
         if (material.Wireframe && !_wireframeSupported)
             throw new RenderContractException("FORWARD_WIREFRAME_DEVICE_UNSUPPORTED", "Wireframe requires Vulkan fillModeNonSolid.");
         string? lightFragment = null;
@@ -87,7 +89,8 @@ public sealed unsafe partial class ForwardRenderer
         var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy, Wireframe: material.Wireframe)
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
-                sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe);
+                sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
+                singleSampleView, material.AlphaToCoverage && !singleSampleView);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -115,7 +118,8 @@ public sealed unsafe partial class ForwardRenderer
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
         else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
             fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
-        pipeline = Pipeline(recipe.Vertex, fragment, recipe.Pass, layout, recipe.Shadow, false, true,
+        var pass = state.SingleSampleView ? OffscreenViewPass(retainDepth: false) : recipe.Pass;
+        pipeline = Pipeline(recipe.Vertex, fragment, pass, layout, recipe.Shadow, false, true,
             recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,
             tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state);
         _rasterVariants.Add(key, pipeline);
@@ -151,9 +155,12 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareForwardRasterPipelines(ForwardFrameInput input)
     {
         var scene = input.Scene;
-        bool reverse = scene.Views is { } views &&
-            (views.CubeCapture is { } capture && WillCaptureCube(capture) || views.Views.Any(view => view.Reflection is not null));
-        if (!reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
+        var views = scene.Views;
+        var cube = views?.CubeCapture;
+        bool capturesCube = cube is not null && WillCaptureCube(cube);
+        bool reverse = capturesCube || views?.Views.Any(view => view.Reflection is not null) == true;
+        bool separateSamples = Msaa != RenderMsaaSamples.Disabled && (capturesCube || views?.Views.Count > 0);
+        if (!separateSamples && !reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
         var previous = _rasterVariants.Keys.ToHashSet();
         try
@@ -161,7 +168,10 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var instance in scene.Instances)
             {
                 var material = scene.Materials[instance.MaterialIndex];
-                if (!reverse && material.RasterState == default && _activeForwardLights is null) continue;
+                bool inSingleSampleView = separateSamples && material.Blend == ForwardMaterialBlend.Opaque &&
+                    (capturesCube && views!.IncludesCube(cube!, material.Id, instance.ObjectId) ||
+                    views!.Views.Any(view => views.Includes(view, material.Id, instance.ObjectId)));
+                if (!inSingleSampleView && !reverse && material.RasterState == default && _activeForwardLights is null) continue;
                 var target = _materials[material.Id];
                 bool mirrored = UsesMirroredFaces(material, instance);
                 bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
@@ -170,7 +180,7 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
                     _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
-                    if (reverse)
+                    if (reverse && !separateSamples)
                     {
                         _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
                         _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
@@ -179,7 +189,15 @@ public sealed unsafe partial class ForwardRenderer
                 else
                 {
                     _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: instance.ReceiveShadow);
-                    if (reverse) _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: instance.ReceiveShadow);
+                    if (reverse && !separateSamples) _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: instance.ReceiveShadow);
+                    if (inSingleSampleView)
+                    {
+                        _ = RasterPipeline(color, material.RasterState, mirrored: mirrored,
+                            receiveShadow: instance.ReceiveShadow, singleSampleView: true);
+                        if (reverse)
+                            _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored,
+                                receiveShadow: instance.ReceiveShadow, singleSampleView: true);
+                    }
                 }
                 if ((input.ShadowEnabled || _activeLocalShadows is not null) && instance.CastShadow && material.PbrMaps?.UsesTransmission != true)
                     _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);

@@ -102,6 +102,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     public void Validate()
     {
         RasterState.Validate(Id);
+        if (RasterState.AlphaToCoverage && Blend != ForwardMaterialBlend.Opaque)
+            throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_BLEND",
+                $"Material '{Id}' must use Opaque blend for alpha-to-coverage.");
         if (PbrMaps is { } maps)
         {
             if (ProgramBinding is not null || Blend is not (ForwardMaterialBlend.Opaque or ForwardMaterialBlend.AlphaBlend))
