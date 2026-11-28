@@ -1039,7 +1039,7 @@ while (window.IsOpen)
 #endif
         }
     }
-    Thread.Sleep(1);
+    else Thread.Sleep(1); // Keep the paused or minimized host from spinning while it pumps input.
 #if SKELETON_DEV
     }
     catch (Exception e) when (devReload.CanRestoreDelta)
