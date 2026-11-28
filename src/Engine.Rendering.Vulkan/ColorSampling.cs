@@ -11,11 +11,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         DescriptorBufferInfo* buffers=stackalloc DescriptorBufferInfo[4];WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[5];
         bool custom=step.Custom?.Shader is not null;
+        _fusedPostEnds.TryGetValue(step.Id, out var fusion);
+        string input = fusion?.First.Input ?? step.Input;
         var aux=custom?_pipelineBuffers[ColorUniformId(step.Id)]:step.Mode>=10?_neuralWeights!:_pipelineUi!;
-        var rgb=_pipelineBuffers[step.Id==FusedOutputPackPass?"scaled":
-            custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource];
+        var rgb=_pipelineBuffers[fusion?.First.Output ?? (step.Id==FusedOutputPackPass?"scaled":
+            custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource)];
         var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:_color.View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};
-        buffers[0]=new(_pipelineBuffers[step.Input].Handle,0,_pipelineBuffers[step.Input].Bytes);buffers[1]=new(_pipelineBuffers[step.Output].Handle,0,_pipelineBuffers[step.Output].Bytes);
+        buffers[0]=new(_pipelineBuffers[input].Handle,0,_pipelineBuffers[input].Bytes);buffers[1]=new(_pipelineBuffers[step.Output].Handle,0,_pipelineBuffers[step.Output].Bytes);
         buffers[2]=new(aux.Handle,0,aux.Bytes);buffers[3]=new(rgb.Handle,0,rgb.Bytes);
         writes[0]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=0,DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&image};
         for(uint i=1;i<5;i++)writes[i]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=i,DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[i-1]};

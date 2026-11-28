@@ -136,6 +136,7 @@ public sealed unsafe partial class ForwardRenderer
             AddEffect(FusedOutputPackPass,last,"packed",5);
         else
             AddEffect("ui-pack-pass",UpscaleBeforeDisplay ? last : "scaled","packed",5,channels:CompactDeferredAllocations?1:4);
+        ConfigureFusedPostEffects(effectShader);
         ConfigureGeometryCompute();
         if(HasMaterialFields)ValidateMaterialFieldSubmission();
         ConfigureTransientBufferReuse();
@@ -158,6 +159,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_pipelinePaths.PresentationUpscale is not null&&!string.Equals(effectShader.Sha256,StandardEffectsSha256,StringComparison.OrdinalIgnoreCase))
             throw new RenderContractException("GPU_PRESENT_UPSCALE_SHADER_UNSUPPORTED", "use the matching engine effects shader");
         _effectPipeline=ComputePipeline(effectShader,_effectLayout);
+        foreach (var fusion in _fusedPostEnds.Values)
+            fusion.Pipeline = ComputePipeline(fusion.Shader, _effectLayout);
         if (fusedOutputPack is not null)
         {
             _fusedOutputPackPipeline=ComputePipeline(fusedOutputPack,_effectLayout);
@@ -269,6 +272,11 @@ public sealed unsafe partial class ForwardRenderer
         if(_deferredGuides is not null&&UsesSurfaceImage)passes.Add(new("deferred-guide-copy","GPU numeric Surface guide buffer to sampled image",[new(DeferredGuideBuffer,"transfer-read"),new("surface-data","transfer-write")],[],"ForwardRenderer.RecordDeferredGuideCopy",_pipelinePaths!.ColorPipeline!.Deferred!.Guides!.Manifest.CacheKey));
         foreach(var step in _effectSteps)
         {
+            if (FusedPostGraphPass(step) is { } fusedPost)
+            {
+                passes.Add(fusedPost);
+                continue;
+            }
             if (step.Id == FusedOutputPackPass)
             {
                 // The public composition refers to both lowering stages. The first
@@ -506,6 +514,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (pass.Id == "ui-pack-pass" && _fusedOutputPackPipeline.Handle != 0)
                 DispatchFusedOutputPack((uint)input.Ui.Length);
+            else if (RecordFusedPostEffect(pass.Id)) { }
             else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")
             {
@@ -878,5 +887,6 @@ public sealed unsafe partial class ForwardRenderer
         if(_neuralPipeline.Handle!=0){_vk.DestroyPipeline(_device,_neuralPipeline,null);Destroyed();}
         if(_spatialPipeline.Handle!=0){_vk.DestroyPipeline(_device,_spatialPipeline,null);Destroyed();}
         FreePipeline(_fusedOutputPackPipeline);
+        foreach (var fusion in _fusedPostEnds.Values) FreePipeline(fusion.Pipeline);
     }
 }
