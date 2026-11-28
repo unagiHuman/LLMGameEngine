@@ -296,7 +296,8 @@ public sealed unsafe partial class ForwardRenderer
         var outputViewport = _recordingOutputViewport;
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
-        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
+        var renderPass = outputViewport is not null ? _forwardPass : _recordingRenderView?.Pass ?? _forwardPass;
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         if (_recordingRenderView?.SkipReason is not null)
         {
             _vk.CmdEndRenderPass(_command);

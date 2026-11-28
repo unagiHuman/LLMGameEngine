@@ -32,6 +32,7 @@ public sealed unsafe partial class ForwardRenderer
         public DirectionalShadowMapTarget? ShadowlessFrame;
         public DescriptorPool FramePool;
         public Framebuffer Framebuffer;
+        public RenderPass Pass;
         public int VisibleCount;
         public int CulledCount;
         public string? SkipReason;
@@ -53,6 +54,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string, NativeBuffer> _renderViewPostBuffers = new(StringComparer.Ordinal);
     private readonly List<(DescriptorSet Set, NativeBuffer Original)> _renderViewPostBufferBindings = [];
     private ForwardRenderViewInspection[] _renderViewInspection = [];
+    private RenderPass _offscreenViewPass, _offscreenViewDepthPass;
     private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View);
 
     /// <summary>Additional views of the last recorded frame and their Vulkan allocation sizes.</summary>
@@ -160,7 +162,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow)
+    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow, bool discardUnusedAttachments = false)
     {
         var target = new RenderViewTarget(key);
         uint width = (uint)key.Width, height = (uint)key.Height;
@@ -182,7 +184,8 @@ public sealed unsafe partial class ForwardRenderer
             if (!key.OutputOnly)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
-                var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _forwardPass,
+                target.Pass = discardUnusedAttachments ? OffscreenViewPass(key.RetainDepth) : _forwardPass;
+                var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = target.Pass,
                     AttachmentCount = 3, PAttachments = attachments, Width = width, Height = height, Layers = 1 };
                 Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
                 Created();
@@ -251,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
                     input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame);
                 if (!old.Remove(key, out var target))
                 {
-                    target = CreateRenderViewTarget(key, shadow);
+                    target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true);
                     created.Add(target);
                 }
                 next.Add(target);
@@ -507,6 +510,57 @@ public sealed unsafe partial class ForwardRenderer
         _recordingRenderView = target;
         try { RecordForward(target.Input!, target.Frame, target.Visible, 0, ref draws, ref instanceDraws); }
         finally { _recordingRenderView = null; }
+    }
+
+    private RenderPass OffscreenViewPass(bool retainDepth)
+    {
+        ref RenderPass pass = ref (retainDepth ? ref _offscreenViewDepthPass : ref _offscreenViewPass);
+        if (pass.Handle != 0) return pass;
+        // Match the single-sample Forward subpass so every existing material pipeline remains compatible.
+        // Only color and explicitly retained depth can be sampled by an offscreen view's consumers.
+        AttachmentDescription* attachments = stackalloc AttachmentDescription[3]
+        {
+            Attachment(_color.Format, ImageLayout.ColorAttachmentOptimal),
+            Attachment(Format.R32Uint, ImageLayout.ColorAttachmentOptimal),
+            Attachment(_depthFormat, ImageLayout.DepthStencilAttachmentOptimal)
+        };
+        attachments[1].LoadOp = AttachmentLoadOp.DontCare;
+        attachments[1].StoreOp = AttachmentStoreOp.DontCare;
+        if (!retainDepth) attachments[2].StoreOp = AttachmentStoreOp.DontCare;
+        AttachmentReference* colors = stackalloc AttachmentReference[2]
+        {
+            new(0, ImageLayout.ColorAttachmentOptimal),
+            new(1, ImageLayout.ColorAttachmentOptimal)
+        };
+        var depth = new AttachmentReference(2, ImageLayout.DepthStencilAttachmentOptimal);
+        var subpass = new SubpassDescription
+        {
+            PipelineBindPoint = PipelineBindPoint.Graphics,
+            ColorAttachmentCount = 2,
+            PColorAttachments = colors,
+            PDepthStencilAttachment = &depth
+        };
+        var create = new RenderPassCreateInfo
+        {
+            SType = StructureType.RenderPassCreateInfo,
+            AttachmentCount = 3,
+            PAttachments = attachments,
+            SubpassCount = 1,
+            PSubpasses = &subpass
+        };
+        Check(_vk.CreateRenderPass(_device, in create, null, out pass), "CreateOffscreenViewPass");
+        Created();
+        return pass;
+    }
+
+    private void DestroyOffscreenViewPasses()
+    {
+        foreach (var pass in new[] { _offscreenViewPass, _offscreenViewDepthPass })
+        {
+            if (pass.Handle == 0) continue;
+            _vk.DestroyRenderPass(_device, pass, null);
+            Destroyed();
+        }
     }
 
     private void CommitRenderViewInspection()

@@ -410,6 +410,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyRenderViews();
             DestroyOutputViewports();
             DestroyForwardCube();
+            DestroyOffscreenViewPasses();
             DestroyCubeFilterPipelines();
             DestroyPremultipliedLayer();
             DestroyGBufferLighting();
