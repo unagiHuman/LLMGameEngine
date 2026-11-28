@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[B-2 第4回](../engine-b2-frame-cost-progress.md#第4回)。GPU1 Forwardが検証済みの場面データを参照し、メッシュ準備とビュー・材質変更の再検査を削減。
+
 2026-11-28：[B-2 第3回](../engine-b2-frame-cost-progress.md#第3回)。Windows Vulkan GPU1 の追加ビューを次フレームのCPU準備と並行して実行。ビューの確定と一時バインドの復元はフェンス後に行う。
 
 2026-11-28：[B-2 のフレーム費用](../engine-b2-frame-cost-progress.md)。Forward のシーン準備と影の描画量を既存の opt-in 計測に追加し、第2回でビューごとの境界判定と影のカスケードごとのキャスター省略を実装。
