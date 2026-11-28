@@ -19,3 +19,5 @@
 `ENGINE_GPU_PROFILE_DRAW_COVERAGE=1` を加えると、精密 occlusion query 対応 GPU で `drawCoverage` に各 draw の通過サンプル数が出る。単一サンプルで同じ画素を複数の draw が通過した場合は複数回数える。深度で棄却された fragment shader の実行や、複数 draw のカバー面積の和集合を評価する場合は別の観測が要る。描画時間と通過数は別走行で取る。
 
 同期 Windows Vulkan Forward パイプラインでは `ENGINE_GPU_PROFILE_SCENE=1` を加えると、`sceneWork` に投入インスタンス数、主・追加ビューのCPU抽出結果、カラー draw 数とそのうちのバッチ draw 数を記録する。`preparationPhases` は `validate-assets-scene-uniforms` の部分区間で、追加ビューの visibility とインスタンス転送はビューごとに記録する。`shadowPasses` はカメラの互換シャドウとシーンライトの各面に実際に記録した draw 数とインスタンス数を含む。シーンライトの配列は `lightId` と `face` で識別できる。独立した Directional Shadow 製品の draw 数は `InspectDirectionalShadows` で確認できる。
+
+`BeginPresent` で GPU1 の送信と完了が分かれるフレームでは、`draw-submit` と `draw-fence-and-commit` を個別に出す。両区間の間に実行したゲーム側の処理は producer の `totalMilliseconds` に含めない。呼び出し時に実際に残っていたフェンス待ちは `fenceWaits`、GPU のパス時間は `passes` に記録する。

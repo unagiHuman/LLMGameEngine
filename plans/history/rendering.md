@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-28：[B-2 第3回](../engine-b2-frame-cost-progress.md#第3回)。Windows Vulkan GPU1 の追加ビューを次フレームのCPU準備と並行して実行。ビューの確定と一時バインドの復元はフェンス後に行う。
+
 2026-11-28：[B-2 のフレーム費用](../engine-b2-frame-cost-progress.md)。Forward のシーン準備と影の描画量を既存の opt-in 計測に追加し、第2回でビューごとの境界判定と影のカスケードごとのキャスター省略を実装。
 
 2026-11-28：[シェーダー予算 S4b](../../artifacts/shader-budget/s4b/report.md)。対応する Windows Vulkan Forward の tone＋FXAA と HDR 抽出＋Bloom を既定で融合。GLSL に重みの小さい投影を省く `triplanarNoTile` を追加し、渓流作例の切替と描画別の計測手順を用意。

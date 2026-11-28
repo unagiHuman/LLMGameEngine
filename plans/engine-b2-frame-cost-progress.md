@@ -11,3 +11,7 @@
 主ビューと追加ビューでは、メッシュを転送したときに求めたローカル境界でクリップ座標を判定する。境界がクリップ面をまたぐ場合は従来の頂点判定で描画順と可視性を決める。影ではカスケード固有の投影を使い、側面の外に完全に収まる静的なキャスターを省く。カメラの外でも影の投影に入るキャスターは描く。動く頂点や生成ジオメトリを含む影は既存経路を使う。未計測の結果を含む確認状況は[第2回の報告](../artifacts/frame-cost-b2/f2/report.md)に記録する。
 
 `RenderSceneBuilder.AddInstance`／`AddInstances` の `frustumCulled: false` で、該当インスタンスをビューと影の提出に残せる。直接 `ForwardScene` を組む場合は `ForwardInstance.DisableFrustumCulling` を指定する。既存の `ENGINE_GPU_PROFILE_SCENE=1` は影ごとの `culledInstances` を出す。
+
+## 第3回
+
+GPU1 の `BeginPresent` で反射などの追加ビューを送信し、次フレームの CPU 準備と重ねられるようにした。ビューの検査結果の確定と一時デスクリプターの復元は所有側のフェンス後に行う。プロファイルでも送信とフェンス待ちを区別する。計測、画像、互換性、統合と公開は[第3回の報告](../artifacts/frame-cost-b2/f3/report.md)に記録する。

@@ -407,6 +407,13 @@ public sealed unsafe partial class ForwardRenderer
             _deferredFramePendingSubmission=0;
         }
     }
+    private void CommitViewInspections()
+    {
+        CommitRenderViewInspection();
+        CommitForwardCubeInspection();
+        CommitOutputViewports();
+    }
+
     private PipelineFrameCapture? ExecutePipelineCoreImplementation(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication,RenderSceneFrame.RenderInput? preparedFrame)
     {
         Own();if(_pipelineSettings is null)throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
@@ -455,6 +462,17 @@ public sealed unsafe partial class ForwardRenderer
         if(resetReason is not null)PrepareGpuSkinning(input,motionFrame);
         if(resetReason is not null&&(_usesMotion||_colorHistories.Count!=0))ResetFrameTemporalHistory(resetReason,viewOnlyReset,resetReason=="appearance-change"&&input.TemporalResetReason is null);
         var motionTable=PrepareMotionTable(motionFrame,resetReason is null);
+        void CommitAcceptedFrame()
+        {
+            CommitComputeReuse();
+            CommitColorHistories();
+            CommitColorView(view,input.Scene.Camera);
+            CommitMotionFrame(motionFrame,motionTable,input.Binding);
+            CommitGpuSkinning();
+            CommitTransparentCamera(input.Scene.Camera);
+            _completedAppearance=appearance;
+            if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory);
+        }
         if(resetReason is null)PrepareGpuSkinning(input,motionFrame,motionTable);
         PrepareCpuDeformationMotion(input,motionFrame,motionTable);
         ProfileMark("pipeline-motion-prepare");
@@ -576,15 +594,21 @@ public sealed unsafe partial class ForwardRenderer
             // Split synchronous frame: the same completion work as below, run after the owner Fence.
             if(gpuOnly&&!diagnostics&&!buildMetadata&&deferredFrame is null&&publication is not null)
             {
-                var splitCpu=cpu;var splitGraph=graph;int splitDraws=draws,splitInstanceDraws=instanceDraws;
                 split.Completion=()=>
                 {
-                    ValidateGeometryResult();
-                    CommitComputeReuse();CommitColorHistories();CommitColorView(view,input.Scene.Camera);CommitMotionFrame(motionFrame,motionTable,input.Binding);CommitTransparentCamera(input.Scene.Camera);_completedAppearance=appearance;if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory);ClearScheduledTemporal();
-                    ProfileGpuPasses(splitGraph,splitCpu,_pipelineQueries);PartitionFusedPostGpuTimings();_pipelineFrameAvailable=true;
-                    _pipelineDraws=splitDraws;_pipelineInstanceDraws=splitInstanceDraws;
-                    _lastReadbackObservation=new(_frameCopies.ToArray(),0UL,_submitted,_completed);
-                    _activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+                    try
+                    {
+                        ValidateGeometryResult();
+                        CommitViewInspections();
+                        CommitAcceptedFrame();
+                        ClearScheduledTemporal();
+                        ProfileMark("draw-fence-and-commit");
+                        ProfileGpuPasses(graph,cpu,_pipelineQueries);PartitionFusedPostGpuTimings();_pipelineFrameAvailable=true;
+                        _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
+                        _lastReadbackObservation=new(_frameCopies.ToArray(),0UL,_submitted,_completed);
+                        _activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+                    }
+                    finally { RestoreRenderViewProgramImages(); }
                 };
                 return null;
             }
@@ -592,9 +616,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         // Both normal Post and shared Post/copy have completed their owner Fence here.
         ValidateGeometryResult();
-        CommitRenderViewInspection();
-        CommitForwardCubeInspection();
-        CommitOutputViewports();
+        CommitViewInspections();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);
         if (CompleteDevelopmentNonfinite(input, graph, publication is not null))
         {
@@ -602,7 +624,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         else
         {
-            CommitComputeReuse();CommitColorHistories();CommitColorView(view,input.Scene.Camera);CommitMotionFrame(motionFrame,motionTable,input.Binding);CommitGpuSkinning();CommitTransparentCamera(input.Scene.Camera);_completedAppearance=appearance;if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory);
+            CommitAcceptedFrame();
         }
         ClearScheduledTemporal();ProfileMark("draw-submit-and-fence");if(gpuOnly){ProfileGpuPasses(graph,cpu,_pipelineQueries);PartitionFusedPostGpuTimings();}_pipelineFrameAvailable=true;byte[] bytes=gpuOnly?[]:ReadPipelineBuffer(_pipelineReadback!,checked(_pipelineSettings.OutputWidth*_pipelineSettings.OutputHeight*4));ForwardGpuTimestamp[] records=[];var timings=gpuOnly?Array.Empty<ForwardPassTiming>():PipelineTimings(graph,cpu,out records);var s=_pipelineSettings;
         _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;

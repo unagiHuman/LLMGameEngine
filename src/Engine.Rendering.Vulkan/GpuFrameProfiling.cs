@@ -186,7 +186,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         // A submitted split frame owns its shared slot until EndDrawSharedGpuFrame commits it.
         if(_pendingSharedFrame is not null)throw new RenderContractException("GPU_SHARED_SPLIT_PENDING","End the submitted frame before drawing the next one.");
-        SharedGpuPublication? publication=null;bool split=SplitSharedEligible&&input.Scene.Views is null;
+        // GPU skinning has its own completed-owner contract, including when retiring old skin targets.
+        SharedGpuPublication? publication=null;
+        bool split=SplitSharedEligible && _gpuSkins.Count==0 && !Array.Exists(input.Scene.Meshes,mesh=>mesh.UsesGpuDeformation);
         _gpuProfileActive=_gpuProfileEnabled;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         if (ProfileSceneWork) { _gpuProfileScenePhases.Clear(); _gpuProfileShadows.Clear(); }
@@ -198,24 +200,35 @@ public sealed unsafe partial class ForwardRenderer
                 // Reject busy/unacknowledged/old-sequence connections before any Draw or History mutation.
                 publication=ReserveSharedGpuPublication(sequence);frame=publication.Value.Frame;
                 if(split){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
-                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame);ProfileMark("draw-result-metadata");
+                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame);
                 // A split frame returns submitted; EndDrawSharedGpuFrame or the next owner call completes and commits it.
-                if(split){_splitSharedRecording=false;if(_pendingSharedFrame is{Completed:false} submitted){submitted.SubmitSerial=_sharedCopySubmitted;return frame;}_pendingSharedFrame=null;}
+                if(split)
+                {
+                    _splitSharedRecording=false;
+                    if(_pendingSharedFrame is{Completed:false} submitted)
+                    {
+                        submitted.SubmitSerial=_sharedCopySubmitted;
+                        if (_gpuProfileActive)
+                        {
+                            ProfileMark("draw-submit");
+                            var finish=submitted.Completion;
+                            submitted.Completion=()=>
+                            {
+                                finish?.Invoke();
+                                ProfileMark("draw-result-metadata");
+                                AppendSharedFrameProfile(frame,input.Scene,"post",split:true);
+                            };
+                        }
+                        return frame;
+                    }
+                    _pendingSharedFrame=null;
+                }
+                ProfileMark("draw-result-metadata");
             }
             else if(_pipelineSettings is not null){_=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,preparedFrame:preparedFrame);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal,sequence);}
             else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";var presented=_defaultFxaaOutput??_color;frame=PublishSharedGpuImage(presented.Handle,presented.Width,presented.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
             ProfileMark(publication is null?"shared-copy-record-submit-and-fence":"shared-copy-completed-with-post");
-            if(_gpuProfileActive)
-            {
-                var record=new GpuProducerFrameProfile(Environment.ProcessId,frame.ConnectionId,frame.Sequence,_pipelineSettings is null?"forward":"pipeline",_renderWidth,_renderHeight,GpuProfileOutput.Milliseconds(_gpuProfileStart,Stopwatch.GetTimestamp()),_gpuProfilePhases.ToArray(),_gpuProfileFenceWaits.ToArray(),_gpuProfilePasses,_gpuProfileTimestamps,ProfileMemory())
-                {DeferredStages=IsDeferred?_deferredGpuStageTimings:[],GpuStageMilliseconds=ProfileStageMilliseconds(),GpuFrameSpanMilliseconds=ProfileDeferredFrameSpan(),AllocationMode=DeferredAllocationMode,AllocationBytes=_allocation,
-                    HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
-                    SharedCopySubmission=publication is null?"separate":"post",DeferredFrameSubmission=DeferredFrameSubmissionMode,
-                    DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
-                    DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
-                    SceneWork=ProfileSceneWork ? CaptureSceneWork(input.Scene) : null};
-                _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
-            }
+            if(_gpuProfileActive)AppendSharedFrameProfile(frame,input.Scene,publication is null?"separate":"post",split:false);
             // Commit slot metadata last, after completed cache/History and optional profile output.
             // A pre-commit exception must never make a signalled binary semaphore reusable.
             if (publication is {} completed) frame = CommitSharedGpuPublication(completed);
@@ -232,6 +245,19 @@ public sealed unsafe partial class ForwardRenderer
 #endif
             _gpuProfileActive=false;_splitSharedRecording=false;
         }
+    }
+
+    private void AppendSharedFrameProfile(SharedGpuFrame frame,ForwardScene scene,string sharedCopySubmission,bool split)
+    {
+        var milliseconds=split?_gpuProfilePhases.Sum(phase=>phase.Milliseconds):GpuProfileOutput.Milliseconds(_gpuProfileStart,Stopwatch.GetTimestamp());
+        var record=new GpuProducerFrameProfile(Environment.ProcessId,frame.ConnectionId,frame.Sequence,_pipelineSettings is null?"forward":"pipeline",_renderWidth,_renderHeight,milliseconds,_gpuProfilePhases.ToArray(),_gpuProfileFenceWaits.ToArray(),_gpuProfilePasses,_gpuProfileTimestamps,ProfileMemory())
+        {DeferredStages=IsDeferred?_deferredGpuStageTimings:[],GpuStageMilliseconds=ProfileStageMilliseconds(),GpuFrameSpanMilliseconds=ProfileDeferredFrameSpan(),AllocationMode=DeferredAllocationMode,AllocationBytes=_allocation,
+            HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
+            SharedCopySubmission=sharedCopySubmission,DeferredFrameSubmission=DeferredFrameSubmissionMode,
+            DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
+            DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
+            SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null};
+        _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
     }
 }
 

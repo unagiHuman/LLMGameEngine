@@ -69,8 +69,8 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.Views is not { } views) return;
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
             || UsesTransparentTemporal || _usesMotion
-            || Msaa != RenderMsaaSamples.Disabled || _recordingGpuFrame is not null || _splitSharedRecording)
-            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the synchronous Windows HDR Forward pass.");
+            || Msaa != RenderMsaaSamples.Disabled || _recordingGpuFrame is not null)
+            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the Windows HDR Forward pass with one GPU frame in flight.");
         if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth)
         {
             // Only the main view has the opaque snapshots and transparent LOAD pass.
