@@ -263,6 +263,20 @@
       "baselineTerm": "NATIVEAOT_VSWHERE_MISSING",
       "answer": "Install or repair Visual Studio Build Tools with Desktop development with C++.",
       "accept": ["#nativeaot_vswhere_missing"]
+    },
+    {
+      "query": "fps after hot reload",
+      "baselineMode": "Type",
+      "baselineTerm": "ForwardWindowPresenter",
+      "answer": "Run dev-game.ps1 stats 5 -SessionDirectory <session> after a successful CoreCLR update to measure FPS and frame time percentiles.",
+      "accept": ["#measure-development-frame-cost"]
+    },
+    {
+      "query": "per pass gpu time",
+      "baselineMode": "Type",
+      "baselineTerm": "ForwardPassTiming",
+      "answer": "The development stats result includes GPU time per pass, available timestamp counts, and the scene build, preparation, fence and present CPU intervals.",
+      "accept": ["#measure-development-frame-cost"]
     }
   ]
 }

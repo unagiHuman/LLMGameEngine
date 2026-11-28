@@ -69,6 +69,7 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>Whether this owner's optional per-frame GPU metadata collection was enabled at construction.</summary>
     public bool IsGpuProfilingEnabled{get{Own();return _gpuProfileEnabled;}}
     private readonly bool _gpuProfileEnabled=GpuProfileOutput.DirectoryPath is not null;
+    private bool _measureWindowDraw;
     private readonly GpuProfileOutputWriter? _gpuProfileOutput=GpuProfileOutput.DirectoryPath is null?null:new("producer-"+Environment.ProcessId+".ndjson");
     private void DisposeGpuProfileOutput()=>_gpuProfileOutput?.Dispose();
     private readonly bool _gpuProfileLocalBuffers=GpuProfileOutput.DirectoryPath is not null&&Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS")=="1";
@@ -211,7 +212,7 @@ public sealed unsafe partial class ForwardRenderer
         // GPU skinning has its own completed-owner contract, including when retiring old skin targets.
         SharedGpuPublication? publication=null;
         bool split=SplitSharedEligible && _gpuSkins.Count==0 && !Array.Exists(input.Scene.Meshes,mesh=>mesh.UsesGpuDeformation);
-        _gpuProfileActive=_gpuProfileEnabled;
+        _gpuProfileActive=_gpuProfileEnabled || _measureWindowDraw;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         if (ProfileSceneWork)
         {
@@ -256,7 +257,7 @@ public sealed unsafe partial class ForwardRenderer
             else if(_pipelineSettings is not null){_=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,preparedFrame:preparedFrame);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal,sequence);}
             else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";var presented=_defaultFxaaOutput??_color;frame=PublishSharedGpuImage(presented.Handle,presented.Width,presented.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
             ProfileMark(publication is null?"shared-copy-record-submit-and-fence":"shared-copy-completed-with-post");
-            if(_gpuProfileActive)AppendSharedFrameProfile(frame,input.Scene,publication is null?"separate":"post",split:false);
+            if(_gpuProfileEnabled)AppendSharedFrameProfile(frame,input.Scene,publication is null?"separate":"post",split:false);
             // Commit slot metadata last, after completed cache/History and optional profile output.
             // A pre-commit exception must never make a signalled binary semaphore reusable.
             if (publication is {} completed) frame = CommitSharedGpuPublication(completed);
@@ -273,6 +274,25 @@ public sealed unsafe partial class ForwardRenderer
 #endif
             _gpuProfileActive=false;_splitSharedRecording=false;
         }
+    }
+
+    internal (SharedGpuFrame Frame, double PreparationMs, double FenceMs, ForwardPassTiming[] Passes) MeasureWindowDraw(
+        ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId, long sequence)
+    {
+        Own();
+        _measureWindowDraw = true;
+        try
+        {
+            var frame = scene is null ? DrawSharedGpuFrame(input!, sequence) : DrawSharedGpuFrame(scene, sceneId!, sequence);
+            double preparation = 0;
+            foreach (var phase in _gpuProfilePhases)
+            {
+                if (phase.Name == "draw-submit-and-fence") break;
+                preparation += phase.Milliseconds;
+            }
+            return (frame, preparation, _gpuProfileFenceWaits.Sum(wait => wait.Milliseconds), _gpuProfilePasses);
+        }
+        finally { _measureWindowDraw = false; }
     }
 
     private void AppendSharedFrameProfile(SharedGpuFrame frame,ForwardScene scene,string sharedCopySubmission,bool split)

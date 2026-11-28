@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve','stats')][string]$Action,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
-      [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+      [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
@@ -113,6 +113,7 @@ try {
     while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
+    if($Action -ceq 'stats'){$command.seconds=$Seconds}
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
         if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}
@@ -129,4 +130,5 @@ try {
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     $result|ConvertTo-Json -Depth 32 -Compress
+    if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
 } finally {$clientLock.Dispose()}

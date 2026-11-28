@@ -29,6 +29,14 @@ Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds
 
 In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in `Program.cs` contains `SkeletonProgramPolicy.MapInput`; the `SKELETON_HOT_SHELL_BEGIN` / `END` region in `GameShell.cs` contains `SkeletonShellPolicy.Accumulate` and `Edges`. Editing these input policies uses a tier 2 candidate and the same Save/Load and first-frame trial as other logic. Normal products compile the same policy code. Everything outside these regions must still match the standard generated host, and older generated hosts retain their original restrictions. The markers must be unique; directives and lexical constructs that could escape their enclosing region are rejected.
 
+## Measure development frame cost
+
+Run `& "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session` with a current Windows GPU1 skeleton session open. Supply a duration from 1 through 60 seconds. The command samples the scene and camera currently shown in the window. Run it after a successful tier 1 update to measure the edited generation in the same CoreCLR process.
+
+Read `stats.fps` and `stats.meanMs`, `p50Ms`, `p95Ms` and `p99Ms` in the result JSON. CPU averages cover scene construction and author binding, producer preparation and GPU fence waits, and window presentation. `gpuPasses` reports the mean GPU time and number of available timestamps for each pass, using the product profiler's pass boundaries. `gpuPassTotalMs` averages sums from frames with a complete set of timestamps. An unavailable timing is `null`.
+
+Compare the same camera, render extent and present mode, using a settled interval. Managed development code, iteration shaders, shader diagnostics and presentation scheduling can affect the numbers. Use the release product's stats for final delivery measurements.
+
 ## Capture scene views and frames
 
 Use the generated Windows skeleton host. In Describe, read `SceneDraw.CaptureView` and choose a camera for each ID. Keep the standard host so the session can apply eligible edits in the running process.

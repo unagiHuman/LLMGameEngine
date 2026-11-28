@@ -247,6 +247,7 @@ public sealed class GameShell : IDisposable
     {
 #if SKELETON_DEV
         developmentMaterialScene = frame.Scene;
+        developmentMaterialSnapshot = null;
 #endif
         if (owner is null || authorComposition is null) return frame;
         authorComposition.ApplyPendingFrameValues(owner);
@@ -255,6 +256,10 @@ public sealed class GameShell : IDisposable
 
     public RenderSceneFrame ApplyAuthorScene(ForwardRenderer? owner, RenderSceneFrame frame)
     {
+#if SKELETON_DEV
+        developmentMaterialScene = null;
+        developmentMaterialSnapshot = frame;
+#endif
         if (owner is null || authorComposition is null) return frame;
         authorComposition.ApplyPendingFrameValues(owner);
         return authorComposition.BindFrame(owner, Tick, frame);
@@ -272,10 +277,13 @@ public sealed class GameShell : IDisposable
     private DevelopmentShaderInputDiagnostics? shaderInputDiagnostics;
     public void WriteShaderInputRejections(Utf8JsonWriter writer) => shaderInputDiagnostics?.Write(writer);
     private ForwardScene? developmentMaterialScene;
+    private RenderSceneFrame? developmentMaterialSnapshot;
     public void WriteMaterialPrograms(Utf8JsonWriter writer)
     {
-        if (authorComposition is not { HasNamedMaterialPrograms: true } composition || developmentMaterialScene is null) return;
-        DevelopmentShaderInputDiagnostics.WriteMaterialPrograms(writer, composition.InspectMaterialPrograms(developmentMaterialScene));
+        if (authorComposition is not { HasNamedMaterialPrograms: true } composition) return;
+        var scene = developmentMaterialScene ?? developmentMaterialSnapshot?.ToForwardFrameInput().Scene;
+        if (scene is not null)
+            DevelopmentShaderInputDiagnostics.WriteMaterialPrograms(writer, composition.InspectMaterialPrograms(scene));
     }
 #endif
     public string ReleaseCaptureView { get; set; } = "";

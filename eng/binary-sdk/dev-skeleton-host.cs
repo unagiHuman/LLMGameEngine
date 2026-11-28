@@ -2,6 +2,86 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
+internal sealed class DevelopmentFrameSample(int seconds)
+{
+    private sealed class PassSample
+    {
+        internal int Frames, GpuFrames;
+        internal double CpuTotal, GpuTotal;
+    }
+
+    private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
+    private readonly List<double> intervals = [];
+    private readonly Dictionary<string, PassSample> passes = new(StringComparer.Ordinal);
+    private double lastMs, sceneBuild, producerPreparation, producerFence, present, gpuTotal;
+    private int gpuFrames;
+
+    internal bool Complete => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds;
+
+    internal void Add(double sceneBuildMs, Engine.Rendering.Vulkan.WindowFrameTimings timing)
+    {
+        double now = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        intervals.Add(now - lastMs);
+        lastMs = now;
+        sceneBuild += sceneBuildMs;
+        producerPreparation += timing.ProducerPreparationMs;
+        producerFence += timing.ProducerFenceMs;
+        present += timing.PresentMs;
+        double frameGpu = 0;
+        bool completeGpu = timing.Passes.Length > 0;
+        foreach (var pass in timing.Passes)
+        {
+            if (!passes.TryGetValue(pass.PassId, out var sample))
+                passes.Add(pass.PassId, sample = new PassSample());
+            sample.Frames++;
+            sample.CpuTotal += pass.CpuRecordMilliseconds;
+            if (pass.GpuMilliseconds is not { } gpu)
+            {
+                completeGpu = false;
+                continue;
+            }
+            sample.GpuFrames++;
+            sample.GpuTotal += gpu;
+            frameGpu += gpu;
+        }
+        if (completeGpu)
+        {
+            gpuFrames++;
+            gpuTotal += frameGpu;
+        }
+    }
+
+    internal byte[] Response(int width, int height, string presentMode)
+    {
+        int count = intervals.Count;
+        if (count == 0)
+            return System.Text.Encoding.UTF8.GetBytes("ERROR GAME_DEV_STATS_NO_FRAMES: keep the game window open and visible.");
+        intervals.Sort();
+        double Percentile(double fraction) => intervals[(int)Math.Ceiling(count * fraction) - 1];
+        return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            requestedSeconds = seconds, seconds = lastMs / 1000, frames = count,
+            width, height, presentMode, fps = count * 1000 / lastMs,
+            meanMs = lastMs / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
+            cpu = new
+            {
+                sceneBuildMs = sceneBuild / count, producerPreparationMs = producerPreparation / count,
+                producerFenceMs = producerFence / count, presentMs = present / count
+            },
+            gpuFrames, gpuPassTotalMs = gpuFrames == 0 ? (double?)null : gpuTotal / gpuFrames,
+            gpuPasses = passes.Select(pair => new
+            {
+                id = pair.Key, frames = pair.Value.Frames, gpuFrames = pair.Value.GpuFrames,
+                cpuRecordMs = pair.Value.CpuTotal / pair.Value.Frames,
+                gpuMs = pair.Value.GpuFrames == 0 ? (double?)null : pair.Value.GpuTotal / pair.Value.GpuFrames
+            }).ToArray()
+        }, new System.Text.Json.JsonSerializerOptions
+        {
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+        });
+    }
+}
+
 internal sealed class DevelopmentSkeletonHost : IDisposable
 {
     private readonly string game;

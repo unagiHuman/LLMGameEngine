@@ -350,7 +350,7 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(!_gpuPresentation)throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
         var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         ValidateCompositionFrame(plan,scene,sceneId);
-        long? profileStart=_gpuProfileEnabled?Stopwatch.GetTimestamp():null;
+        long? profileStart=_gpuProfileEnabled||_measureWindowDraw?Stopwatch.GetTimestamp():null;
         if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
         return DrawOwnedSharedGpuFrame(scene,sequence,profileStart);
     }

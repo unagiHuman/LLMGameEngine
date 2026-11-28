@@ -1,3 +1,5 @@
+2026-11-29：[B-2のフレーム費用 第7回](../engine-b2-frame-cost-progress.md#第7回)。開発セッションの `stats` でFPS、分位点、CPU区間、GPUパスを計測する。製品との比較とSDK公開は専用報告を参照。
+
 2026-11-28：[シェーダーの非有限値 S4c](../engine-shader-budget-s4c-progress.md)。開発セッションで FinalOutput の材質を自動再検査し、GLSL の位置と所要時間を報告。互換確認と統合・公開は専用報告を参照。
 
 2026-11-28：[骨組みのシェーダー設定 S2・S3](../engine-shader-real-functions-progress.md)。数値 uniform を参照する GLSL 関数を明示引数で扱い、SDK の骨組みの材質・post 雛形に DeviceBudget と FinalOutput を選択。計測、確認、公開結果は専用報告を参照。

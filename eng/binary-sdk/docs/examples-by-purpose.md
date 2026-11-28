@@ -48,6 +48,12 @@ The SDK examples are starting points for the public API. They do not certify nat
 
 Use `find-api.ps1 -Query 'foam advection'` to search by technique, `-ThreeJs` for the names below, `-Code` for a diagnostic, and `-Type` with optional `-Member` for exact signatures. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
 
+## Measure development frame cost
+
+Search terms: dev session stats; fps after hot reload; per pass gpu time; frame time percentiles; stats.js; 開発中 fps; パス別 gpu 時間
+
+Run `dev-game.ps1 stats 5 -SessionDirectory <session>` in a running CoreCLR skeleton to see FPS, frame-time percentiles, CPU phases and GPU time per pass. The [measurement guide](fast-edit-and-delivery.md#measure-development-frame-cost) describes the result fields and how to compare with a release.
+
 ## Non-finite GLSL material output
 
 Search terms: NaN; nonfiniteRecheck
