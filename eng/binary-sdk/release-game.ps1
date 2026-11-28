@@ -58,7 +58,7 @@ try{
    'shaders/standard-transmission-hdr.frag.spv','shaders/standard-transmission-hdr-facing.frag.spv',
    'shaders/standard-transmission-hdr-lights.frag.spv','shaders/standard-transmission-hdr-facing-lights.frag.spv',
    'shaders/standard-transmission-hdr-local-shadows.frag.spv','shaders/standard-transmission-hdr-facing-local-shadows.frag.spv')
-  foreach ($shader in 'fused-output-pack.comp.spv','fused-tone-fxaa.comp.spv') {
+  foreach ($shader in 'fused-output-pack.comp.spv','fused-tone-fxaa.comp.spv','fused-extract-bloom.comp.spv') {
    $relativeShader = "shaders/$shader"
    if (Test-Path -LiteralPath (Join-Path $sdk $relativeShader)) { $sdkFiles += $relativeShader }
   }

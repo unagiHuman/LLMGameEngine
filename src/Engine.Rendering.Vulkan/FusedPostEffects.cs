@@ -33,6 +33,9 @@ public sealed unsafe partial class ForwardRenderer
         if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_TONE_FXAA") == "1")
             TryFusePostEffect(2, 3, "fused-tone-fxaa.comp.spv",
                 "39241c5ea8ed9f0d5ce763de820fab1bf7799499811f39c841577f06ac32eab0", "Fused tone and FXAA");
+        if (Environment.GetEnvironmentVariable("ENGINE_RENDER_FUSE_EXTRACT_BLOOM") == "1")
+            TryFusePostEffect(0, 1, "fused-extract-bloom.comp.spv",
+                "221edfb8c710ed9b74c6be99b1072e63118ab6f6667a20633dbdb68ced001e08", "Fused HDR extract and bloom");
     }
 
     private void TryFusePostEffect(uint firstMode, uint secondMode, string shaderFile, string sha256, string label)
@@ -64,6 +67,7 @@ public sealed unsafe partial class ForwardRenderer
         var plan = _pipelinePaths!.ColorPipeline;
         if (plan?.Histories.Any(h => h.Source == first.Output) == true
             || plan?.MaterialInputs.Any(m => m.ResourceId == first.Output) == true
+            || plan?.GeometryInputs.Any(g => g.ResourceId == first.Output) == true
             || _effectSteps.Any(s => s != second && (s.Input == first.Output ||
                 s.Custom?.AuxiliaryInput == first.Output || s.Custom?.Samples.Values.Any(b => b.Resource == first.Output) == true)))
             return false;
@@ -109,7 +113,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, fusion.Pipeline);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _effectLayout, 0, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, _effectLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
-        BudgetDispatch(_command, (parameters.OutWidth + 15) / 16, (parameters.OutHeight + 15) / 16, 1);
+        uint tile = fusion.First.Mode == 0 ? 8u : 16u;
+        BudgetDispatch(_command, (parameters.OutWidth + tile - 1) / tile, (parameters.OutHeight + tile - 1) / tile, 1);
         return true;
     }
 }

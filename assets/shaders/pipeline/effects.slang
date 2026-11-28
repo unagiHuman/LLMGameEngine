@@ -34,7 +34,33 @@ float4 pixel(int2 xy)
 float4 pixel(int2 xy) { xy=clamp(xy,int2(0),int2(p.width-1,p.height-1));uint i=(xy.y*p.width+xy.x)*4;return float4(inputValues[i],inputValues[i+1],inputValues[i+2],inputValues[i+3]); }
 #endif
 
+#ifdef ENGINE_FUSED_EXTRACT_BLOOM
+[[vk::binding(4,0)]] RWStructuredBuffer<float4> extractedValues;
+groupshared float4 bloomTile[12 * 12];
 
+[shader("compute")]
+[numthreads(8,8,1)]
+void fusedExtractBloomMain(uint3 tid:SV_DispatchThreadID, uint3 lane:SV_GroupThreadID, uint laneIndex:SV_GroupIndex)
+{
+ int2 origin=int2(tid.xy)-int2(lane.xy)-2;
+ for(uint i=laneIndex;i<12*12;i+=64)
+ {
+  int2 xy=clamp(origin+int2(i%12,i/12),int2(0),int2(p.width-1,p.height-1));
+  bloomTile[i]=hdrImage.Load(int3(xy,0));
+ }
+ GroupMemoryBarrierWithGroupSync();
+ if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+ uint center=(lane.y+2)*12+lane.x+2;
+ uint index=tid.y*p.outWidth+tid.x;
+ float4 color=bloomTile[center];
+ extractedValues[index]=color; // Retain the inspected HDR plane, including alpha.
+ float3 bright=0;
+ for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++)
+  bright+=max(bloomTile[int(center)+y*12+x].rgb-p.threshold,0);
+ color.rgb+=bright*(p.intensity/25);
+ outputValues[index*4]=color.x;outputValues[index*4+1]=color.y;outputValues[index*4+2]=color.z;outputValues[index*4+3]=color.w;
+}
+#endif
 float4 samplePixel(float2 xy) { float2 q=clamp(xy,float2(0),float2(p.width-1,p.height-1));int2 a=int2(floor(q));float2 f=frac(q);return lerp(lerp(pixel(a),pixel(a+int2(1,0)),f.x),lerp(pixel(a+int2(0,1)),pixel(a+1),f.x),f.y); }
 float luma(float3 v){return dot(v,float3(.299,.587,.114));}
 bool finite4(float4 v){return all((asuint(v)&uint4(0x7f800000u))!=uint4(0x7f800000u));}
