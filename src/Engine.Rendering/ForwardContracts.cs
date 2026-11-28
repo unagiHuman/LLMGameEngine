@@ -315,6 +315,7 @@ public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,f
 public sealed class RenderContractException : Exception
 {
     public string Code { get; }
+    public string? Hint { get; init; }
     public ShaderSourceSpan? ShaderSource { get; }
     public int? ShaderNodeId { get; }
     public RenderContractException(string code) : this(code, null) { }

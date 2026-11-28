@@ -22,8 +22,7 @@ public sealed class MaterialProgramLibrary
         ArgumentNullException.ThrowIfNull(programs);
         DeviceBudget=deviceBudget;
         IsAuthorComposition=isAuthorComposition;
-        if(programs.Count<1||deviceBudget is null&&(programs.Count>MaximumPrograms||(defaults?.Count??0)>MaximumMaterials))throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
-        deviceBudget?.ValidateInput(checked((long)((defaults?.Count??0)+programs.Count)*256));
+        ValidateCapacity(programs.Count, defaults?.Count ?? 0, deviceBudget);
         this.programs=new(StringComparer.Ordinal);this.defaults=new(StringComparer.Ordinal);this.shadows=new(StringComparer.Ordinal);
         if((shadows?.Count??0)>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>()){if(p.Value is null||p.Key!=p.Value.Id)throw new RenderContractException("RENDER_SHADOW_ID");this.shadows.Add(p.Key,p.Value);}
@@ -34,9 +33,27 @@ public sealed class MaterialProgramLibrary
         if(textureBytes>(deviceBudget?.InputBytes??64*1024*1024))throw new RenderContractException("MATERIAL_TEXTURE_BUDGET");
     }
 
+    internal const int DeclarationBytes = 256;
+
+    /// <summary>Validate the program and material ID declaration counts before constructing the library.</summary>
+    public static void ValidateCapacity(int programs, int materials, RenderBudgetPolicy? budget)
+    {
+        long limit = budget is null ? MaximumPrograms : Math.Max(0, budget.InputBytes / DeclarationBytes - materials);
+        bool invalidCount = programs < 1 || materials < 0 ||
+            budget is null && (programs > MaximumPrograms || materials > MaximumMaterials);
+        long bytes = ((long)programs + materials) * DeclarationBytes;
+        if (!invalidCount && (budget is null || bytes <= budget.InputBytes)) return;
+
+        string detail = $"Declared {programs} material programs and {materials} material IDs. Current limit: {limit} programs"
+            + (budget is null ? $" and {MaximumMaterials} material IDs." : " after accounting for material IDs.");
+        string hint = detail + " In a skeleton, declare ISkeletonRenderBudget in PostModule and set RenderBudgetPolicy(inputBytes: ...) to cover 256 bytes per program and per material ID.";
+        if (invalidCount) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY", detail) { Hint = hint };
+        throw new RenderContractException("DEVICE_BUDGET_INPUT", $"{detail} Required {bytes} bytes, input budget {budget!.InputBytes} bytes.") { Hint = hint };
+    }
+
     private void ValidateAuthorComposition()
     {
-        if (DeviceBudget is not null || shadows.Count != 0)
+        if (shadows.Count != 0)
             throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_PROFILE", "Use the standard Forward profile for named author material programs.");
 
         foreach (var (id, package) in programs)

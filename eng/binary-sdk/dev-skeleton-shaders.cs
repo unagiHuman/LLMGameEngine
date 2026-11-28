@@ -39,23 +39,48 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
-        material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
-        var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
-        if (!initialPost.Prepared || initialPost.Color is null) throw Failure(initialPost);
-        var initialMaterial = RequestMaterial(initialPost.RequiresSkeletonScreenData).GetAwaiter().GetResult();
-        if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null) throw Failure(initialMaterial);
-        acceptedMaterial = initialMaterial;
-        acceptedPost = initialPost;
-        composition = CreateComposition(initialMaterial, initialPost);
-        passId = composition.PostPassId;
-        paths = composition.Forward;
+        try
+        {
+            material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
+            var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
+            if (!initialPost.Prepared || initialPost.Color is null) throw new ShaderDevelopmentRejectedException(Failure(initialPost));
+            var initialMaterial = RequestMaterial(initialPost).GetAwaiter().GetResult();
+            if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null)
+                throw new ShaderDevelopmentRejectedException(Failure(initialMaterial));
+            acceptedMaterial = initialMaterial;
+            acceptedPost = initialPost;
+            try { composition = CreateComposition(initialMaterial, initialPost); }
+            catch (RenderContractException error) { throw new ShaderDevelopmentRejectedException(ContractFailure(error, materialFile)); }
+            passId = composition.PostPassId;
+            paths = composition.Forward;
+        }
+        catch { Dispose(); throw; }
     }
 
-    private static Exception Failure(ShaderDevelopmentResult result) => new InvalidOperationException(
-        (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => $"{d.Code} {d.File}:{d.Line}:{d.Column}: {d.Message}")));
+    private static RenderLiveDiagnostic Failure(ShaderDevelopmentResult result) =>
+        result.Diagnostics.FirstOrDefault(d => string.Equals(d.Severity, "Error", StringComparison.OrdinalIgnoreCase))
+        ?? new(result.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error", "Shader preparation failed.", result.File, 0, 0);
 
-    private Task<ShaderDevelopmentResult> RequestMaterial(bool screenData) => screenData
-        ? material.RequestMaterialWithScreenDataAsync(materialFile) : material.RequestAsync(materialFile);
+    private static RenderLiveDiagnostic ContractFailure(RenderContractException error, string file) =>
+        new(error.Code, "Error", error.Message, error.ShaderSource?.File ?? file,
+            error.ShaderSource?.Line ?? 0, error.ShaderSource?.Column ?? 0) { Hint = error.Hint };
+
+    public static string FormatDiagnostic(RenderLiveDiagnostic diagnostic) =>
+        $"{diagnostic.Code} {diagnostic.File}:{diagnostic.Line}:{diagnostic.Column}: {diagnostic.Message}"
+        + (diagnostic.Hint is { } hint ? $" Hint: {hint}" : "");
+
+    public static void WriteDiagnostic(System.Text.Json.Utf8JsonWriter writer, RenderLiveDiagnostic diagnostic)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("code", diagnostic.Code); writer.WriteString("severity", diagnostic.Severity);
+        writer.WriteString("message", diagnostic.Message); writer.WriteString("file", diagnostic.File);
+        writer.WriteNumber("line", diagnostic.Line); writer.WriteNumber("column", diagnostic.Column);
+        writer.WriteString("hint", diagnostic.Hint);
+        writer.WriteEndObject();
+    }
+
+    private Task<ShaderDevelopmentResult> RequestMaterial(ShaderDevelopmentResult nextPost) =>
+        material.RequestSkeletonMaterialAsync(materialFile, nextPost.RequiresSkeletonScreenData, nextPost.SkeletonDeviceBudget);
 
     private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
     {
@@ -173,14 +198,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         if (kind == "material" || kind == "both")
         {
             materialHash = hashes[0];
-            materialRequest = RequestMaterial(acceptedPost.RequiresSkeletonScreenData);
+            if (kind == "material") materialRequest = RequestMaterial(acceptedPost);
         }
         if (kind == "post" || kind == "both") { postHash = hashes[kind == "both" ? 1 : 0]; postRequest = post.RequestAsync(postFile); }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
     }
 
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
-    public (bool Applied, bool Fallback, string Reason)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
+    public (bool Applied, bool Fallback, string Reason, RenderLiveDiagnostic? Diagnostic)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
         Func<bool, RenderSceneFrame>? sceneInOrder = null)
     {
@@ -193,8 +218,13 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 if (materialRequest is not null) materialPrepared = materialRequest.GetAwaiter().GetResult();
                 if (postRequest is not null) postPrepared = postRequest.GetAwaiter().GetResult();
                 materialRequest = null; postRequest = null;
-                if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
-                if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
+                if (materialPrepared is { Prepared: false }) return Reject(Failure(materialPrepared));
+                if (postPrepared is { Prepared: false }) return Reject(Failure(postPrepared));
+                if (materialHash is not null && materialPrepared is null && postPrepared is not null)
+                {
+                    materialRequest = RequestMaterial(postPrepared);
+                    return null;
+                }
                 if (screenDataRecook && materialPrepared!.SourceSha256 != acceptedMaterial.SourceSha256)
                     return Finish(false, false, "SHADER_DEV_SOURCE_CHANGED");
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
@@ -209,7 +239,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         materialHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
                         screenDataRecook = true;
                     }
-                    materialRequest = RequestMaterial(screenData: true);
+                    materialRequest = RequestMaterial(nextPost);
                     return null;
                 }
                 if (renderer.DevelopmentNonfiniteMarkers || renderScale != 1 || acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
@@ -307,7 +337,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 || error.Code.StartsWith("SHADER_DEV_MATERIAL_", StringComparison.Ordinal)
                 && error.Code is not ("SHADER_DEV_MATERIAL_PROOF_TEARDOWN" or "SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED")
                 || error.Code == "COLOR_SHADER_PARAMETER";
-            return Finish(false, unsupported, error.Message);
+            return unsupported ? Finish(false, true, error.Message) : Reject(ContractFailure(error, postPrepared is not null && materialPrepared is null ? postFile : materialFile));
         }
         catch (Exception error) when (!adoptedComposition)
         { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
@@ -332,7 +362,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         try { if (materialCandidate is not null) { try { materialCandidate.Ready.GetAwaiter().GetResult(); } catch { } renderer.DiscardBackgroundMaterialShader(materialCandidate); } } catch (RenderContractException) { }
         try { if (colorCandidate is not null) { try { colorCandidate.Ready.GetAwaiter().GetResult(); } catch { } renderer.DiscardBackgroundColorShader(colorCandidate); } } catch (RenderContractException) { }
     }
-    private (bool, bool, string) Finish(bool applied, bool fallback, string reason)
-    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; return (applied, fallback, reason); }
+    private (bool, bool, string, RenderLiveDiagnostic?) Reject(RenderLiveDiagnostic diagnostic) =>
+        Finish(false, false, FormatDiagnostic(diagnostic), diagnostic);
+
+    private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
+    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; return (applied, fallback, reason, diagnostic); }
     public void Dispose() { material.Dispose(); post.Dispose(); }
 }

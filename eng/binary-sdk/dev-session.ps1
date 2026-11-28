@@ -63,6 +63,10 @@ if($Action -ceq 'serve') {
         }
         while(-not $child.HasExited -or $stdout.IsCompleted -or $stderr.IsCompleted){
             if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.reloadPolicy=$policy;foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
+            if(-not $pending -and $state.state -ceq 'starting' -and $line -and $line.StartsWith('GAME_DEV_RESULT ')){
+                $startup=$line.Substring(16)|ConvertFrom-Json -AsHashtable
+                if($startup.diagnostic){$state.diagnostic=$startup.diagnostic}
+            }
             if($stderr.IsCompleted){$line=$stderr.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine);$stderr=$child.StandardError.ReadLineAsync()}else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($watcher){
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){

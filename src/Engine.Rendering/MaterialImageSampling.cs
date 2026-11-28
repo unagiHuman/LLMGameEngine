@@ -64,15 +64,14 @@ public static partial class MaterialShaderAuthoring
         Stack<int> pending = new();
         var color = nodes[surface.BaseColor];
         if (color.Operation != ShaderOperation.Compose || color.Arguments.Length != 2)
-            throw new RenderContractException("SHADER_GLSL_DISCARD_SHADOW", "The GLSL coverage output is missing.");
+            throw DiscardShadowError("coverage", "missing cutout output", ShadowInputSource(program, "coverage"));
         pending.Push(color.Arguments[1]);
         while (pending.TryPop(out int id))
         {
             if (!visited.Add(id)) continue;
             var node = nodes[id];
             if (node.Operation == ShaderOperation.SampleImageImplicit && images[node.Name!].GenerateMips)
-                throw new RenderContractException("SHADER_GLSL_DISCARD_SHADOW",
-                    $"Implicit sampling of mipmapped image '{node.Name}' can differ in the light projection. Use textureLod in the discard condition.");
+                throw DiscardShadowError(node.Name!, "implicit texture LOD", node.Source);
             foreach (int argument in node.Arguments) pending.Push(argument);
         }
     }

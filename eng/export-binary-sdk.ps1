@@ -403,6 +403,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/distribution-product.ps1') 'distribution-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/nativeaot-repro.targets') 'nativeaot-repro.targets'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/nativeaot-toolchain.ps1') 'nativeaot-toolchain.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-common.ps1') 'standard-release-common.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-full.ps1') 'standard-release-full.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-package.ps1') 'standard-release-package.ps1'

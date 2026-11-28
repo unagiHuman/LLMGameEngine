@@ -1,3 +1,5 @@
+2026-11-28：[骨組みの材質プログラムと切り抜き影](plans/engine-skeleton-material-capacity-progress.md)。PostModule の入力予算、インスタンス属性を使った影、開発セッションの拒否診断、Windows NativeAOT の工具検出を接続。
+
 2026-11-28：[エンジン固定 GPU 費用 P2・S4b](plans/engine-fixed-gpu-cost-progress.md#s4b)。Vulkan の主ビューを描画別に計測し、対応する tone＋FXAA と抽出＋Bloom を既定で融合。実測・互換性・公開は専用報告を参照。
 
 2026-11-28：[GLSL 関数化と骨組み S2・S3](plans/engine-shader-real-functions-progress.md)。GLSL の数値 uniform を関数引数として渡し、SDK の骨組み用材質・post 雛形の設定を更新。計測と公開は専用報告を参照。

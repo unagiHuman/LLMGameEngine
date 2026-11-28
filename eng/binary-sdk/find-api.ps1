@@ -149,7 +149,7 @@ $matches=@($index.entries | Where-Object {
 })
 if($Type -and -not $Regex -and @($matches | Where-Object type -IEQ $Type).Count){$matches=@($matches | Where-Object type -IEQ $Type)}
 $groups=@($matches | Group-Object type | Sort-Object Name)
-if(-not $groups){
+if(-not $groups -and -not $diagnostic){
     # Rank actual metadata names, never invented aliases or whole-index output.
     $query=if($Member){$Member}elseif($Type){$Type}elseif($Code){$Code}else{$Category}
     $query=($query -split '\.')[-1]

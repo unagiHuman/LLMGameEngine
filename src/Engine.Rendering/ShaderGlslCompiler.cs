@@ -957,6 +957,18 @@ public sealed partial class ShaderGlslCompiler
             return new(coat, coatNormal, film, specular, math.As<ShaderFloat>(Value("materialIOR"), at), sheen);
         }
 
+        private readonly Dictionary<int, (string Name, ShaderSourceSpan Source)> discardInputs = [];
+        private readonly Dictionary<ShaderSourceSpan, string> discardCalls = [];
+
+        private Data ReadName(Token name)
+        {
+            var value = Lookup(name).Value;
+            if (materialFragment && unit.HasDiscard && value.Number.Node.Builder == graph &&
+                graph.Node(value.Number.Node.NodeId).Operation == ShaderOperation.Input)
+                discardInputs.TryAdd(value.Number.Node.NodeId, (name.Text, name.Span));
+            return value;
+        }
+
         internal ShaderExpr<ShaderFloat>? Coverage()
         {
             if (discardSource is not { } at) return null;
@@ -964,7 +976,7 @@ public sealed partial class ShaderGlslCompiler
             if (discarded.Constant is { } always) coverage = graph.Constant(always ? 0f : 1f, at);
             else
             {
-                graph.ValidateGlslDiscardCondition(discarded.Expression);
+                graph.ValidateGlslDiscardCondition(discarded.Expression, at, discardInputs, discardCalls);
                 coverage = graph.Select(discarded.Expression, graph.Constant(0f, at), graph.Constant(1f, at), at);
                 if (graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
                     graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
@@ -1371,7 +1383,12 @@ public sealed partial class ShaderGlslCompiler
         private ShaderSampled2D? Sampler(Call call)
         {
             var argument=call.Arguments[0];
-            if(!vertexEntry)return Evaluate(argument).Resource;
+            if (!vertexEntry)
+            {
+                if (materialFragment && unit.HasDiscard && argument is Name input)
+                    discardCalls.TryAdd(call.Span, $"{call.Identifier.Text}({input.Value.Text})");
+                return Evaluate(argument).Resource;
+            }
             var name=argument as Name;
             if(name is not null&&VertexSceneInput(name.Value.Text))
                 throw VertexResourceError(call.Span,name.Value.Text);
@@ -1406,7 +1423,7 @@ public sealed partial class ShaderGlslCompiler
                 case Name {Value.Text:"false"} constant:return new("bool",math.Boolean(false,constant.Span));
                 case Name name when name.Value.Text is "engineLoopLimitReached" && FindLocal(name.Value.Text) is null && !globals.ContainsKey(name.Value.Text):
                     return new("bool",Control("exhausted",name.Span));
-                case Name name:return Lookup(name.Value).Value;
+                case Name name:return ReadName(name.Value);
                 case Subscript subscript: return ReadIndexed(Evaluate(subscript.Target), Evaluate(subscript.Index), subscript.Span);
                 case Member member:
                     var value = Evaluate(member.Target);
@@ -1581,6 +1598,7 @@ public sealed partial class ShaderGlslCompiler
             if (name is "dFdx" or "dFdy" or "fwidth")
             {
                 RequireMaterialDerivative(at, name);
+                if (unit.HasDiscard) discardCalls.TryAdd(at, name);
                 if (call.Arguments.Length != 1) throw TypeError(at, "Derivative requires one argument.", name);
                 var value = Evaluate(call.Arguments[0]);
                 if (value.Type is not ("float" or "vec2" or "vec3" or "vec4"))

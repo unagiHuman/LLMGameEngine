@@ -47,6 +47,10 @@ function Invoke-DevelopmentPreparation([string]$Name, [string]$Executable, [stri
     $taskInfo = [Diagnostics.ProcessStartInfo]::new(); $taskInfo.FileName = $Executable; $taskInfo.WorkingDirectory = $taskRoot
     # The Console creates its own visible HWND. Suppress only the extra terminal window.
     $taskInfo.UseShellExecute = $false; $taskInfo.CreateNoWindow = $true; $taskInfo.RedirectStandardOutput = $true; $taskInfo.RedirectStandardError = $true
+    if ($Arguments[0] -ceq 'publish' -and $Arguments -contains '-p:PublishAot=true') {
+        . (Join-Path $PSScriptRoot 'binary-sdk/nativeaot-toolchain.ps1')
+        $taskInfo.Environment['PATH'] = Add-NativeAotInstallerPath (Get-NativeAotVswhere) $taskInfo.Environment['PATH']
+    }
     foreach ($taskArgument in $Arguments) { $taskInfo.ArgumentList.Add($taskArgument) }
     Write-Host ($(if ($VisibleConsole) { 'Starting the visible development Console. Close its window to end this script.' } else { 'Preparing ' + $Name }))
     $taskProcess = [Diagnostics.Process]::new(); $taskProcess.StartInfo = $taskInfo; $taskPid = $null; $taskExit = $null

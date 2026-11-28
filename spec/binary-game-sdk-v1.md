@@ -14,7 +14,7 @@ W73「SDK・Package境界」の限定実装として扱う。長期計画§11の
 
 対象は `.NET SDK 10.0.403`、`net10.0`、`win-x64`、Release の CoreCLR／NativeAOT。ゲームに固定 `global.json` を生成し、SDK の roll-forward を無効にする。別SDK／TargetFramework／RIDを、同じ配布製品の対応範囲として受理しない。
 
-PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.403` は利用者が別途用意する。NativeAOT ではさらに Windows x64 の Visual Studio C++ Build Tools が必要で、MSVC 工具・library の選択は外部の installed toolchain に依存する。Windows SDK CPP library は固定 NuGet package から Restore する。描画には Vulkan loader／対応driverが必要で、配布 SDK が GPU 環境を提供するものではない。
+PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.403` は利用者が別途用意する。NativeAOT ではさらに Windows x64 の Visual Studio C++ Build Tools が必要で、MSVC 工具・library の選択は外部の installed toolchain に依存する。Windows のビルド入口は標準の Visual Studio Installer から vswhere.exe を探し、子プロセスの PATH にそのフォルダを加える。見つからない場合は `NATIVEAOT_VSWHERE_MISSING` を返す。Visual Studio Installer で「C++ によるデスクトップ開発」を選び、Build Tools をインストールまたは修復する。Windows SDK CPP library は固定 NuGet package から Restore する。描画には Vulkan loader／対応driverが必要で、配布 SDK が GPU 環境を提供するものではない。
 
 ゲーム出力と利用者の `NUGET_PACKAGES` は短いpathへ配置する。検証では260文字のruntime DLL pathに対してMSBuildのcopyがMSB3030を返し、同じSDKを短いpathで全件Buildした。長いpathを全外部工具が扱えることは本契約へ含めない。実行済みの範囲と原本は[進捗](../plans/binary-game-sdk-progress.md)を参照する。
 
