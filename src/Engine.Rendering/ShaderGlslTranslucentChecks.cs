@@ -13,10 +13,10 @@ internal static class ShaderGlslTranslucentChecks
 
     internal static void EmitHelpers(List<string> source, ShaderProgram program)
     {
-        // GLSL runtime regions cannot use the straight-line chunk splitter. Keep
-        // Slang O2 from expanding their repeated fault checks into the entry body.
+        // Slang O2 can inline graph callees as well as their fault checks into
+        // the entry body. Count those bodies even when the entry alone is small.
         bool outline = program.NumericChecks == ShaderNumericChecks.PerNode &&
-            program.UsesGlslRuntimeControl && program.TotalNodeCount > ShaderGraphBuilder.MaximumNodes;
+            program.TotalNodeCount > ShaderGraphBuilder.MaximumNodes;
         ShaderGlslVertexChecks.EmitFiniteHelpers(source, program, "_engineTranslucent", outline);
     }
 }
