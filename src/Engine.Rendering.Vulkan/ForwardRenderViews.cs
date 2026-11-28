@@ -379,10 +379,10 @@ public sealed unsafe partial class ForwardRenderer
         ForwardInstance[] Visible, int CulledCount);
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
-        float[] displacementBounds)
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds)
     {
         var (input, skipReason, reverseWinding) = RenderViewInput(main, views, view, displacementBounds, null);
-        _renderViewCulling.Extract(input.Scene, displacementBounds, validatedFrame: false, MeshClipBounds);
+        _renderViewCulling.Extract(input.Scene, displacementBounds, validatedFrame: false, meshBounds);
         var visible = new ForwardInstance[_renderViewCulling.VisibleCount];
         for (int i = 0; i < visible.Length; i++) visible[i] = _renderViewCulling.At(i);
         return new(input, skipReason, reverseWinding, visible, _renderViewCulling.CulledCount);
