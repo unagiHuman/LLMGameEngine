@@ -92,16 +92,22 @@ public sealed class MaterialProgramLibrary
         {
             var program = Package(binding.ProgramId).Fragment;
             var textures = new Dictionary<string, Texture2DAsset>(binding.Textures, StringComparer.Ordinal);
+            var cubes = new Dictionary<string, TextureCubeAsset>(binding.Cubes, StringComparer.Ordinal);
             bool added = false;
             foreach (var resource in MaterialShaderAuthoring.TextureResources(program))
             {
+                if (resource.Kind == "textureCube")
+                {
+                    added |= cubes.TryAdd(resource.Name, RenderViews.CubeSamplerLayout);
+                    continue;
+                }
                 if (resource.Kind != "texture2D" || textures.ContainsKey(resource.Name)) continue;
                 var plane = resource.Semantic == ShaderSemantic.LinearColor ? RenderViewPlane.Color : RenderViewPlane.Depth;
                 textures.Add(resource.Name, RenderViews.SamplerLayout(plane));
                 added = true;
             }
             if (added)
-                binding = new(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, binding.Cubes,
+                binding = new(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, cubes,
                     binding.Shadows, binding.Fields, binding.DeviceBudget, binding.FieldExtentBudget);
         }
         Validate(binding);

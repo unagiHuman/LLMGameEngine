@@ -105,11 +105,83 @@ internal static partial class Program
         renderer.Dispose();
         var found = renderer.Resources();
         Check("cube-teardown", found.Created == found.Destroyed && found.Live == 0 && found.AllocationBytes == 0, found.ToString());
+        CheckCubeWithOpaqueSnapshots();
         Console.WriteLine(string.Join(Environment.NewLine, Checks));
         return 0;
 
         PipelineFrameCapture Capture(ForwardScene scene) => renderer.CapturePipeline(new(binding, scene, "Desktop", false, true, []));
         string recordText() => renderer.InspectRenderCube()?.ToString() ?? "Missing retained cube";
+
+        void CheckCubeWithOpaqueSnapshots()
+        {
+            var author = new ShaderGraphBuilder();
+            var compiler = GlslInputs.Material(author, author.Constant(0f));
+            compiler.BindCube("liveCube", author.TextureCube("liveCube"));
+            var rgba = compiler.CompileTranslucentMaterial("""
+                uniform samplerCube liveCube;
+                uniform sampler2D opaqueColor;
+                uniform sampler2D opaqueViewDepth;
+                void main() {
+                    vec3 captured = texture(liveCube, normalize(vNormal)).rgb;
+                    vec3 behind = texture(opaqueColor, vScreenUv).rgb;
+                    float depth = texture(opaqueViewDepth, vScreenUv).r;
+                    gl_FragColor = vec4(mix(captured, behind, clamp(depth * .1, 0., .5)), .85);
+                }
+                """, "cube-composite.frag.glsl");
+            var composite = cooker.CookMaterial(author.BuildSurface("cubeComposite",
+                GlslOutputs.TranslucentMaterial(author, rgba))).Package;
+            var combinedPaths = paths with { MaterialPrograms = new(
+                new Dictionary<string, MaterialShaderPackage> { ["cubeComposite"] = composite }) };
+            const int extent = 128;
+            using var combined = ForwardRenderer.CreatePipeline(combinedPaths, new(extent, extent, extent, extent),
+                new RenderPipelineShaderPaths(S("effects.comp.spv")));
+            var automatic = raw with { ExcludeObjectId = null, Update = false, CaptureIfMissing = true };
+            var fixture = Scene(false, 0, Camera(cameras[0].Eye, Vector3.Zero), automatic);
+            fixture.Materials[6] = fixture.Materials[6] with
+            {
+                Blend = ForwardMaterialBlend.Premultiplied, ProgramBinding = new("cubeComposite")
+            };
+            fixture.Instances[6] = fixture.Instances[6] with { World = Matrix4x4.Identity };
+            // With no layer override, the cube binding itself excludes the receiver.
+            fixture = fixture with { Views = RenderViews.ForCube(automatic, [reader]) };
+            PipelineFrameCapture Draw(ForwardScene candidate) =>
+                combined.CapturePipeline(new(binding, candidate, "Desktop", false, true, []));
+            ExpectReject("cube-hold-without-first-capture",
+                fixture with { Views = RenderViews.ForCube(automatic with { CaptureIfMissing = false }, [reader]) },
+                "RENDER_CUBE_UPDATE_REQUIRED");
+            var saved = RenderSceneDocument.FromScene(fixture);
+            var restored = RenderSceneDocumentJson.Parse(saved.CanonicalJson);
+            Check("cube-capture-if-missing-roundtrip", saved.CanonicalJson == restored.CanonicalJson, saved.Sha256);
+            var firstFrame = Draw(fixture);
+            Check("cube-and-opaque-snapshots", combined.InspectRenderCube() is { Updated: true, Generation: 1 }
+                && firstFrame.PassTimings.Any(pass => pass.PassId == "opaque-color-snapshot")
+                && firstFrame.PassTimings.Any(pass => pass.PassId == "opaque-depth-snapshot")
+                && firstFrame.PassTimings.Any(pass => pass.PassId == "transparent-pass"), "Cube and both snapshots rendered");
+            var rejected = fixture with
+            {
+                Views = RenderViews.ForCube(automatic with { Update = true }, [reader]),
+                Materials = [.. fixture.Materials, Paint("transparent", Vector4.One) with { Blend = ForwardMaterialBlend.AlphaBlend }],
+                Instances = [.. fixture.Instances, new(20, 1, 8, Matrix4x4.Identity, false, "transparent")]
+            };
+            ExpectReject("cube-transparent-layer", rejected, "TARGET_RENDER_CUBE_TRANSPARENT");
+            var secondFrame = Draw(fixture);
+            Check("cube-capture-if-missing-holds", combined.InspectRenderCube() is { Updated: false, Generation: 1 }
+                && firstFrame.ColorRgba.AsSpan().SequenceEqual(secondFrame.ColorRgba), "Completed cube retained after rejection");
+            combined.Dispose();
+            var resources = combined.Resources();
+            Check("cube-composite-teardown", resources.Live == 0 && resources.AllocationBytes == 0, resources.ToString());
+
+            void ExpectReject(string name, ForwardScene candidate, string code)
+            {
+                try { _ = Draw(candidate); }
+                catch (RenderContractException error) when (error.Code == code)
+                {
+                    Check(name, true, error.Message);
+                    return;
+                }
+                throw new RenderContractException("VERIFY_REJECTION_" + name, code);
+            }
+        }
 
         void Evaluate(string label, ForwardCubePlane plane, TextureCubeAsset expected, int mip)
         {

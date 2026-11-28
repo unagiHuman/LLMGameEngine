@@ -50,10 +50,17 @@ public sealed unsafe partial class ForwardRenderer
         RequireViewFormat(Format.R32G32B32A32Sfloat, FormatFeatureFlags.SampledImageBit
             | FormatFeatureFlags.SampledImageFilterLinearBit
             | (capture.Prefilter is null ? 0 : FormatFeatureFlags.StorageImageBit));
-        if (!capture.Update && (_forwardCube is not { Generation: > 0 } previous || previous.Key.Id != capture.Id
-            || previous.Key.Size != capture.FaceSize || previous.Key.Prefilter != capture.Prefilter))
-            throw new RenderContractException("RENDER_CUBE_UPDATE_REQUIRED", capture.Id);
+        if (!capture.Update && !capture.CaptureIfMissing && !HasCompletedCube(capture))
+            throw new RenderContractException("RENDER_CUBE_UPDATE_REQUIRED",
+                $"{capture.Id}: set Update for the first capture, or enable CaptureIfMissing.");
     }
+
+    private bool HasCompletedCube(RenderCubeCapture capture)
+        => _forwardCube is { Generation: > 0 } previous && previous.Key.Id == capture.Id
+            && previous.Key.Size == capture.FaceSize && previous.Key.Prefilter == capture.Prefilter;
+
+    private bool WillCaptureCube(RenderCubeCapture capture)
+        => capture.Update || capture.CaptureIfMissing && !HasCompletedCube(capture);
 
     private ForwardCubeTarget CreateForwardCubeTarget(ForwardCubeKey key, RenderCubeCapture capture, ShadowTarget shadow)
     {
@@ -96,16 +103,17 @@ public sealed unsafe partial class ForwardRenderer
         }
         var views = input.Scene.Views;
         var previous = _forwardCube;
+        bool update = WillCaptureCube(capture);
         int count = Math.Max(previous?.Key.Instances ?? 0, input.Scene.Instances.Length);
         var key = new ForwardCubeKey(capture.Id, capture.FaceSize, count, shadowSize, _needsShadowlessFrame, capture.Prefilter);
-        var target = previous is not null && (!capture.Update || previous.Key == key)
+        var target = previous is not null && (!update || previous.Key == key)
             ? previous : CreateForwardCubeTarget(key, capture, shadow);
         try
         {
-            if (!capture.Update && target.Generation == 0)
+            if (!update && target.Generation == 0)
                 throw new RenderContractException("RENDER_CUBE_UPDATE_REQUIRED", capture.Id);
-            target.Update = capture.Update;
-            if (capture.Update)
+            target.Update = update;
+            if (update)
             {
                 var instances = input.Scene.Instances.Where(instance =>
                     views.IncludesCube(capture, input.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray();

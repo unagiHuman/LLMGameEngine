@@ -74,9 +74,9 @@ public sealed unsafe partial class ForwardRenderer
         if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth)
         {
             // Only the main view has the opaque snapshots and transparent LOAD pass.
-            if (views.CubeCapture is not null || views.OutputViews.Count != 0)
+            if (views.OutputViews.Count != 0)
                 throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
-                    "Opaque scene sampling can be combined with offscreen 2D views only.");
+                    "Opaque scene sampling supports offscreen 2D views and cubes. Remove the output viewports.");
             foreach (var view in views.Views)
             {
                 foreach (var instance in scene.Instances)
@@ -86,6 +86,17 @@ public sealed unsafe partial class ForwardRenderer
                         (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
                         throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
                             $"View '{view.Id}' includes '{material.Id}', which needs a transparent pass. Exclude it with the view layer mask.");
+                }
+            }
+            if (views.CubeCapture is { } capture && WillCaptureCube(capture))
+            {
+                foreach (var instance in scene.Instances)
+                {
+                    var material = scene.Materials[instance.MaterialIndex];
+                    if (views.IncludesCube(capture, material.Id, instance.ObjectId) &&
+                        (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
+                        throw new RenderContractException("TARGET_RENDER_CUBE_TRANSPARENT",
+                            $"Cube '{capture.Id}' includes '{material.Id}', which needs the main view's transparent pass. Exclude it with the cube layer mask.");
                 }
             }
         }
