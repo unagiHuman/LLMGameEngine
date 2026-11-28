@@ -56,8 +56,11 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void BeginPresent(RenderSceneFrame frame, string sceneId)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        var prepared = pendingPresent && presenter.IsImmediate
+            ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
+            : null;
         CompletePresent(captureDiagnostic: false, nextFrame: true);
-        renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence); pendingPresent = true;
+        renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared); pendingPresent = true;
     }
     /// <summary>Wait for the frame submitted by BeginPresent and show it. Returns null when no frame is pending.</summary>
     public SharedGpuPresentObservation? EndPresent(bool captureDiagnostic = false)

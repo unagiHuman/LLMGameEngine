@@ -58,7 +58,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private string[] _activeMaterialIds=[];
     private readonly List<MaterialTarget> _materialCandidates=[];
     private readonly List<NativeImage> _images=[];private readonly List<NativeBuffer> _buffers=[];
-    private readonly PreparedRenderWorld _prepared=new(4096);
+    private PreparedRenderWorld _prepared=new(4096);
     private readonly List<ForwardBarrierExecution> _executedBarriers=[];
     private readonly List<ForwardReadbackCopy> _frameCopies=[];
     private ForwardReadbackObservation? _lastReadbackObservation;
@@ -307,7 +307,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {if(result==Result.Success)return;Poison(name+": "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}
     private void Poison(string reason){_poisoned=true;_poisonReason=reason;}
     private static string VersionText(uint v)=>$"{(v>>22)&0x7f}.{(v>>12)&0x3ff}.{v&0xfff}";
-    private void Own(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
+    private void CheckOwner(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
+    private void Own(){CheckOwner();
         // A split synchronous frame completes before any owner call can observe or change renderer state.
         if(_pendingSharedFrame is{Completed:false}&&!_splitSharedRecording)Wait();}
     /// <summary>Complete submitted GPU frames without reading any image. A failed fence throws before client temporal metadata is committed.</summary>

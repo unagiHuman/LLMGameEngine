@@ -403,10 +403,11 @@ public sealed unsafe partial class ForwardRenderer
     {var copies=new ForwardMesh[meshes.Length];for(int i=0;i<meshes.Length;i++)copies[i]=RenderSceneBuilder.CopyMesh(meshes[i]);return copies;}
     private PipelineFrameCapture CapturePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly=false)
         =>ExecutePipelineCore(input,diagnostics,gpuOnly,true)!;
-    private PipelineFrameCapture? ExecutePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication=null,RenderSceneFrame.RenderInput? preparedFrame=null)
+    private PipelineFrameCapture? ExecutePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication=null,RenderSceneFrame.RenderInput? preparedFrame=null,
+        PreparedSharedViewFrame? sharedPreparation=null)
     {
         Own();
-        try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame);}
+        try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame,sharedPreparation);}
         catch{AbortComputeReuse();if(_deferredFramePendingSubmission>0&&_submitted>=_deferredFramePendingSubmission&&!_poisoned)Poison("Deferred frame failed after QueueSubmit; owner must be recreated");if(publication is {} shared)PoisonSubmittedSharedPublication(shared);throw;}
         finally
         {
@@ -422,7 +423,25 @@ public sealed unsafe partial class ForwardRenderer
         CommitOutputViewports();
     }
 
-    private PipelineFrameCapture? ExecutePipelineCoreImplementation(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication,RenderSceneFrame.RenderInput? preparedFrame)
+    private (RenderViewInputs? View, Dictionary<string, IReadOnlyDictionary<string, float[]>> Uniforms)
+        ValidatePipelineFrameValues(ForwardFrameInput input)
+    {
+        ValidateUiOverlay(input.Overlay);
+        ValidateMaterialPrograms(input.Scene);
+        _cpuMaterialValidations++;
+        ProfileMark("pipeline-material-program-validation");
+        ValidateGeneratedGeometryFrame(input);
+        var view = ValidateColorView(input.Scene.Camera);
+        ValidateMotionInput(input);
+        ProfileMark("pipeline-view-motion-validation");
+        ValidateSceneCapacity(input.Scene);
+        var uniforms = ValidateFrameColorUniforms(input.ColorUniforms);
+        ProfileMark("pipeline-asset-capacity");
+        return (view, uniforms);
+    }
+
+    private PipelineFrameCapture? ExecutePipelineCoreImplementation(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication,RenderSceneFrame.RenderInput? preparedFrame,
+        PreparedSharedViewFrame? sharedPreparation)
     {
         Own();if(_pipelineSettings is null)throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
         bool preparedSource=!_legacyCpuPreparation&&IsDeferred;
@@ -447,15 +466,21 @@ public sealed unsafe partial class ForwardRenderer
                 _pipelineSettings.RenderWidth, _pipelineSettings.RenderHeight);
             input = input with { Scene = input.Scene with { Camera = camera } };
         }
-        ValidateRenderViews(input.Scene);
-        if (input.Scene.Views is not null) _renderViewProgramBindings = RenderViewProgramBindings(input.Scene);
-        ProfileMark("pipeline-frame-contract-validation");
-        ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;ProfileMark("pipeline-material-program-validation");
-        ValidateGeneratedGeometryFrame(input);
-        var view=ValidateColorView(input.Scene.Camera);ValidateMotionInput(input);ProfileMark("pipeline-view-motion-validation");
-        ValidateSceneCapacity(input.Scene);
-        var frameUniforms=ValidateFrameColorUniforms(input.ColorUniforms);
-        ProfileMark("pipeline-asset-capacity");
+        RenderViewInputs? view;
+        Dictionary<string, IReadOnlyDictionary<string, float[]>> frameUniforms;
+        if (sharedPreparation is null)
+        {
+            ValidateRenderViews(input.Scene);
+            if (input.Scene.Views is not null) _renderViewProgramBindings = RenderViewProgramBindings(input.Scene);
+            ProfileMark("pipeline-frame-contract-validation");
+            (view, frameUniforms) = ValidatePipelineFrameValues(input);
+        }
+        else
+        {
+            _renderViewProgramBindings = sharedPreparation.ViewBindings;
+            view = sharedPreparation.ColorView;
+            frameUniforms = sharedPreparation.Uniforms;
+        }
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
@@ -489,7 +514,11 @@ public sealed unsafe partial class ForwardRenderer
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
         long sceneProfile = BeginSceneProfile();
-        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];var displacementBounds=IsDeferred?Array.Empty<float>():ForwardDisplacementBounds(input.Scene);_prepared.Extract(input.Scene,displacementBounds,true,MeshClipBounds);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
+        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
+        var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
+        if (sharedPreparation is null) _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
+        else (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
+        var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
@@ -497,7 +526,7 @@ public sealed unsafe partial class ForwardRenderer
         var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
-        PrepareRenderViews(input, shadow, shadowSize, displacementBounds);
+        PrepareRenderViews(input, shadow, shadowSize, displacementBounds, sharedPreparation?.Views);
         sceneProfile = BeginSceneProfile();
         PrepareForwardCube(input, shadow, shadowSize, displacementBounds);
         PrepareOutputViewports(input, shadow, shadowSize, displacementBounds);

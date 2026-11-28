@@ -12,6 +12,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
 {
     private readonly int _ownerThread=Environment.CurrentManagedThreadId;
     private RenderPresentMode _presentMode;
+    internal bool IsImmediate => _presentMode == RenderPresentMode.Immediate;
     private readonly RenderPresentMode _swapchainBaseMode;
     private readonly bool _dynamicPresentModes;
     private PresentModeKHR[] _compatiblePresentModes=[];

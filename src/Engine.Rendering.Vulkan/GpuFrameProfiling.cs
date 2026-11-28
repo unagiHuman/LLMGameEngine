@@ -205,7 +205,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();return _pipelineTensorReadbackObservation is {} value?value with{Copies=value.Copies.ToArray()}:null;
     }
-    private SharedGpuFrame ProfiledDrawSharedGpuFrame(ForwardFrameInput input,long sequence,RenderSceneFrame.RenderInput? preparedFrame=null,long? profileStart=null)
+    private SharedGpuFrame ProfiledDrawSharedGpuFrame(ForwardFrameInput input,long sequence,RenderSceneFrame.RenderInput? preparedFrame=null,long? profileStart=null,
+        PreparedSharedViewFrame? sharedPreparation=null)
     {
         // A submitted split frame owns its shared slot until EndDrawSharedGpuFrame commits it.
         if(_pendingSharedFrame is not null)throw new RenderContractException("GPU_SHARED_SPLIT_PENDING","End the submitted frame before drawing the next one.");
@@ -214,6 +215,8 @@ public sealed unsafe partial class ForwardRenderer
         bool split=SplitSharedEligible && _gpuSkins.Count==0 && !Array.Exists(input.Scene.Meshes,mesh=>mesh.UsesGpuDeformation);
         _gpuProfileActive=_gpuProfileEnabled || _measureWindowDraw;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
+        if (_gpuProfileActive && sharedPreparation is not null)
+            _gpuProfilePhases.Add(new("prepare-before-previous-fence", sharedPreparation.PreparationMilliseconds));
         if (ProfileSceneWork)
         {
             _gpuProfileScenePhases.Clear();
@@ -229,7 +232,7 @@ public sealed unsafe partial class ForwardRenderer
                 // Reject busy/unacknowledged/old-sequence connections before any Draw or History mutation.
                 publication=ReserveSharedGpuPublication(sequence);frame=publication.Value.Frame;
                 if(split){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
-                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame);
+                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame,sharedPreparation);
                 // A split frame returns submitted; EndDrawSharedGpuFrame or the next owner call completes and commits it.
                 if(split)
                 {
