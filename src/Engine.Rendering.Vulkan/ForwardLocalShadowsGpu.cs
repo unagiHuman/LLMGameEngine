@@ -76,7 +76,7 @@ public sealed unsafe partial class ForwardRenderer
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
-        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.Cascades is not null) * RenderDirectionalShadow.CascadeParameterBytes;
+        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0) * RenderDirectionalShadow.CascadeParameterBytes;
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
@@ -176,7 +176,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static int LocalShadowLayerCount(RenderLight light, ForwardLightShadow shadow)
-        => shadow.Cascades?.FarDepths.Length ?? (light.Type == RenderLightType.Point ? 6 : 1);
+        => shadow.CascadeCount != 0 ? shadow.CascadeCount : light.Type == RenderLightType.Point ? 6 : 1;
 
     private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes)
     {
@@ -259,14 +259,18 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var light in lighting.DirectLights.Lights)
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
-            if (shadow.Cascades is { } cascades)
+            if (shadow.CascadeCount != 0)
             {
                 var camera = input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera;
-                var fitted = cascades.Fit(light, camera);
-                Vector(values, offset, new(-fitted.CascadeCount, (float)cascades.Filter, cascadeOffset / 4, layer));
+                var fitted = shadow.ExplicitCascades?.Projection ?? shadow.Cascades!.Fit(light, camera);
+                Vector(values, offset, new(-fitted.CascadeCount, (float)fitted.Filter, cascadeOffset / 4, layer));
                 var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
                 if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, fitted.CascadeCount, metadata);
                 MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
+                // Forward's array consumer uses only YZW from the per-map settings row.
+                if (shadow.ExplicitCascades?.NormalBiases is { } normalBiases)
+                    for (int i = 0; i < normalBiases.Length; i++)
+                        values[cascadeOffset + 16 + 20 * i] = normalBiases[i];
                 cascadeOffset += metadata.Length / sizeof(float);
                 foreach (var cascade in fitted.Cascades)
                 {
@@ -334,8 +338,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
             int faces = LocalShadowLayerCount(light, shadow);
+            var maps = shadow.ExplicitCascades?.Projection.Cascades;
             for (int face = 0; face < faces; face++)
-                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)shadow.MapSize, light.Id, face);
+                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)(maps?[face].Size ?? shadow.MapSize), light.Id, face);
         }
     }
 

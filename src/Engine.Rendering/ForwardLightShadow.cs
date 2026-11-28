@@ -14,6 +14,23 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     public Matrix4x4? DirectionalProjection { get; init; }
 
     internal ForwardShadowCascades? Cascades { get; init; }
+    internal ForwardExplicitShadowCascades? ExplicitCascades { get; init; }
+    internal int CascadeCount => ExplicitCascades?.Projection.CascadeCount ?? Cascades?.FarDepths.Length ?? 0;
+
+    /// <summary>Use author-projected directional cascades with independent map sizes and normalized depth biases.</summary>
+    /// <param name="projection">Orthographic maps and contiguous view-depth selection intervals.</param>
+    /// <param name="normalBiases">Optional per-map receiver offset along its geometric normal, in world units.</param>
+    /// <remarks>Refresh the projection when its selection camera moves. Additional views reuse these maps.</remarks>
+    public static ForwardLightShadow DirectionalCascades(RenderDirectionalShadow projection, IReadOnlyList<float>? normalBiases = null)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        if (!projection.IsCascaded)
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_PROJECTION", "Provide a cascaded RenderDirectionalShadow with orthographic projections.");
+        var offsets = normalBiases?.ToArray();
+        if (offsets is not null && (offsets.Length != projection.CascadeCount || offsets.Any(value => !float.IsFinite(value))))
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_NORMAL_BIAS", "Provide one finite world-space normal bias per cascade.");
+        return new(projection.Cascades.Max(map => map.Size)) { ExplicitCascades = new(projection, offsets) };
+    }
 
     /// <summary>Fit contiguous view-depth slices of the main camera. Far depths are in world units.</summary>
     /// <remarks>Extra views reuse the main view's maps and select cascades by its view depth.</remarks>
@@ -86,6 +103,17 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     internal void Validate(RenderLight light)
     {
+        if (ExplicitCascades is { } authored)
+        {
+            if (light.Type != RenderLightType.Directional || authored.Projection.LightId != light.Id ||
+                Vector3.DistanceSquared(authored.Projection.DirectionToLight, light.DirectionToLight) > 1e-10f)
+                throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_PROJECTION", $"The cascades must target directional light '{light.Id}' and use its direction.");
+            if (MapSize != authored.Projection.Cascades.Max(map => map.Size) || Cascades is not null ||
+                DirectionalProjection is not null || Filter != ForwardLocalShadowFilter.Legacy ||
+                Bias != 0 || NormalBias != 0 || Radius != 1 || Near != .5f || Far != 500)
+                throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_SETTINGS", "Set size and depth bias on the cascade maps and pass normal biases to DirectionalCascades.");
+            return;
+        }
         if (Cascades is { } cascades)
         {
             if (light.Type != RenderLightType.Directional)
