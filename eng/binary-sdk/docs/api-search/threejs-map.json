@@ -2182,7 +2182,7 @@
       "engine": "GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial",
       "difference": "Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileTranslucentMaterial(\"\"\"\nuniform sampler2D opaqueColor;\nuniform sampler2D opaqueViewDepth;\nvoid main() {\n    float depth = texture(opaqueViewDepth, vScreenUv).r;\n    vec3 color = texture(opaqueColor, vScreenUv).rgb;\n    gl_FragColor = vec4(color, step(vViewDepth, depth) * 0.5);\n}\n\"\"\");\n_ = g.BuildSurface(\"sampleOpaque\", GlslOutputs.TranslucentMaterial(g, rgba));",
-      "refs": ["T:Engine.Rendering.GlslInputs", "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String)"],
+      "refs": ["T:Engine.Rendering.GlslInputs", "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"],
       "searchTerms": ["opaque scene color depth screen UV", "opaqueColor", "opaqueViewDepth", "vScreenUv", "DepthTexture"],
       "noEquivalent": false
     },
