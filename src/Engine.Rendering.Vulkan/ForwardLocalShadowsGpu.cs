@@ -271,7 +271,9 @@ public sealed unsafe partial class ForwardRenderer
                 foreach (var cascade in fitted.Cascades)
                 {
                     Matrix(frame, 16, cascade.ViewProjection);
-                    Write(target.Layers[layer++].Uniform!, uniform);
+                    var layerTarget = target.Layers[layer++];
+                    layerTarget.Depth.CullingProjection = cascade.ViewProjection;
+                    Write(layerTarget.Uniform!, uniform);
                 }
                 offset += LocalShadowBytesPerLight / sizeof(float);
                 continue;
@@ -285,8 +287,11 @@ public sealed unsafe partial class ForwardRenderer
             {
                 foreach (var axes in PointShadowFaces)
                 {
-                    Matrix(frame, 16, PointShadowProjection(light.Position, axes, near, far));
-                    Write(target.Layers[layer++].Uniform!, uniform);
+                    var projection = PointShadowProjection(light.Position, axes, near, far);
+                    Matrix(frame, 16, projection);
+                    var layerTarget = target.Layers[layer++];
+                    layerTarget.Depth.CullingProjection = projection;
+                    Write(layerTarget.Uniform!, uniform);
                 }
             }
             else if (shadow.DirectionalProjection is { } directional)
@@ -294,14 +299,18 @@ public sealed unsafe partial class ForwardRenderer
                 if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, 1, SingleForwardShadowMetadata(directional, shadow));
                 Matrix(frame, 16, directional);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(directional));
-                Write(target.Layers[layer++].Uniform!, uniform);
+                var layerTarget = target.Layers[layer++];
+                layerTarget.Depth.CullingProjection = directional;
+                Write(layerTarget.Uniform!, uniform);
             }
             else
             {
                 var matrix = ForwardLightShadow.SpotProjection(light, near, far);
                 Matrix(frame, 16, matrix);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(matrix));
-                Write(target.Layers[layer++].Uniform!, uniform);
+                var layerTarget = target.Layers[layer++];
+                layerTarget.Depth.CullingProjection = matrix;
+                Write(layerTarget.Uniform!, uniform);
             }
             offset += LocalShadowBytesPerLight / sizeof(float);
         }

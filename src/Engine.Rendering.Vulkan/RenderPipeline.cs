@@ -463,7 +463,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
         long sceneProfile = BeginSceneProfile();
-        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];var displacementBounds=IsDeferred?Array.Empty<float>():ForwardDisplacementBounds(input.Scene);_prepared.Extract(input.Scene,displacementBounds);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
+        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];var displacementBounds=IsDeferred?Array.Empty<float>():ForwardDisplacementBounds(input.Scene);_prepared.Extract(input.Scene,displacementBounds,true,MeshClipBounds);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}

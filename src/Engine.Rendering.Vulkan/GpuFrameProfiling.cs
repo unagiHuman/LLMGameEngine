@@ -9,7 +9,10 @@ namespace Engine.Rendering.Vulkan;
 public sealed record GpuProfilePhase(string Name,double Milliseconds);
 public sealed record GpuProfileMemory(string Resource,ulong Bytes,ulong AllocationBytes,uint MemoryType,uint Heap,string Properties,string HeapProperties,ulong HeapBytes);
 public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples);
-public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances);
+public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances)
+{
+    public int CulledInstances { get; init; }
+}
 public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
 public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
     int ColorDrawCalls, int BatchedColorDrawCalls, GpuProfilePhase[] PreparationPhases, GpuProfileShadowWork[] ShadowPasses);

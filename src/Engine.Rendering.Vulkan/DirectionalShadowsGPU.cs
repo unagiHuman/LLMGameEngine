@@ -193,23 +193,31 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var target in _directionalShadows.Values)for(int index=0;index<target.Maps.Length;index++)
         {
             if(ShadowPass(target.Definition,index)!=passId)continue;
-            var map=target.Maps[index];RecordDirectionalShadowMap(map,input.Scene,instances);map.DrawnContentSha256=target.Definition.ContentSha256;return true;
+            var map=target.Maps[index];
+            RecordDirectionalShadowMap(map,input.Scene,instances,ShadowMapProjection(target.Definition,index),target.Definition.LightId,index);
+            map.DrawnContentSha256=target.Definition.ContentSha256;return true;
         }
         return false;
     }
-    private void RecordDirectionalShadowMap(DirectionalShadowMapTarget target,ForwardScene scene,List<ForwardInstance> instances)
+    private void RecordDirectionalShadowMap(DirectionalShadowMapTarget target,ForwardScene scene,List<ForwardInstance> instances,
+        Matrix4x4? projection=null,string? lightId=null,int cascade=0)
     {
         var depth=target.Depth;var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=depth.Framebuffer,RenderArea=new(new(0,0),new(depth.Image.Width,depth.Image.Height)),ClearValueCount=1,PClearValues=&clear};
         _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(depth.Image.Width);target.CasterDraws=0;
         _grassShadowInstances=0;_grassShadowDraws=0;
+        int casters=0,culled=0;
         for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow)
         {
+            if (projection is { } view && OutsideShadowMap(scene, instances[i], view)) { culled++; continue; }
             int count=1;if(_grassBatching&&instances[i].GpuGrassWind)while(i+count<instances.Count&&instances[i+count].GpuGrassWind&&instances[i+count].CastShadow&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             string material=scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[material],depth.Set,true);Draw(scene,instances[i],i,count);target.CasterDraws++;_materialProgramsDrawnShadow.Add(material);
+            casters+=count;
             if(instances[i].GpuGrassWind){_grassShadowInstances+=count;_grassShadowDraws++;}i+=count-1;
         }
         if(_grassPopulationActive){for(int b=0;b<4;b++){var id=_grassPopulation!.Definition.Batches[b].MaterialId;BindMaterialProgram(_materials[id],depth.Set,true);DrawGrassIndirect(b,1);target.CasterDraws++;_grassShadowDraws++;_materialProgramsDrawnShadow.Add(id);}_grassShadowInstances=-1;}
         _vk.CmdEndRenderPass(_command);
+        if (ProfileSceneWork && projection is not null)
+            _gpuProfileShadows.Add(new(lightId, cascade, depth.Image.Width, target.CasterDraws, casters) { CulledInstances = culled });
     }
     private bool ApplyDirectionalShadowBarrier(GraphBarrier barrier)
     {
