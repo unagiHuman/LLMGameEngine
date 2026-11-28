@@ -47,7 +47,9 @@ public sealed partial class ShaderGraphBuilder
         return finite;
     }
 
-    internal void ValidateGlslDiscardCondition(ShaderExpr<ShaderBool> condition)
+    internal void ValidateGlslDiscardCondition(ShaderExpr<ShaderBool> condition, ShaderSourceSpan discard,
+        IReadOnlyDictionary<int, (string Name, ShaderSourceSpan Source)> inputs,
+        IReadOnlyDictionary<ShaderSourceSpan, string> calls)
     {
         HashSet<(string? Function, int Node)> visited = [];
         Stack<(ShaderGraphFunction? Function, int Node)> pending = new();
@@ -57,16 +59,28 @@ public sealed partial class ShaderGraphBuilder
             var (function, id) = item;
             if (!visited.Add((function?.Name, id))) continue;
             var node = function is null ? Node(id) : function.NodeData[id];
-            if (node.Operation is ShaderOperation.SampleCube or ShaderOperation.SampleBufferTexel
-                or ShaderOperation.TextureFootprintLod or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY
-                or ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY or ShaderOperation.GlslGradientLod
-                || node.Operation == ShaderOperation.Input && function is null &&
-                    node.Name is not ("uv" or "worldNormal" or "worldPosition" or "sampled" or "surfaceObserver") &&
-                    !glslVaryings.Any(varying => varying.NodeId == id)
-                || node.Operation == ShaderOperation.Sample2D &&
-                    (!resources.TryGetValue(node.Name!, out var resource) || resource.Kind != "texture2D"))
-                throw ShaderErrors.Fail("SHADER_GLSL_DISCARD_SHADOW", "The cutout must evaluate identically in the light projection. Use UV, mesh data, linked varyings, uniforms or a 2D texture with an explicit LOD.",
-                    source: node.Source, actual: node.Name ?? node.Operation.ToString());
+            string? kind = node.Operation switch
+            {
+                ShaderOperation.TextureFootprintLod or ShaderOperation.SampleImageImplicit => "implicit texture LOD",
+                ShaderOperation.GlslGradientLod => "texture gradient",
+                ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or
+                    ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY => "screen-space derivative",
+                ShaderOperation.SampleCube => "cube texture",
+                ShaderOperation.SampleBufferTexel => "buffer texel",
+                ShaderOperation.Sample2D when !resources.TryGetValue(node.Name!, out var resource) || resource.Kind != "texture2D"
+                    => resource?.Kind ?? "unsupported sampler",
+                ShaderOperation.Input when function is null && !glslVaryings.Any(varying => varying.NodeId == id)
+                    => MaterialShaderAuthoring.ShadowInputKind(node.Name!, node.Type, node.Semantic),
+                _ => null
+            };
+            if (kind is not null)
+            {
+                string name = calls.GetValueOrDefault(node.Source) ?? node.Name ?? node.Operation.ToString();
+                var at = node.Source;
+                if (function is null && node.Operation == ShaderOperation.Input && inputs.TryGetValue(id, out var input))
+                    (name, at) = input;
+                throw MaterialShaderAuthoring.DiscardShadowError(name, kind, at.Line > 0 && at.Column > 0 ? at : discard);
+            }
             foreach (int argument in node.Arguments) pending.Push((function, argument));
             if (node.Operation == ShaderOperation.Call && graphFunctions.TryGetValue(node.Name!, out var called))
                 pending.Push((called, called.OutputNodeId));
