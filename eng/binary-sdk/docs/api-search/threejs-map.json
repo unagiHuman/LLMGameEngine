@@ -2198,12 +2198,12 @@
     },
     {
       "category": "Light and shadow",
-      "name": "LightShadow.mapSize / bias / normalBias for custom cascades",
-      "engine": "ForwardLightShadow.DirectionalCascades(RenderDirectionalShadow, normalBiases)",
-      "difference": "Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。材質の normalBiases は幾何法線方向のワールド距離。",
-      "example": "using Engine.Rendering;\nSystem.Func<RenderDirectionalShadow, ForwardLightShadow> bind = maps => ForwardLightShadow.DirectionalCascades(maps);\n_ = bind;",
-      "refs": ["M:Engine.Rendering.ForwardLightShadow.DirectionalCascades(Engine.Rendering.RenderDirectionalShadow,System.Collections.Generic.IReadOnlyList{System.Single})", "T:Engine.Rendering.RenderShadowCascade"],
-      "searchTerms": ["LightShadow.mapSize", "LightShadow.bias", "LightShadow.normalBias", "shadow normal bias", "shadow map size non power of two", "custom shadow cascade projection"],
+      "name": "LightShadow.mapSize / bias for custom cascades",
+      "engine": "ForwardLightShadow.ProjectedDirectionalCascades",
+      "difference": "Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。",
+      "example": "using Engine.Rendering;\nSystem.Func<RenderDirectionalShadow, ForwardLightShadow> bind = ForwardLightShadow.ProjectedDirectionalCascades;\n_ = bind;",
+      "refs": ["M:Engine.Rendering.ForwardLightShadow.ProjectedDirectionalCascades(Engine.Rendering.RenderDirectionalShadow)", "T:Engine.Rendering.RenderShadowCascade"],
+      "searchTerms": ["LightShadow.mapSize", "LightShadow.bias", "shadow map size non power of two", "custom shadow cascade projection"],
       "noEquivalent": false
     }
   ]

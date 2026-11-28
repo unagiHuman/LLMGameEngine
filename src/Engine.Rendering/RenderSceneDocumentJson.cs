@@ -355,12 +355,8 @@ public static partial class RenderSceneDocumentJson
                 }
                 if (shadow.ExplicitCascades is { } explicitCascades)
                 {
-                    writer.WriteStartObject("explicitCascades");
-                    writer.WritePropertyName("projection");
-                    explicitCascades.Projection.WriteTo(writer);
-                    if (explicitCascades.NormalBiases is { } normalBiases)
-                        Numbers(writer, "normalBiases", normalBiases);
-                    writer.WriteEndObject();
+                    writer.WritePropertyName("explicitCascades");
+                    explicitCascades.WriteTo(writer);
                 }
                 writer.WriteEndObject();
             }
@@ -388,20 +384,10 @@ public static partial class RenderSceneDocumentJson
                 Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
                 DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null,
                 Cascades = cascaded ? ReadForwardShadowCascades(shadow, cascades) : null,
-                ExplicitCascades = explicitCascaded ? ReadExplicitForwardShadowCascades(explicitCascades) : null
+                ExplicitCascades = explicitCascaded ? RenderDirectionalShadow.ParseJson(explicitCascades.GetRawText()) : null
             });
         }
         return shadows;
-    }
-
-    private static ForwardExplicitShadowCascades ReadExplicitForwardShadowCascades(JsonElement entry)
-    {
-        bool hasBias = entry.TryGetProperty("normalBiases", out _);
-        Fields(entry, hasBias ? ["projection", "normalBiases"] : ["projection"]);
-        var projection = RenderDirectionalShadow.ParseJson(entry.GetProperty("projection").GetRawText());
-        var biases = hasBias ? Array(entry, "normalBiases", 1, RenderDirectionalShadow.MaximumCascades)
-            .Select(value => value.GetSingle()).ToArray() : null;
-        return ForwardLightShadow.DirectionalCascades(projection, biases).ExplicitCascades!;
     }
 
     private static ForwardShadowCascades ReadForwardShadowCascades(JsonElement shadow, JsonElement cascades)

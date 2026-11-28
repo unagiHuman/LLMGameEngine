@@ -1,7 +1,5 @@
 namespace Engine.Rendering;
 
-internal sealed record ForwardExplicitShadowCascades(RenderDirectionalShadow Projection, float[]? NormalBiases);
-
 internal sealed record ForwardShadowCascades(float[] FarDepths, int MapSize, float NearDepth, float BlendFraction,
     float CasterDepthPadding, float DepthBias, int PcfRadius, RenderShadowFilter Filter)
 {

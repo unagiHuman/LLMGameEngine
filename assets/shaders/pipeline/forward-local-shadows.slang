@@ -135,12 +135,11 @@ float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float 
     return saturate(visibility * .2);
 }
 
-float forwardCascadeAt(float3 world, float3 geometricNormal, uint layer, uint row, bool interpolate)
+float forwardCascadeAt(float3 world, uint layer, uint row, bool interpolate)
 {
-    float4 settings = forwardShadowData[row + 4];
-    if (settings.x != 0) world += geometricNormal * settings.x;
     float4 clip = world.x * forwardShadowData[row] + world.y * forwardShadowData[row + 1]
         + world.z * forwardShadowData[row + 2] + forwardShadowData[row + 3];
+    float4 settings = forwardShadowData[row + 4];
     float3 projected = clip.xyz / clip.w;
     float2 uv = projected.xy * .5 + .5;
     if (any(uv < 0) || any(uv >= 1) || projected.z < 0 || projected.z > 1) return 1;
@@ -166,7 +165,7 @@ float forwardCascadeAt(float3 world, float3 geometricNormal, uint layer, uint ro
     return saturate(lit / (width * width));
 }
 
-float forwardCascadeVisibility(float3 world, float3 geometricNormal, float4 header)
+float forwardCascadeVisibility(float3 world, float4 header)
 {
     int count = int(-header.x);
     bool interpolate = header.y != 0;
@@ -179,11 +178,11 @@ float forwardCascadeVisibility(float3 world, float3 geometricNormal, float4 head
     {
         float width = widths[i], start = ends[i] - width * .5;
         if (width > 0 && depth >= start && depth <= start + width)
-            return lerp(forwardCascadeAt(world, geometricNormal, layer + i, row + i * 5, interpolate),
-                forwardCascadeAt(world, geometricNormal, layer + i + 1, row + (i + 1) * 5, interpolate), (depth - start) / width);
+            return lerp(forwardCascadeAt(world, layer + i, row + i * 5, interpolate),
+                forwardCascadeAt(world, layer + i + 1, row + (i + 1) * 5, interpolate), (depth - start) / width);
         if (depth >= ends[i]) cascade = i + 1;
     }
-    return forwardCascadeAt(world, geometricNormal, layer + cascade, row + cascade * 5, interpolate);
+    return forwardCascadeAt(world, layer + cascade, row + cascade * 5, interpolate);
 }
 
 
@@ -191,8 +190,7 @@ float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal,
 {
     uint offset = (index - 1) * 6;
     float4 clipPlanes = forwardShadowData[offset];
-    if (lightType == 0 && clipPlanes.x < 0)
-        return forwardCascadeVisibility(world, dot(plane, normal) < 0 ? -plane : plane, clipPlanes);
+    if (lightType == 0 && clipPlanes.x < 0) return forwardCascadeVisibility(world, clipPlanes);
     float4 settings = forwardShadowData[offset + 1];
     float3 receiver = world + normal * settings.y;
     float planeDistance = dot(plane, receiver - source);

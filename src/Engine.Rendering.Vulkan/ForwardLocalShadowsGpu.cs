@@ -262,15 +262,11 @@ public sealed unsafe partial class ForwardRenderer
             if (shadow.CascadeCount != 0)
             {
                 var camera = input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera;
-                var fitted = shadow.ExplicitCascades?.Projection ?? shadow.Cascades!.Fit(light, camera);
+                var fitted = shadow.ExplicitCascades ?? shadow.Cascades!.Fit(light, camera);
                 Vector(values, offset, new(-fitted.CascadeCount, (float)fitted.Filter, cascadeOffset / 4, layer));
                 var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
                 if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, fitted.CascadeCount, metadata);
                 MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
-                // Forward's array consumer uses only YZW from the per-map settings row.
-                if (shadow.ExplicitCascades?.NormalBiases is { } normalBiases)
-                    for (int i = 0; i < normalBiases.Length; i++)
-                        values[cascadeOffset + 16 + 20 * i] = normalBiases[i];
                 cascadeOffset += metadata.Length / sizeof(float);
                 foreach (var cascade in fitted.Cascades)
                 {
@@ -338,7 +334,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
             int faces = LocalShadowLayerCount(light, shadow);
-            var maps = shadow.ExplicitCascades?.Projection.Cascades;
+            var maps = shadow.ExplicitCascades?.Cascades;
             for (int face = 0; face < faces; face++)
                 RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)(maps?[face].Size ?? shadow.MapSize), light.Id, face);
         }

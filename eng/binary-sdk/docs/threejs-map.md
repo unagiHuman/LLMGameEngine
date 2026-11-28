@@ -199,7 +199,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `WebGLRenderTarget.texture / DepthTexture in a later material` | `GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial` | Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。 | [C#](#example-151) |
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-152) |
 | **Light and shadow** | | | |
-| `LightShadow.mapSize / bias / normalBias for custom cascades` | `ForwardLightShadow.DirectionalCascades(RenderDirectionalShadow, normalBiases)` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。材質の normalBiases は幾何法線方向のワールド距離。 | [C#](#example-153) |
+| `LightShadow.mapSize / bias for custom cascades` | `ForwardLightShadow.ProjectedDirectionalCascades` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。 | [C#](#example-153) |
 
 ## Example 1
 
@@ -2080,11 +2080,11 @@ _ = g.BuildSurface("directionColor", GlslOutputs.Material(g, rgba));
 
 ## Example 153
 
-`LightShadow.mapSize / bias / normalBias for custom cascades`
+`LightShadow.mapSize / bias for custom cascades`
 
 ```csharp
 using Engine.Rendering;
-System.Func<RenderDirectionalShadow, ForwardLightShadow> bind = maps => ForwardLightShadow.DirectionalCascades(maps);
+System.Func<RenderDirectionalShadow, ForwardLightShadow> bind = ForwardLightShadow.ProjectedDirectionalCascades;
 _ = bind;
 ```
 
