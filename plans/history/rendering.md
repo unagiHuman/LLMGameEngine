@@ -369,3 +369,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-27：[Three.js G10b の glTF モーフ](../engine-threejs-morph-progress.md)。Vulkan の共有頂点変形にターゲット、名前での操作とミキサーを接続。
 
 2026-11-28：[B-2 フレーム費用 第5回](../engine-b2-frame-cost-progress.md)。影マップごとのGPU時間と主・反射・透過の描画数を記録。切り抜き影のalpha先行評価で、クロック一致9組のすべてで影区間が短くなった。視点9は全フレームで+0.56 ms。代表影深度とB-2の既定PNGは一致。統合・公開は共通rootの専用報告を参照。
+
+2026-11-29：[B-2 フレーム費用 第6回](../engine-b2-frame-cost-progress.md#第6回)。骨組みの描画後の固定待機を削減。GPU1 Immediateの継続提示で退役確認を再利用時に移動。計測・互換性・統合と公開は専用報告を参照。
