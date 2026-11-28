@@ -2,15 +2,35 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## MATERIAL_PROGRAM_CAPACITY
+
+The skeleton named material program count is 1–8 by default, with at most 128 material IDs. This is the 材質 上限 (material program count limit) for a skeleton without a declared DeviceBudget. The Hint identifies the declared count and current limit.
+
+Fix: Implement ISkeletonRenderBudget in PostModule and set RenderBudgetPolicy(inputBytes: ...) to cover 256 bytes per program and per distinct material ID, including each program's own ID. A declaration over that budget returns DEVICE_BUDGET_INPUT. Development start, updates and the product Cook use the same rule.
+
+API: `Engine.Rendering.Live.ISkeletonRenderBudget`, `Engine.Rendering.Live.ISkeletonMaterialPrograms`, `Engine.Rendering.RenderBudgetPolicy`
+
+Example: [skeleton render budget](../examples/skeleton-render-budget/README.md)
+
 ## SHADER_GLSL_DISCARD_SHADOW
 
-The cutout condition must evaluate consistently in both the color and light projections. A screen-space input, implicit texture LOD, or missing coverage output can prevent the shadow from using the same cutout.
+The cutout must evaluate the same way in the color and light projections. The diagnostic identifies the offending name and kind, the GLSL file, line and column, and a one-line Hint. A rejected shader update retains the accepted process and frame. Read the development session's diagnostic object for the location and Hint.
 
-Fix: Express `discard` using UVs, mesh data, linked varyings, uniforms or a 2D texture with explicit LOD. Use `CompileLitMaterial` to carry the coverage output into the shadow pass.
+Fix: Express discard using UVs, mesh data, linked vertex varyings, uniforms, or textureLod with an explicit LOD on a 2D texture. For instanced leaf shadows, bind the phase with BindInstanceAttribute in CompileVertex, assign it to a linked varying, and read that varying in CompileLitMaterial. The light pass uses the same instance stream. Replace screen-space inputs, screen derivatives, and implicit texture LOD in the cutout.
 
 API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [lit GLSL materials](../examples/glsl-lit-material/README.md), [skeleton cutout shadows](../examples/skeleton-scene-lights/README.md)
+
+## NATIVEAOT_VSWHERE_MISSING
+
+Windows NativeAOT linking requires vswhere.exe from the standard Visual Studio Installer directory under %ProgramFiles(x86)%. The Windows build entry points add that directory to the link subprocess PATH.
+
+Fix: Install or repair Visual Studio Build Tools through Visual Studio Installer and select Desktop development with C++. Retry release-game.ps1 or build-game.ps1 -Runtime NativeAOT.
+
+API: `build-game.ps1`, `release-game.ps1`
+
+Example: [Windows skeleton build and release](../examples/skeleton-scene-lights/README.md)
 
 ## MATERIAL_UNSUPPORTED
 

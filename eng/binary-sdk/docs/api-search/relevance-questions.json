@@ -235,6 +235,34 @@
       "baselineTerm": "AuthorShaderComposition",
       "answer": "The GLSL material output guide explains the session JSON field and Hint, including the node, source location and elapsed time.",
       "accept": ["#non-finite-glsl-material-output"]
+    },
+    {
+      "query": "MATERIAL_PROGRAM_CAPACITY",
+      "baselineMode": "Code",
+      "baselineTerm": "MATERIAL_PROGRAM_CAPACITY",
+      "answer": "Named skeleton program count, compatibility limit and the PostModule input budget fix.",
+      "accept": ["#material_program_capacity"]
+    },
+    {
+      "query": "材質 上限",
+      "baselineMode": "Type",
+      "baselineTerm": "ISkeletonRenderBudget",
+      "answer": "The material count diagnostic explains how ISkeletonRenderBudget controls program count.",
+      "accept": ["#material_program_capacity"]
+    },
+    {
+      "query": "instanced leaf shadows discard",
+      "baselineMode": "Type",
+      "baselineTerm": "ShaderGlslCompiler",
+      "answer": "Bind the instance phase in the vertex and pass it through a linked varying; a rejected update includes a GLSL location and Hint.",
+      "accept": ["#shader_glsl_discard_shadow"]
+    },
+    {
+      "query": "NATIVEAOT_VSWHERE_MISSING",
+      "baselineMode": "Code",
+      "baselineTerm": "NATIVEAOT_VSWHERE_MISSING",
+      "answer": "Install or repair Visual Studio Build Tools with Desktop development with C++.",
+      "accept": ["#nativeaot_vswhere_missing"]
     }
   ]
 }
