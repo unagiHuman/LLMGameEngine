@@ -156,6 +156,7 @@ public sealed unsafe partial class ForwardRenderer
         graph=AddLocalShadowGraph(graph,RenderGraphCapacity.Standard);
         InitializeGpuProfileDetails();
         var cpu=new double[graph.Passes.Length];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,(uint)(graph.Passes.Length*2));
+        ResetGpuProfileDrawQueries();
         for(int p=0;p<graph.Passes.Length;p++)
         {
             string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
@@ -164,9 +165,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 case "shadow-pass":RecordShadow(input,shadowTarget,instances);RecordLocalShadows(input,instances);break;
                 case "forward-pass":
-                    int viewTiming = BeginGpuProfileDetail("view-main");
-                    RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);
-                    EndGpuProfileDetail(viewTiming);
+                    RecordMainForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);
                     break;
                 case "forward-fxaa-pass":RecordDefaultFxaa();break;
                 case "forward-fxaa-copy":CopyDefaultFxaa();break;
@@ -288,6 +287,16 @@ public sealed unsafe partial class ForwardRenderer
             }
         _vk.CmdEndRenderPass(_command);
     }
+    private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
+        uint uiCount, ref int draws, ref int instanceDraws)
+    {
+        int viewTiming = BeginGpuProfileDetail("view-main");
+        _recordMainDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled;
+        try { RecordForward(input, target, instances, uiCount, ref draws, ref instanceDraws); }
+        finally { _recordMainDrawProfile = false; }
+        EndGpuProfileDetail(viewTiming);
+    }
+
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
@@ -297,7 +306,9 @@ public sealed unsafe partial class ForwardRenderer
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
         var renderPass = outputViewport is not null ? _forwardPass : _recordingRenderView?.Pass ?? _forwardPass;
+        int setupTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-begin") : -1;
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
+        EndGpuProfileDetail(setupTiming);
         if (_recordingRenderView?.SkipReason is not null)
         {
             _vk.CmdEndRenderPass(_command);
@@ -308,7 +319,10 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
+        int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
+            ? BeginGpuProfileDetail("main-background") : -1;
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
+        EndGpuProfileDetail(environmentTiming);
         if(!UsesOpaqueDepthPhase&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
             RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
@@ -325,10 +339,17 @@ public sealed unsafe partial class ForwardRenderer
                 DrawForwardMaterial(input.Scene, frame, instance, index, 1, ref currentPipeline, ref draws, recordProgram: false);
             }
             }
+            int uiTiming = _recordMainDrawProfile && uiCount > 0 ? BeginGpuProfileDetail("main-inline-ui") : -1;
             RecordForwardUi(uiCount,ref draws);
+            EndGpuProfileDetail(uiTiming);
         }
+        int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
+            ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
         RecordMsaaGuideResolve();
+        EndGpuProfileDetail(resolveTiming);
+        int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;
         _vk.CmdEndRenderPass(_command);
+        EndGpuProfileDetail(finishTiming);
     }
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,ref int draws,ref int instanceDraws)
     {
@@ -390,7 +411,12 @@ public sealed unsafe partial class ForwardRenderer
                 BindForwardMaterialSet(scene, frame, baseTexture);
                 BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow);
             }
+            int timing = _recordMainDrawProfile
+                ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
+                    instance.ObjectId, count, face)
+                : -1;
             Draw(scene, instance, index, count);
+            EndGpuProfileMainDraw(timing);
             draws++;
         }
     }

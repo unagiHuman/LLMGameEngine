@@ -481,6 +481,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(deferredFrame is not null)RecordDeferredFrameSource(deferredFrame);
         InitializeGpuProfileDetails();
+        ResetGpuProfileDrawQueries();
         BeginTransientValidation();
         BeginDevelopmentNonfinite();
         // The shared slot has the same RGBA8 UNORM texel layout. No local output image is
@@ -500,9 +501,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 RecordForwardCube(ref draws, ref instanceDraws);
                 RecordRenderViews(ref draws, ref instanceDraws);
-                int viewTiming = BeginGpuProfileDetail("view-main");
-                RecordForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
-                EndGpuProfileDetail(viewTiming);
+                RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
                 RecordOutputViewports(ref draws, ref instanceDraws);
             }
             else if (pass.Id == "ui-pack-pass" && _fusedOutputPackPipeline.Handle != 0)
