@@ -458,7 +458,7 @@ public sealed unsafe partial class ForwardRenderer
                 reverseWinding = true;
             }
         }
-        camera = camera with { ViewMaterialValues = view.MaterialValues };
+        camera = camera with { ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
             Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };

@@ -193,7 +193,10 @@ public sealed unsafe partial class ForwardRenderer
         if (_activeForwardLights is not { } lights) return;
         if (receiveShadow && _activeLocalShadows is { } shadows && _localShadowLayouts.TryGetValue(baseLayout.Handle, out var shadowLayout))
         {
-            DescriptorSet* sets = stackalloc DescriptorSet[2] { lights.Set, shadows.Set };
+            var shadowSet = shadows.Set;
+            if (_recordingRenderView?.Input?.Scene.Camera.ViewShadowPcfRadius is int radius && shadows.ViewSets?.TryGetValue(radius, out var viewSet) == true)
+                shadowSet = viewSet.Set;
+            DescriptorSet* sets = stackalloc DescriptorSet[2] { lights.Set, shadowSet };
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, shadowLayout, ForwardLightSetIndex, 2, sets, 0, null);
             return;
         }

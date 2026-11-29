@@ -29,6 +29,9 @@ public sealed unsafe partial class ForwardRenderer
         public bool HasAttributeFrames;
         /// <summary>What each layer holds, for cascades that may reuse their map. Committed after submission.</summary>
         public LocalShadowLayerState?[]? States;
+        /// <summary>Per RenderView2D.ShadowPcfRadius: a copy of the shadow values with every cascade radius replaced,
+        /// bound instead of Set while that view is drawn. The depth array and samplers are shared.</summary>
+        public Dictionary<int, (NativeBuffer Values, DescriptorPool Pool, DescriptorSet Set)>? ViewSets;
     }
 
     private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
@@ -291,6 +294,7 @@ public sealed unsafe partial class ForwardRenderer
         Span<float> values = stackalloc float[checked((int)target.Values!.Bytes) / sizeof(float)];
         values.Clear();
         int layer = 0, offset = 0, cascadeOffset = LocalShadowBaseBytes / sizeof(float);
+        List<int>? cascadeRadii = null;
         foreach (var light in lighting.DirectLights.Lights)
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
@@ -303,6 +307,8 @@ public sealed unsafe partial class ForwardRenderer
                 var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
                 if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, fitted.CascadeCount, metadata);
                 MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
+                // Each cascade row block is 20 floats: matrix, light ordinal, depth bias, PCF radius, size.
+                for (int cascade = 0; cascade < fitted.CascadeCount; cascade++) (cascadeRadii ??= []).Add(cascadeOffset + cascade * 20 + 18);
                 cascadeOffset += metadata.Length / sizeof(float);
                 foreach (var cascade in fitted.Cascades)
                 {
@@ -351,6 +357,62 @@ public sealed unsafe partial class ForwardRenderer
             offset += LocalShadowBytesPerLight / sizeof(float);
         }
         Write(target.Values!, MemoryMarshal.AsBytes(values));
+        WriteLocalShadowViewSets(target, input.Scene, values, cascadeRadii);
+    }
+
+    private void WriteLocalShadowViewSets(LocalShadowTarget target, ForwardScene scene, Span<float> values, List<int>? cascadeRadii)
+    {
+        if (scene.Views is not { } views || cascadeRadii is null) return;
+        Span<float> copy = stackalloc float[values.Length];
+        foreach (int radius in views.Views.Where(view => view.ShadowPcfRadius is not null).Select(view => view.ShadowPcfRadius!.Value).Distinct())
+        {
+            target.ViewSets ??= [];
+            if (!target.ViewSets.TryGetValue(radius, out var viewSet)) target.ViewSets[radius] = viewSet = CreateLocalShadowViewSet(target);
+            values.CopyTo(copy);
+            foreach (int index in cascadeRadii) copy[index] = radius;
+            Write(viewSet.Values, MemoryMarshal.AsBytes(copy));
+        }
+    }
+
+    private (NativeBuffer Values, DescriptorPool Pool, DescriptorSet Set) CreateLocalShadowViewSet(LocalShadowTarget target)
+    {
+        NativeBuffer? buffer = null;
+        DescriptorPool pool = default;
+        try
+        {
+            buffer = Buffer(target.Values!.Bytes, BufferUsageFlags.StorageBufferBit);
+            DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
+                { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1), new(DescriptorType.Sampler, 2) };
+            var create = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 3, PPoolSizes = sizes };
+            CandidateCheck(CreateBudgetDescriptorPool(_device, in create, null, out pool), "CreateLocalShadowViewPool");
+            Created();
+            var layout = _localShadowLayout;
+            var allocation = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &layout };
+            CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out var set), "AllocateLocalShadowViewSet");
+            Created();
+            var depth = new DescriptorImageInfo { ImageView = target.Image!.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+            var values = new DescriptorBufferInfo(buffer.Handle, 0, buffer.Bytes);
+            var gather = new DescriptorImageInfo { Sampler = _sampler };
+            var compare = new DescriptorImageInfo { Sampler = _localShadowCompareSampler };
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4]
+            {
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &depth },
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &values },
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &gather },
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 3, DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &compare }
+            };
+            _vk.UpdateDescriptorSets(_device, 4, writes, 0, null);
+            return (buffer, pool, set);
+        }
+        catch
+        {
+            if (!_poisoned)
+            {
+                if (pool.Handle != 0) { _vk.DestroyDescriptorPool(_device, pool, null); Destroyed(); }
+                if (buffer is not null) Free(buffer);
+            }
+            throw;
+        }
     }
 
     private static Matrix4x4 PointShadowProjection(Vector3 origin, (Vector3 Forward, Vector3 Right, Vector3 Down) axes, float near, float far)
@@ -424,6 +486,13 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach (var view in target.Views)
             if (view.Handle != 0) { _vk.DestroyImageView(_device, view, null); Destroyed(); }
+        if (target.ViewSets is not null)
+            foreach (var viewSet in target.ViewSets.Values)
+            {
+                _vk.DestroyDescriptorPool(_device, viewSet.Pool, null); Destroyed();
+                Destroyed(); // the set allocated from that pool
+                Free(viewSet.Values);
+            }
         if (target.Values is not null) Free(target.Values);
         if (target.Image is not null) Free(target.Image);
     }
