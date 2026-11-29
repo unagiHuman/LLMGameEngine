@@ -268,6 +268,7 @@ public sealed partial class RenderSceneBuilder
             cameraHeadroomReuses=candidate.cameraHeadroomReuses;cameraHeadroomFallbacks=candidate.cameraHeadroomFallbacks;
             declarationOwned=candidate.declarationOwned;declaredMaterials=candidate.declaredMaterials;
             declarationOwnsUi=candidate.declarationOwnsUi;uiOutsideDeclaration=candidate.uiOutsideDeclaration;
+            CopyClipping(candidate);
             Revision = nextRevision;
             lastChange = publishedChange;
             return result;
@@ -304,7 +305,8 @@ public sealed partial class RenderSceneBuilder
         // A declaration reads the previous set and collects its own set. TryEdit may modify it.
         declarationOwned=forDeclaration ? declarationOwned : new(declarationOwned),
         declaredMaterials=new(declaredMaterials,StringComparer.Ordinal),
-        declarationOwnsUi=declarationOwnsUi,uiOutsideDeclaration=uiOutsideDeclaration
+        declarationOwnsUi=declarationOwnsUi,uiOutsideDeclaration=uiOutsideDeclaration,
+        sceneClippingPlanes=sceneClippingPlanes,sceneClipShadows=sceneClipShadows
     };
     private RenderSceneEditResult EditFailure(string code, string message, long expectedRevision) => new(false, Revision, null,
         [RenderingAuthoringDiagnostics.Create(code, message, subject: "Scene", expected: expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),

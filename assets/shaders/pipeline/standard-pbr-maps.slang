@@ -334,6 +334,53 @@ FragmentOutput pbrHdrFragment(PbrVertexOutput i) { return standardFragment(i, tr
 [shader("fragment")]
 FragmentOutput pbrLdrFragment(PbrVertexOutput i) { return standardFragment(i, false); }
 
+#ifdef ENGINE_STANDARD_SHADOW_CATCHER
+// Three.js ShadowMaterial: the base color with alpha = opacity * (1 - shadow), the product of the
+// visibility of every shadowed light (getShadowMask). Without shadowed lights the surface is invisible.
+FragmentOutput shadowCatcherFragment(PbrVertexOutput i, bool hdr, float faceSign)
+{
+    // Derivatives execute before any branch.
+    float2 engineHdrPlane = engineHdrReceiverPlane(i.world);
+    float4 sampled = baseMap.Sample(baseSampler, standardUv(i.uv, 0));
+    float3 color = (sceneEnvironmentDraw.draw.y > 0 ? sampled.rgb : decodeSrgb(sampled.rgb)) * i.color.rgb;
+    float opacity = sampled.a * i.color.a;
+    float3 normal = normalizedOr(i.normal, float3(0, 0, 1)) * faceSign;
+    float lit = frame.lightDirectionIntensity.w > 0 ? visibility(i.world) : 1;
+#ifdef ENGINE_FORWARD_LOCAL_SHADOWS
+    float3 receiverPlane = normalizedOr(cross(ddx(i.world), ddy(i.world)), normal);
+    if (abs(dot(receiverPlane, normal)) > .9999999) receiverPlane = normal;
+    uint count = uint(forwardLightData[0].x);
+    for (uint index = 0; index < count; index++)
+    {
+        uint offset = 1 + index * 4;
+        float4 source = forwardLightData[offset];
+        if (source.w == 3) continue;
+        uint shadowIndex = uint(forwardLightData[offset + 3].z);
+        if (shadowIndex != 0) lit *= forwardLocalShadow(shadowIndex, source.xyz, i.world, normal, receiverPlane, uint(source.w));
+    }
+#endif
+    float3 linear = max(color * frame.eyeExposure.w, 0);
+    FragmentOutput o;
+    o.color = float4(hdr ? linear : encodeSrgb(linear / (1 + linear)), saturate(opacity * (1 - lit)));
+    o.objectId = i.objectId;
+    return o;
+}
+
+[shader("fragment")]
+FragmentOutput pbrHdrShadowCatcherFragment(PbrVertexOutput i) { return shadowCatcherFragment(i, true, 1); }
+
+[shader("fragment")]
+FragmentOutput pbrLdrShadowCatcherFragment(PbrVertexOutput i) { return shadowCatcherFragment(i, false, 1); }
+
+[shader("fragment")]
+FragmentOutput pbrHdrShadowCatcherFacingFragment(PbrVertexOutput i, bool front : SV_IsFrontFace)
+{ return shadowCatcherFragment(i, true, front ? 1 : -1); }
+
+[shader("fragment")]
+FragmentOutput pbrLdrShadowCatcherFacingFragment(PbrVertexOutput i, bool front : SV_IsFrontFace)
+{ return shadowCatcherFragment(i, false, front ? 1 : -1); }
+#endif
+
 #ifdef ENGINE_FORWARD_FACING
 [shader("fragment")]
 FragmentOutput pbrHdrFacingFragment(PbrVertexOutput i, bool front : SV_IsFrontFace)

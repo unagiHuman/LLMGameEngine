@@ -351,6 +351,8 @@ public sealed partial class RenderSceneBuilder
             RenderOrder = pair.Value.RenderOrder, ReceiveShadow = pair.Value.ReceiveShadow,
             DisableFrustumCulling = pair.Value.DisableFrustumCulling
         }).ToArray();
+        (meshArray, materialArray, instanceArray) = ApplyClipping(meshArray, materialArray, instanceArray);
+        privateMeshes = meshArray;
         var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera)
             {DeviceBudget=deviceBudget,DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,
             shadowEnabled, instanced, ui.ToArray());

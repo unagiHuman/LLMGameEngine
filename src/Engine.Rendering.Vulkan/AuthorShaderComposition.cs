@@ -271,6 +271,10 @@ public sealed partial class AuthorShaderComposition
         inputOwner=renderer;inputTick=tick;inputWidth=width;inputHeight=height;validated=false;
     }
 
+    /// <summary>Give renderers created by <see cref="CreateRenderer"/> a stencil buffer (<see cref="RenderPipelineSettings.Stencil"/>,
+    /// Three.js <c>new WebGLRenderer({ stencil: true })</c>). A game skeleton sets it from hdr-forward stencil in skeleton-render-profile.txt.</summary>
+    public bool Stencil { get; set; }
+
     /// <summary>Build Forward at an explicit scale, with linear HDR reconstructed before the custom DisplaySrgb output.</summary>
     public ForwardRenderer CreateRenderer(int width, int height, float renderScale = 1, bool presentation = false,
         bool development = false, bool profileInitialization = false, string? pipelineCacheDirectory = null)
@@ -278,7 +282,7 @@ public sealed partial class AuthorShaderComposition
         if (!float.IsFinite(renderScale) || renderScale < 0.5f || renderScale > 1)
             throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "AuthorRenderScale must be between 0.5 and 1.");
         var paths = development ? DevelopmentPipeline() : Pipeline;
-        var settings = new RenderPipelineSettings(width, height, width, height);
+        var settings = new RenderPipelineSettings(width, height, width, height) { Stencil = Stencil };
         if (renderScale != 1)
         {
             settings = settings with

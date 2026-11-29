@@ -32,7 +32,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline _pbrColorMaskShadow;
     private Pipeline _pbrPhysicalMaskShadow;
     private Pipeline _pbrPhysicalColorMaskShadow;
-    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents, bool VertexColors, bool Transmission, bool Sheen, bool Extras), Pipeline> _pbrPipelines = [];
+    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents, bool VertexColors, bool Transmission, bool Sheen, bool Extras, bool ShadowOnly), Pipeline> _pbrPipelines = [];
 
     private void ValidatePbrMaterial(ForwardMaterial material)
     {
@@ -146,12 +146,13 @@ public sealed unsafe partial class ForwardRenderer
             bool transmission = material.PbrMaps?.UsesTransmission == true;
             bool sheen = material.PbrMaps?.UsesSheen == true;
             bool extras = material.PbrMaps?.UsesExtras == true;
-            var key = (material.Blend, tangents, colors, transmission, sheen, extras);
+            bool shadowOnly = material.PbrMaps?.ShadowOnly == true;
+            var key = (material.Blend, tangents, colors, transmission, sheen, extras, shadowOnly);
             if (_pbrPipelines.ContainsKey(key)) continue;
             if (transmission && _transparentPass.Handle == 0) PrepareTransmissionDepthPhase();
             string stem = (transmission ? "standard-transmission" : "standard-pbr") + (colors ? "-color" : "");
             var vertex = ReadSceneEnvironmentShader(stem + (tangents ? "-tangent.vert.spv" : ".vert.spv"), 0);
-            string fragmentStem = (transmission ? "standard-transmission" : "standard-pbr") +
+            string fragmentStem = (transmission ? "standard-transmission" : shadowOnly ? "standard-pbr-shadow" : "standard-pbr") +
                 (extras ? "-extras" : sheen ? "-sheen" : "") + (_pipelineSettings is null ? "-ldr" : "-hdr");
             var fragment = ReadSceneEnvironmentShader(fragmentStem + ".frag.spv", 4);
             _pbrPipelines.Add(key, Pipeline(vertex, fragment, transmission ? _transparentPass : _forwardPass,
@@ -253,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
         var layout = CreatePbrLayout(colors, transmission || sheen || extras, extras);
         if (colors) frame = AttributeFrame(frame);
         if (transmission) BindTransmissionSnapshot(target.Pbr!);
-        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors, transmission, sheen, extras)], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
+        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors, transmission, sheen, extras, material.PbrMaps?.ShadowOnly == true)], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
         DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, EffectiveSceneEnvironmentSet(_sceneEnvironment!) };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 4, sets, 0, null);

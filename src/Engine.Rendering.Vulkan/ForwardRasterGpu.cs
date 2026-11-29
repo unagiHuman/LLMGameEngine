@@ -9,7 +9,32 @@ public sealed unsafe partial class ForwardRenderer
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
-        bool SingleSampleView = false, bool AlphaToCoverage = false);
+        bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false);
+
+    private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
+        ForwardStencilOp Fail, ForwardStencilOp DepthFail, ForwardStencilOp Pass)
+    {
+        internal static RasterStencil From(ForwardRasterState state) => state.StencilWrite
+            ? new(true, state.StencilFunc, state.StencilRef, state.StencilFuncMask ?? 255, state.StencilWriteMask ?? 255,
+                state.StencilFail, state.StencilZFail, state.StencilZPass)
+            : default;
+
+        internal StencilOpState Vulkan() => new(Op(Fail), Op(Pass), Op(DepthFail), Func switch
+        {
+            ForwardStencilFunc.Always => CompareOp.Always, ForwardStencilFunc.Never => CompareOp.Never, ForwardStencilFunc.Less => CompareOp.Less,
+            ForwardStencilFunc.Equal => CompareOp.Equal, ForwardStencilFunc.LessOrEqual => CompareOp.LessOrEqual, ForwardStencilFunc.Greater => CompareOp.Greater,
+            ForwardStencilFunc.NotEqual => CompareOp.NotEqual, ForwardStencilFunc.GreaterOrEqual => CompareOp.GreaterOrEqual,
+            _ => throw new RenderContractException("MATERIAL_STENCIL_STATE")
+        }, CompareMask, WriteMask, Reference);
+
+        private static StencilOp Op(ForwardStencilOp op) => op switch
+        {
+            ForwardStencilOp.Keep => StencilOp.Keep, ForwardStencilOp.Zero => StencilOp.Zero, ForwardStencilOp.Replace => StencilOp.Replace,
+            ForwardStencilOp.Increment => StencilOp.IncrementAndClamp, ForwardStencilOp.Decrement => StencilOp.DecrementAndClamp,
+            ForwardStencilOp.IncrementWrap => StencilOp.IncrementAndWrap, ForwardStencilOp.DecrementWrap => StencilOp.DecrementAndWrap,
+            ForwardStencilOp.Invert => StencilOp.Invert, _ => throw new RenderContractException("MATERIAL_STENCIL_STATE")
+        };
+    }
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
@@ -90,7 +115,7 @@ public sealed unsafe partial class ForwardRenderer
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy, Wireframe: material.Wireframe)
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
-                singleSampleView, material.AlphaToCoverage && !singleSampleView);
+                singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -139,7 +164,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline SceneRasterBase(ForwardScene scene, ForwardMaterial material, MaterialTarget target, bool tangents)
     {
         if (target.Pbr is not null)
-            return _pbrPipelines[(material.Blend, tangents, StandardVertexColors(material), material.PbrMaps?.UsesTransmission == true, material.PbrMaps?.UsesSheen == true, material.PbrMaps?.UsesExtras == true)];
+            return _pbrPipelines[(material.Blend, tangents, StandardVertexColors(material), material.PbrMaps?.UsesTransmission == true, material.PbrMaps?.UsesSheen == true, material.PbrMaps?.UsesExtras == true, material.PbrMaps?.ShadowOnly == true)];
         if (scene.Environment is not null && HasStandardEnvironmentSurface(material))
             return _sceneEnvironmentPipelines[material.Blend];
         return MaterialForwardPipeline(target);

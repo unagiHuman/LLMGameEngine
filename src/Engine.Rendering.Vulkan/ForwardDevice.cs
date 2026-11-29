@@ -93,6 +93,20 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FORWARD_MSAA_DEVICE_UNAVAILABLE", "No Vulkan 1.2 device provides the Forward graphics, HDR, identity, and depth formats.");
         if (selectedRank < 0){if(_defaultFxaaShaderPath is not null)throw new RenderContractException("FORWARD_FXAA_DEVICE_UNSUPPORTED", "Requires one graphics+compute queue, RGBA8 sampled/color/transfer, 64 compute invocations and a packed output storage buffer for the selected extent.");if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
         _depthFormat = selectedDepth;
+        _mainDepthFormat = selectedDepth;
+        if (UsesStencil)
+        {
+            if (Msaa != RenderMsaaSamples.Disabled)
+                throw new RenderContractException("FORWARD_STENCIL_MSAA_UNSUPPORTED", "The stencil buffer is available without MSAA. Use FXAA or no anti-aliasing with Stencil.");
+            if (IsDeferred)
+                throw new RenderContractException("FORWARD_STENCIL_DEFERRED_UNSUPPORTED", "The stencil buffer is available in Windows Forward only.");
+            _vk.GetPhysicalDeviceFormatProperties(_physical, Format.D32SfloatS8Uint, out FormatProperties stencilProperties);
+            var stencilRequired = FormatFeatureFlags.DepthStencilAttachmentBit | FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferSrcBit;
+            if (selectedDepth != Format.D32Sfloat || (stencilProperties.OptimalTilingFeatures & stencilRequired) != stencilRequired)
+                throw new RenderContractException("FORWARD_STENCIL_FORMAT_UNSUPPORTED",
+                    "RenderPipelineSettings.Stencil needs D32_SFLOAT and D32_SFLOAT_S8_UINT depth attachments that can be sampled and copied on the selected device.");
+            _mainDepthFormat = Format.D32SfloatS8Uint;
+        }
         float priority = 1;
         var queueCreate = new DeviceQueueCreateInfo
         {

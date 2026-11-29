@@ -99,9 +99,39 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ForwardRasterState RasterState { get; init; }
 
+    private readonly ForwardClippingPlanes? clippingPlanes;
+    /// <summary>World-space planes that cut this material's meshes (Three.js <c>material.clippingPlanes</c>). A point is kept
+    /// where <c>Vector3.Dot(plane.Normal, p) + plane.D &gt;= 0</c>. At most <see cref="ForwardClippingPlanes.Maximum"/> planes.
+    /// <see cref="RenderSceneBuilder"/> cuts the triangles on the CPU when it builds a frame, so the cut applies to every
+    /// Forward pipeline and view. Meshes moved on the GPU (skinning, morph, GLSL vertex programs) are rejected.
+    /// Three.js <c>renderer.localClippingEnabled</c> has no counterpart: the planes always apply.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Plane>? ClippingPlanes { get => clippingPlanes; init => clippingPlanes = ForwardClippingPlanes.From(value, $"Material '{Id}'"); }
+    /// <summary>Remove only the points that are outside every plane (Three.js <c>material.clipIntersection</c>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClipIntersection { get; init; }
+    /// <summary>Also cut the shadow this material casts (Three.js <c>material.clipShadows</c>). The cut is made on the
+    /// mesh, so a shadow-casting instance needs true here; false with castShadow is rejected with MATERIAL_CLIPPING_SHADOW.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClipShadows { get; init; }
+    /// <summary>Set by RenderSceneBuilder on frame materials whose meshes it already cut.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] internal bool ClippedGeometry { get; init; }
+
+    /// <summary>Three.js <c>new ShadowMaterial({ color, opacity })</c>: a transparent surface that shows only the shadows it
+    /// receives, for example an invisible floor under a model. The color is linear; alpha = opacity * (1 - shadow).
+    /// Windows HDR Forward (in a game skeleton with author shaders, Stencil or MSAA); draw it with castShadow: false.</summary>
+    public static ForwardMaterial Shadow(string id, Vector3 colorLinear, float opacity = 1)
+        => new(id, new(colorLinear, opacity), 0, 1, [255, 255, 255, 255], new string('0', 64), "ForwardMaterial.Shadow")
+        { Blend = ForwardMaterialBlend.AlphaBlend, PbrMaps = new() { ShadowOnly = true } };
+
     public void Validate()
     {
         RasterState.Validate(Id);
+        if (PbrMaps?.ShadowOnly == true && Blend != ForwardMaterialBlend.AlphaBlend)
+            throw new RenderContractException("MATERIAL_SHADOW_ONLY_BLEND", $"Shadow-only material '{Id}' needs Blend = AlphaBlend; ForwardMaterial.Shadow sets it.");
+        if (clippingPlanes is null && (ClipIntersection || ClipShadows))
+            throw new RenderContractException("MATERIAL_CLIPPING_PLANES",
+                $"Material '{Id}' sets ClipIntersection or ClipShadows without ClippingPlanes.");
         if (RasterState.AlphaToCoverage && Blend != ForwardMaterialBlend.Opaque)
             throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_BLEND",
                 $"Material '{Id}' must use Opaque blend for alpha-to-coverage.");
@@ -209,6 +239,9 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     internal void ValidateMaterials()
     {
         foreach (var material in Materials) material.Validate();
+        if (Materials.FirstOrDefault(m => m.ClippingPlanes is not null) is { } clipped)
+            throw new RenderContractException("MATERIAL_CLIPPING_BUILDER_REQUIRED",
+                $"Material '{clipped.Id}' has ClippingPlanes in a directly constructed ForwardScene. RenderSceneBuilder applies clipping when it builds a frame: register the mesh, material and instance on a RenderSceneBuilder (SceneDraw.Mesh does this) and render its BuildFrame result.");
         if (DeviceBudget is null && Materials.Sum(m => m.StandardTextureBytes) > 64 * 1024 * 1024)
             throw new RenderContractException("TEXTURE_SCENE_BUDGET");
     }

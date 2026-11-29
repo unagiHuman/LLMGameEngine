@@ -64,6 +64,16 @@ $pbrShaders += @(
     @{name='standard-pbr-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$facingLightDefines},
     @{name='standard-pbr-ldr-facing-lights.frag.spv';source=$pbrSource;entry='pbrLdrFacingFragment';stage='fragment';defines=$facingLightDefines}
 )
+$catcher = @('-DENGINE_STANDARD_SHADOW_CATCHER=1')
+foreach ($tag in 'Hdr','Ldr') {
+    $stem = 'standard-pbr-shadow-' + $tag.ToLowerInvariant()
+    $pbrShaders += @(
+        @{name=($stem+'.frag.spv');source=$pbrSource;entry=('pbr'+$tag+'ShadowCatcherFragment');stage='fragment';defines=$catcher},
+        @{name=($stem+'-facing.frag.spv');source=$pbrSource;entry=('pbr'+$tag+'ShadowCatcherFacingFragment');stage='fragment';defines=$catcher},
+        @{name=($stem+'-lights.frag.spv');source=$pbrSource;entry=('pbr'+$tag+'ShadowCatcherFragment');stage='fragment';defines=$catcher + $lightDefines},
+        @{name=($stem+'-facing-lights.frag.spv');source=$pbrSource;entry=('pbr'+$tag+'ShadowCatcherFacingFragment');stage='fragment';defines=$catcher + $lightDefines}
+    )
+}
 $pbrShaders += @(
     @{name='standard-transmission-hdr-lights.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment';defines=$transmission + $lightDefines},
     @{name='standard-transmission-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$transmission + $facingLightDefines}

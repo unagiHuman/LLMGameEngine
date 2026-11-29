@@ -92,6 +92,8 @@ public sealed class GameShell : IDisposable
     private readonly string? shaders;
     private readonly string? developmentGame = null;
     private readonly bool hdrForward;
+    // "hdr-forward stencil" in skeleton-render-profile.txt: Three.js new WebGLRenderer({ stencil: true }).
+    private readonly bool stencil;
     private GameAssetCollection? assetCollection;
     private GameAssetCollection Assets => assetCollection ??= GameAssetCollection.Open(developmentGame ?? AppContext.BaseDirectory,
         developmentGame is null ? null : Path.Combine(developmentGame, ".cache", "dev-environment"));
@@ -109,9 +111,11 @@ public sealed class GameShell : IDisposable
         string profile = Path.Combine(developmentGame ?? AppContext.BaseDirectory, "skeleton-render-profile.txt");
         if (File.Exists(profile))
         {
-            if (new FileInfo(profile).Length > 32 || File.ReadAllText(profile).Trim() != "hdr-forward")
-                throw new RenderContractException("SKELETON_RENDER_PROFILE", "Use hdr-forward in skeleton-render-profile.txt, or remove the file for default Forward.");
+            string setting = new FileInfo(profile).Length > 32 ? "" : File.ReadAllText(profile).Trim();
+            if (setting != "hdr-forward" && setting != "hdr-forward stencil")
+                throw new RenderContractException("SKELETON_RENDER_PROFILE", "Use hdr-forward, or hdr-forward stencil for a stencil buffer, in skeleton-render-profile.txt, or remove the file for default Forward.");
             hdrForward = true;
+            stencil = setting == "hdr-forward stencil";
         }
         this.shaders = shaders;
         shaderRejection = ReportShaderRejection;
@@ -308,10 +312,11 @@ public sealed class GameShell : IDisposable
 #else
             const bool development = false;
 #endif
+            author.Stencil = stencil;
             return author.CreateRenderer(width, height, AuthorRenderScale, presentation, development, timing, cache);
         }
         if (UsesHdrForward)
-            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa},
+            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa,Stencil=stencil},
                 EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
         if (presentation && (width != 1920 || height != 1080))
             return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);

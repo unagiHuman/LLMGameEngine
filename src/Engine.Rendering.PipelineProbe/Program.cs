@@ -314,6 +314,8 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="shadow-fog")return ShadowFogRun(args[1..]);
         if(args.Length>0&&args[0]=="shadow-probe-capture")return ShadowProbeCaptureRun(args[1..]);
         if(args.Length>0&&args[0]=="shadow-projection-values")return ShadowProjectionRun(args[1..]);
+        if(args.Length>0&&args[0]=="basic-gaps")return BasicGapsRun(args[1..]);
+        if(args.Length>0&&args[0]=="basic-gaps-gpu")return BasicGapsGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="directional-sun-values")return DirectionalSunRun(args[1..]);
         if(args.Length>0&&args[0]=="directional-sun-deferred")return DirectionalSunDeferredRun(args[1..]);
         if(args.Length>0&&args[0]=="shadow-projection-restore")return ShadowProjectionRestore(args[1..]);

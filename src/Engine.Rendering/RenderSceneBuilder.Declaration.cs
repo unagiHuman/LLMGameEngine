@@ -66,6 +66,7 @@ public sealed partial class RenderSceneBuilder
             cameraHeadroomReuses = candidate.cameraHeadroomReuses; cameraHeadroomFallbacks = candidate.cameraHeadroomFallbacks;
             declarationOwned = candidate.declaredNow!; declaredMaterials = candidate.declaredMaterials;
             declarationOwnsUi = candidate.declarationOwnsUi; uiOutsideDeclaration = candidate.uiOutsideDeclaration;
+            CopyClipping(candidate);
             declarationReuses += candidate.passReused; declarationReplacements += candidate.passReplaced;
             declarationRemovals += candidate.passRemoved; declarationComparedBytes += candidate.passComparedBytes;
             RenderSceneChange? change = null;
