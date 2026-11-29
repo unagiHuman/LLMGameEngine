@@ -1,0 +1,110 @@
+using System.Numerics;
+using Engine.Assets;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay.Scene;
+using Engine.Rendering;
+
+// Three.js basic rendering features in the standard game skeleton: clipping planes and decals.
+public sealed class GameRules
+{
+    public sealed class StateData { public int Tick { get; set; } }
+    public StateData State { get; set; } = new();
+    public PrimitiveScene? Physics { get; internal set; }
+    public void Step(in Input input) => State.Tick++;
+    public void Hud(HudLines hud) { }
+    public void Inspect(JsonFields fields) => fields.Add("basicGapsTick", State.Tick);
+    public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
+
+    private static readonly Vector3 Sun = Vector3.Normalize(new Vector3(-3, 6, 4));
+    private static readonly PrimitiveAsset Ground = PrimitiveFactory.Plane("ground-mesh", Fix64.Parse("12"), Fix64.Parse("12"));
+    private static readonly PrimitiveAsset Ball = PrimitiveFactory.Sphere("ball-mesh", Fix64.Parse("1"));
+    private static readonly PrimitiveAsset Crate = PrimitiveFactory.Box("crate-mesh", Fix64.Parse("1.6"), Fix64.Parse("1.6"), Fix64.Parse("1.6"));
+    private static readonly ForwardMaterial GroundMaterial = Material("ground", new(.42f, .40f, .36f, 1), .9f);
+
+    public void Describe(SceneDraw draw)
+    {
+        string view = draw.CaptureView;
+        float seconds = view.Length == 0 ? State.Tick / 64f : 1.2f;
+        bool near = view == "near";
+        Vector3 eye = near ? new(-.6f, 2.1f, 3.4f) : new(-4.5f, 4.2f, 7.5f);
+        Vector3 target = near ? new(-.9f, 1, 0) : new(0, .8f, 0);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.8f, draw.Aspect, .1f, 60);
+        projection.M22 = -projection.M22;
+        draw.Camera = ForwardCamera.Create(eye, target, Sun * 8, Vector3.Zero) with
+        {
+            ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection,
+            LightIntensity = 0,
+            Ambient = 0
+        };
+        draw.DirectionalLight("sun", Sun, new(1, .95f, .88f),
+            ForwardLightShadow.Directional(Sun, new(0, .5f, 0), 6, mapSize: 2048, normalBias: .02f, filterRadius: 1), intensity: 2.6f);
+        draw.HemisphereLight(new(.55f, .65f, .85f), new(.35f, .30f, .25f), .7f);
+        draw.Mesh("ground", Ground, GroundMaterial, Matrix4x4.Identity, castShadow: false);
+        DescribeClipping(draw, seconds);
+        DescribeDecals(draw);
+    }
+
+    // material.clippingPlanes with clipShadows and side: DoubleSide; the plane sweeps up and down.
+    // A point is kept where dot(normal, p) + constant >= 0, as with THREE.Plane.
+    private static void DescribeClipping(SceneDraw draw, float seconds)
+    {
+        float height = 1.15f + .45f * MathF.Sin(seconds * .8f);
+        var cut = Material("cut-ball", new(.85f, .35f, .18f, 1), .45f) with
+        {
+            ClippingPlanes = [new Plane(new Vector3(0, -1, 0), height)],
+            ClipShadows = true,
+            RasterState = new() { Side = ForwardSide.Double }
+        };
+        draw.Mesh("cut-ball", Ball, cut, Matrix4x4.CreateTranslation(-1.4f, 1, 0));
+
+        // clipIntersection: only the octant outside all three planes (above, right of and in front of the centre) is removed.
+        Vector3 corner = new(1.6f, .8f, 0);
+        var notch = Material("notched-crate", new(.25f, .45f, .75f, 1), .55f) with
+        {
+            ClippingPlanes = [new Plane(-Vector3.UnitX, corner.X), new Plane(-Vector3.UnitY, corner.Y), new Plane(-Vector3.UnitZ, corner.Z)],
+            ClipIntersection = true,
+            ClipShadows = true,
+            RasterState = new() { Side = ForwardSide.Double }
+        };
+        draw.Mesh("notched-crate", Crate, notch, Matrix4x4.CreateTranslation(1.6f, .8f, 0));
+    }
+
+    // DecalGeometry: project a box onto a mesh. The mesh is in world space, so it is drawn with Matrix4x4.Identity.
+    // alphaTest (AlphaCutoff) cuts out the ring; polygonOffset keeps it in front of the surface it was cut from.
+    private static readonly Texture2DAsset Scorch = RingTexture(64);
+    private static readonly ForwardMaterial DecalMaterial = Material("decal", new(.1f, .08f, .06f, 1), .9f) with
+    {
+        AlphaCutoff = .5f,
+        PbrMaps = new(),
+        BaseTexture = Scorch,
+        RasterState = new() { PolygonOffset = new(-1, -4) }
+    };
+
+    private static void DescribeDecals(SceneDraw draw)
+    {
+        // Around the left edge of the box: the projection bends over both faces.
+        var onCrate = ForwardGeometry.Decal("decal-crate", Crate.Mesh, Matrix4x4.CreateTranslation(1.6f, .8f, 0),
+            new(.85f, .45f, .8f), Quaternion.Identity, new(.7f, .7f, .7f));
+        var onGround = ForwardGeometry.Decal("decal-ground", Ground.Mesh, Matrix4x4.Identity,
+            new(-.2f, 0, 1.6f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2), new(1.2f, 1.2f, .4f));
+        if (onCrate is not null) draw.Mesh("decal-crate", onCrate, DecalMaterial, Matrix4x4.Identity, castShadow: false);
+        if (onGround is not null) draw.Mesh("decal-ground", onGround, DecalMaterial with { Id = "decal-2" }, Matrix4x4.Identity, castShadow: false);
+    }
+
+    private static Texture2DAsset RingTexture(int size)
+    {
+        var pixels = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + .5f) / size * 2 - 1, v = (y + .5f) / size * 2 - 1, r = MathF.Sqrt(u * u + v * v);
+                float alpha = Math.Clamp((1 - r) * 4, 0, 1) * (.55f + .45f * MathF.Cos(r * 18));
+                int i = (y * size + x) * 4;
+                pixels[i] = 255; pixels[i + 1] = 255; pixels[i + 2] = 255; pixels[i + 3] = (byte)MathF.Round(Math.Clamp(alpha, 0, 1) * 255);
+            }
+        return new Texture2DAsset(size, size, pixels);
+    }
+
+    private static ForwardMaterial Material(string id, Vector4 color, float roughness)
+        => new(id, color, 0, roughness, [255, 255, 255, 255], new string('0', 64), nameof(GameRules));
+}

@@ -1624,6 +1624,50 @@
     },
     {
       "category": "Draw state",
+      "name": "material.clippingPlanes / clipShadows / localClippingEnabled",
+      "engine": "ForwardMaterial.ClippingPlanes / ForwardMaterial.ClipShadows",
+      "difference": "Windows Forward。world 空間の Plane（法線と定数。dot(normal, p) + D >= 0 の側を残す、THREE.Plane と同じ）を材質ごとに 8 枚まで。RenderSceneBuilder が frame を作る時に CPU で三角形を切るので、標準・PBR・GLSL の材質、追加ビュー・cube・影のどれにも同じ切り口が出る。localClippingEnabled は不要。影を落とす instance では ClipShadows = true が要る（false は MATERIAL_CLIPPING_SHADOW）。断面の内側を見せるには RasterState の Side = ForwardSide.Double。GPU で動く形（skinning・morph・GLSL の頂点 program）は MATERIAL_CLIPPING_DEFORMATION か MATERIAL_CLIPPING_VERTEX_PROGRAM で拒否し、GLSL では fragment の discard を案内する。形・位置・平面が変わると、その instance の形を切り直す。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar material = new ForwardMaterial(\"cut\", new(.8f, .4f, .2f, 1), 0, .5f, [255, 255, 255, 255], new string('0', 64), \"cut\")\n{\n    ClippingPlanes = [new Plane(new Vector3(0, -1, 0), .8f)],\n    ClipShadows = true,\n    RasterState = new() { Side = ForwardSide.Double }\n};",
+      "refs": ["P:Engine.Rendering.ForwardMaterial.ClippingPlanes", "P:Engine.Rendering.ForwardMaterial.ClipShadows", "T:Engine.Rendering.ForwardClippingPlanes"],
+      "searchTerms": ["clippingPlanes", "clipping plane", "clipShadows", "localClippingEnabled", "section view", "cross section", "cutaway", "MATERIAL_CLIPPING_SHADOW", "MATERIAL_CLIPPING_PLANES"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "material.clipIntersection",
+      "engine": "ForwardMaterial.ClipIntersection",
+      "difference": "Windows Forward。true では、材質の全ての平面の外側にある部分だけを消す（Three.js と同じ）。false（既定）は、どれか 1 枚の外側なら消す。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar material = new ForwardMaterial(\"notch\", new(.2f, .4f, .8f, 1), 0, .5f, [255, 255, 255, 255], new string('0', 64), \"notch\")\n{\n    ClippingPlanes = [new Plane(-Vector3.UnitX, 0), new Plane(-Vector3.UnitY, 0), new Plane(-Vector3.UnitZ, 0)],\n    ClipIntersection = true,\n    ClipShadows = true\n};",
+      "refs": ["P:Engine.Rendering.ForwardMaterial.ClipIntersection"],
+      "searchTerms": ["clipIntersection", "clip intersection", "union of clipping planes"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "renderer.clippingPlanes",
+      "engine": "RenderSceneBuilder.SetClippingPlanes",
+      "difference": "Windows Forward。場面の全 mesh を切る world 空間の平面（8 枚まで）。骨組みでは draw.Builder.SetClippingPlanes。設定は次に設定し直すまで残る。Three.js は renderer.clippingPlanes で影の map を切らないが、この engine は形を切るので影も切れる。影を落とす instance があれば clipShadows: true でそれを選ぶ（無ければ SCENE_CLIPPING_SHADOW）。粒子・線・文字・UI は切らない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new RenderSceneBuilder().SetClippingPlanes([new Plane(Vector3.UnitY, 0)], clipShadows: true);",
+      "refs": ["M:Engine.Rendering.RenderSceneBuilder.SetClippingPlanes(System.Collections.Generic.IReadOnlyList{System.Numerics.Plane},System.Boolean)", "P:Engine.Rendering.RenderSceneBuilder.ClippingPlanes"],
+      "searchTerms": ["renderer.clippingPlanes", "global clipping", "SCENE_CLIPPING_SHADOW"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "DecalGeometry",
+      "engine": "ForwardGeometry.Decal",
+      "difference": "Windows Forward。Three.js と同じく、mesh を位置・向き・大きさの箱で切り、箱の X/Y 面への投影を UV にした world 空間の形を返す（Matrix4x4.Identity で置く）。箱は local の -Z 方向を見る。箱の中の裏向きの面も残る。箱が外れると null。材質は普通の Forward の材質で、z-fighting は ForwardRasterState.PolygonOffset（Three.js polygonOffset）で避ける。骨組みの既定（LDR）では半透明の標準材質が使えないので、AlphaCutoff（Three.js alphaTest）と PbrMaps = new() で切り抜く。GPU で動く形（skinning・morph）は DECAL_GEOMETRY で拒否。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar decal = ForwardGeometry.Decal(\"mark\", ForwardGeometry.Ground(\"ground\"), Matrix4x4.Identity,\n    new Vector3(0, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2), new Vector3(1, 1, .4f));\nvar material = new ForwardMaterial(\"mark\", new(.1f, .08f, .06f, 1), 0, .9f, [255, 255, 255, 255], new string('0', 64), \"mark\")\n{\n    AlphaCutoff = .5f, PbrMaps = new(),\n    RasterState = new() { PolygonOffset = new(-1, -4) }\n};",
+      "refs": ["M:Engine.Rendering.ForwardGeometry.Decal(System.String,Engine.Rendering.ForwardMesh,System.Numerics.Matrix4x4,System.Numerics.Vector3,System.Numerics.Quaternion,System.Numerics.Vector3)"],
+      "searchTerms": ["DecalGeometry", "decal", "decals", "projected decal", "bullet hole", "footprint", "scorch mark", "DECAL_GEOMETRY"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
       "name": "wireframe / WireframeGeometry",
       "engine": "ForwardRasterState.Wireframe",
       "difference": "Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。",
