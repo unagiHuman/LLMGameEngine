@@ -200,8 +200,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-152) |
 | **Light and shadow** | | | |
 | `LightShadow.mapSize / bias for custom cascades` | `ForwardLightShadow.ProjectedDirectionalCascades` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。 | [C#](#example-153) |
+| `PCFSoftShadowMap / LightShadow.radius with cascades` | `ForwardLightShadow.DirectionalCascades(pcfRadius) / RenderShadowCascade.PcfRadius` | Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1。 | [C#](#example-154) |
 | **Shader** | | | |
-| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-154) |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-155) |
 
 ## Example 1
 
@@ -2091,6 +2092,15 @@ _ = bind;
 ```
 
 ## Example 154
+
+`PCFSoftShadowMap / LightShadow.radius with cascades`
+
+```csharp
+using Engine.Rendering;
+_ = ForwardLightShadow.DirectionalCascades([6f, 16f, 42f], mapSize: 2048, pcfRadius: 2);
+```
+
+## Example 155
 
 `Material.alphaToCoverage`
 

@@ -33,7 +33,7 @@ public sealed partial class RenderDirectionalShadow
         return Matrix4x4.CreateLookAt(camera.Eye,camera.Eye+forward,up);
     }
     private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction,RenderShadowFilter filter)
-        :this(id,sceneId,lightId,direction,First(maps).ViewProjection,First(maps).Size,First(maps).DepthBias,First(maps).PcfRadius,filter)
+        :this(id,sceneId,lightId,direction,First(maps).ViewProjection,First(maps).Size,First(maps).DepthBias,First(maps).PcfRadius,filter,MaximumCascadePcfRadius)
     {
         ValidateSelectionView(selectionView);
         if(!float.IsFinite(blendFraction)||blendFraction is <0 or >.5f)throw new RenderContractException("RENDER_SHADOW_CASCADE_BLEND");
@@ -42,7 +42,7 @@ public sealed partial class RenderDirectionalShadow
         for(int i=0;i<copy.Length;i++)
         {
             var map=copy[i];
-            _=new RenderDirectionalShadow(map.Id,sceneId,lightId,direction,map.ViewProjection,map.Size,map.DepthBias,map.PcfRadius,filter);
+            _=new RenderDirectionalShadow(map.Id,sceneId,lightId,direction,map.ViewProjection,map.Size,map.DepthBias,map.PcfRadius,filter,MaximumCascadePcfRadius);
             if(!float.IsFinite(map.NearDepth)||!float.IsFinite(map.FarDepth)||map.NearDepth<0||map.FarDepth<=map.NearDepth||i>0&&map.NearDepth!=copy[i-1].FarDepth)throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS");
         }
         this.cascades=copy;IsCascaded=true;SelectionView=selectionView;ViewDepthPlane=new(-selectionView.M13,-selectionView.M23,-selectionView.M33,-selectionView.M43);BlendFraction=blendFraction;
