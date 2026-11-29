@@ -117,9 +117,18 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     /// <summary>Set by RenderSceneBuilder on frame materials whose meshes it already cut.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal bool ClippedGeometry { get; init; }
 
+    /// <summary>Three.js <c>new ShadowMaterial({ color, opacity })</c>: a transparent surface that shows only the shadows it
+    /// receives, for example an invisible floor under a model. The color is linear; alpha = opacity * (1 - shadow).
+    /// Windows HDR Forward (in a game skeleton with author shaders, Stencil or MSAA); draw it with castShadow: false.</summary>
+    public static ForwardMaterial Shadow(string id, Vector3 colorLinear, float opacity = 1)
+        => new(id, new(colorLinear, opacity), 0, 1, [255, 255, 255, 255], new string('0', 64), "ForwardMaterial.Shadow")
+        { Blend = ForwardMaterialBlend.AlphaBlend, PbrMaps = new() { ShadowOnly = true } };
+
     public void Validate()
     {
         RasterState.Validate(Id);
+        if (PbrMaps?.ShadowOnly == true && Blend != ForwardMaterialBlend.AlphaBlend)
+            throw new RenderContractException("MATERIAL_SHADOW_ONLY_BLEND", $"Shadow-only material '{Id}' needs Blend = AlphaBlend; ForwardMaterial.Shadow sets it.");
         if (clippingPlanes is null && (ClipIntersection || ClipShadows))
             throw new RenderContractException("MATERIAL_CLIPPING_PLANES",
                 $"Material '{Id}' sets ClipIntersection or ClipShadows without ClippingPlanes.");

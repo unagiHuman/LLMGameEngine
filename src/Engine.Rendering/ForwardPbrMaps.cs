@@ -36,6 +36,11 @@ public sealed record ForwardPbrMaps
     /// <summary>Shade only the base color, texture and vertex color. Mask and alpha blend still apply.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Unlit { get; init; }
+    /// <summary>Draw only the shadows this surface receives, as Three.js <c>ShadowMaterial</c>: the base color with
+    /// alpha = opacity * (1 - shadow), where shadow is the product of every shadowed light's visibility. Use
+    /// <see cref="ForwardMaterial.Shadow"/>; it needs AlphaBlend and accepts only the base color map.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShadowOnly { get; init; }
     /// <summary>Optional IOR and specular factors. Null preserves the standard lighting model.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardDielectricSpecular? DielectricSpecular { get; init; }
@@ -124,7 +129,7 @@ public sealed record ForwardPbrMaps
     {
         var slots = MapSlots();
         var data = new Vector4[UsesExtras ? 27 + 2 * ExtraMapCount : UsesSheen ? 24 : UsesTransmission ? 18 : 12];
-        int flags = Unlit ? 16 : 0;
+        int flags = (Unlit ? 16 : 0) | (ShadowOnly ? 32 : 0);
         (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
         for (int i = 0; i < slots.Length; i++)
         {
@@ -209,6 +214,9 @@ public sealed record ForwardPbrMaps
         if (Unlit && (Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
             Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null || Sheen is not null || Anisotropy is not null || Iridescence is not null))
             throw new RenderContractException("MATERIAL_UNLIT_LIGHTING_MAP", "An unlit material only accepts the base color map.");
+        if (ShadowOnly && (Unlit || Normal is not null || MetallicRoughness is not null || Occlusion is not null ||
+            Emission is not null || EmissionColorLinear != Vector3.Zero || DielectricSpecular is not null || Clearcoat is not null || Transmission is not null || Sheen is not null || Anisotropy is not null || Iridescence is not null))
+            throw new RenderContractException("MATERIAL_SHADOW_ONLY_MAPS", "A shadow-only material (Three.js ShadowMaterial) uses only the base color, the base color map's alpha and the opacity.");
         DielectricSpecular?.Validate();
         Clearcoat?.Validate();
         Transmission?.Validate();
