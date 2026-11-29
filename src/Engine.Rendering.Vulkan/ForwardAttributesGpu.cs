@@ -165,7 +165,7 @@ public sealed unsafe partial class ForwardRenderer
                     CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out var set), "AllocateAttributeFrameSet");
                     Created();
                     _attributeFrameSets.Add(target.Set.Handle, set);
-                    var uniform = new DescriptorBufferInfo(_uniform.Handle, 0, 208);
+                    var uniform = new DescriptorBufferInfo(_uniform.Handle, 0, ForwardLayout.ViewFrameBytes);
                     var image = new DescriptorImageInfo { ImageView = target.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
                     var sampler = new DescriptorImageInfo { Sampler = _sampler };
                     writes[0] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform };

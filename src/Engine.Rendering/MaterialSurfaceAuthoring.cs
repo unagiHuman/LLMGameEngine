@@ -94,6 +94,7 @@ public static partial class MaterialShaderAuthoring
                 "materialPreviousCameraRight" or "materialPreviousCameraUp"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
                 "materialPreviousCameraValid"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldViewDirection"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                RenderViewInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float4&&p.Semantic==ShaderSemantic.None,
                 MaterialAttributeInputs.FragmentColor => MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor),
                 MaterialSceneSampling.ScreenUv when p.Kind=="input"=>p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
@@ -105,6 +106,10 @@ public static partial class MaterialShaderAuthoring
         }
         ValidateVertexParameters(fragment,vertex);
     }
+    /// <summary>Input name for the four render view values (RenderView2D.MaterialValues; zero in the main view).
+    /// GLSL materials read it as uniform vec4 uRenderView.</summary>
+    public const string RenderViewInput="materialRenderView";
+    internal static bool ReadsRenderView(ShaderProgram fragment)=>fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name==RenderViewInput);
     private static readonly HashSet<string> SurfaceReserved=new(StringComparer.Ordinal)
     {
         "FrameParameters","frame","shadowMap","shadowSampler","baseMap","baseSampler","VertexInput","VertexOutput","FragmentOutput",
@@ -228,6 +233,7 @@ public static partial class MaterialShaderAuthoring
             MaterialSceneSampling.ScreenUv when p.Kind=="input"=>"(i.position.xy*_engineSceneFrame.inverseExtent.xy)",
             MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>"_engineFragmentViewDepth(i.world-frame.eyeExposure.xyz)",
             "materialPreviousCameraRight"=>"_enginePreviousFrame.values[4].xyz","materialPreviousCameraUp"=>"_enginePreviousFrame.values[5].xyz","materialPreviousCameraValid"=>"(_enginePreviousFrame.values[6].x==1.0)",
+            RenderViewInput=>"frame.viewParameters",
             "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
             _=>GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
@@ -318,6 +324,8 @@ public static partial class MaterialShaderAuthoring
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
+        // Only materials that read the render view values declare the 224-byte frame; the others keep the exact source.
+        if(ReadsRenderView(fragment))forward=Once(forward,"float4 shadowParameters; };","float4 shadowParameters; float4 viewParameters; };");
         // These are per-instance bindings. Smooth interpolation can change an exact opaque alpha of one.
         forward=Once(forward,"[[vk::location(3)]] float4 color:COLOR0;","[[vk::location(3)]] nointerpolation float4 color:COLOR0;");
         forward=Once(forward,"[[vk::location(4)]] float4 material:TEXCOORD3;","[[vk::location(4)]] nointerpolation float4 material:TEXCOORD3;");

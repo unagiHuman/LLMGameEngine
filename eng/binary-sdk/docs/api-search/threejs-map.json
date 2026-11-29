@@ -2340,6 +2340,16 @@
     },
     {
       "category": "Shader",
+      "name": "Changing a material uniform before rendering a view",
+      "engine": "RenderView2D.MaterialValues / GlslInputs.RenderViewValues",
+      "difference": "Windows Forward で、追加のビュー（平面反射など）を描く間だけ材質が読む 4 つの値を、RenderView2D.MaterialValues で決める。GLSL 材質は uniform vec4 uRenderView で読み、主ビューと影の map では 0。別の名前で読むには Bind(name, GlslInputs.RenderViewValues(graph)) とする。Three.js で反射を描く前に material.uniforms.uRefl.value = 1 とする書き方に当たる。値で分岐すれば、選ばれない側の texture は読まれない。この入力を読む材質だけが 224 byte の frame を宣言し、他の材質の文は変わらない。ReceiveShadow=false の物は MATERIAL_RENDER_VIEW_RECEIVE_SHADOW、WebGPU は WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED。engine が計算する照明と影は、ビューごとには変わらない。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\n// GLSL material: uniform vec4 uRenderView; ... if (uRenderView.x > 0.5) { /* cheaper reflection branch */ }\nvar plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);\nvar reflection = RenderPlanarReflector.View(\"water-reflection\", plane, RenderViewExtent.Fixed(512, 288))\n    with { MaterialValues = new Vector4(1, 0, 0, 0) };",
+      "refs": ["P:Engine.Rendering.RenderView2D.MaterialValues", "M:Engine.Rendering.GlslInputs.RenderViewValues(Engine.Rendering.ShaderGraphBuilder)", "F:Engine.Rendering.MaterialShaderAuthoring.RenderViewInput"],
+      "searchTerms": ["material.uniforms per render", "onBeforeRender uniform", "uRefl", "set uniform before reflection render", "per view uniform", "cheaper material in reflection", "uRenderView", "MATERIAL_RENDER_VIEW_RECEIVE_SHADOW", "WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
       "name": "Material.alphaToCoverage",
       "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
       "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。",

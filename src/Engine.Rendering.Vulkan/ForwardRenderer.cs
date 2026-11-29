@@ -271,7 +271,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
-            _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
+            _uniform=Buffer(ForwardLayout.ViewFrameBytes,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
             CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);

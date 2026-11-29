@@ -213,7 +213,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-164) |
 | `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-165) |
 | **Shader** | | | |
-| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-166) |
+| `Changing a material uniform before rendering a view` | `RenderView2D.MaterialValues / GlslInputs.RenderViewValues` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ材質が読む 4 つの値を、RenderView2D.MaterialValues で決める。GLSL 材質は uniform vec4 uRenderView で読み、主ビューと影の map では 0。別の名前で読むには Bind(name, GlslInputs.RenderViewValues(graph)) とする。Three.js で反射を描く前に material.uniforms.uRefl.value = 1 とする書き方に当たる。値で分岐すれば、選ばれない側の texture は読まれない。この入力を読む材質だけが 224 byte の frame を宣言し、他の材質の文は変わらない。ReceiveShadow=false の物は MATERIAL_RENDER_VIEW_RECEIVE_SHADOW、WebGPU は WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED。engine が計算する照明と影は、ビューごとには変わらない。 | [C#](#example-166) |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-167) |
 
 ## Example 1
 
@@ -2275,6 +2276,19 @@ var floor = ForwardMaterial.Shadow("floor", new Vector3(0, 0, 0), .5f);
 ```
 
 ## Example 166
+
+`Changing a material uniform before rendering a view`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+// GLSL material: uniform vec4 uRenderView; ... if (uRenderView.x > 0.5) { /* cheaper reflection branch */ }
+var plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);
+var reflection = RenderPlanarReflector.View("water-reflection", plane, RenderViewExtent.Fixed(512, 288))
+    with { MaterialValues = new Vector4(1, 0, 0, 0) };
+```
+
+## Example 167
 
 `Material.alphaToCoverage`
 

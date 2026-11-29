@@ -62,7 +62,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!ReferenceEquals(prepared.Input,input))throw new RenderContractException("CPU_PREPARATION_INPUT");
         _cpuPreparedSourceReuses++;
     }
-    private readonly byte[] _uploadedFrameUniform=new byte[208];
+    private readonly byte[] _uploadedFrameUniform=new byte[ForwardLayout.ViewFrameBytes];
     private bool _frameUniformUploaded;
     private void UploadFrameUniform(ReadOnlySpan<byte> bytes)
     {

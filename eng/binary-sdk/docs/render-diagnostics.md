@@ -2,6 +2,16 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## MATERIAL_RENDER_VIEW_RECEIVE_SHADOW
+
+An instance with ReceiveShadow=false uses a material that reads the render view values (GLSL uniform vec4 uRenderView, or GlslInputs.RenderViewValues). Instances that do not receive shadows are drawn with a frame that does not carry those values. WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED reports the same input in a WebGPU product.
+
+Fix: Draw the instance with ReceiveShadow=true, or remove uRenderView from its material. For WebGPU, remove the input from the browser material.
+
+API: `Engine.Rendering.RenderView2D`, `Engine.Rendering.GlslInputs`
+
+Example: [Three.js map: Changing a material uniform before rendering a view](threejs-map.md)
+
 ## RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED
 
 A cascaded directional shadow sets RenderShadowCascade.Update, Revision, Layers or RenderDirectionalShadow.WithInstanceLayers, and the shadow is used by a renderer that does not implement them: a named shadow in a render authoring plan or job, a post or material shadow sample, Deferred, or WebGPU. Only Windows Forward light shadows (ForwardLightShadow.ProjectedDirectionalCascades) keep, redraw and filter cascade maps.

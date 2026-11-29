@@ -13,7 +13,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private readonly byte[] _uniformBytes=new byte[208]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private readonly byte[] _uniformBytes=new byte[ForwardLayout.ViewFrameBytes]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
     private ForwardClipBounds? MeshClipBounds(ForwardMesh mesh)
         => _meshes.TryGetValue(mesh.Id, out var target) ? target.ClipBounds : null;
     private void EnsureMesh(ForwardMesh mesh, bool immutableSnapshot = false)
@@ -203,6 +203,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes)
     {
+        // Bytes 208..223 (render view values) exist only in colour-pass frames; shadow frames copy the first 208.
+        if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(MemoryMarshal.Cast<byte,float>(bytes), 52, input.Scene.Camera.ViewMaterialValues);
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);Matrix(data,0,input.Scene.Camera.ViewProjection);Matrix(data,16,input.Scene.Camera.LightViewProjection);var c=input.Scene.Camera;
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }

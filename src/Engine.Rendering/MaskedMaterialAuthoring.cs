@@ -54,6 +54,7 @@ public static partial class MaterialShaderAuthoring
     private static string ShadowInputName(string name) => name switch
     {
         "worldViewDirection" => "vViewDirection",
+        RenderViewInput => "uRenderView",
         ViewDepthInput => "vMaterialViewDepth",
         ViewNormalInput or FlatViewNormalInput => "vMaterialViewNormal",
         FlatNormalInput => "vNormal",
