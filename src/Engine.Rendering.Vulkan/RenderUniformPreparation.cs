@@ -197,6 +197,20 @@ public sealed unsafe partial class ForwardRenderer
     // Update the same prepared/accepted storage as the complete definition API.
     internal void SetAuthorColorUniform(string passId, string name, ReadOnlySpan<float> value)
     {
+        CheckOwner();
+        if (_pendingSharedFrame is { Completed: false } && !_splitSharedRecording && _recordingGpuFrame is null)
+        {
+            // The submitted frame still reads this pass's uniform buffer on the GPU. Accept and validate the value
+            // now; the buffer write and the dependent cache invalidation run when that frame completes (Wait), always
+            // before the next frame records. Waiting here would put the next frame's preparation behind the GPU.
+            var deferred = _uniformPreparation[passId];
+            _ = deferred.PrepareValue(name, value);
+            deferred.CommitDefinition();
+            _deferredUniformPasses.Add(passId);
+            _uniformPackedBuilds++;
+            _uniformPublicUpdates++;
+            return;
+        }
         Own();
         var state = _uniformPreparation[passId];
         var packed = state.PrepareValue(name, value);
@@ -206,6 +220,23 @@ public sealed unsafe partial class ForwardRenderer
         _uniformPackedBuilds++;
         _uniformPublicUpdates++;
         ComputeReuseUniformsChanged(passId, state.PackedValues);
+        _pipelineDevelopmentCapture = null;
+        _pipelineRetainedInput = null;
+    }
+
+    private readonly HashSet<string> _deferredUniformPasses = new(StringComparer.Ordinal);
+
+    // Runs from Wait after the submitted split frame completed.
+    private void FlushDeferredUniformWrites()
+    {
+        if (_deferredUniformPasses.Count == 0) return;
+        foreach (var passId in _deferredUniformPasses)
+        {
+            var state = _uniformPreparation[passId];
+            Write(_pipelineBuffers[state.BufferId], MemoryMarshal.AsBytes(state.PackedValues.AsSpan()));
+            ComputeReuseUniformsChanged(passId, state.PackedValues);
+        }
+        _deferredUniformPasses.Clear();
         _pipelineDevelopmentCapture = null;
         _pipelineRetainedInput = null;
     }

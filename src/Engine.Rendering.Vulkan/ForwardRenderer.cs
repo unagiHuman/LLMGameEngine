@@ -127,7 +127,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     /// Explicit offscreen pipelines accept independent render/output axes 16..512; no limit is raised.</summary>
     public RenderExtentLimits QueryExtentLimits()
     {
-        Own(); _vk.GetPhysicalDeviceProperties(_physical, out var properties);
+        // Device limits and configured extents only; no need to complete a submitted frame.
+        CheckOwner(); _vk.GetPhysicalDeviceProperties(_physical, out var properties);
         int device = (int)Math.Min(properties.Limits.MaxImageDimension2D,
             Math.Min(properties.Limits.MaxFramebufferWidth, properties.Limits.MaxFramebufferHeight));
         bool fixedExtent = _gpuPresentation || _pipelineSettings is null;
@@ -420,6 +421,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));
             }
             CompletePendingSharedFrame();
+            FlushDeferredUniformWrites();
         }
         finally { if (resumeProfile) _gpuProfileActive = false; }
     }
