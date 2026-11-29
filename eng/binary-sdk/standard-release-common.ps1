@@ -25,7 +25,8 @@ function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHas
         $entries=@($manifest.files|Where-Object {$_.path -ceq $prefix -or $_.path.StartsWith($prefix+'/',[StringComparison]::Ordinal)})
         if($entries.Count -eq 0){throw "DISTRIBUTION_DECLARATION: SDK path is not a payload: $prefix"}
         foreach($entry in $entries){
-            if($ExcludeDevelopmentShader -and $entry.path -ceq 'shaders/development-nonfinite.comp.spv'){continue}
+            # Windows skeleton products take the Vulkan fixed shaders only: no development shader, no WebGPU surface package.
+            if($ExcludeDevelopmentShader -and ($entry.path -ceq 'shaders/development-nonfinite.comp.spv' -or $entry.path.StartsWith('shaders/browser-surface/',[StringComparison]::Ordinal))){continue}
             if(-not $selected.Add($entry.path)){continue}
             $source=[IO.Path]::GetFullPath((Join-Path $Sdk $entry.path));$target=[IO.Path]::GetFullPath((Join-Path $Product $entry.path))
             if(-not $source.StartsWith($Sdk+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or -not $target.StartsWith($Product+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_PRODUCT_PATH'}
