@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Engine.Rendering;
 
-public static class ForwardGeometry
+public static partial class ForwardGeometry
 {
     private static ForwardMesh Mesh(string id,ForwardVertex[] vertices,uint[] indices,[CallerMemberName]string source="")
     {byte[] a=MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(),b=MemoryMarshal.AsBytes(indices.AsSpan()).ToArray();return new(id,vertices,indices,Convert.ToHexStringLower(SHA256.HashData(a.Concat(b).ToArray())),"ForwardGeometry."+source);}
