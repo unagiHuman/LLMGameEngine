@@ -14,6 +14,9 @@ public sealed unsafe partial class ForwardRenderer
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAW_COVERAGE") == "1";
     private bool _gpuProfilePreciseCoverage;
     private bool _recordMainDrawProfile;
+    /// <summary>Set while an additional view records its draws with ENGINE_GPU_PROFILE_DRAWS=1; draws are named
+    /// view-draw/{view id}/{material}/{program}/{object}/{instances}/{face}.</summary>
+    private string? _recordViewDrawProfile;
     private QueryPool _gpuProfileDetailQueries;
     private QueryPool _gpuProfileCoverageQueries;
     private int _gpuProfileDetailCapacity;
@@ -32,6 +35,7 @@ public sealed unsafe partial class ForwardRenderer
         // Each visible instance draws at most twice (two-sided materials). The other
         // queries cover the attachment boundaries, background, UI and MSAA resolve.
         if (_gpuProfileDrawsEnabled) capacity = checked(capacity + 2 * ForwardGeometryVisibleCount + 5);
+        if (_gpuProfileDrawsEnabled) foreach (var view in _renderViewTargets) capacity = checked(capacity + 2 * view.VisibleCount);
         if (_gpuProfileDetailCapacity >= capacity) return;
         DestroyGpuProfileDetails();
         var create = new QueryPoolCreateInfo
@@ -83,8 +87,12 @@ public sealed unsafe partial class ForwardRenderer
 
     private int BeginGpuProfileMainDraw(string materialId, string programId, uint objectId, int instances, int face)
     {
-        if (!_recordMainDrawProfile) return -1;
-        int index = BeginGpuProfileDetail($"main-draw/{materialId}/{programId}/{objectId}/{instances}/{face}");
+        if (!_recordMainDrawProfile && _recordViewDrawProfile is null) return -1;
+        // Additional views share the pool; a view whose draws were not counted at initialization is left unprofiled.
+        if (_recordViewDrawProfile is not null && _gpuProfileDetailIds.Count >= _gpuProfileDetailCapacity - 1) return -1;
+        int index = BeginGpuProfileDetail(_recordViewDrawProfile is { } view
+            ? $"view-draw/{view}/{materialId}/{programId}/{objectId}/{instances}/{face}"
+            : $"main-draw/{materialId}/{programId}/{objectId}/{instances}/{face}");
         if (index >= 0 && _gpuProfileCoverageQueries.Handle != 0)
         {
             _gpuProfileDrawQueries.Add(index);

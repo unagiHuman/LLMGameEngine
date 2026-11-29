@@ -555,7 +555,9 @@ public sealed unsafe partial class ForwardRenderer
             var depth = target.Depth!;
             int firstDraw = draws;
             BeginRasterWork();
-            RecordRenderViewRaster(target, ref draws, ref instanceDraws);
+            _recordViewDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled ? target.Key.Id : null;
+            try { RecordRenderViewRaster(target, ref draws, ref instanceDraws); }
+            finally { _recordViewDrawProfile = null; }
             if (profileId is not null) EndRasterWork(profileId, draws - firstDraw);
 
             if (target.Conversion is { } half)

@@ -466,7 +466,7 @@ public sealed unsafe partial class ForwardRenderer
                 BindForwardMaterialSet(scene, frame, baseTexture);
                 BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow);
             }
-            int timing = _recordMainDrawProfile
+            int timing = _recordMainDrawProfile || _recordViewDrawProfile is not null
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
                     instance.ObjectId, count, face)
                 : -1;
