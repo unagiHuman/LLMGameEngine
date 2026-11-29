@@ -48,8 +48,7 @@ export function validateShadowDeclaration(d){
   if(cascade){rigid(d.selectionView);if(!finite(d.blendFraction)||d.blendFraction<0||d.blendFraction>.5||!Array.isArray(d.cascades)||d.cascades.length<1||d.cascades.length>4)throw fail('cascades');}
   const maps=shadowMaps(d),names=new Set();
   for(let j=0;j<maps.length;j++){
-    const m=maps[j];if(Number.isInteger(m?.pcfRadius)&&m.pcfRadius>1&&m.pcfRadius<=4)throw fail('pcfRadius '+m.pcfRadius+' is Windows Forward only; WebGPU accepts 0 or 1');
-    if(cascade&&!fields(m,['id','viewProjection','size','nearDepth','farDepth','depthBias','pcfRadius'])||!id(m.id)||names.has(m.id)
+    const m=maps[j];if(cascade&&!fields(m,['id','viewProjection','size','nearDepth','farDepth','depthBias','pcfRadius'])||!id(m.id)||names.has(m.id)
       ||!Number.isInteger(m.size)||m.size<16||m.size>2048||!finite(m.depthBias)||Math.fround(m.depthBias)<0||Math.fround(m.depthBias)>1||![0,1].includes(m.pcfRadius))throw fail('map');
     names.add(m.id);inverseAffine(m.viewProjection);
     const gradient=[m.viewProjection[2],m.viewProjection[6],m.viewProjection[10]].map(f),squared=dot(gradient,gradient),length=f(Math.sqrt(squared));
