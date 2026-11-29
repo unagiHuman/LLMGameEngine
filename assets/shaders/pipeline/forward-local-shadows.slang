@@ -1,5 +1,19 @@
 [[vk::binding(0, 5)]] Texture2DArray<float> forwardShadowDepth;
 [[vk::binding(1, 5)]] StructuredBuffer<float4> forwardShadowData;
+// Nearest, clamp-to-edge. It only selects texels for Gather; every comparison and weight stays in the shader.
+[[vk::binding(2, 5)]] SamplerState forwardShadowGatherSampler;
+
+// The 2x2 block whose lowest texel is pixel, in Gather order: x=(0,1), y=(1,1), z=(1,0), w=(0,0). The coordinate is
+// the shared corner of the four texels, so rounding cannot move the footprint.
+float4 forwardShadowGather(int2 pixel, uint layer, int size)
+{
+    return forwardShadowDepth.Gather(forwardShadowGatherSampler, float3((float2(pixel) + 1) / size, layer));
+}
+
+float forwardShadowGathered(float4 gathered, int x, int y)
+{
+    return y == 0 ? (x == 0 ? gathered.w : gathered.z) : (x == 0 ? gathered.x : gathered.y);
+}
 
 // The six consecutive faces use +X,-X,+Y,-Y,+Z,-Z. Select a new face for
 // each PCF tap so point filtering continues across face boundaries.
@@ -118,6 +132,7 @@ float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float 
         float2 coordinate = center + forwardShadowDiskTap(index, radius) - .5;
         int2 basePixel = int2(floor(coordinate));
         float2 weight = frac(coordinate);
+        float4 gathered = forwardShadowGather(basePixel, layer, size);
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 2; x++)
             {
@@ -125,7 +140,7 @@ float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float 
                 float comparison = 1;
                 if (all(pixel >= 0) && all(pixel < size))
                 {
-                    float depth = forwardShadowDepth.Load(int4(pixel, layer, 0));
+                    float depth = forwardShadowGathered(gathered, x, y);
                     float receiver = projected.z + dot(float2(pixel) + .5 - center, slope) + bias - tolerance;
                     comparison = receiver <= depth ? 1 : 0;
                 }
@@ -149,6 +164,32 @@ float forwardCascadeAt(float3 world, uint layer, uint row, bool interpolate)
     float2 fraction = frac(coordinate);
     int end = radius + (interpolate ? 1 : 0);
     float lit = 0;
+    if (interpolate)
+    {
+        // The (2r+2)x(2r+2) footprint tiles exactly into 2x2 blocks, one Gather each instead of four Loads.
+        // Weights and comparisons match the Load loop below; only the order of the additions differs.
+        float receiver = projected.z - settings.y;
+        for (int y = -radius; y <= end; y += 2)
+            for (int x = -radius; x <= end; x += 2)
+            {
+                int2 pixel = center + int2(x, y);
+                float4 gathered = forwardShadowGather(pixel, layer, size);
+                for (int dy = 0; dy < 2; dy++)
+                    for (int dx = 0; dx < 2; dx++)
+                    {
+                        int tx = x + dx, ty = y + dy;
+                        float wx = tx == -radius ? 1 - fraction.x : tx == end ? fraction.x : 1;
+                        float wy = ty == -radius ? 1 - fraction.y : ty == end ? fraction.y : 1;
+                        float weight = wx * wy;
+                        if (weight <= 0) continue;
+                        int2 texel = pixel + int2(dx, dy);
+                        if (any(texel < 0) || any(texel >= size)) { lit += weight; continue; }
+                        lit += receiver <= forwardShadowGathered(gathered, dx, dy) ? weight : 0;
+                    }
+            }
+        float width = float(2 * radius + 1);
+        return saturate(lit / (width * width));
+    }
     for (int y = -radius; y <= end; y++)
         for (int x = -radius; x <= end; x++)
         {

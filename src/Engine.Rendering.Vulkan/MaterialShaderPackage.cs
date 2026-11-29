@@ -213,7 +213,7 @@ public sealed class MaterialShaderPackage
             {
                 string? name = parameter.GetProperty("name").GetString();
                 int index = name switch { "forwardLightData" => 0, "forwardLightDfg" => 1, "forwardShadowDepth" when localShadows => 2,
-                    "forwardShadowData" when localShadows => 3, _ => -1 };
+                    "forwardShadowData" when localShadows => 3, "forwardShadowGatherSampler" when localShadows => 4, _ => -1 };
                 if (index < 0)
                 {
                     parameter.WriteTo(writer);
@@ -221,25 +221,27 @@ public sealed class MaterialShaderPackage
                 }
                 var binding = parameter.GetProperty("binding");
                 var type = parameter.GetProperty("type");
-                var element = type.GetProperty("resultType");
+                var element = index == 4 ? default : type.GetProperty("resultType");
                 uint bit = 1u << index;
                 bool validType = index switch
                 {
                     0 or 3 => type.GetProperty("baseShape").GetString() == "structuredBuffer" &&
                         element.GetProperty("elementCount").GetInt32() == 4 && element.GetProperty("elementType").GetProperty("scalarType").GetString() == "float32",
                     1 => type.GetProperty("baseShape").GetString() == "structuredBuffer" && element.GetProperty("scalarType").GetString() == "uint32",
+                    4 => type.GetProperty("kind").GetString() == "samplerState",
                     _ => type.GetProperty("baseShape").GetString() == "texture2D" && type.GetProperty("array").GetBoolean() &&
                         element.GetProperty("scalarType").GetString() == "float32"
                 };
                 if ((found & bit) != 0 || binding.GetProperty("space").GetInt32() != (index < 2 ? 4 : 5) ||
-                    binding.GetProperty("index").GetInt32() != (index & 1) || !validType)
+                    binding.GetProperty("index").GetInt32() != (index == 4 ? 2 : index & 1) || !validType)
                     throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
                 found |= bit;
             }
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
-        if (found != (localShadows ? 15u : 3u)) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
+        // The Gather sampler (bit 4) is absent from scene-light products cooked before it existed.
+        if ((found & 15u) != (localShadows ? 15u : 3u)) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256))));
