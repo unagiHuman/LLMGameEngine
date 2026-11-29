@@ -55,7 +55,7 @@ public sealed partial class RenderDirectionalShadow
         var forward=-Vector3.Normalize(camera.ViewDirection);var up=MathF.Abs(forward.Y)<.95f?Vector3.UnitY:Vector3.UnitX;
         return Matrix4x4.CreateLookAt(camera.Eye,camera.Eye+forward,up);
     }
-    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction,RenderShadowFilter filter,RenderViewInstanceLayers[]? instanceLayers=null)
+    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction,RenderShadowFilter filter,RenderViewInstanceLayers[]? instanceLayers=null,bool comparisonSampler=false)
         :this(id,sceneId,lightId,direction,First(maps).ViewProjection,First(maps).Size,First(maps).DepthBias,First(maps).PcfRadius,filter,MaximumCascadePcfRadius)
     {
         ValidateSelectionView(selectionView);
@@ -78,6 +78,10 @@ public sealed partial class RenderDirectionalShadow
         foreach(var entry in layers)if(entry.ObjectId==0||!seen.Add(entry.ObjectId))throw new RenderContractException("RENDER_SHADOW_INSTANCE_LAYERS",$"Instance layer entries need distinct nonzero object IDs; {entry.ObjectId} is zero or repeated.");
         this.cascades=copy;IsCascaded=true;SelectionView=selectionView;ViewDepthPlane=new(-selectionView.M13,-selectionView.M23,-selectionView.M33,-selectionView.M43);BlendFraction=blendFraction;
         instanceLayerEntries=layers;
+        if(comparisonSampler&&Filter!=RenderShadowFilter.Interpolated)throw new RenderContractException("RENDER_SHADOW_COMPARISON_FILTER",
+            $"Shadow '{id}' selects the comparison sampler with filter {Filter}.")
+            {Hint="Use RenderShadowFilter.Interpolated. The comparison sampler reads each bilinear tap of the Interpolated filter in one instruction."};
+        ComparisonSampler=comparisonSampler;
         ContentSha256=ShaderTypes.Hash((UsesDrawOptions?"render-directional-shadow-cascades-v3\n":Filter==RenderShadowFilter.Nearest?"render-directional-shadow-cascades-v1\n":"render-directional-shadow-cascades-v2\n")+ToJson());
     }
     /// <summary>Most instance layer entries one cascaded shadow can carry.</summary>
@@ -91,8 +95,18 @@ public sealed partial class RenderDirectionalShadow
     {
         ArgumentNullException.ThrowIfNull(instanceLayers);
         if(!IsCascaded)throw new RenderContractException("RENDER_SHADOW_INSTANCE_LAYERS","Instance layers apply to cascaded directional shadows.");
-        return new(Id,SceneId,LightId,DirectionToLight,SelectionView,cascades,BlendFraction,Filter,instanceLayers.ToArray());
+        return new(Id,SceneId,LightId,DirectionToLight,SelectionView,cascades,BlendFraction,Filter,instanceLayers.ToArray(),ComparisonSampler);
     }
+    /// <summary>Read each Interpolated tap with a comparison sampler (linear filter), one instruction per bilinear tap
+    /// instead of four depth reads. Three.js: sampler2DShadow with PCFShadowMap. The result matches the Interpolated
+    /// filter up to the sampler's weight precision. Windows Forward only; requires RenderShadowFilter.Interpolated.</summary>
+    public RenderDirectionalShadow WithComparisonSampler(bool enabled=true)
+    {
+        if(!IsCascaded)throw new RenderContractException("RENDER_SHADOW_COMPARISON_FILTER","The comparison sampler applies to cascaded directional shadows.");
+        return new(Id,SceneId,LightId,DirectionToLight,SelectionView,cascades,BlendFraction,Filter,instanceLayerEntries,enabled);
+    }
+    /// <summary>True when WithComparisonSampler selected the comparison sampler.</summary>
+    public bool ComparisonSampler {get;}
     /// <summary>Mask of the instance with this object ID for cascade selection.</summary>
     internal uint ShadowLayersOf(uint objectId)
     {
@@ -107,12 +121,12 @@ public sealed partial class RenderDirectionalShadow
     internal static void RejectForwardDrawOptions(RenderDirectionalShadow shadow,string path)
     {
         if(shadow.UsesDrawOptions)throw new RenderContractException("RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED",
-            $"Shadow '{shadow.Id}' sets cascade Update, Revision, Layers or instance layers, which {path} does not implement.")
+            $"Shadow '{shadow.Id}' sets cascade Update, Revision, Layers, instance layers or the comparison sampler, which {path} does not implement.")
             {Hint="Use these options with ForwardLightShadow.ProjectedDirectionalCascades on Windows Forward, or remove them for this shadow."};
     }
     /// <summary>True when a cascade uses an update mode, revision or layer mask, or instance layers are declared.
     /// Only Windows Forward implements these; other renderers reject them.</summary>
-    public bool UsesDrawOptions=>IsCascaded&&(cascades.Any(c=>c.UsesDrawOptions)||instanceLayerEntries.Length>0);
+    public bool UsesDrawOptions=>IsCascaded&&(cascades.Any(c=>c.UsesDrawOptions)||instanceLayerEntries.Length>0||ComparisonSampler);
     private static RenderShadowCascade First(IReadOnlyList<RenderShadowCascade>? maps)
     {
         if(maps is null||maps.Count is <1 or >MaximumCascades||maps.Any(c=>c is null))throw new RenderContractException("RENDER_SHADOW_CASCADE_CAPACITY");
@@ -150,7 +164,7 @@ public sealed partial class RenderDirectionalShadow
         foreach(var map in cascades){writer.WriteStartObject();writer.WriteString("id",map.Id);Matrix(writer,"viewProjection",map.ViewProjection);writer.WriteNumber("size",map.Size);writer.WriteNumber("nearDepth",map.NearDepth);writer.WriteNumber("farDepth",map.FarDepth);writer.WriteNumber("depthBias",map.DepthBias);writer.WriteNumber("pcfRadius",map.PcfRadius);
             if(map.Update!=RenderShadowMapUpdate.EveryFrame)writer.WriteString("update",map.Update.ToString());if(map.Revision!=0)writer.WriteNumber("revision",map.Revision);if(map.Layers!=uint.MaxValue)writer.WriteNumber("layers",map.Layers);writer.WriteEndObject();}
         writer.WriteEndArray();
-        if(instanceLayerEntries.Length>0){writer.WriteStartArray("instanceLayers");foreach(var entry in instanceLayerEntries){writer.WriteStartObject();writer.WriteNumber("objectId",entry.ObjectId);writer.WriteNumber("layers",entry.Layers);writer.WriteEndObject();}writer.WriteEndArray();}
+        if(ComparisonSampler)writer.WriteBoolean("comparisonSampler",true);if(instanceLayerEntries.Length>0){writer.WriteStartArray("instanceLayers");foreach(var entry in instanceLayerEntries){writer.WriteStartObject();writer.WriteNumber("objectId",entry.ObjectId);writer.WriteNumber("layers",entry.Layers);writer.WriteEndObject();}writer.WriteEndArray();}
         writer.WriteEndObject();
     }
     private static void Keys(JsonElement value,params string[] keys)
@@ -162,7 +176,7 @@ public sealed partial class RenderDirectionalShadow
     /// <summary>Schema 5: cascades with update modes, revisions, layer masks or instance layers. The filter is optional (Interpolated only).</summary>
     private static RenderDirectionalShadow ParseDrawOptionCascades(JsonElement root)
     {
-        OptionalKeys(root,["schemaVersion","id","sceneId","lightId","directionToLight","selectionView","blendFraction","cascades"],"filter","instanceLayers");
+        OptionalKeys(root,["schemaVersion","id","sceneId","lightId","directionToLight","selectionView","blendFraction","cascades"],"filter","instanceLayers","comparisonSampler");
         var filter=root.TryGetProperty("filter",out _)?ReadFilteredMode(root):RenderShadowFilter.Nearest;var d=root.GetProperty("directionToLight");var maps=root.GetProperty("cascades");
         if(d.ValueKind!=JsonValueKind.Array||d.GetArrayLength()!=3||maps.ValueKind!=JsonValueKind.Array||maps.GetArrayLength() is <1 or >MaximumCascades)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
         var copy=new List<RenderShadowCascade>();
@@ -180,7 +194,9 @@ public sealed partial class RenderDirectionalShadow
             if(list.ValueKind!=JsonValueKind.Array||list.GetArrayLength() is <1 or >MaximumInstanceLayers)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
             entries=list.EnumerateArray().Select(e=>{Keys(e,"objectId","layers");return new RenderViewInstanceLayers(e.GetProperty("objectId").GetUInt32(),e.GetProperty("layers").GetUInt32());}).ToArray();
         }
-        var shadow=new RenderDirectionalShadow(root.GetProperty("id").GetString()??"",root.GetProperty("sceneId").GetString()??"",root.GetProperty("lightId").GetString()??"",new(d[0].GetSingle(),d[1].GetSingle(),d[2].GetSingle()),ReadMatrix(root.GetProperty("selectionView")),copy,root.GetProperty("blendFraction").GetSingle(),filter,entries);
+        bool comparison=false;
+        if(root.TryGetProperty("comparisonSampler",out var compare)){if(compare.ValueKind!=JsonValueKind.True)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");comparison=true;}
+        var shadow=new RenderDirectionalShadow(root.GetProperty("id").GetString()??"",root.GetProperty("sceneId").GetString()??"",root.GetProperty("lightId").GetString()??"",new(d[0].GetSingle(),d[1].GetSingle(),d[2].GetSingle()),ReadMatrix(root.GetProperty("selectionView")),copy,root.GetProperty("blendFraction").GetSingle(),filter,entries,comparison);
         if(!shadow.UsesDrawOptions)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
         return shadow;
     }

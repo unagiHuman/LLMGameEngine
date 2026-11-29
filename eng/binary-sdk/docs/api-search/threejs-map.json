@@ -2309,6 +2309,16 @@
     },
     {
       "category": "Light and shadow",
+      "name": "sampler2DShadow / PCFShadowMap",
+      "engine": "RenderDirectionalShadow.WithComparisonSampler",
+      "difference": "Windows Forward のカスケード影で、Interpolated の各 tap を比較つきの sampler（線形 filter、LESS_OR_EQUAL）で 1 命令ずつ読む。半径 r の (2r+1)² tap が、深度を 1 つずつ読む今の Interpolated と同じ重みになり、違いは sampler の重みの精度の分だけ（数値で 1 段階ほど）。既定ではない。map の端で 2×2 が map の外に出る tap は、今の読み方で読む。遠い段は pcfRadius 0 にすると 1 回の読み込みになる（Three.js で遠くを 1 回の shadow2D で読むのに当たる）。Interpolated 以外は RENDER_SHADOW_COMPARISON_FILTER、深度の線形 filter が使えない device は FORWARD_SHADOW_COMPARISON_UNSUPPORTED。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar sun = RenderLight.Directional(\"sun\", Vector3.Normalize(new Vector3(.4f, 1, .2f)), Vector3.One, 2, castShadow: true);\nvar lens = Matrix4x4.CreateOrthographic(20, 20, .5f, 400);\nlens.M22 = -lens.M22;\nvar view = Matrix4x4.CreateLookTo(sun.DirectionToLight * 200, -sun.DirectionToLight, Vector3.UnitY);\nvar near = new RenderShadowCascade(\"near\", view * lens, 2048, 0, 10, .0004f, PcfRadius: 1);\n// Far maps can use pcfRadius 0: one tap, like a single shadow2D lookup.\nvar far = new RenderShadowCascade(\"far\", view * lens, 2048, 10, 270, .0004f, PcfRadius: 0);\nvar shadow = ForwardLightShadow.ProjectedDirectionalCascades(\n    new RenderDirectionalShadow(\"sun-maps\", \"main\", sun, ForwardCamera.Patch, [near, far], .1f, RenderShadowFilter.Interpolated).WithComparisonSampler());",
+      "refs": ["M:Engine.Rendering.RenderDirectionalShadow.WithComparisonSampler(System.Boolean)", "P:Engine.Rendering.RenderDirectionalShadow.ComparisonSampler", "P:Engine.Rendering.RenderShadowCascade.PcfRadius"],
+      "searchTerms": ["sampler2DShadow", "shadow2D", "PCFShadowMap", "texture(sampler2DShadow)", "hardware PCF", "comparison sampler", "SampleCmp", "RENDER_SHADOW_COMPARISON_FILTER", "FORWARD_SHADOW_COMPARISON_UNSUPPORTED"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
       "name": "object.layers for shadow cascades",
       "engine": "RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers",
       "difference": "Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。",

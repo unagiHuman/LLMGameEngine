@@ -21,6 +21,12 @@ float forwardShadowGathered(float4 gathered, int x, int y)
     return y == 0 ? (x == 0 ? gathered.w : gathered.z) : (x == 0 ? gathered.x : gathered.y);
 }
 // END SHADOW GATHER
+// BEGIN SHADOW COMPARE
+// Comparison sampler (linear filter, LESS_OR_EQUAL). RenderDirectionalShadow.WithComparisonSampler selects it for a
+// light's Interpolated cascades; the header stores filter 2. Products cooked before it have this block removed.
+[[vk::binding(3, 5)]] SamplerComparisonState forwardShadowCompareSampler;
+static bool forwardShadowCompare = false;
+// END SHADOW COMPARE
 
 // The six consecutive faces use +X,-X,+Y,-Y,+Z,-Z. Select a new face for
 // each PCF tap so point filtering continues across face boundaries.
@@ -180,6 +186,23 @@ float forwardCascadeAt(float3 world, uint layer, uint row, bool interpolate)
     float2 fraction = frac(coordinate);
     int end = radius + (interpolate ? 1 : 0);
     float lit = 0;
+// BEGIN SHADOW COMPARE
+    // Each tap is one bilinear comparison by the sampler. (2r+1)^2 taps one texel apart weigh the (2r+2)^2 texels as the
+    // loops below do, up to the sampler's weight precision. When a footprint leaves the map the loops below read it,
+    // since the array beyond a smaller map holds no depth for it.
+    if (interpolate && forwardShadowCompare && all(center - radius >= 0) && all(center + end < size))
+    {
+        uint arrayWidth, arrayHeight, arrayLayers;
+        forwardShadowDepth.GetDimensions(arrayWidth, arrayHeight, arrayLayers);
+        float2 texel = 1 / float2(arrayWidth, arrayHeight), at = uv * size;
+        float reference = projected.z - settings.y;
+        for (int y = -radius; y <= radius; y++)
+            for (int x = -radius; x <= radius; x++)
+                lit += forwardShadowDepth.SampleCmpLevelZero(forwardShadowCompareSampler, float3((at + float2(x, y)) * texel, layer), reference);
+        float taps = float(2 * radius + 1);
+        return saturate(lit / (taps * taps));
+    }
+// END SHADOW COMPARE
 // BEGIN SHADOW GATHER
     if (interpolate)
     {
@@ -228,6 +251,9 @@ float forwardCascadeVisibility(float3 world, float4 header)
 {
     int count = int(-header.x);
     bool interpolate = header.y != 0;
+// BEGIN SHADOW COMPARE
+    forwardShadowCompare = header.y == 2;
+// END SHADOW COMPARE
     uint row = uint(header.z), layer = uint(header.w);
     float depth = dot(float4(world, 1), forwardShadowData[row + 20]);
     float4 ends = forwardShadowData[row + 21], widths = forwardShadowData[row + 22];

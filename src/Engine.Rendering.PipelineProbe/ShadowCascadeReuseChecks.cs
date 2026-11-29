@@ -12,14 +12,14 @@ internal static class ShadowCascadeReuseChecks
     private static readonly RenderLight Sun = RenderLight.Directional("sun", Vector3.Normalize(new Vector3(.6f, 0, .8f)), Vector3.One, 2, castShadow: true);
     private static readonly ForwardCamera Camera = ForwardCamera.Patch with { LightIntensity = 0, Ambient = .1f };
 
-    private static RenderShadowCascade Map(RenderShadowMapUpdate update = RenderShadowMapUpdate.EveryFrame, long revision = 0, uint layers = uint.MaxValue)
+    private static RenderShadowCascade Map(RenderShadowMapUpdate update = RenderShadowMapUpdate.EveryFrame, long revision = 0, uint layers = uint.MaxValue, int pcfRadius = 1)
     {
         var toLight = Sun.DirectionToLight;
         var up = Vector3.UnitY;
         var view = Matrix4x4.CreateLookTo(toLight * 10, -toLight, up);
         var lens = Matrix4x4.CreateOrthographic(3, 3, .1f, 20);
         lens.M22 = -lens.M22;
-        return new RenderShadowCascade("near", view * lens, 256, 0, 100, .002f, 1) { Update = update, Revision = revision, Layers = layers };
+        return new RenderShadowCascade("near", view * lens, 256, 0, 100, .002f, pcfRadius) { Update = update, Revision = revision, Layers = layers };
     }
 
     private static RenderDirectionalShadow Shadow(RenderShadowCascade map, IEnumerable<RenderViewInstanceLayers>? layers = null)
@@ -63,6 +63,13 @@ internal static class ShadowCascadeReuseChecks
         Check("revision-manual-only", revision == "RENDER_SHADOW_CASCADE_UPDATE", "Revision is only for Manual: " + revision);
         string duplicate = Rejected(() => Shadow(Map(), [new(5, 1), new(5, 2)]));
         Check("instance-duplicate", duplicate == "RENDER_SHADOW_INSTANCE_LAYERS", "Repeated object IDs: " + duplicate);
+        var compared = Shadow(Map()).WithComparisonSampler();
+        var comparedBack = RenderDirectionalShadow.ParseJson(compared.ToJson());
+        Check("comparison-roundtrip", compared.ComparisonSampler && compared.UsesDrawOptions && comparedBack.ComparisonSampler &&
+            comparedBack.ContentSha256 == compared.ContentSha256 && compared.ContentSha256 != plain.ContentSha256,
+            "WithComparisonSampler is saved in schema 5 and changes the declaration hash.");
+        string nearest = Rejected(() => new RenderDirectionalShadow("sun-maps", "main", Sun, Camera, [Map()], .1f, RenderShadowFilter.Nearest).WithComparisonSampler());
+        Check("comparison-needs-interpolated", nearest == "RENDER_SHADOW_COMPARISON_FILTER", "The comparison sampler reads Interpolated taps: " + nearest);
         string named = Rejected(() => new RenderAuthoringBuilder().Shadow(manual));
         Check("other-renderers-reject", named == "RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED",
             "Renderers that do not implement the options reject them instead of ignoring them: " + named);
@@ -131,6 +138,20 @@ internal static class ShadowCascadeReuseChecks
         _ = Capture("every-c", left, Shadow(Map()));
         Check("inspect-every-frame", renderer.InspectLocalShadowUpdates().Single() is null, "Maps drawn every frame report null.");
 
+        foreach (int radius in new[] { 1, 2 })
+        {
+            var loads = Capture("interpolated-r" + radius, left, Shadow(Map(pcfRadius: radius)));
+            var sampled = Capture("comparison-r" + radius, left, Shadow(Map(pcfRadius: radius)).WithComparisonSampler());
+            int maximum = 0, differing = 0;
+            for (int i = 0; i < loads.Length; i++)
+            {
+                int delta = Math.Abs(loads[i] - sampled[i]);
+                if (delta > 0) differing++;
+                maximum = Math.Max(maximum, delta);
+            }
+            Check("comparison-matches-r" + radius, ShadowAt(sampled, left) && maximum <= 2,
+                $"The comparison sampler gives the Interpolated picture within the sampler weight precision: {differing} channel values differ, at most {maximum} levels.");
+        }
         var excluded = Capture("layers-excluded", left, Shadow(Map(layers: 2)));
         var included = Capture("layers-included", left, Shadow(Map(layers: 2), [new(7, 2)]));
         Check("layers", !ShadowAt(excluded, left) && included.SequenceEqual(every),
