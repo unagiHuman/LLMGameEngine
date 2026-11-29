@@ -12,7 +12,7 @@ public static partial class WebGpuRenderAuthoring
         RenderAuthoringPlan plan, WebGpuShaderCooker cooker, string directory, WebGpuMaterialShaderSources? sources, CancellationToken token)
     {
         var products = new Dictionary<string, (WebGpuShaderResult, WebGpuShaderCliReceipt)>(StringComparer.Ordinal);
-        if (plan.InspectMaterialPrograms().FirstOrDefault(p => MaterialShaderAuthoring.ReadsRenderView(p.Fragment)) is { } viewMaterial)
+        if (plan.InspectMaterialPrograms().FirstOrDefault(p => p.Fragment.Parameters.Any(x => x.Kind == "input" && x.Name == MaterialShaderAuthoring.RenderViewInput)) is { } viewMaterial)
             throw new WebGpuShaderCookException("WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED", $"Material '{viewMaterial.Id}' reads the render view values (uRenderView), which WebGPU does not provide. Remove the input for the browser target.");
         if (plan.InspectGBuffer() is not null)
         {
