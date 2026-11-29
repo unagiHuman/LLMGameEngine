@@ -214,6 +214,10 @@ try{
             Copy-Item -LiteralPath (Join-Path $sdk 'shaders/development-nonfinite.comp.spv') -Destination $destination
         }
         if($authorCooked){$destination=Join-Path $output 'shaders/author';[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $authorCooked -Destination $destination -Recurse}
+        if(-not $Development -and $manifest.templateId -ceq 'game-skeleton-v1'){
+            . (Join-Path $sdk 'standard-release-common.ps1')
+            Add-SkeletonRuntimeShaders $sdk $output $binding.manifestSha256 $true
+        }
         Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
@@ -238,7 +242,7 @@ try{
             [IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('"--first-frame"')){
             $frameOut=$output+'.first-frame.out.log';$frameErr=$output+'.first-frame.err.log';$oldShaders=$env:MINIGAME_SHADERS
             try{
-                $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'
+                $env:MINIGAME_SHADERS=Join-Path $output 'shaders'
                 $frameStart=if($Runtime -ceq 'CoreCLR'){@{FilePath=$Dotnet;ArgumentList=@('"'+(Join-Path $output ($gameName+'.dll'))+'"','--first-frame')}}else{@{FilePath=(Join-Path $output ($gameName+'.exe'));ArgumentList=@('--first-frame')}}
                 $frame=Start-Process @frameStart -WorkingDirectory $output -NoNewWindow -PassThru -RedirectStandardOutput $frameOut -RedirectStandardError $frameErr
                 if(-not $frame.WaitForExit(30000)){

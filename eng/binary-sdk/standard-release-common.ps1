@@ -8,7 +8,12 @@ function Assert-StandardInputs([object]$Context) {
 function Assert-StandardKeys([object]$Value,[string[]]$Allowed) {
     foreach($key in $Value.PSObject.Properties.Name){if($key -cnotin $Allowed){throw "DISTRIBUTION_DECLARATION: unknown field $key"}}
 }
-function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHash,[string[]]$Paths,[bool]$Copy) {
+function Add-SkeletonRuntimeShaders([string]$Sdk,[string]$Product,[string]$ManifestHash,[bool]$Copy) {
+    Add-StandardSdkFiles $Sdk $Product $ManifestHash @('shaders') $Copy -AllowIdentical -ExcludeDevelopmentShader
+}
+
+function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHash,[string[]]$Paths,[bool]$Copy,
+    [switch]$AllowIdentical,[switch]$ExcludeDevelopmentShader) {
     if(-not $Paths -or $Paths.Count -eq 0){return}
     $Sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Sdk));$Product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Product))
     if(-not [IO.Directory]::Exists($Product) -or (([IO.File]::GetAttributes($Product) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'DISTRIBUTION_PRODUCT_LINK'}
@@ -18,16 +23,23 @@ function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHas
     $selected=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach($prefix in $Paths){
         $entries=@($manifest.files|Where-Object {$_.path -ceq $prefix -or $_.path.StartsWith($prefix+'/',[StringComparison]::Ordinal)})
-        if($entries.Count -eq 0){throw 'DISTRIBUTION_DECLARATION: SDK path is not a payload'}
+        if($entries.Count -eq 0){throw "DISTRIBUTION_DECLARATION: SDK path is not a payload: $prefix"}
         foreach($entry in $entries){
+            if($ExcludeDevelopmentShader -and $entry.path -ceq 'shaders/development-nonfinite.comp.spv'){continue}
             if(-not $selected.Add($entry.path)){continue}
             $source=[IO.Path]::GetFullPath((Join-Path $Sdk $entry.path));$target=[IO.Path]::GetFullPath((Join-Path $Product $entry.path))
             if(-not $source.StartsWith($Sdk+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or -not $target.StartsWith($Product+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_PRODUCT_PATH'}
+            if(-not [IO.File]::Exists($source)){throw "DISTRIBUTION_DECLARATION: SDK payload missing: $($entry.path)"}
             for($p=$source;$p.Length -gt $Sdk.Length;$p=[IO.Path]::GetDirectoryName($p)){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}}
             for($p=$target;$p.Length -gt $Product.Length;$p=[IO.Path]::GetDirectoryName($p)){if((Test-Path -LiteralPath $p) -and (([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'DISTRIBUTION_PRODUCT_LINK'}}
             if((Get-Item -LiteralPath $source).Length -ne $entry.bytes -or (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256){throw 'DISTRIBUTION_DECLARATION: SDK payload changed'}
-            if($Copy){if(Test-Path -LiteralPath $target){throw 'DISTRIBUTION_OUTPUT_EXISTS: SDK payload overlaps product'};[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))|Out-Null;Copy-Item -LiteralPath $source -Destination $target}
-            if(-not(Test-Path -LiteralPath $target -PathType Leaf) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256){throw 'DISTRIBUTION_DECLARATION: product SDK payload differs'}
+            if($Copy){
+                if(-not (Test-Path -LiteralPath $target)){
+                    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))|Out-Null
+                    [IO.File]::Copy($source,$target)
+                }elseif(-not $AllowIdentical){throw "DISTRIBUTION_OUTPUT_EXISTS: SDK payload overlaps product: $($entry.path)"}
+            }
+            if(-not(Test-Path -LiteralPath $target -PathType Leaf) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256){throw "DISTRIBUTION_DECLARATION: product SDK payload missing or changed: $($entry.path)"}
         }
     }
 }
