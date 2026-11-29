@@ -146,6 +146,9 @@ public sealed unsafe partial class ForwardRenderer
             var resolved=ResolveMaterialProgram(material,pendingShadow);
             var packageForMaterial=resolved is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(resolved.ProgramId);
             var authored=packageForMaterial?.Fragment;
+            if (material.ClippedGeometry && packageForMaterial?.Vertex.HasGlslVertex == true)
+                throw new RenderContractException("MATERIAL_CLIPPING_VERTEX_PROGRAM",
+                    $"Material '{material.Id}' uses a GLSL vertex program, and clipping planes cut the declared mesh before that program moves it. Remove the clipping planes and discard in the GLSL fragment instead: uniform vec4 plane; ... if (dot(vWorldPosition, plane.xyz) + plane.w < 0.0) discard; The cutout shadow uses the same test.");
             bool coverageProgram = authored is not null && MaterialShaderAuthoring.IsAlphaToCoverage(authored);
             if (material.RasterState.AlphaToCoverage != coverageProgram)
                 throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_PROGRAM",
