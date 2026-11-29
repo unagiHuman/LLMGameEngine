@@ -199,8 +199,9 @@ public sealed unsafe partial class ForwardRenderer
             CreateShadowFrameBindings(slice, view, target.HasAttributeFrames);
         }
         target.Values = Buffer((ulong)valueBytes, BufferUsageFlags.StorageBufferBit);
-        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2] { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1) };
-        var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
+            { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1), new(DescriptorType.Sampler, 1) };
+        var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 3, PPoolSizes = sizes };
         CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateLocalShadowPool");
         Created();
         var layout = _localShadowLayout;
@@ -209,25 +210,31 @@ public sealed unsafe partial class ForwardRenderer
         Created();
         var depth = new DescriptorImageInfo { ImageView = image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
         var values = new DescriptorBufferInfo(target.Values.Handle, 0, target.Values.Bytes);
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[2]
+        // Shadow lookups use Gather with the renderer's nearest clamp-to-edge sampler. Products cooked before the
+        // sampler existed do not declare binding 2 and keep their per-texel Loads.
+        var gather = new DescriptorImageInfo { Sampler = _sampler };
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3]
         {
             new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 0, DescriptorCount = 1,
                 DescriptorType = DescriptorType.SampledImage, PImageInfo = &depth },
             new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 1, DescriptorCount = 1,
-                DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &values }
+                DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &values },
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 2, DescriptorCount = 1,
+                DescriptorType = DescriptorType.Sampler, PImageInfo = &gather }
         };
-        _vk.UpdateDescriptorSets(_device, 2, writes, 0, null);
+        _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
     }
 
     private void EnsureLocalShadowLayout()
     {
         if (_localShadowLayout.Handle != 0) return;
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2]
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3]
         {
             new(0, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit),
-            new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit)
+            new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit),
+            new(2, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit)
         };
-        var create = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings };
+        var create = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 3, PBindings = bindings };
         CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in create, null, out _localShadowLayout), "CreateLocalShadowLayout");
         Created();
     }
