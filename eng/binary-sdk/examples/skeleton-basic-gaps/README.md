@@ -57,6 +57,14 @@ Then capture the `portal` view as well: `-Views 'near,far,portal'`.
 
 The stencil buffer belongs to the main Forward view. A stencil material is rejected with additional render views (`MATERIAL_STENCIL_VIEW_UNSUPPORTED`), with MSAA (`FORWARD_STENCIL_MSAA_UNSUPPORTED`) and in Deferred. When some material reads the scene (opaque depth or color), transparent materials draw with read-only depth and stencil, so a transparent material that writes the stencil is rejected (`MATERIAL_STENCIL_TRANSPARENT_WRITE`); write the stencil with an opaque material instead. Use `find-api.ps1 -ThreeJs stencilWrite`.
 
+## Shadow-only material
+
+| Three.js | This engine |
+| --- | --- |
+| `new THREE.ShadowMaterial({ color, opacity })` | `ForwardMaterial.Shadow(id, colorLinear, opacity)` |
+
+`GameRules.DescribeShadowCatcher` places an invisible shelf in the air and a sphere above it. Only the sphere's shadow shows on the shelf, so the shadow floats over the ground. As in Three.js, the surface draws its color with alpha = opacity × (1 − shadow), where shadow is the product of the visibility of every shadowed light; without a shadowed light it is fully transparent. It is a transparent material (`Blend = AlphaBlend` on the standard PBR surface), so it needs the HDR Forward renderer: in a skeleton, author shaders, `GameShell.Stencil` or MSAA select it. The example draws it only when `GameShell.Stencil` is true. Draw it with `castShadow: false`. It uses only the base color, the base color map's alpha and the opacity (`MATERIAL_SHADOW_ONLY_MAPS`). WebGPU rejects it with `TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED`. Capture the `shelf` view to see it near: `-Views 'near,far,portal,shelf'`. Use `find-api.ps1 -ThreeJs ShadowMaterial`.
+
 ## Decals
 
 | Three.js | This engine |

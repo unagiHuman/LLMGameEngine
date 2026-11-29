@@ -4,7 +4,7 @@ using Engine.Core.Numerics.Prototypes;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
 
-// Three.js basic rendering features in the standard game skeleton: clipping planes, decals and a stencil portal.
+// Three.js basic rendering features in the standard game skeleton: clipping planes, decals, a stencil portal and ShadowMaterial.
 public sealed class GameRules
 {
     public sealed class StateData { public int Tick { get; set; } }
@@ -25,9 +25,9 @@ public sealed class GameRules
     {
         string view = draw.CaptureView;
         float seconds = view.Length == 0 ? State.Tick / 64f : 1.2f;
-        bool near = view == "near", portal = view == "portal";
-        Vector3 eye = near ? new(-.6f, 2.1f, 3.4f) : portal ? new(.6f, 1.6f, 1.6f) : new(-4.5f, 4.2f, 7.5f);
-        Vector3 target = near ? new(-.9f, 1, 0) : portal ? new(-.2f, 1.3f, -2.4f) : new(0, .8f, 0);
+        bool near = view == "near", portal = view == "portal", shelf = view == "shelf";
+        Vector3 eye = near ? new(-.6f, 2.1f, 3.4f) : portal ? new(.6f, 1.6f, 1.6f) : shelf ? new(-1.6f, 2.6f, 3.2f) : new(-4.5f, 4.2f, 7.5f);
+        Vector3 target = near ? new(-.9f, 1, 0) : portal ? new(-.2f, 1.3f, -2.4f) : shelf ? new(-3.1f, 1.1f, .4f) : new(0, .8f, 0);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(.8f, draw.Aspect, .1f, 60);
         projection.M22 = -projection.M22;
         draw.Camera = ForwardCamera.Create(eye, target, Sun * 8, Vector3.Zero) with
@@ -42,8 +42,13 @@ public sealed class GameRules
         draw.Mesh("ground", Ground, GroundMaterial, Matrix4x4.Identity, castShadow: false);
         DescribeClipping(draw, seconds);
         DescribeDecals(draw);
-        // The stencil needs GameShell.Stencil => true (Three.js new WebGLRenderer({ stencil: true })).
-        if (GameShell.Stencil) DescribePortal(draw, seconds);
+        // The stencil needs GameShell.Stencil => true (Three.js new WebGLRenderer({ stencil: true })). It also selects the
+        // HDR Forward renderer, which the transparent shadow-only material needs.
+        if (GameShell.Stencil)
+        {
+            DescribePortal(draw, seconds);
+            DescribeShadowCatcher(draw, seconds);
+        }
     }
 
     // A portal: an invisible window writes stencil 1 (colorWrite: false, depthWrite: false, stencilZPass: ReplaceStencilOp),
@@ -74,6 +79,19 @@ public sealed class GameRules
         for (int i = 0; i < bars.Length; i++)
             draw.Builder.AddInstance("portal-frame-" + i, Bar.Id, "portal-frame",
                 Matrix4x4.CreateScale(bars[i].Item2) * Matrix4x4.CreateTranslation(centre + bars[i].Item1), 900u + (uint)i, castShadow: true);
+    }
+
+    // ShadowMaterial: an invisible shelf shows only the shadow of the sphere floating above it.
+    private static readonly PrimitiveAsset Shelf = PrimitiveFactory.Plane("shelf-mesh", Fix64.Parse("1.6"), Fix64.Parse("1.6"));
+    private static readonly PrimitiveAsset Float = PrimitiveFactory.Sphere("float-mesh", Fix64.Parse("0.3"));
+
+    private static void DescribeShadowCatcher(SceneDraw draw, float seconds)
+    {
+        var shelf = new Vector3(-3.1f, 1.1f, .4f);
+        draw.Mesh("shadow-shelf", Shelf, ForwardMaterial.Shadow("shadow-shelf", new(.02f, .02f, .05f), .75f),
+            Matrix4x4.CreateTranslation(shelf), castShadow: false);
+        draw.Mesh("shadow-float", Float, Material("shadow-float", new(.9f, .8f, .2f, 1), .35f),
+            Matrix4x4.CreateTranslation(shelf + new Vector3(.25f * MathF.Sin(seconds), .7f, 0)));
     }
 
     private readonly record struct StencilInside(byte Reference)

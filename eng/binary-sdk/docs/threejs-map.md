@@ -208,8 +208,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Light and shadow** | | | |
 | `LightShadow.mapSize / bias for custom cascades` | `ForwardLightShadow.ProjectedDirectionalCascades` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。 | [C#](#example-160) |
 | `PCFSoftShadowMap / LightShadow.radius with cascades` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius` | Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。pcfRadius 引数で指定する。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。 | [C#](#example-161) |
+| `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは author shader・GameShell.Stencil・MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-162) |
 | **Shader** | | | |
-| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-162) |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-163) |
 
 ## Example 1
 
@@ -2207,6 +2208,18 @@ _ = ForwardLightShadow.DirectionalCascades([6f, 16f, 42f], mapSize: 2048, pcfRad
 ```
 
 ## Example 162
+
+`ShadowMaterial`
+
+[ゲーム側の作例](../examples/skeleton-basic-gaps/README.md)
+
+```csharp
+using Engine.Rendering;
+using System.Numerics;
+var floor = ForwardMaterial.Shadow("floor", new Vector3(0, 0, 0), .5f);
+```
+
+## Example 163
 
 `Material.alphaToCoverage`
 

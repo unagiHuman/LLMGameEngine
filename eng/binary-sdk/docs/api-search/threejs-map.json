@@ -2298,6 +2298,17 @@
       "noEquivalent": false
     },
     {
+      "category": "Light and shadow",
+      "name": "ShadowMaterial",
+      "engine": "ForwardMaterial.Shadow",
+      "difference": "Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは author shader・GameShell.Stencil・MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar floor = ForwardMaterial.Shadow(\"floor\", new Vector3(0, 0, 0), .5f);",
+      "refs": ["M:Engine.Rendering.ForwardMaterial.Shadow(System.String,System.Numerics.Vector3,System.Single)", "P:Engine.Rendering.ForwardPbrMaps.ShadowOnly"],
+      "searchTerms": ["ShadowMaterial", "shadow catcher", "shadow only", "invisible floor shadow", "getShadowMask", "MATERIAL_SHADOW_ONLY_MAPS"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
       "category": "Shader",
       "name": "Material.alphaToCoverage",
       "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",

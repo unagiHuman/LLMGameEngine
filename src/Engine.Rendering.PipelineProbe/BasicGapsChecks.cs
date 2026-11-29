@@ -234,6 +234,15 @@ internal static class BasicGapsChecks
         Check("outside", ForwardGeometry.Decal("none", ground, world, new(20, 0, 0), down, Vector3.One) is null, "A box that misses the target returns null.");
         string bad = Rejected(() => ForwardGeometry.Decal("bad", ground, world, Vector3.Zero, down, new(1, 0, 1)));
         Check("reject-size", bad == "DECAL_GEOMETRY", "A zero size is rejected: " + bad);
+
+        var catcher = ForwardMaterial.Shadow("catcher", Vector3.Zero, .5f);
+        catcher.Validate();
+        string maps = Rejected(() => (catcher with { PbrMaps = catcher.PbrMaps! with { EmissionColorLinear = Vector3.One } }).Validate());
+        string blend = Rejected(() => (catcher with { Blend = ForwardMaterialBlend.Opaque }).Validate());
+        checks.Add(new("shadow-material-contract", catcher.Blend == ForwardMaterialBlend.AlphaBlend && catcher.PbrMaps!.ShadowOnly &&
+            maps == "MATERIAL_SHADOW_ONLY_MAPS" && blend == "MATERIAL_SHADOW_ONLY_BLEND",
+            $"ForwardMaterial.Shadow is an AlphaBlend shadow-only surface; an emissive map: {maps}; opaque blend: {blend}."));
+        if (!checks[^1].Passed) throw new RenderContractException("SHADOW_MATERIAL_VERIFY", checks[^1].Detail);
         return checks.ToArray();
     }
 }
