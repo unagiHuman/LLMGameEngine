@@ -17,16 +17,25 @@ public static partial class MaterialShaderAuthoring
     private const string GlslLitPrefix = "engineGlslLit_";
     private const string GlslOpaquePrefix = "engineGlslOpaque_";
     private const string GlslDiscardPrefix = MaskedPrefix + "shadowCaster_glslDiscard_";
+    private const string AlphaToCoveragePrefix = MaskedPrefix + "shadowCaster_alphaToCoverage_";
+    internal static string AlphaToCoverageEntryPoint(string entry, bool lit) =>
+        AlphaToCoveragePrefix + (lit ? "lit_" : "surface_") + entry;
+    internal static bool IsAlphaToCoverageEntry(string entry) =>
+        entry.StartsWith(AlphaToCoveragePrefix, StringComparison.Ordinal);
+    public static bool IsAlphaToCoverage(ShaderProgram program) =>
+        program.SurfaceOutputs is not null && IsAlphaToCoverageEntry(program.EntryPoint);
     internal static string GlslLitEntryPoint(string entry) => GlslLitPrefix + entry;
     internal static string GlslOpaqueEntryPoint(string entry) => GlslOpaquePrefix + entry;
     internal static bool IsGlslOpaqueEntry(string entry) =>
         entry.StartsWith(GlslLitPrefix, StringComparison.Ordinal) || entry.StartsWith(GlslOpaquePrefix, StringComparison.Ordinal) ||
-        entry.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal) || ClassicLightingModel(entry) is not null;
+        entry.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal) || IsAlphaToCoverageEntry(entry) ||
+        ClassicLightingModel(entry) is not null;
     internal static string GlslMaskedEntryPoint(string entry, bool lit) =>
         GlslDiscardPrefix + (lit ? "lit_" : "emissive_") + entry;
     public static bool IsGlslLit(ShaderProgram program) => program.SurfaceOutputs is not null &&
         (program.EntryPoint.StartsWith(GlslLitPrefix, StringComparison.Ordinal) ||
          ClassicLightingModel(program) is not null ||
+         program.EntryPoint.StartsWith(AlphaToCoveragePrefix + "lit_", StringComparison.Ordinal) ||
          program.EntryPoint.StartsWith(GlslDiscardPrefix + "lit_", StringComparison.Ordinal));
     internal static bool IsGlslDiscard(ShaderProgram program) =>
         program.SurfaceOutputs is not null && program.EntryPoint.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal);
@@ -83,7 +92,7 @@ public static partial class MaterialShaderAuthoring
 
     private static void ValidateMaskedShadowInputs(ShaderProgram fragment)
     {
-        bool glsl = IsGlslDiscard(fragment);
+        bool glsl = IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment);
         var resource = fragment.Resources.FirstOrDefault(r => r.Kind != "texture2D");
         var input = fragment.Parameters.FirstOrDefault(p => p.Kind == "input"
             && !(glsl && (p.Name == FrontFacingInput || IsGlslVaryingInput(fragment, p)))

@@ -58,7 +58,7 @@ public static partial class MaterialShaderAuthoring
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
         if (ReadsForwardGeometry(fragment) && CastsMaskedShadow(fragment))
         {
-            if (IsGlslDiscard(fragment)) ValidateMaskedShadowInputs(fragment);
+            if (IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment)) ValidateMaskedShadowInputs(fragment);
             throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Camera view and derivative material inputs cannot run during the shadow pass.");
         }
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
@@ -235,6 +235,13 @@ public static partial class MaterialShaderAuthoring
             ?defaultInvalid.Replace("asfloat(uint4(0x7fc00000u))",ShaderGlslTranslucentChecks.FragmentColor(fragment),StringComparison.Ordinal)
             :defaultInvalid;
         string vertexInvalid=GlslVertexInvalidFragment(vertex);
+        bool alphaToCoverage = IsAlphaToCoverage(fragment);
+        if (alphaToCoverage)
+        {
+            // Preserve the invalid RGB marker even if the coverage pipeline would mask an invalid alpha.
+            invalid = invalid.Replace("invalid.objectId", "invalid.color.a=1;invalid.objectId", StringComparison.Ordinal);
+            vertexInvalid = vertexInvalid.Replace("invalid.objectId", "invalid.color.a=1;invalid.objectId", StringComparison.Ordinal);
+        }
         bool writesDepth = fragment.SurfaceOutputs!.FragmentDepth is not null;
         if (writesDepth)
         {
@@ -288,6 +295,14 @@ public static partial class MaterialShaderAuthoring
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&IsStraightAlpha(fragment)?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
+            string cutout = IsMasked(fragment) ? " if(_engineAuthoredSurface.baseColor.w<.5)discard;\n" : "";
+            if (hdr && alphaToCoverage)
+            {
+                cutout = " if(!_engineMultisampleCoverage&&_engineAuthoredSurface.baseColor.w<.5)discard;\n";
+                output = " float a=_engineAuthoredSurface.baseColor.w;" +
+                    "float coverage=1;if(_engineMultisampleCoverage)coverage=saturate((a-.5)/max(abs(ddx(a))+abs(ddy(a)),.0001)+.5);" +
+                    "FragmentOutput o;o.color=float4(max(linear,0),coverage);";
+            }
             if (writesDepth)
             {
                 if (hdr) output += "o.depth=_engineAuthoredSurface.deviceDepth;";
@@ -297,7 +312,7 @@ public static partial class MaterialShaderAuthoring
                     source = Once(source, "o.color=float4(encodeSrgb(mapped),1);", "o.color=float4(encodeSrgb(mapped),1);o.depth=_engineAuthoredSurface.deviceDepth;");
                 }
             }
-            return Once(source,tail,OutputFogExpression(fragment, vertex)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+(IsMasked(fragment)?" if(_engineAuthoredSurface.baseColor.w<.5)discard;\n":"")+output);
+            return Once(source,tail,OutputFogExpression(fragment, vertex)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+cutout+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
@@ -326,6 +341,7 @@ public static partial class MaterialShaderAuthoring
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
         string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
+        if (alphaToCoverage) result = "[[vk::constant_id(0)]] const bool _engineMultisampleCoverage = false;\n" + result;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");

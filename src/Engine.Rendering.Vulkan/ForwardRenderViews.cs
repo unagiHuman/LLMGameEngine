@@ -69,11 +69,14 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.Views is not { } views) return;
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
             || UsesTransparentTemporal || _usesMotion
-            || Msaa != RenderMsaaSamples.Disabled || _recordingGpuFrame is not null)
+            || _recordingGpuFrame is not null)
             throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the Windows HDR Forward pass with one GPU frame in flight.");
-        if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth)
+        if (Msaa != RenderMsaaSamples.Disabled && views.OutputViews.Count != 0)
+            throw new RenderContractException("TARGET_RENDER_VIEWPORT_MSAA",
+                "Output viewports share the main attachments. Use a separate offscreen render view with main-view MSAA.");
+        if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || Msaa != RenderMsaaSamples.Disabled)
         {
-            // Only the main view has the opaque snapshots and transparent LOAD pass.
+            // Only the main view owns opaque snapshots and a transparent LOAD pass.
             if (views.OutputViews.Count != 0)
                 throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
                     "Opaque scene sampling supports offscreen 2D views and cubes. Remove the output viewports.");
@@ -85,7 +88,7 @@ public sealed unsafe partial class ForwardRenderer
                     if (views.Includes(view, material.Id, instance.ObjectId) &&
                         (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
                         throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
-                            $"View '{view.Id}' includes '{material.Id}', which needs a transparent pass. Exclude it with the view layer mask.");
+                            $"View '{view.Id}' includes '{material.Id}', which needs the main view's transparent pass. Exclude it with the view layer mask.");
                 }
             }
             if (views.CubeCapture is { } capture && WillCaptureCube(capture))
@@ -181,14 +184,24 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!key.OutputOnly)
             {
+                const ImageUsageFlags colorUsage = ImageUsageFlags.ColorAttachmentBit |
+                    ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
+                var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
+                if (Msaa != RenderMsaaSamples.Disabled)
+                {
+                    RequireSingleSampleViewImage(key, _color.Format, colorUsage);
+                    RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
+                    RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
+                    if (key.Format == RenderViewColorFormat.Rgba16Float)
+                        RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit);
+                }
                 target.Raster = Image(width, height, _color.Format,
-                    ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
+                    colorUsage, ImageAspectFlags.ColorBit);
                 if (key.Format == RenderViewColorFormat.Rgba16Float)
                     target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
                         ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
                 target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
-                target.Depth = Image(width, height, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit
-                    | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0), ImageAspectFlags.DepthBit);
+                target.Depth = Image(width, height, _depthFormat, depthUsage, ImageAspectFlags.DepthBit);
             }
             target.Uniform = Buffer(208, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
@@ -241,6 +254,18 @@ public sealed unsafe partial class ForwardRenderer
             DestroyRenderViewTarget(target);
             throw;
         }
+    }
+
+    private void RequireSingleSampleViewImage(RenderViewKey key, Format format, ImageUsageFlags usage)
+    {
+        var result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
+            ImageTiling.Optimal, usage, 0, out var supported);
+        if (result == Result.ErrorFormatNotSupported ||
+            result == Result.Success && ((supported.SampleCounts & SampleCountFlags.Count1Bit) == 0 ||
+                supported.MaxExtent.Width < key.Width || supported.MaxExtent.Height < key.Height))
+            throw new RenderContractException("TARGET_RENDER_VIEW_DEVICE_FORMAT",
+                $"View '{key.Id}' requires 1x {format} ({usage}) at {key.Width}x{key.Height} on {DeviceInfo.Name}.");
+        CandidateCheck(result, "GetPhysicalDeviceImageFormatProperties");
     }
 
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,

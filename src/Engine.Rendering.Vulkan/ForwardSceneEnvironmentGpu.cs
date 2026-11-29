@@ -14,6 +14,7 @@ public sealed unsafe partial class ForwardRenderer
     private Sampler _sceneEnvironmentSampler;
     private readonly Dictionary<ForwardMaterialBlend, Pipeline> _sceneEnvironmentPipelines = [];
     private Pipeline _sceneBackgroundPipeline;
+    private Pipeline _singleSampleViewBackgroundPipeline;
     private Pipeline _sceneEnvironmentMaskShadowPipeline;
     private static readonly Lazy<string> StandardSurfaceHash = new(() => MaterialShaderAuthoring.SurfaceFragment().IrSha256);
     private static readonly Lazy<(string Fragment, string Vertex)> StandardLegacyPackage = new(() =>
@@ -85,6 +86,15 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("ENVIRONMENT_BACKGROUND_ATMOSPHERE_CONFLICT", "Select one background producer.");
         if (background is not null && !Matrix4x4.Invert(scene.Camera.ViewProjection, out _))
             throw new RenderContractException("ENVIRONMENT_BACKGROUND_VIEW");
+        if (background is not null && Msaa != RenderMsaaSamples.Disabled && scene.Views is { } views &&
+            (views.Views.Count > 0 || views.CubeCapture is { } capture && WillCaptureCube(capture)) &&
+            _singleSampleViewBackgroundPipeline.Handle == 0)
+        {
+            CreateSceneEnvironmentLayout();
+            _singleSampleViewBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
+                ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), OffscreenViewPass(retainDepth: false),
+                _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
+        }
         bool unchanged = previous is not null && previous.Lighting == lighting && previous.Background == background &&
             previous.NeedsLitFallback == needsLitFallback;
         if (unchanged)
@@ -300,7 +310,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (scene.EnvironmentBackground is null || _sceneEnvironment is null) return;
         Matrix4x4.Invert(scene.Camera.ViewProjection, out var inverse);
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneBackgroundPipeline);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics,
+            RecordingSingleSampleView ? _singleSampleViewBackgroundPipeline : _sceneBackgroundPipeline);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 1, in frame, 0, null);
         var set = _sceneEnvironment.Set;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 2, 1, in set, 0, null);
@@ -332,6 +343,7 @@ public sealed unsafe partial class ForwardRenderer
         _sceneEnvironment = null;
         foreach (var pipeline in _sceneEnvironmentPipelines.Values) FreePipeline(pipeline);
         FreePipeline(_sceneBackgroundPipeline);
+        FreePipeline(_singleSampleViewBackgroundPipeline);
         FreePipeline(_sceneEnvironmentMaskShadowPipeline);
         if (_sceneEnvironmentLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _sceneEnvironmentLayout, null); Destroyed(); }
         if (_sceneEnvironmentDescriptorLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _sceneEnvironmentDescriptorLayout, null); Destroyed(); }

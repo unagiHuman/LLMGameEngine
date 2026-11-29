@@ -78,6 +78,10 @@ public sealed class MaterialProgramBinding
         StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);
     }
     public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
+    internal MaterialProgramBinding WithSceneTextures(MaterialProgramBinding? sceneBinding)
+        => sceneBinding is null || sceneBinding.textures.Count == 0
+            ? this
+            : new(ProgramId, uniforms, sceneBinding.textures, Lighting, cubes, shadows, fields, DeviceBudget, fieldExtentBudget);
     public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
     public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows,fields,DeviceBudget,fieldExtentBudget);
     public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values,fields,DeviceBudget,fieldExtentBudget);

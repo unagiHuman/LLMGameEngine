@@ -145,7 +145,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-112) |
 | `alphaTest / discard` | `ShaderGlslCompiler.CompileLitMaterial / CompileMaterial` | 不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。 | [C#](#example-113) |
 | **Renderer** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。 | [C#](#example-114) |
+| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 | [C#](#example-114) |
 | **Post-processing** | | | |
 | `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing` | Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。 | [C#](#example-115) |
 | **Unavailable: post and target** | | | |
@@ -200,6 +200,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-152) |
 | **Light and shadow** | | | |
 | `LightShadow.mapSize / bias for custom cascades` | `ForwardLightShadow.ProjectedDirectionalCascades` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。 | [C#](#example-153) |
+| **Shader** | | | |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-154) |
 
 ## Example 1
 
@@ -1566,7 +1568,7 @@ _ = g.BuildSurface("cutout", glsl.CompileLitMaterial("void main() { if (vUv.x < 
 
 ```csharp
 using Engine.Rendering;
-_ = new RenderPipelineSettings { Msaa = RenderMsaaSamples.Four };
+_ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Msaa = RenderMsaaSamples.Four };
 ```
 
 ## Example 115
@@ -2086,5 +2088,19 @@ _ = g.BuildSurface("directionColor", GlslOutputs.Material(g, rgba));
 using Engine.Rendering;
 System.Func<RenderDirectionalShadow, ForwardLightShadow> bind = ForwardLightShadow.ProjectedDirectionalCascades;
 _ = bind;
+```
+
+## Example 154
+
+`Material.alphaToCoverage`
+
+[ゲーム側の作例](../examples/forward-msaa/README.md)
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+_ = g.BuildAlphaToCoverageSurface("cutout", glsl.CompileLitMaterial("void main() { materialOpacity = vUv.x; }"));
+_ = new ForwardRasterState { AlphaToCoverage = true };
 ```
 

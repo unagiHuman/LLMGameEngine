@@ -365,7 +365,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (outputViewport is null) Viewport(width, height);
         else ApplyOutputViewport(outputViewport);
-        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        if (!RecordingSingleSampleView)
+            _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _forwardPipeline);
+        DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
@@ -394,7 +396,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
-        RecordMsaaGuideResolve();
+        if (!RecordingSingleSampleView) RecordMsaaGuideResolve();
         EndGpuProfileDetail(resolveTiming);
         int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;
         _vk.CmdEndRenderPass(_command);

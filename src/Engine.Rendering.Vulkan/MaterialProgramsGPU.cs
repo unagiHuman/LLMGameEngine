@@ -146,6 +146,13 @@ public sealed unsafe partial class ForwardRenderer
             var resolved=ResolveMaterialProgram(material,pendingShadow);
             var packageForMaterial=resolved is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(resolved.ProgramId);
             var authored=packageForMaterial?.Fragment;
+            bool coverageProgram = authored is not null && MaterialShaderAuthoring.IsAlphaToCoverage(authored);
+            if (material.RasterState.AlphaToCoverage != coverageProgram)
+                throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_PROGRAM",
+                    $"Material '{material.Id}' requires both RasterState.AlphaToCoverage and BuildAlphaToCoverageSurface.");
+            if (coverageProgram && (_pipelineSettings is null || IsDeferred || Msaa == RenderMsaaSamples.Disabled))
+                throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_MSAA",
+                    $"Material '{material.Id}' requires Windows HDR Forward with 2x, 4x or 8x main-view MSAA.");
             if (UsesForwardSurfaceData && scene.Lighting?.Hemisphere is not null &&
                 !(resolved is null && material.Blend == ForwardMaterialBlend.Opaque && IsStandardSurfaceLightMaterial(packageForMaterial)) &&
                 !HasNoImplicitHemisphereContribution(authored))

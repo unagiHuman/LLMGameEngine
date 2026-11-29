@@ -59,6 +59,7 @@ public sealed unsafe partial class ForwardRenderer
         )
     {
         ShaderModule vs=default,fs=default;Pipeline pipeline=default;
+        var sourceFragment = fragment;
         bool multisampledForward=!resolveGuides&&(pass.Handle==_forwardPass.Handle||(_transparentPass.Handle!=0&&pass.Handle==_transparentPass.Handle));
         // A covered sample can lie inside a primitive whose pixel center is outside.
         // Use a covered interpolation location for the Forward material UV (location 2).
@@ -72,6 +73,11 @@ public sealed unsafe partial class ForwardRenderer
             vs=Module(vertex,candidate);if(fragment is not null)fs=Module(fragment,candidate);
 #endif
             byte* entry=stackalloc byte[]{(byte)'m',(byte)'a',(byte)'i',(byte)'n',0};PipelineShaderStageCreateInfo* stages=stackalloc PipelineShaderStageCreateInfo[2];stages[0]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.VertexBit,Module=vs,PName=entry};stages[1]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.FragmentBit,Module=fs,PName=entry};
+            uint coverageEnabled = 1;
+            var coverageEntry = new SpecializationMapEntry(0, 0, sizeof(uint));
+            var coverageInfo = new SpecializationInfo { MapEntryCount = 1, PMapEntries = &coverageEntry,
+                DataSize = sizeof(uint), PData = &coverageEnabled };
+            if (rasterState.AlphaToCoverage) stages[1].PSpecializationInfo = &coverageInfo;
             if(deformationMotion&&(shadow||ui||surfaceAttachmentCount==0))throw new RenderContractException("GBUFFER_DEFORMATION_PIPELINE");
             VertexInputBindingDescription* bindings=stackalloc VertexInputBindingDescription[3];bindings[0]=new(0,ui&&!imageUi?24u:32u,VertexInputRate.Vertex);bindings[1]=new(1,160,VertexInputRate.Instance);
             bool extraVertex = deformationMotion || tangentInput;
@@ -91,6 +97,7 @@ public sealed unsafe partial class ForwardRenderer
             var viewport=new PipelineViewportStateCreateInfo{SType=StructureType.PipelineViewportStateCreateInfo,ViewportCount=1,ScissorCount=1};DynamicState* dynamic=stackalloc DynamicState[2];dynamic[0]=DynamicState.Viewport;dynamic[1]=DynamicState.Scissor;var dynamicState=new PipelineDynamicStateCreateInfo{SType=StructureType.PipelineDynamicStateCreateInfo,DynamicStateCount=2,PDynamicStates=dynamic};
             var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=rasterState.Wireframe?PolygonMode.Line:PolygonMode.Fill,CullMode=RasterCull(rasterState.Side),FrontFace=rasterState.Mirrored?FrontFace.Clockwise:FrontFace.CounterClockwise,LineWidth=1};
             var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=multisampledForward?ForwardSampleCount:SampleCountFlags.Count1Bit};
+            multisample.AlphaToCoverageEnable = rasterState.AlphaToCoverage;
             if (rasterState.Offset is { } offset)
             {
                 raster.DepthBiasEnable = true;
@@ -139,7 +146,7 @@ public sealed unsafe partial class ForwardRenderer
             if(candidate)CandidateCheck(result,"CreateForwardPipeline");else Check(result,"CreateForwardPipeline");
             if (rasterState == default && !ui && !sceneBackground &&
                 (pass.Handle == _forwardPass.Handle || pass.Handle == _shadowPass.Handle || pass.Handle == _transparentPass.Handle))
-                _rasterRecipes.Add(pipeline.Handle, new(vertex, fragment, pass, layout, shadow, surfaceAttachmentCount,
+                _rasterRecipes.Add(pipeline.Handle, new(vertex, sourceFragment, pass, layout, shadow, surfaceAttachmentCount,
                     materialBlend, transparentTemporal, deformationMotion, tangentInput, attributeOffsets, facingFragment, facingAsset, sceneLightShader));
             return pipeline;
         }

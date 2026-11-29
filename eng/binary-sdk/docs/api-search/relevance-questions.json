@@ -305,6 +305,20 @@
       "baselineTerm": "ShaderGlslCompiler",
       "answer": "GLSL refract and reflect are supported. Refract returns the zero vector for total internal reflection.",
       "accept": ["GLSL refract / reflect"]
+    },
+    {
+      "query": "Material.alphaToCoverage",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "Material.alphaToCoverage",
+      "answer": "Select MSAA and set ForwardRasterState.AlphaToCoverage with ShaderGraphBuilder.BuildAlphaToCoverageSurface.",
+      "accept": ["BuildAlphaToCoverageSurface"]
+    },
+    {
+      "query": "WebGLRenderTarget.samples MSAA",
+      "baselineMode": "ThreeJs",
+      "baselineTerm": "WebGLRenderTarget.samples",
+      "answer": "Set RenderPipelineSettings.Msaa for the main view. Offscreen 2D and cube views use one sample.",
+      "accept": ["RenderPipelineSettings.Msaa"]
     }
   ]
 }

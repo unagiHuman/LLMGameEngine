@@ -486,6 +486,17 @@ public sealed partial class ShaderGraphBuilder
 
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
         =>BuildSurface(entry,surface,false);
+    /// <summary>Build a Forward cutout with fractional main-view coverage and a binary 0.5 cutoff in single-sample views and shadows.</summary>
+    public ShaderProgram BuildAlphaToCoverageSurface(string entry, ShaderMaterialSurface surface, bool deviceMaterialAbi = false)
+    {
+        Identifier(entry);
+        ArgumentNullException.ThrowIfNull(surface);
+        if (surface.GlslCoverage is not null || surface.GlslFragmentDepth is not null ||
+            surface.GlslTranslucentSource is not null || surface.Temporal is not null || surface.ClassicLighting is not null)
+            throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_SURFACE",
+                "Set materialOpacity or BaseColor alpha. Remove GLSL discard, authored depth and transparent outputs.");
+        return BuildSurface(MaterialShaderAuthoring.AlphaToCoverageEntryPoint(entry, surface.GlslLit), surface, deviceMaterialAbi);
+    }
     /// <summary>新Material ABIを明示選択する。DeviceBudgetの入力予算と実device検査が必要。</summary>
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
@@ -510,13 +521,14 @@ public sealed partial class ShaderGraphBuilder
         }
         else if (surface.GlslLit)
         {
-            if (MaterialShaderAuthoring.IsMaskedEntry(entry))
+            if (MaterialShaderAuthoring.IsMaskedEntry(entry) && !MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry))
                 throw new RenderContractException("MATERIAL_GLSL_LIT_MASK_REQUIRED", "Use a discard statement in the GLSL entry to declare coverage.");
-            entry = surface.ClassicLighting is { } model
-                ? MaterialShaderAuthoring.ClassicLightingEntryPoint(entry, model)
-                : MaterialShaderAuthoring.GlslLitEntryPoint(entry);
+            if (!MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry))
+                entry = surface.ClassicLighting is { } model
+                    ? MaterialShaderAuthoring.ClassicLightingEntryPoint(entry, model)
+                    : MaterialShaderAuthoring.GlslLitEntryPoint(entry);
         }
-        else if (surface.GlslOpaque)
+        else if (surface.GlslOpaque && !MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry))
         {
             entry = MaterialShaderAuthoring.GlslOpaqueEntryPoint(entry);
         }

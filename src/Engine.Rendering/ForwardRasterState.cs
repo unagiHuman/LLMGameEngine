@@ -23,6 +23,8 @@ public readonly record struct ForwardRasterState
     public bool ForceSinglePass { get; init; }
     /// <summary>Draw the triangle edges at a fixed width of one pixel in Windows Forward.</summary>
     public bool Wireframe { get; init; }
+    /// <summary>Converts fragment alpha to a sample mask in the multisampled Forward main view.</summary>
+    public bool AlphaToCoverage { get; init; }
 
     internal bool UsesFacingNormals => Side is ForwardSide.Back or ForwardSide.Double;
 

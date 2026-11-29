@@ -28,6 +28,8 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage[] _multisampleAttachments = [];
     private readonly ForwardMsaaShaderProducts? _ownedMsaaShaders;
     private SampleCountFlags ForwardSampleCount => (SampleCountFlags)(Msaa == RenderMsaaSamples.Disabled ? 1 : (int)Msaa);
+    private bool RecordingSingleSampleView => Msaa != RenderMsaaSamples.Disabled &&
+        _recordingRenderView is not null && _recordingOutputViewport is null;
     private bool CanSplitMultisampledForward => UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth;
 
     /// <summary>Multisampling selected by the forward settings or the compiled target profile.</summary>

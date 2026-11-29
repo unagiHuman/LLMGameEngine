@@ -76,7 +76,8 @@ public sealed unsafe partial class ForwardRenderer
             target.Source = CubeImage(size, (uint)capture.SourceMips);
             for (int face = 0; face < 6; face++)
                 target.Faces.Add(CreateRenderViewTarget(new(capture.Id, key.Size, key.Size, RenderViewColorFormat.Rgba32Float,
-                    false, key.Instances, key.ShadowSize, key.Shadowless), shadow));
+                    false, key.Instances, key.ShadowSize, key.Shadowless), shadow,
+                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled));
             if (capture.Prefilter is { } options)
             {
                 target.Diffuse = CubeImage((uint)options.DiffuseSize, 1);
