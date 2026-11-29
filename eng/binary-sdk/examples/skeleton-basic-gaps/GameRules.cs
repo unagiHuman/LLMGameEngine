@@ -42,13 +42,10 @@ public sealed class GameRules
         draw.Mesh("ground", Ground, GroundMaterial, Matrix4x4.Identity, castShadow: false);
         DescribeClipping(draw, seconds);
         DescribeDecals(draw);
-        // The stencil needs GameShell.Stencil => true (Three.js new WebGLRenderer({ stencil: true })). It also selects the
-        // HDR Forward renderer, which the transparent shadow-only material needs.
-        if (GameShell.Stencil)
-        {
-            DescribePortal(draw, seconds);
-            DescribeShadowCatcher(draw, seconds);
-        }
+        // skeleton-render-profile.txt selects "hdr-forward stencil": the HDR Forward renderer, which the transparent
+        // shadow-only material needs, with a stencil buffer (Three.js new WebGLRenderer({ stencil: true })).
+        DescribePortal(draw, seconds);
+        DescribeShadowCatcher(draw, seconds);
     }
 
     // A portal: an invisible window writes stencil 1 (colorWrite: false, depthWrite: false, stencilZPass: ReplaceStencilOp),

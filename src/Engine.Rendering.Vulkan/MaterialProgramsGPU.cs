@@ -122,7 +122,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if (!UsesStencil)
                     throw new RenderContractException("MATERIAL_STENCIL_BUFFER_REQUIRED",
-                        $"Material '{material.Id}' uses the stencil, but the renderer has no stencil buffer. Create it with RenderPipelineSettings.Stencil = true; in a game skeleton set GameShell.Stencil => true (Three.js new WebGLRenderer({{ stencil: true }})).");
+                        $"Material '{material.Id}' uses the stencil, but the renderer has no stencil buffer. Create it with RenderPipelineSettings.Stencil = true; in a game skeleton write hdr-forward stencil in skeleton-render-profile.txt (Three.js new WebGLRenderer({{ stencil: true }})).");
                 if (scene.Views is not null)
                     throw new RenderContractException("MATERIAL_STENCIL_VIEW_UNSUPPORTED",
                         $"Material '{material.Id}' uses the stencil, which only the main Forward view has. Remove the additional render views or the stencil state.");

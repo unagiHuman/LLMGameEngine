@@ -7,9 +7,9 @@ Generate a game using the SDK that contains this example. Set `$game` to a short
 ```powershell
 $example = Join-Path $sdk 'examples/skeleton-basic-gaps'
 & "$sdk/new-game.ps1" -Template game-skeleton -Name BasicGaps -OutputDirectory $game
-Copy-Item -LiteralPath "$example/GameRules.cs" -Destination $game
+Copy-Item -LiteralPath "$example/GameRules.cs","$example/skeleton-render-profile.txt" -Destination $game
 & "$sdk/dev-game.ps1" start -Project $game -SessionDirectory "$game-dev" -FixedTick 0
-& "$sdk/dev-game.ps1" update -Project $game -SessionDirectory "$game-dev" -Views 'near,far' -Capture "$game-views"
+& "$sdk/dev-game.ps1" update -Project $game -SessionDirectory "$game-dev" -Views 'near,far,portal,shelf' -Capture "$game-views"
 & "$sdk/dev-game.ps1" stop -Project $game -SessionDirectory "$game-dev"
 ```
 
@@ -35,17 +35,11 @@ Use `find-api.ps1 -ThreeJs clippingPlanes`, `-ThreeJs clipIntersection` and `-Th
 
 ## Stencil portal
 
-The portal draws only after the renderer has a stencil buffer. In the generated `GameShell.cs`, change the line to:
-
-```csharp
-public static bool Stencil => true; // Three.js new WebGLRenderer({ stencil: true })
-```
-
-Then capture the `portal` view as well: `-Views 'near,far,portal'`.
+The renderer needs a stencil buffer. The example's `skeleton-render-profile.txt` contains `hdr-forward stencil`: the HDR Forward renderer with an 8-bit stencil, cleared to 0 each frame. This is the counterpart of Three.js `new WebGLRenderer({ stencil: true })`. The dev session applies a changed profile when it restarts the game.
 
 | Three.js | This engine |
 | --- | --- |
-| `new WebGLRenderer({ stencil: true })` | `GameShell.Stencil => true` (or `RenderPipelineSettings.Stencil`) |
+| `new WebGLRenderer({ stencil: true })` | `hdr-forward stencil` in `skeleton-render-profile.txt` (or `RenderPipelineSettings.Stencil`) |
 | `material.stencilWrite = true` | `RasterState = new() { StencilWrite = true, ... }` |
 | `stencilFunc = THREE.EqualStencilFunc` | `StencilFunc = ForwardStencilFunc.Equal` |
 | `stencilRef`, `stencilFuncMask`, `stencilWriteMask` | `StencilRef`, `StencilFuncMask`, `StencilWriteMask` |
@@ -63,7 +57,7 @@ The stencil buffer belongs to the main Forward view. A stencil material is rejec
 | --- | --- |
 | `new THREE.ShadowMaterial({ color, opacity })` | `ForwardMaterial.Shadow(id, colorLinear, opacity)` |
 
-`GameRules.DescribeShadowCatcher` places an invisible shelf in the air and a sphere above it. Only the sphere's shadow shows on the shelf, so the shadow floats over the ground. As in Three.js, the surface draws its color with alpha = opacity × (1 − shadow), where shadow is the product of the visibility of every shadowed light; without a shadowed light it is fully transparent. It is a transparent material (`Blend = AlphaBlend` on the standard PBR surface), so it needs the HDR Forward renderer: in a skeleton, author shaders, `GameShell.Stencil` or MSAA select it. The example draws it only when `GameShell.Stencil` is true. Draw it with `castShadow: false`. It uses only the base color, the base color map's alpha and the opacity (`MATERIAL_SHADOW_ONLY_MAPS`). WebGPU rejects it with `TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED`. Capture the `shelf` view to see it near: `-Views 'near,far,portal,shelf'`. Use `find-api.ps1 -ThreeJs ShadowMaterial`.
+`GameRules.DescribeShadowCatcher` places an invisible shelf in the air and a sphere above it. Only the sphere's shadow shows on the shelf, so the shadow floats over the ground. As in Three.js, the surface draws its color with alpha = opacity × (1 − shadow), where shadow is the product of the visibility of every shadowed light; without a shadowed light it is fully transparent. It is a transparent material (`Blend = AlphaBlend` on the standard PBR surface), so it needs the HDR Forward renderer: in a skeleton, `hdr-forward` in `skeleton-render-profile.txt`, author shaders or MSAA select it. Draw it with `castShadow: false`. It uses only the base color, the base color map's alpha and the opacity (`MATERIAL_SHADOW_ONLY_MAPS`). WebGPU rejects it with `TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED`. The `shelf` view shows it near. Use `find-api.ps1 -ThreeJs ShadowMaterial`.
 
 ## Decals
 

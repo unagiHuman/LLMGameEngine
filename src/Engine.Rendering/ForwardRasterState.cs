@@ -33,7 +33,7 @@ public readonly record struct ForwardRasterState
     public bool AlphaToCoverage { get; init; }
 
     /// <summary>Run the stencil test and operations below (Three.js <c>material.stencilWrite</c>). The renderer must be created
-    /// with a stencil buffer: <c>RenderPipelineSettings.Stencil</c>, in a game skeleton <c>GameShell.Stencil</c>
+    /// with a stencil buffer: <c>RenderPipelineSettings.Stencil</c>, in a game skeleton <c>hdr-forward stencil</c> in skeleton-render-profile.txt
     /// (Three.js <c>new WebGLRenderer({ stencil: true })</c>). The buffer is cleared to 0 each frame.</summary>
     public bool StencilWrite { get; init; }
     /// <summary>Comparison of <see cref="StencilRef"/> with the stored value (Three.js <c>stencilFunc</c>). Default Always.</summary>

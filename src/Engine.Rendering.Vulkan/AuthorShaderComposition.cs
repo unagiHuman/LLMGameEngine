@@ -272,7 +272,7 @@ public sealed partial class AuthorShaderComposition
     }
 
     /// <summary>Give renderers created by <see cref="CreateRenderer"/> a stencil buffer (<see cref="RenderPipelineSettings.Stencil"/>,
-    /// Three.js <c>new WebGLRenderer({ stencil: true })</c>). A game skeleton sets it from GameShell.Stencil.</summary>
+    /// Three.js <c>new WebGLRenderer({ stencil: true })</c>). A game skeleton sets it from hdr-forward stencil in skeleton-render-profile.txt.</summary>
     public bool Stencil { get; set; }
 
     /// <summary>Build Forward at an explicit scale, with linear HDR reconstructed before the custom DisplaySrgb output.</summary>
