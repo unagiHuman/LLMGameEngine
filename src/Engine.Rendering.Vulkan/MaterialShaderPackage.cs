@@ -136,7 +136,7 @@ public sealed class MaterialShaderPackage
             expected = [.. expected, ("fragment-facing", "fragmentMain", "fragment", 4u),
                 ("hdr-facing", "fragmentHdrMain", "fragment", 4u)];
         }
-        bool hasRectArea = false;
+        bool hasRectArea = false, hasShadowGather = false;
         if (m.SceneLightSourceSha256 is { } sceneLighting)
         {
             if (!MaterialShaderAuthoring.IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
@@ -148,8 +148,10 @@ public sealed class MaterialShaderPackage
                 string actual = Encoding.UTF8.GetString(lightSource);
                 string forward = Encoding.UTF8.GetString(fixedSource), hdr = Encoding.UTF8.GetString(hdrSource);
                 if (i == 0) hasRectArea = actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows);
+                // Local-shadow products cooked before Gather keep their exact source and their per-texel Loads.
+                if (i == 2) hasShadowGather = hasRectArea && actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, true);
                 if (PostShaderPackage.Hash(lightSource) != sceneLighting[i] ||
-                    actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea))
+                    actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea, hasShadowGather))
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
                 expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
             }
@@ -197,8 +199,8 @@ public sealed class MaterialShaderPackage
     internal static string FacingSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr)
         => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, forward, hdr));
     internal static string SceneLightSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
-        bool facing, bool localShadows = false, bool rectArea = true)
-        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward, hdr, facing, localShadows, rectArea));
+        bool facing, bool localShadows = false, bool rectArea = true, bool shadowGather = true)
+        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward, hdr, facing, localShadows, rectArea, shadowGather));
 
     private static string RemoveSceneLightBinding(string json, bool localShadows)
     {
