@@ -26,6 +26,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteNumber("layers", view.Layers);
             writer.WriteBoolean("excludeReaders", view.ExcludeReaders);
             if (view.MaterialValues != default) Numbers(writer, "materialValues", [view.MaterialValues.X, view.MaterialValues.Y, view.MaterialValues.Z, view.MaterialValues.W]);
+            if (view.ShadowPcfRadius is { } shadowRadius) writer.WriteNumber("shadowPcfRadius", shadowRadius);
             if (schema >= 18)
             {
                 if (view.Reflection is { } reflection)
@@ -113,6 +114,8 @@ public static partial class RenderSceneDocumentJson
                 string[] viewFields = ["id", "camera", "width", "height", "outputScale", "colorFormat", "retainDepth", "layers", "excludeReaders"];
                 bool values = view.TryGetProperty("materialValues", out var materialValues);
                 if (values) viewFields = [..viewFields, "materialValues"];
+                bool shadowRadius = view.TryGetProperty("shadowPcfRadius", out var radius);
+                if (shadowRadius) viewFields = [..viewFields, "shadowPcfRadius"];
                 Fields(view, schema >= 18 ? [..viewFields, "reflection"] : viewFields);
                 int width = view.GetProperty("width").GetInt32();
                 int height = view.GetProperty("height").GetInt32();
@@ -126,6 +129,7 @@ public static partial class RenderSceneDocumentJson
                 var result = new RenderView2D(Text(view, "id"), ReadCamera(view.GetProperty("camera")), extent,
                     EnumValue<RenderViewColorFormat>(view, "colorFormat"), view.GetProperty("retainDepth").GetBoolean(),
                     view.GetProperty("layers").GetUInt32(), view.GetProperty("excludeReaders").GetBoolean());
+                if (shadowRadius) result = result with { ShadowPcfRadius = radius.GetInt32() };
                 if (values)
                 {
                     if (materialValues.ValueKind != JsonValueKind.Array || materialValues.GetArrayLength() != 4) throw new RenderContractException("RENDER_SCENE_SCHEMA");

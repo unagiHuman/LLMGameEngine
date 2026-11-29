@@ -210,11 +210,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `PCFSoftShadowMap / LightShadow.radius with cascades` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius` | Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。pcfRadius 引数で指定する。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。 | [C#](#example-161) |
 | `LightShadow.autoUpdate / needsUpdate` | `RenderShadowCascade.Update / RenderShadowCascade.Revision` | Windows Forward のカスケード影で、段ごとに map を描く頻度を選ぶ。EveryFrame（既定）は毎 frame、Manual は Revision が変わるか投影・大きさが変わるまで前の map を使う（Three.js の shadow.autoUpdate = false と needsUpdate = true）。Manual は影を落とす物の変化を見ないので、物を動かしたら Revision を上げる。WhenChanged は投影・大きさ・宣言・影を落とす物（object id、mesh、変換）が同じと証明できる時だけ使い回し、頂点が動く物や作者の材質の program があれば毎回描く。遠い段だけ投影を数 m ごとに据え置けば、遠い段をたまにだけ描ける。ForwardRenderer.InspectLocalShadowUpdates と GPU profile が段ごとに reused か描いた理由を返す。Deferred・WebGPU・名前付きの影は RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED。 | [C#](#example-162) |
 | `sampler2DShadow / PCFShadowMap` | `RenderDirectionalShadow.WithComparisonSampler` | Windows Forward のカスケード影で、Interpolated の各 tap を比較つきの sampler（線形 filter、LESS_OR_EQUAL）で 1 命令ずつ読む。半径 r の (2r+1)² tap が、深度を 1 つずつ読む今の Interpolated と同じ重みになり、違いは sampler の重みの精度の分だけ（数値で 1 段階ほど）。既定ではない。map の端で 2×2 が map の外に出る tap は、今の読み方で読む。遠い段は pcfRadius 0 にすると 1 回の読み込みになる（Three.js で遠くを 1 回の shadow2D で読むのに当たる）。Interpolated 以外は RENDER_SHADOW_COMPARISON_FILTER、深度の線形 filter が使えない device は FORWARD_SHADOW_COMPARISON_UNSUPPORTED。 | [C#](#example-163) |
-| `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-164) |
-| `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-165) |
+| `Cheaper shadow lookups while rendering a reflection` | `RenderView2D.ShadowPcfRadius` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ、平行光のカスケード影の PCF 半径を 0〜4 texel に置き換える。0 は受信点ごとに 2×2 を 1 回読むだけになる。主ビューは各段の半径のまま。null（既定）は段の半径を使う。Three.js では反射を描く前に材質の影の読み方を切り替える自作の分岐に当たる（例：uRefl で 1 回の shadow2D にする）。点光源・spot・単一 map の影は今の filter のまま。範囲外は RENDER_VIEW_SHADOW_PCF。 | [C#](#example-164) |
+| `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-165) |
+| `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-166) |
 | **Shader** | | | |
-| `Changing a material uniform before rendering a view` | `RenderView2D.MaterialValues / GlslInputs.RenderViewValues` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ材質が読む 4 つの値を、RenderView2D.MaterialValues で決める。GLSL 材質は uniform vec4 uRenderView で読み、主ビューと影の map では 0。別の名前で読むには Bind(name, GlslInputs.RenderViewValues(graph)) とする。Three.js で反射を描く前に material.uniforms.uRefl.value = 1 とする書き方に当たる。値で分岐すれば、選ばれない側の texture は読まれない。この入力を読む材質だけが 224 byte の frame を宣言し、他の材質の文は変わらない。ReceiveShadow=false の物は MATERIAL_RENDER_VIEW_RECEIVE_SHADOW、WebGPU は WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED。engine が計算する照明と影は、ビューごとには変わらない。 | [C#](#example-166) |
-| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-167) |
+| `Changing a material uniform before rendering a view` | `RenderView2D.MaterialValues / GlslInputs.RenderViewValues` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ材質が読む 4 つの値を、RenderView2D.MaterialValues で決める。GLSL 材質は uniform vec4 uRenderView で読み、主ビューと影の map では 0。別の名前で読むには Bind(name, GlslInputs.RenderViewValues(graph)) とする。Three.js で反射を描く前に material.uniforms.uRefl.value = 1 とする書き方に当たる。値で分岐すれば、選ばれない側の texture は読まれない。この入力を読む材質だけが 224 byte の frame を宣言し、他の材質の文は変わらない。ReceiveShadow=false の物は MATERIAL_RENDER_VIEW_RECEIVE_SHADOW、WebGPU は WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED。engine が計算する照明と影は、ビューごとには変わらない。 | [C#](#example-167) |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-168) |
 
 ## Example 1
 
@@ -2247,6 +2248,19 @@ var shadow = ForwardLightShadow.ProjectedDirectionalCascades(
 
 ## Example 164
 
+`Cheaper shadow lookups while rendering a reflection`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);
+// One bilinear 2x2 shadow lookup per receiver in the reflection; the main view keeps each cascade's radius.
+var reflection = RenderPlanarReflector.View("water-reflection", plane, RenderViewExtent.Fixed(512, 288))
+    with { ShadowPcfRadius = 0 };
+```
+
+## Example 165
+
 `object.layers for shadow cascades`
 
 ```csharp
@@ -2263,7 +2277,7 @@ var shadow = new RenderDirectionalShadow("sun-maps", "main", sun, ForwardCamera.
     .WithInstanceLayers([new RenderViewInstanceLayers(201, 2)]);
 ```
 
-## Example 165
+## Example 166
 
 `ShadowMaterial`
 
@@ -2275,7 +2289,7 @@ using System.Numerics;
 var floor = ForwardMaterial.Shadow("floor", new Vector3(0, 0, 0), .5f);
 ```
 
-## Example 166
+## Example 167
 
 `Changing a material uniform before rendering a view`
 
@@ -2288,7 +2302,7 @@ var reflection = RenderPlanarReflector.View("water-reflection", plane, RenderVie
     with { MaterialValues = new Vector4(1, 0, 0, 0) };
 ```
 
-## Example 167
+## Example 168
 
 `Material.alphaToCoverage`
 

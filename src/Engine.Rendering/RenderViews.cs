@@ -58,6 +58,10 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
     /// GlslInputs.RenderViewValues). The main view reads zero. Three.js: change a uniform before rendering this view,
     /// for example a cheaper material branch in reflections. Windows Forward only.</summary>
     public System.Numerics.Vector4 MaterialValues { get; init; }
+    /// <summary>PCF radius, 0 to 4 texels, used for directional cascade shadows while this view is drawn; null keeps each
+    /// cascade's own radius. 0 reads one bilinear 2x2 footprint per receiver, which suits small views such as planar
+    /// reflections. Point, spot and single-map shadows keep their filters. Windows Forward only.</summary>
+    public int? ShadowPcfRadius { get; init; }
 }
 
 public enum RenderViewPlane
@@ -158,6 +162,9 @@ public sealed class RenderViews
             if (!Enum.IsDefined(view.ColorFormat)) throw new RenderContractException("RENDER_VIEW_FORMAT", view.Id);
             view.Camera.Validate();
             _ = view.Reflection?.Plane();
+            if (view.ShadowPcfRadius is < 0 or > RenderDirectionalShadow.MaximumCascadePcfRadius)
+                throw new RenderContractException("RENDER_VIEW_SHADOW_PCF", $"View '{view.Id}' sets ShadowPcfRadius {view.ShadowPcfRadius}; use 0 to {RenderDirectionalShadow.MaximumCascadePcfRadius} or null.");
+            if (!RenderMath.Finite(view.MaterialValues)) throw new RenderContractException("RENDER_VIEW_MATERIAL_VALUES", view.Id);
             view.Extent.Resolve(1, 1);
             bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(view.Id));
         }

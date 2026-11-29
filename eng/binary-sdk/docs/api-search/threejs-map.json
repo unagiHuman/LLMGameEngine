@@ -2319,6 +2319,16 @@
     },
     {
       "category": "Light and shadow",
+      "name": "Cheaper shadow lookups while rendering a reflection",
+      "engine": "RenderView2D.ShadowPcfRadius",
+      "difference": "Windows Forward で、追加のビュー（平面反射など）を描く間だけ、平行光のカスケード影の PCF 半径を 0〜4 texel に置き換える。0 は受信点ごとに 2×2 を 1 回読むだけになる。主ビューは各段の半径のまま。null（既定）は段の半径を使う。Three.js では反射を描く前に材質の影の読み方を切り替える自作の分岐に当たる（例：uRefl で 1 回の shadow2D にする）。点光源・spot・単一 map の影は今の filter のまま。範囲外は RENDER_VIEW_SHADOW_PCF。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);\n// One bilinear 2x2 shadow lookup per receiver in the reflection; the main view keeps each cascade's radius.\nvar reflection = RenderPlanarReflector.View(\"water-reflection\", plane, RenderViewExtent.Fixed(512, 288))\n    with { ShadowPcfRadius = 0 };",
+      "refs": ["P:Engine.Rendering.RenderView2D.ShadowPcfRadius", "M:Engine.Rendering.RenderPlanarReflector.View(System.String,Engine.Rendering.RenderPlanarReflection,Engine.Rendering.RenderViewExtent)"],
+      "searchTerms": ["cheaper shadows in reflection", "reflection shadow quality", "single shadow tap in reflection", "shadow2D in reflection", "Reflector shadow cost", "RENDER_VIEW_SHADOW_PCF"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
       "name": "object.layers for shadow cascades",
       "engine": "RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers",
       "difference": "Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。",
