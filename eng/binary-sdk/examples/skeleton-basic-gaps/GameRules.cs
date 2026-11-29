@@ -51,7 +51,7 @@ public sealed class GameRules
     // A portal: an invisible window writes stencil 1 (colorWrite: false, depthWrite: false, stencilZPass: ReplaceStencilOp),
     // and the objects behind it draw only where the stencil equals 1 (stencilFunc: EqualStencilFunc).
     private static readonly PrimitiveAsset Window = PrimitiveFactory.Plane("window-mesh", Fix64.Parse("1.6"), Fix64.Parse("1.6"));
-    private static readonly PrimitiveAsset Gem = PrimitiveFactory.Icosahedron("gem-mesh", Fix64.Parse("0.6"), 1);
+    private static readonly PrimitiveAsset Gem = PrimitiveFactory.Icosahedron("gem-mesh", .6f, 1);
     private static readonly PrimitiveAsset Bar = PrimitiveFactory.Box("bar-mesh", Fix64.Parse("1"), Fix64.Parse("1"), Fix64.Parse("1"));
     private static readonly PrimitiveAsset Backdrop = PrimitiveFactory.Plane("backdrop-mesh", Fix64.Parse("3"), Fix64.Parse("3"));
 
