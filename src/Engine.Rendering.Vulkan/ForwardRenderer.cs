@@ -78,7 +78,15 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public VulkanDeviceInfo DeviceInfo{get;private set;}=null!;
     public string ShaderLayoutJson{get;private set;}="";
     private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;public uint MemoryTypeIndex;}
-    private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;}
+    private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;
+        // A depth/stencil image samples and copies its depth aspect through View/Aspect; layout barriers and the
+        // attachment view must cover both aspects.
+        public ImageView AttachmentView;public ImageAspectFlags BarrierAspect;}
+    // The main Forward depth, D32_SFLOAT_S8_UINT when RenderPipelineSettings.Stencil is set. Shadow maps and other depth
+    // images keep _depthFormat.
+    private Format _mainDepthFormat;
+    private bool UsesStencil=>_pipelineSettings?.Stencil==true;
+    private static bool HasStencil(Format format)=>format is Format.D32SfloatS8Uint or Format.D24UnormS8Uint or Format.D16UnormS8Uint;
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
         public (string Hash, Vector3 Min, Vector3 Max)? LocalShadowBounds;
@@ -261,7 +269,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit,mutableSrgb:settings is null&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
-            _depth=Image(forwardWidth,forwardHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
+            _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
             _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
@@ -349,14 +357,16 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit)
     {
         if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)}、cube={cube}");
-        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:arrayLayers};_images.Add(image);
+        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:arrayLayers,BarrierAspect=HasStencil(format)?ImageAspectFlags.DepthBit|ImageAspectFlags.StencilBit:aspect};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=samples,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         try
         {
             Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
             Check(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
-            var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
+            var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();image.AttachmentView=image.View;
+            if(HasStencil(format)){view.SubresourceRange.AspectMask=image.BarrierAspect;Check(_vk.CreateImageView(_device,in view,null,out image.AttachmentView),"CreateAttachmentView");Created();}
+            return image;
         }
         catch
         {
@@ -368,7 +378,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Free(NativeBuffer buffer)
     {if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
-    {if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
+    {if(image.AttachmentView.Handle!=0&&image.AttachmentView.Handle!=image.View.Handle){_vk.DestroyImageView(_device,image.AttachmentView,null);Destroyed();}image.AttachmentView=default;if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
     private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
     {
         if(offset>buffer.Bytes||(ulong)bytes.Length>buffer.Bytes-offset)throw new RenderContractException("GPU_BUFFER_BOUNDS");

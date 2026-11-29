@@ -44,7 +44,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&!Capabilities.Supports("forward-premultiplied-hdr-v1"))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_BLEND_FORMAT_UNSUPPORTED");
         if(!UsesOpaqueDepthPhase)return;
-        _opaqueDepth=CreateSceneSnapshot(_depthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+        _opaqueDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
         CreateTransparentLoadPass();
     }
 
@@ -54,16 +54,17 @@ public sealed unsafe partial class ForwardRenderer
         uint count=ForwardColorAttachmentCount+1,depthIndex=count-1;
         var depthLayout = writableDepth is null ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.DepthStencilAttachmentOptimal;
         AttachmentDescription* attachments=stackalloc AttachmentDescription[8];
-        attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,depthLayout);
+        attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_mainDepthFormat,depthLayout);
         if(UsesForwardSurfaceData)attachments[2]=Attachment(_surfaceData!.Format,ImageLayout.ColorAttachmentOptimal);
         if(UsesTransparentTemporal){attachments[3]=Attachment(_transparentMotion!.Format,ImageLayout.ColorAttachmentOptimal);attachments[4]=Attachment(_transparentGuide!.Format,ImageLayout.ColorAttachmentOptimal);attachments[5]=Attachment(_transparentCoverage!.Format,ImageLayout.ColorAttachmentOptimal);attachments[6]=Attachment(_transparentColor!.Format,ImageLayout.ColorAttachmentOptimal);}
         for(int i=0;i<count;i++)attachments[i].LoadOp=UsesTransparentTemporal&&i is >=3 and <=6?AttachmentLoadOp.Clear:AttachmentLoadOp.Load;
+        if(UsesStencil){attachments[depthIndex].StencilLoadOp=AttachmentLoadOp.Load;attachments[depthIndex].StencilStoreOp=AttachmentStoreOp.Store;}
         AttachmentReference* colors=stackalloc AttachmentReference[7];for(uint i=0;i<count-1;i++)colors[i]=new(i,ImageLayout.ColorAttachmentOptimal);
         var depth=new AttachmentReference(depthIndex,depthLayout);
         var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=count-1,PColorAttachments=colors,PDepthStencilAttachment=&depth};
         var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};
         Check(_vk.CreateRenderPass(_device,in create,null,out _transparentPass),"CreateTransparentLoadPass");Created();
-        ImageView* views=stackalloc ImageView[8];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=(writableDepth ?? _depth).View;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;
+        ImageView* views=stackalloc ImageView[8];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=(writableDepth ?? _depth).AttachmentView;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;
         if(UsesTransparentTemporal){views[3]=_transparentMotion!.View;views[4]=_transparentGuide!.View;views[5]=_transparentCoverage!.View;views[6]=_transparentColor!.View;}
         var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_transparentPass,AttachmentCount=count,PAttachments=views,Width=_renderWidth,Height=_renderHeight,Layers=1};
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out _transparentFramebuffer),"CreateTransparentLoadFramebuffer");Created();
@@ -144,7 +145,7 @@ public sealed unsafe partial class ForwardRenderer
             if(color&&_opaqueColorCopy is null)
                 newColor=transmission ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
             if(depth&&_opaqueDepth is null)
-                newDepth=CreateSceneSnapshot(_depthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+                newDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
             if(createPass)CreateTransparentLoadPass();
         }
         catch

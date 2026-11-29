@@ -12,11 +12,11 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareTransmissionDepthPhase()
     {
         const ImageUsageFlags usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.DepthStencilAttachmentBit;
-        var query = _vk.GetPhysicalDeviceImageFormatProperties(_physical, _depthFormat, ImageType.Type2D,
+        var query = _vk.GetPhysicalDeviceImageFormatProperties(_physical, _mainDepthFormat, ImageType.Type2D,
             ImageTiling.Optimal, usage, 0, out var limits);
         if (query != Result.Success || limits.MaxExtent.Width < _renderWidth || limits.MaxExtent.Height < _renderHeight)
             throw new RenderContractException("MATERIAL_TRANSMISSION_DEPTH_FORMAT", "A writable copy of the opaque depth attachment is required.");
-        var depth = Image(_renderWidth, _renderHeight, _depthFormat, usage, ImageAspectFlags.DepthBit);
+        var depth = Image(_renderWidth, _renderHeight, _mainDepthFormat, usage, ImageAspectFlags.DepthBit);
         try
         {
             CreateTransparentLoadPass(depth);

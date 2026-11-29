@@ -78,6 +78,7 @@ public sealed class GameShell : IDisposable
     // SKELETON_HOT_RENDER_SCALE_END
     public static bool EnableFxaa => true; // Forward path without author shaders.
     public static RenderMsaaSamples Msaa => RenderMsaaSamples.Disabled; // Forward path without author shaders.
+    public static bool Stencil => false; // Three.js new WebGLRenderer({ stencil: true }): set true for material stencil tests. Not with MSAA.
 #if SKELETON_DEV
     public static Func<ISkeletonDevelopmentRules>? DevelopmentFactory { get; set; }
     private Func<ISkeletonDevelopmentRules> rulesFactory;
@@ -233,7 +234,7 @@ public sealed class GameShell : IDisposable
     private AuthorShaderComposition? authorComposition;
     private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
-    public bool UsesHdrForward => hdrForward || HasAuthorShaders || Msaa != RenderMsaaSamples.Disabled;
+    public bool UsesHdrForward => hdrForward || HasAuthorShaders || Msaa != RenderMsaaSamples.Disabled || Stencil;
     // The policy declared by ISkeletonRenderBudget in PostModule, or null for the Standard compatibility limits.
     public RenderBudgetPolicy? RenderBudget => authorComposition?.Pipeline.ColorPipeline is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public void SetAuthorComposition(AuthorShaderComposition composition)
@@ -308,10 +309,11 @@ public sealed class GameShell : IDisposable
 #else
             const bool development = false;
 #endif
+            author.Stencil = Stencil;
             return author.CreateRenderer(width, height, AuthorRenderScale, presentation, development, timing, cache);
         }
         if (UsesHdrForward)
-            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa},
+            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa,Stencil=Stencil},
                 EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
         if (presentation && (width != 1920 || height != 1080))
             return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);

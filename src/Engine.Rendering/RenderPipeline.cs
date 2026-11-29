@@ -11,10 +11,18 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public RenderMsaaSamples Msaa { get; init; }
 
+    /// <summary>Give the main Windows Forward view an 8-bit stencil buffer, cleared to 0 each frame (Three.js
+    /// <c>new WebGLRenderer({ stencil: true })</c>). The depth becomes D32_SFLOAT_S8_UINT; false keeps the original depth format.
+    /// Materials use it through the stencil fields of <see cref="ForwardRasterState"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Stencil { get; init; }
+
     public void Validate()
     {
         if (!Enum.IsDefined(Msaa))
             throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT", "Select 2, 4, or 8 samples.");
+        if (Stencil && Msaa != RenderMsaaSamples.Disabled)
+            throw new RenderContractException("FORWARD_STENCIL_MSAA_UNSUPPORTED", "The stencil buffer is available without MSAA. Use FXAA or no anti-aliasing with Stencil.");
         if (Msaa != RenderMsaaSamples.Disabled && Fxaa)
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT", "Omit FXAA when selecting MSAA.");
         if (RenderWidth is < 16 or > 512 || RenderHeight is < 16 or > 512 || OutputWidth is < 16 or > 512 || OutputHeight is < 16 or > 512 ||

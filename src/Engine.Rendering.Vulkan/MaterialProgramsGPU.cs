@@ -118,6 +118,21 @@ public sealed unsafe partial class ForwardRenderer
                 UsesOpaqueDepthPhase && material.Blend != ForwardMaterialBlend.Opaque && material.RasterState.DepthWrite == true))
                 throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED",
                     $"Material '{material.Id}' uses raster state incompatible with Deferred or writes into the read-only transparent depth attachment.");
+            if (material.RasterState.StencilWrite)
+            {
+                if (!UsesStencil)
+                    throw new RenderContractException("MATERIAL_STENCIL_BUFFER_REQUIRED",
+                        $"Material '{material.Id}' uses the stencil, but the renderer has no stencil buffer. Create it with RenderPipelineSettings.Stencil = true; in a game skeleton set GameShell.Stencil => true (Three.js new WebGLRenderer({{ stencil: true }})).");
+                if (scene.Views is not null)
+                    throw new RenderContractException("MATERIAL_STENCIL_VIEW_UNSUPPORTED",
+                        $"Material '{material.Id}' uses the stencil, which only the main Forward view has. Remove the additional render views or the stencil state.");
+                var r = material.RasterState;
+                bool writes = (r.StencilWriteMask ?? 255) != 0 &&
+                    (r.StencilFail != ForwardStencilOp.Keep || r.StencilZFail != ForwardStencilOp.Keep || r.StencilZPass != ForwardStencilOp.Keep);
+                if (writes && material.Blend != ForwardMaterialBlend.Opaque && UsesOpaqueDepthPhase)
+                    throw new RenderContractException("MATERIAL_STENCIL_TRANSPARENT_WRITE",
+                        $"Material '{material.Id}' is transparent and writes the stencil, but materials that read the scene draw transparent surfaces with read-only depth and stencil. Write the stencil with an opaque material (for example ColorWrite = false, DepthWrite = false and a lower renderOrder) and only test it here.");
+            }
             ValidatePbrMaterial(material);
             if (material.AlphaCutoff is not null && material.PbrMaps is null && !StandardVertexColors(material) && (scene.Environment is null || !HasStandardEnvironmentSurface(material)))
                 throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF_REQUIRES_STANDARD_SURFACE");

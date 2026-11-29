@@ -409,7 +409,18 @@ public static partial class RenderSceneDocumentJson
         bool hasCoverage = value.TryGetProperty("alphaToCoverage", out var coverage);
         if (hasWireframe) fields = [.. fields, "wireframe"];
         if (hasCoverage) fields = [.. fields, "alphaToCoverage"];
+        bool hasStencil = value.TryGetProperty("stencil", out var stencil);
+        bool hasColorWrite = value.TryGetProperty("colorWrite", out var colorWrite);
+        if (hasStencil) fields = [.. fields, "stencil"];
+        if (hasColorWrite) fields = [.. fields, "colorWrite"];
         Fields(value, fields);
+        if (hasStencil) Fields(stencil, "func", "ref", "funcMask", "writeMask", "fail", "zFail", "zPass");
+        byte StencilByte(string name)
+        {
+            double number = Number(stencil, name);
+            if (number is < 0 or > 255 || number != Math.Floor(number)) throw new RenderContractException("MATERIAL_STENCIL_STATE", $"Stencil '{name}' must be an integer 0..255.");
+            return (byte)number;
+        }
         var polygonOffset = value.GetProperty("polygonOffset");
         if (polygonOffset.ValueKind != JsonValueKind.Null) Fields(polygonOffset, "factor", "units");
         bool? Flag(string name) => value.GetProperty(name).ValueKind == JsonValueKind.Null ? null : value.GetProperty(name).GetBoolean();
@@ -422,7 +433,16 @@ public static partial class RenderSceneDocumentJson
             PolygonOffset = polygonOffset.ValueKind == JsonValueKind.Null ? null : new(Number(polygonOffset, "factor"), Number(polygonOffset, "units")),
             ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean(),
             Wireframe = hasWireframe && wireframe.GetBoolean(),
-            AlphaToCoverage = hasCoverage && coverage.GetBoolean()
+            AlphaToCoverage = hasCoverage && coverage.GetBoolean(),
+            StencilWrite = hasStencil,
+            StencilFunc = hasStencil ? EnumValue<ForwardStencilFunc>(stencil, "func") : default,
+            StencilRef = hasStencil ? StencilByte("ref") : (byte)0,
+            StencilFuncMask = hasStencil && StencilByte("funcMask") is var funcMask && funcMask != 255 ? funcMask : null,
+            StencilWriteMask = hasStencil && StencilByte("writeMask") is var writeMask && writeMask != 255 ? writeMask : null,
+            StencilFail = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "fail") : default,
+            StencilZFail = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "zFail") : default,
+            StencilZPass = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "zPass") : default,
+            ColorWrite = hasColorWrite ? colorWrite.GetBoolean() : null
         };
     }
 
@@ -446,6 +466,20 @@ public static partial class RenderSceneDocumentJson
         writer.WriteBoolean("forceSinglePass", state.ForceSinglePass);
         if (state.Wireframe) writer.WriteBoolean("wireframe", true);
         if (state.AlphaToCoverage) writer.WriteBoolean("alphaToCoverage", true);
+        if (state.StencilWrite)
+        {
+            // Written only when used, so documents without stencil keep their bytes.
+            writer.WriteStartObject("stencil");
+            writer.WriteString("func", state.StencilFunc.ToString());
+            writer.WriteNumber("ref", state.StencilRef);
+            writer.WriteNumber("funcMask", state.StencilFuncMask ?? 255);
+            writer.WriteNumber("writeMask", state.StencilWriteMask ?? 255);
+            writer.WriteString("fail", state.StencilFail.ToString());
+            writer.WriteString("zFail", state.StencilZFail.ToString());
+            writer.WriteString("zPass", state.StencilZPass.ToString());
+            writer.WriteEndObject();
+        }
+        if (state.ColorWrite is { } color) writer.WriteBoolean("colorWrite", color);
         writer.WriteEndObject();
     }
 
