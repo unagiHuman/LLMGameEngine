@@ -725,7 +725,7 @@ public sealed class RenderSceneFrame
     /// This CPU snapshot helper does not update a live renderer or silently accept a different producer.</summary>
     public RenderSceneFrame WithDirectionalShadowValues(RenderDirectionalShadow values)
     {
-        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(values);RenderDirectionalShadow.RejectForwardDrawOptions(values,"material shadow values");
         var known=input.Scene.Materials.SelectMany(m=>m.ProgramBinding?.Shadows.Values??Enumerable.Empty<RenderDirectionalShadow>()).ToArray();
         if(known.Length==0)return this;
         if(known.Any(s=>!s.HasSameLayout(values)))throw new RenderContractException("RENDER_SHADOW_VALUES_LAYOUT");

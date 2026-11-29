@@ -10,6 +10,7 @@ public sealed partial class RenderDirectionalShadow
     public const int MaximumMaps=1,MinimumSize=16,MaximumSize=2048,ParameterBytes=80;
     /// <summary>Largest PcfRadius for a cascaded map. Single-map declarations keep 0 or 1.</summary>
     public const int MaximumCascadePcfRadius=4;
+    private const int MaximumDrawOptionJsonBytes=65536;
     public string Id {get;}
     public string SceneId {get;}
     public string LightId {get;}
@@ -61,11 +62,14 @@ public sealed partial class RenderDirectionalShadow
     }
     public static RenderDirectionalShadow ParseJson(string json)
     {
-        if(json is null||Encoding.UTF8.GetByteCount(json)>16384)throw new RenderContractException("RENDER_SHADOW_JSON_SIZE");
+        // Schema 5 can carry instance layers; the other schemas keep their 16 KiB limit.
+        if(json is null||Encoding.UTF8.GetByteCount(json)>MaximumDrawOptionJsonBytes)throw new RenderContractException("RENDER_SHADOW_JSON_SIZE");
         try
         {
             using var document=JsonDocument.Parse(json,new(){MaxDepth=4});var root=document.RootElement;
             int version=root.ValueKind==JsonValueKind.Object&&root.TryGetProperty("schemaVersion",out var schema)?schema.GetInt32():0;
+            if(version==5)return ParseDrawOptionCascades(root);
+            if(Encoding.UTF8.GetByteCount(json)>16384)throw new RenderContractException("RENDER_SHADOW_JSON_SIZE");
             if(version is 2 or 4)return ParseCascades(root,version==4);
             if(Encoding.UTF8.GetByteCount(json)>4096)throw new RenderContractException("RENDER_SHADOW_JSON_SIZE");
             string[] keys=version==3?["schemaVersion","id","sceneId","lightId","directionToLight","viewProjection","size","depthBias","pcfRadius","filter"]:["schemaVersion","id","sceneId","lightId","directionToLight","viewProjection","size","depthBias","pcfRadius"];

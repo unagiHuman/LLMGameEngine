@@ -401,7 +401,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private void Begin(){Check(_vk.ResetCommandBuffer(_command,0),"ResetCommandBuffer");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};Check(_vk.BeginCommandBuffer(_command,in begin),"BeginCommandBuffer");BeginGpuFrameTiming();RecordGpuFrameUploads();}
     private void Submit()
-    {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
+    {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;CommitLocalShadowDraws();Wait();}
     private void Wait()
     {
         if (_recordingGpuFrame is not null) return;

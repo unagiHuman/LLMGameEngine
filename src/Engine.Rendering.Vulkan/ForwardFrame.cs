@@ -155,7 +155,7 @@ public sealed unsafe partial class ForwardRenderer
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene),true,MeshClipBounds);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
-        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
+        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);PlanLocalShadowDraws(input,instances);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
         var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
         graph=AddLocalShadowGraph(graph,RenderGraphCapacity.Standard);
         InitializeGpuProfileDetails();
@@ -273,13 +273,13 @@ public sealed unsafe partial class ForwardRenderer
             && worldBounds.TryProject(projection, out var clip) && clip.OutsideSides;
     }
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null,
-        string? lightId = null, int face = 0)
+        string? lightId = null, int face = 0, RenderDirectionalShadow? layered = null, uint layerMask = uint.MaxValue, string? update = null)
     {
         uint size=extent??target.Image.Width;
         bool profileScene = ProfileSceneWork;
         int timing = profileScene && _gpuProfileDetailsEnabled
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
-        int casterDraws = 0, casterInstances = 0, culled = 0;
+        int casterDraws = 0, casterInstances = 0, culled = 0, layerExcluded = 0;
         Matrix4x4? projection = extent is null ? input.Scene.Camera.LightViewProjection : target.CullingProjection;
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
@@ -299,6 +299,7 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < instances.Count; i++)
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
+            if (layered is not null && (layered.ShadowLayersOf(instances[i].ObjectId) & layerMask) == 0) { layerExcluded++; continue; }
             if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view)) { culled++; continue; }
             var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
@@ -323,6 +324,7 @@ public sealed unsafe partial class ForwardRenderer
                 while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
                     instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
                     UsesMirroredFaces(material, instances[i + count]) == mirrored &&
+                    (layered is null || (layered.ShadowLayersOf(instances[i + count].ObjectId) & layerMask) != 0) &&
                     (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView)))
                     count++;
             Draw(input.Scene, instances[i], i, count);
@@ -331,7 +333,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(timing);
-        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances) { CulledInstances = culled });
+        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances) { CulledInstances = culled, LayerExcludedInstances = layerExcluded, Update = update });
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)

@@ -145,7 +145,7 @@ public sealed partial class RenderAuthoringComposer
     /// bindings and same-view lighting. Binding an equal but different instance is still refused.</summary>
     public RenderDirectionalShadow DirectionalShadow(RenderDirectionalShadow shadow)
     {
-        ArgumentNullException.ThrowIfNull(shadow);Subject="shadow:"+shadow.Id;
+        ArgumentNullException.ThrowIfNull(shadow);Subject="shadow:"+shadow.Id;RenderDirectionalShadow.RejectForwardDrawOptions(shadow,"a render authoring job");
         if(shadows.ContainsKey(shadow.Id))throw new RenderContractException("RENDER_SHADOW_ID");
         if(shadows.Count>=1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         shadows.Add(shadow.Id,shadow);return shadow;

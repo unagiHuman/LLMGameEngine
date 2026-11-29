@@ -28,7 +28,7 @@ public sealed partial class RenderAuthoringBuilder
     private readonly List<RenderAuthoringShadowBindingInspection> shadowBindings = [];
     public RenderAuthoringShadow Shadow(RenderDirectionalShadow definition)
     {
-        ArgumentNullException.ThrowIfNull(definition); Identifier(definition.Id);
+        ArgumentNullException.ThrowIfNull(definition); Identifier(definition.Id); RenderDirectionalShadow.RejectForwardDrawOptions(definition, "a render authoring plan");
         if (shadows.ContainsKey(definition.Id)) throw new RenderContractException("AUTHORING_SHADOW_DUPLICATE");
         if (shadows.Count >= MaximumShadows) throw new RenderContractException("AUTHORING_SHADOW_CAPACITY");
         var shadow = new RenderAuthoringShadow(this, definition); shadows.Add(shadow.Id, shadow); return shadow;
