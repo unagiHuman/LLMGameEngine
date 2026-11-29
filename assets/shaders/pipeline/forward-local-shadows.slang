@@ -4,10 +4,13 @@
 [[vk::binding(2, 5)]] SamplerState forwardShadowGatherSampler;
 
 // The 2x2 block whose lowest texel is pixel, in Gather order: x=(0,1), y=(1,1), z=(1,0), w=(0,0). The coordinate is
-// the shared corner of the four texels, so rounding cannot move the footprint.
-float4 forwardShadowGather(int2 pixel, uint layer, int size)
+// the shared corner of the four texels, so rounding cannot move the footprint. The array is allocated at the largest
+// map size; a smaller map uses its top-left corner, so normalize by the array extent, not by the map size.
+float4 forwardShadowGather(int2 pixel, uint layer)
 {
-    return forwardShadowDepth.Gather(forwardShadowGatherSampler, float3((float2(pixel) + 1) / size, layer));
+    uint width, height, layers;
+    forwardShadowDepth.GetDimensions(width, height, layers);
+    return forwardShadowDepth.Gather(forwardShadowGatherSampler, float3((float2(pixel) + 1) / float2(width, height), layer));
 }
 
 float forwardShadowGathered(float4 gathered, int x, int y)
@@ -132,7 +135,7 @@ float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float 
         float2 coordinate = center + forwardShadowDiskTap(index, radius) - .5;
         int2 basePixel = int2(floor(coordinate));
         float2 weight = frac(coordinate);
-        float4 gathered = forwardShadowGather(basePixel, layer, size);
+        float4 gathered = forwardShadowGather(basePixel, layer);
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 2; x++)
             {
@@ -173,7 +176,7 @@ float forwardCascadeAt(float3 world, uint layer, uint row, bool interpolate)
             for (int x = -radius; x <= end; x += 2)
             {
                 int2 pixel = center + int2(x, y);
-                float4 gathered = forwardShadowGather(pixel, layer, size);
+                float4 gathered = forwardShadowGather(pixel, layer);
                 for (int dy = 0; dy < 2; dy++)
                     for (int dx = 0; dx < 2; dx++)
                     {
