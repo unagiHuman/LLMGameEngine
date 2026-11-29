@@ -27,7 +27,7 @@ internal static partial class Program
         report.HostSha256=Hash(File.ReadAllBytes(report.HostPath));report.BuildHash=Hash(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,RuntimeFeature.IsDynamicCodeSupported?"Engine.Rendering.PipelineProbe.dll":"Engine.Rendering.PipelineProbe.exe")));
         try
         {
-            Checks.AddRange(ShadowProjectionApiChecks.Run());AuthoringCatalogCpuChecks();
+            Checks.AddRange(ShadowProjectionApiChecks.Run());Checks.AddRange(GlslBranchSampleChecks.Run());AuthoringCatalogCpuChecks();
             ShadowProjectionGpu(new(options["--engine-root"],Path.Combine(output,"cook")),options["--shaders"],output,report);
             report.Status="passed";report.GpuStatus="passed";
         }
