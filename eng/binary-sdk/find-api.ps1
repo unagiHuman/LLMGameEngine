@@ -23,6 +23,7 @@ if($Regex){
     }catch{throw 'API_FIND_PATTERN: invalid regex; use a literal query without -Regex.'}
 }
 $mapPath=Join-Path $PSScriptRoot 'docs/api-search/threejs-map.json'
+function Get-ThreeJsKey([string]$text){(($text.ToLowerInvariant()) -replace '[\s._]+',' ').Trim()}
 function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
     if(-not (Test-Path -LiteralPath $mapPath)){return}
     $map=Get-Content -Raw -LiteralPath $mapPath | ConvertFrom-Json
@@ -34,7 +35,8 @@ function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
         $terms=@($row.name)+@($row.searchTerms | Where-Object { $_ })
         $matched=$false
         foreach($term in $terms){
-            if($(if($pattern){$pattern.IsMatch($term)}else{$term.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0})){
+            # '.', '_' and spaces are equivalent: 'ShaderPass uniforms' finds 'ShaderPass.uniforms'.
+            if($(if($pattern){$pattern.IsMatch($term)}else{$term.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or (Get-ThreeJsKey $term).Contains((Get-ThreeJsKey $query))})){
                 $matched=$true
                 break
             }

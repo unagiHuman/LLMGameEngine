@@ -8,6 +8,8 @@ namespace Engine.Rendering;
 public sealed partial class RenderDirectionalShadow
 {
     public const int MaximumMaps=1,MinimumSize=16,MaximumSize=2048,ParameterBytes=80;
+    /// <summary>Largest PcfRadius for a cascaded map. Single-map declarations keep 0 or 1.</summary>
+    public const int MaximumCascadePcfRadius=4;
     public string Id {get;}
     public string SceneId {get;}
     public string LightId {get;}
@@ -16,7 +18,8 @@ public sealed partial class RenderDirectionalShadow
     public int Size {get;}
     /// <summary>Nonnegative bias in device-depth units, subtracted from receiver depth before comparison.</summary>
     public float DepthBias {get;}
-    /// <summary>Zero selects one filtered comparison; one selects a bounded 3x3 average. Out-of-map receivers and taps are lit.</summary>
+    /// <summary>Zero selects one filtered comparison; r averages a (2r+1)x(2r+1) texel box (r=1 is 3x3). Interpolated maps weight the edge texels bilinearly.
+    /// Single maps accept 0 or 1; cascaded maps accept 0 to MaximumCascadePcfRadius. Out-of-map receivers and taps are lit.</summary>
     public int PcfRadius {get;}
     /// <summary>Comparison filter selected by the declaration and its cooked sampling product.</summary>
     public RenderShadowFilter Filter {get;}
@@ -28,11 +31,14 @@ public sealed partial class RenderDirectionalShadow
         if(light is null||light.Type!=RenderLightType.Directional||!light.CastShadow)throw new RenderContractException("RENDER_SHADOW_LIGHT");
         return light;
     }
-    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 directionToLight,Matrix4x4 viewProjection,int size,float depthBias,int pcfRadius,RenderShadowFilter filter)
+    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 directionToLight,Matrix4x4 viewProjection,int size,float depthBias,int pcfRadius,RenderShadowFilter filter,int maximumPcfRadius=1)
     {
         RenderLight.ValidateId(id);RenderLight.ValidateId(sceneId);RenderLight.ValidateId(lightId);
         if(size is <MinimumSize or >MaximumSize)throw new RenderContractException("RENDER_SHADOW_SIZE");
-        if(!float.IsFinite(depthBias)||depthBias is <0 or >1||pcfRadius is <0 or >1)throw new RenderContractException("RENDER_SHADOW_SAMPLING");
+        if(!float.IsFinite(depthBias)||depthBias is <0 or >1)throw new RenderContractException("RENDER_SHADOW_SAMPLING");
+        if(pcfRadius<0||pcfRadius>maximumPcfRadius)throw new RenderContractException("RENDER_SHADOW_SAMPLING",maximumPcfRadius==1
+            ?"A single-map directional shadow accepts PcfRadius 0 or 1. Use cascades for radius 2 to "+MaximumCascadePcfRadius+"."
+            :"Cascaded shadow maps accept PcfRadius 0 to "+MaximumCascadePcfRadius+".");
         if(filter is not (RenderShadowFilter.Nearest or RenderShadowFilter.Interpolated))throw new RenderContractException("RENDER_SHADOW_FILTER");
         if(!RenderMath.Finite(directionToLight)||MathF.Abs(directionToLight.LengthSquared()-1)>1e-5f)throw new RenderContractException("RENDER_SHADOW_DIRECTION");
         if(!RenderMath.Finite(viewProjection)||viewProjection.M14!=0||viewProjection.M24!=0||viewProjection.M34!=0||viewProjection.M44!=1||!Matrix4x4.Invert(viewProjection,out var inverse)||!RenderMath.Finite(inverse))throw new RenderContractException("RENDER_SHADOW_PROJECTION");

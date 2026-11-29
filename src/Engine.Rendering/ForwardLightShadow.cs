@@ -29,7 +29,9 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     }
 
     /// <summary>Fit contiguous view-depth slices of the main camera. Far depths are in world units.</summary>
-    /// <remarks>Extra views reuse the main view's maps and select cascades by its view depth.</remarks>
+    /// <remarks>Extra views reuse the main view's maps and select cascades by its view depth.
+    /// pcfRadius is the soft-shadow filter radius in shadow-map texels, 0 to 4. Each cascade averages a (2r+1)x(2r+1) texel box,
+    /// with bilinear edge weights for Interpolated. Larger radii widen the penumbra and cost (2r+2)^2 depth loads per receiver.</remarks>
     public static ForwardLightShadow DirectionalCascades(IReadOnlyList<float> farDepths, int mapSize = 1024,
         float nearDepth = .1f, float blendFraction = .1f, float casterDepthPadding = 10,
         float depthBias = .001f, int pcfRadius = 1, RenderShadowFilter filter = RenderShadowFilter.Interpolated)
@@ -49,9 +51,9 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
         }
         if (!float.IsFinite(nearDepth) || nearDepth < 0 || !float.IsFinite(blendFraction) || blendFraction is < 0 or > .5f ||
             !float.IsFinite(casterDepthPadding) || casterDepthPadding <= 0 || !float.IsFinite(depthBias) || depthBias is < 0 or > 1 ||
-            pcfRadius is < 0 or > 1 || filter is not (RenderShadowFilter.Nearest or RenderShadowFilter.Interpolated))
+            pcfRadius < 0 || pcfRadius > RenderDirectionalShadow.MaximumCascadePcfRadius || filter is not (RenderShadowFilter.Nearest or RenderShadowFilter.Interpolated))
             throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_SETTINGS",
-                "Use a nonnegative near depth, blend from 0 to 0.5, positive caster padding, bias from 0 to 1, and radius 0 or 1 with Nearest or Interpolated.");
+                $"Use a nonnegative near depth, blend from 0 to 0.5, positive caster padding, bias from 0 to 1, and pcfRadius 0 to {RenderDirectionalShadow.MaximumCascadePcfRadius} with Nearest or Interpolated.");
         return new(mapSize) { Cascades = new(depths, mapSize, nearDepth, blendFraction, casterDepthPadding, depthBias, pcfRadius, filter) };
     }
 

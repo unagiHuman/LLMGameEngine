@@ -34,42 +34,10 @@ try{
   $product=Join-Path $output 'product';$build=@{Project=$game;Runtime='NativeAOT';OutputDirectory=$product};if($Dotnet){$build.Dotnet=$Dotnet}
   & (Join-Path $sdk 'build-game.ps1') @build;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_BUILD_FAILED'}
  }else{$product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))}
+ $skeleton=$manifest.templateId -ceq 'game-skeleton-v1'
+ if($skeleton){Add-SkeletonRuntimeShaders $sdk $product $manifest.binarySdk.manifestSha256 $false}
  $sdkFiles=@($decl.sdkFiles|Where-Object {$_})
- if($manifest.templateId -ceq 'game-skeleton-v1'){
-  $sdkFiles+=@('shaders/forward.vert.spv','shaders/forward.frag.spv','shaders/shadow.vert.spv','shaders/ui.vert.spv','shaders/ui.frag.spv','shaders/forward.frag.spv.reflection.json','shaders/ui-overlay.vert.spv','shaders/ui-overlay.frag.spv','shaders/material-default')
-  if($manifest.shaderFiles -ccontains 'forward-fxaa.comp.spv'){
-   $sdkFiles+=@('shaders/forward-fxaa.comp.spv','shaders/forward-fxaa.comp.spv.reflection.json')
-  }
- }
- if($manifest.templateId -ceq 'game-skeleton-v1' -and
-    ((Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json')) -or
-     (Test-Path -LiteralPath (Join-Path $product 'skeleton-render-profile.txt')))){
-  $sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv',
-   'shaders/hdr-surface-lights.frag.spv','shaders/hdr-surface-facing-lights.frag.spv',
-   'shaders/render-cube-downsample.comp.spv','shaders/render-cube-prefilter.comp.spv',
-   'shaders/scene-environment.frag.spv','shaders/scene-environment-background.vert.spv','shaders/scene-environment-background.frag.spv',
-   'shaders/scene-environment-mask-shadow.vert.spv','shaders/scene-environment-mask-shadow.frag.spv',
-   'shaders/standard-pbr.vert.spv','shaders/standard-pbr-tangent.vert.spv','shaders/standard-pbr-hdr.frag.spv',
-   'shaders/standard-pbr-ldr.frag.spv','shaders/standard-pbr-mask.frag.spv',
-   'shaders/standard-pbr-color.vert.spv','shaders/standard-pbr-color-tangent.vert.spv',
-   'shaders/standard-pbr-color-mask.vert.spv','shaders/standard-pbr-color-mask.frag.spv',
-   'shaders/standard-transmission.vert.spv','shaders/standard-transmission-tangent.vert.spv',
-   'shaders/standard-transmission-color.vert.spv','shaders/standard-transmission-color-tangent.vert.spv',
-   'shaders/standard-transmission-hdr.frag.spv','shaders/standard-transmission-hdr-facing.frag.spv',
-   'shaders/standard-transmission-hdr-lights.frag.spv','shaders/standard-transmission-hdr-facing-lights.frag.spv',
-   'shaders/standard-transmission-hdr-local-shadows.frag.spv','shaders/standard-transmission-hdr-facing-local-shadows.frag.spv')
-  foreach ($shader in 'fused-output-pack.comp.spv','fused-tone-fxaa.comp.spv','fused-extract-bloom.comp.spv') {
-   $relativeShader = "shaders/$shader"
-   if (Test-Path -LiteralPath (Join-Path $sdk $relativeShader)) { $sdkFiles += $relativeShader }
-  }
-  foreach ($prefix in 'standard-pbr-sheen-hdr','standard-pbr-sheen-ldr','standard-transmission-sheen-hdr',
-      'standard-pbr-extras-hdr','standard-pbr-extras-ldr','standard-transmission-extras-hdr') {
-   foreach ($suffix in '','-facing','-lights','-facing-lights','-local-shadows','-facing-local-shadows') {
-    $sdkFiles += "shaders/$prefix$suffix.frag.spv"
-   }
-  }
- }
- Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
+ Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory) -AllowIdentical:$skeleton
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product
  $exe=$manifest.gameName+'.exe';if(-not(Test-Path -LiteralPath (Join-Path $product $exe) -PathType Leaf)){throw 'DISTRIBUTION_PRODUCT_REQUIRED: NativeAOT executable missing'}
  $evidence=Join-Path $output 'evidence';[IO.Directory]::CreateDirectory($evidence)|Out-Null;$context=Join-Path $output 'context.json';$latest=Join-Path $output 'latest.txt'

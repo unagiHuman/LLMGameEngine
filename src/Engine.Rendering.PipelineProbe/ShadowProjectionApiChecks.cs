@@ -48,6 +48,11 @@ internal static class ShadowProjectionApiChecks
         Check("cascade-noop-hash",cascaded.WithCascades(cascaded.SelectionView,cascaded.Cascades).ContentSha256==cascaded.ContentSha256,"No-update canonical bytes/hash remain identical.");
         Check("mode-layout",!single.HasSameLayout(new("sunMaps","world",sun,ForwardCamera.Patch,[new("sunMaps",vp,64,.1f,20)],0)),"Single-map legacy and one-map Cascade modes use different ABIs.");
         Reject("cascade-single-helper","RENDER_SHADOW_VALUES_MODE",()=>cascaded.WithProjection(vp));
+        var wide=cascaded.WithCascades(camera,cascaded.Cascades.Select((m,i)=>m with{PcfRadius=i==0?2:RenderDirectionalShadow.MaximumCascadePcfRadius}).ToArray());
+        Check("cascade-wide-pcf",wide.Cascades[0].PcfRadius==2&&wide.Cascades[2].PcfRadius==RenderDirectionalShadow.MaximumCascadePcfRadius&&RenderDirectionalShadow.ParseJson(wide.ToJson()).ContentSha256==wide.ContentSha256,"Cascaded maps accept and round-trip radius 2 to the maximum.");
+        Reject("cascade-pcf-range","RENDER_SHADOW_SAMPLING",()=>cascaded.WithCascades(camera,cascaded.Cascades.Select(m=>m with{PcfRadius=RenderDirectionalShadow.MaximumCascadePcfRadius+1}).ToArray()));
+        Check("forward-cascade-wide-pcf",ForwardLightShadow.DirectionalCascades([6f,16f,42f],2048,pcfRadius:2).MapSize==2048,"DirectionalCascades accepts the Three.js PCFSoft-style radius 2.");
+        Reject("forward-cascade-pcf-range","FORWARD_DIRECTIONAL_CASCADE_SETTINGS",()=>ForwardLightShadow.DirectionalCascades([6f,16f,42f],2048,pcfRadius:RenderDirectionalShadow.MaximumCascadePcfRadius+1));
         Reject("cascade-count","RENDER_SHADOW_VALUES_LAYOUT",()=>cascaded.WithCascades(camera,cascaded.Cascades[..2]));
         var renamed=cascaded.Cascades;renamed[1]=renamed[1] with{Id="renamed"};
         Reject("cascade-map-id","RENDER_SHADOW_VALUES_LAYOUT",()=>cascaded.WithCascades(camera,renamed));

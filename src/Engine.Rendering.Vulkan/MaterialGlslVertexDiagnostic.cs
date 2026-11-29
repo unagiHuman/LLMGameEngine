@@ -11,7 +11,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_materialProgramLibrary is {} library)
             vertices.AddRange(library.Programs.Values.Select(p=>p.Vertex).Where(v=>v.HasGlslVertex));
         var translucent=_materialProgramLibrary?.Programs.Values.Where(p=>p.Fragment.HasGlslTranslucentMaterial).ToArray()??[];
-        if(vertices.Count==0&&translucent.Length==0)return new(code);
+        string branchSamples=ShaderGlslBranchSamples.Hint(_materialProgramLibrary?.Programs.Values.Select(p=>p.Fragment)??[]);
+        if(vertices.Count==0&&translucent.Length==0)return branchSamples.Length==0?new(code):new(code,branchSamples.TrimStart());
 
         var signatures=vertices.DistinctBy(v=>v.IrSha256).ToLookup(ShaderGlslVertexChecks.Signature);
         extracted??=ReadPipelineTensor("extracted");
@@ -29,7 +30,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(matches.Count()!=1)continue;
                 var program=matches.First();
                 if(ShaderGlslVertexChecks.Source(program,(uint)payload-1,out int? node) is {} source)
-                    return new(code,$"Invalid translucent GLSL {program.Stage} value at {source.File}:{source.Line}:{source.Column}.",source,node);
+                    return new(code,$"Invalid translucent GLSL {program.Stage} value at {source.File}:{source.Line}:{source.Column}."+ShaderGlslBranchSamples.Hint([program]),source,node);
             }
         }
         ShaderProgram? withoutSite=null;
@@ -50,6 +51,6 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(withoutSite?.GlslVertexSource is {} origin)
             return new(code,$"Non-finite GLSL vertex values from multiple source sites reached the same primitive in {origin.File}.",origin,null);
-        return new(code);
+        return branchSamples.Length==0?new(code):new(code,branchSamples.TrimStart());
     }
 }

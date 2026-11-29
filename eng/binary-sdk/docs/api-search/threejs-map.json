@@ -2211,6 +2211,16 @@
       "noEquivalent": false
     },
     {
+      "category": "Light and shadow",
+      "name": "PCFSoftShadowMap / LightShadow.radius with cascades",
+      "engine": "ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius",
+      "difference": "Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。pcfRadius 引数で指定する。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。",
+      "example": "using Engine.Rendering;\n_ = ForwardLightShadow.DirectionalCascades([6f, 16f, 42f], mapSize: 2048, pcfRadius: 2);",
+      "refs": ["M:Engine.Rendering.ForwardLightShadow.DirectionalCascades(System.Collections.Generic.IReadOnlyList{System.Single},System.Int32,System.Single,System.Single,System.Single,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)", "F:Engine.Rendering.RenderDirectionalShadow.MaximumCascadePcfRadius"],
+      "searchTerms": ["PCFSoftShadowMap", "LightShadow.radius", "shadow.radius", "soft cascaded shadow", "pcfRadius", "FORWARD_DIRECTIONAL_CASCADE_SETTINGS"],
+      "noEquivalent": false
+    },
+    {
       "category": "Shader",
       "name": "Material.alphaToCoverage",
       "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
