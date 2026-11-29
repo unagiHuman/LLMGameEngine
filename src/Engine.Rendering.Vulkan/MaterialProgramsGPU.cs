@@ -24,7 +24,8 @@ public sealed unsafe partial class ForwardRenderer
 
     internal void SetSkeletonMaterialBinding(MaterialProgramBinding binding, ForwardMaterialBlend blend)
     {
-        Own();
+        // CPU selection for the next recorded frame; a submitted frame neither reads nor commits it.
+        CheckOwner();
         _skeletonMaterialBinding = binding;
         _skeletonMaterialBlend = blend;
     }

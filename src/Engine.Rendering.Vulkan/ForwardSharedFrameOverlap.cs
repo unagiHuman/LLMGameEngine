@@ -36,14 +36,33 @@ public sealed unsafe partial class ForwardRenderer
     private PreparedRenderWorld? _nextSharedCull;
     private const int SharedViewCullCapacity = 4096;
 
+    // Reason recorded for the profile and stats when the next frame's preparation could not move before the fence.
+    private string? _sharedPreparationSkip;
+
+    private string? SharedPreparationSkip(RenderSceneFrame? scene)
+    {
+        if (_pendingSharedFrame is not { Completed: false }) return "no-pending-frame";
+        if (_legacyOwnedMeshCopies) return "legacy-owned-mesh-copies";
+        if (_usesMotion) return "motion-vectors";
+        if (_pipelinePaths?.ColorPipeline is not { } plan) return "no-color-pipeline";
+        if (plan.Composition?.Profile.HasForwardTaa == true) return "forward-taa";
+        if (scene?.PrivateViews is not { } views || views.Views.Count == 0) return "no-additional-views";
+        if (views.OutputViews.Count != 0) return "output-views";
+        if (views.Views.Count > RenderViews.DefaultViewCount) return "view-count";
+        // A declared cube that already holds its completed capture (Update false, CaptureIfMissing satisfied) is only
+        // sampled this frame; the capture pass and its resources run after the fence as before. A frame that captures
+        // the cube keeps the original order.
+        if (views.CubeCapture is { } cube && WillCaptureCube(cube)) return "cube-capture";
+        return null;
+    }
+
     internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
     {
         CheckOwner();
-        if (_pendingSharedFrame is not { Completed: false } || _legacyOwnedMeshCopies || _usesMotion ||
-            _pipelinePaths?.ColorPipeline is not { } plan || plan.Composition?.Profile.HasForwardTaa == true ||
-            scene?.PrivateViews is not { Views.Count: > 0, CubeCapture: null, OutputViews.Count: 0 } views ||
-            views.Views.Count > RenderViews.DefaultViewCount)
-            return null;
+        _sharedPreparationSkip = SharedPreparationSkip(scene);
+        if (_sharedPreparationSkip is not null) return null;
+        var plan = _pipelinePaths!.ColorPipeline!;
+        var views = scene.PrivateViews!;
 
         long started = _gpuProfileEnabled ? Stopwatch.GetTimestamp() : 0;
         ValidateCompositionFrame(plan, scene, sceneId);
@@ -51,7 +70,7 @@ public sealed unsafe partial class ForwardRenderer
         var input = snapshot.Input;
         // Keep the extra CPU work arrays within the stock workspace size. Larger DeviceBudget
         // scenes still go through the same render and capacity checks after the fence.
-        if (input.Scene.Instances.Length > SharedViewCullCapacity) return null;
+        if (input.Scene.Instances.Length > SharedViewCullCapacity) { _sharedPreparationSkip = "instance-capacity"; return null; }
 
         snapshot.Require(input);
         ValidateRenderViews(input.Scene);
@@ -101,7 +120,7 @@ public sealed unsafe partial class ForwardRenderer
             if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }
-        finally { _splitSharedRequested = false; }
+        finally { _splitSharedRequested = false; _sharedPreparationSkip = null; }
     }
 
     internal SharedGpuFrame EndDrawSharedGpuFrame()

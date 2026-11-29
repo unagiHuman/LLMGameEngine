@@ -44,6 +44,9 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileSceneWork? SceneWork { get; init; }
+    /// <summary>Why this split frame's input checks and visibility could not run before the previous frame's fence; null when they did or when no split was requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EarlyPreparationSkip { get; init; }
 }
 public sealed record GpuConsumerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,double TotalMilliseconds,GpuProfilePhase[] CpuPhases)
 {public SharedGpuPresentObservation? Presentation{get;init;}}
@@ -243,12 +246,13 @@ public sealed unsafe partial class ForwardRenderer
                         if (_gpuProfileActive)
                         {
                             ProfileMark("draw-submit");
+                            string? skip=sharedPreparation is null?_sharedPreparationSkip??"not-requested":null;
                             var finish=submitted.Completion;
                             submitted.Completion=()=>
                             {
                                 finish?.Invoke();
                                 ProfileMark("draw-result-metadata");
-                                AppendSharedFrameProfile(frame,input.Scene,"post",split:true);
+                                AppendSharedFrameProfile(frame,input.Scene,"post",split:true,earlyPreparationSkip:skip);
                             };
                         }
                         return frame;
@@ -298,7 +302,7 @@ public sealed unsafe partial class ForwardRenderer
         finally { _measureWindowDraw = false; }
     }
 
-    private void AppendSharedFrameProfile(SharedGpuFrame frame,ForwardScene scene,string sharedCopySubmission,bool split)
+    private void AppendSharedFrameProfile(SharedGpuFrame frame,ForwardScene scene,string sharedCopySubmission,bool split,string? earlyPreparationSkip=null)
     {
         var milliseconds=split?_gpuProfilePhases.Sum(phase=>phase.Milliseconds):GpuProfileOutput.Milliseconds(_gpuProfileStart,Stopwatch.GetTimestamp());
         var record=new GpuProducerFrameProfile(Environment.ProcessId,frame.ConnectionId,frame.Sequence,_pipelineSettings is null?"forward":"pipeline",_renderWidth,_renderHeight,milliseconds,_gpuProfilePhases.ToArray(),_gpuProfileFenceWaits.ToArray(),_gpuProfilePasses,_gpuProfileTimestamps,ProfileMemory())
@@ -307,7 +311,7 @@ public sealed unsafe partial class ForwardRenderer
             SharedCopySubmission=sharedCopySubmission,DeferredFrameSubmission=DeferredFrameSubmissionMode,
             DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
-            SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null};
+            SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=split?earlyPreparationSkip:null};
         _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
     }
 }

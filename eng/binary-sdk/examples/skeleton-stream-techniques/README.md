@@ -45,6 +45,8 @@ The terrain uses `triplanarNoTile` by default. It reads three samples per active
 
 For per-draw GPU timing in the Windows GPU1 host, set `ENGINE_GPU_PROFILE_DIRECTORY` to a new output directory, plus `ENGINE_GPU_PROFILE_VIEWS=1` and `ENGINE_GPU_PROFILE_DRAWS=1`. Capture `move1,move2,move3,move4` at 1920×1080 with `--capture-ticks 24,48,72,96 --gpu1 --present fifo`. In the producer profile, sum the `main-draw/ground/…` timestamps per frame and compare the medians after the first 32 frames. Record the GPU clocks and keep the same capture settings. Use views `near,5` at tick 0 to compare the visible change.
 
+In a product run with `--gpu1 --present immediate`, the next frame's input checks and visibility run while the GPU still draws the previous frame. Each producer record whose frame could not do that has `earlyPreparationSkip` with the reason, for example `cube-capture` on a frame that captures a cube, `motion-vectors` or `forward-taa`. Per-frame values set with `SetPostShaderValue`, `glslTime` and `glslResolution` no longer wait for the previous frame. The development session's `stats` command draws synchronously, so it does not show this overlap.
+
 ## Sun shadow cascades
 
 In `GameRules.Describe`, after setting the camera, declare a named sun.
