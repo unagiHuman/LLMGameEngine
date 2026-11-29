@@ -1021,6 +1021,7 @@ public sealed partial class ShaderGlslCompiler
                 discarded = Or(discarded, mask, cut.Span);
                 return new(mask, False, False, False);
             }
+            if((statement is Variable or Assignment)&&RuntimeTernary(statement) is {} ternary)return Execute(ternary,mask);
             if(statement is Variable variable)
             {
                 if (variable.Constant && (variable.Initial is null || !ConstantExpression(variable.Initial)))
@@ -1046,6 +1047,7 @@ public sealed partial class ShaderGlslCompiler
             if(statement is ExpressionStatement expression){_ = Evaluate(expression.Value,mask);return new(mask,False,False,False);}
             if(statement is If branch)
             {
+                if(WantsRuntimeBranch(branch))return ExecuteRuntimeBranch(branch,mask);
                 Mask condition=Condition(Evaluate(branch.Condition,mask),branch.Condition.Span);
                 var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
