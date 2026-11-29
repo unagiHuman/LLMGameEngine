@@ -3,8 +3,31 @@ using System.Text.Json;
 
 namespace Engine.Rendering;
 
+/// <summary>When Forward draws a cascade map. Three.js: light.shadow.autoUpdate and light.shadow.needsUpdate.</summary>
+public enum RenderShadowMapUpdate
+{
+    /// <summary>Draw the map every frame (the default).</summary>
+    EveryFrame,
+    /// <summary>Reuse the previous map while its projection, size and casters are provably unchanged. Casters with
+    /// per-frame vertex animation, GPU deformation or authored vertex programs always cause a redraw.</summary>
+    WhenChanged,
+    /// <summary>Reuse the previous map until Revision changes or the projection or size changes. Changes to casters are
+    /// not detected, as with Three.js shadow.autoUpdate = false; increase Revision to draw again (shadow.needsUpdate = true).</summary>
+    Manual
+}
+
 /// <summary>One independent directional depth map and its half-open Camera ViewDepth interval. The final far endpoint is included.</summary>
-public sealed record RenderShadowCascade(string Id,Matrix4x4 ViewProjection,int Size,float NearDepth,float FarDepth,float DepthBias=.001f,int PcfRadius=1);
+public sealed record RenderShadowCascade(string Id,Matrix4x4 ViewProjection,int Size,float NearDepth,float FarDepth,float DepthBias=.001f,int PcfRadius=1)
+{
+    /// <summary>When Forward draws this map. EveryFrame by default; see RenderShadowMapUpdate.</summary>
+    public RenderShadowMapUpdate Update {get;init;}=RenderShadowMapUpdate.EveryFrame;
+    /// <summary>Manual maps are drawn again when this value changes. Must be 0 for the other update modes.</summary>
+    public long Revision {get;init;}
+    /// <summary>Instances are drawn into this map when their shadow layers (RenderDirectionalShadow.WithInstanceLayers,
+    /// unlisted instances use 1) share a bit with this mask. Three.js: object.layers and shadow.camera.layers.</summary>
+    public uint Layers {get;init;}=uint.MaxValue;
+    internal bool UsesDrawOptions=>Update!=RenderShadowMapUpdate.EveryFrame||Revision!=0||Layers!=uint.MaxValue;
+}
 
 public sealed partial class RenderDirectionalShadow
 {
@@ -32,7 +55,7 @@ public sealed partial class RenderDirectionalShadow
         var forward=-Vector3.Normalize(camera.ViewDirection);var up=MathF.Abs(forward.Y)<.95f?Vector3.UnitY:Vector3.UnitX;
         return Matrix4x4.CreateLookAt(camera.Eye,camera.Eye+forward,up);
     }
-    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction,RenderShadowFilter filter)
+    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction,RenderShadowFilter filter,RenderViewInstanceLayers[]? instanceLayers=null)
         :this(id,sceneId,lightId,direction,First(maps).ViewProjection,First(maps).Size,First(maps).DepthBias,First(maps).PcfRadius,filter,MaximumCascadePcfRadius)
     {
         ValidateSelectionView(selectionView);
@@ -44,10 +67,52 @@ public sealed partial class RenderDirectionalShadow
             var map=copy[i];
             _=new RenderDirectionalShadow(map.Id,sceneId,lightId,direction,map.ViewProjection,map.Size,map.DepthBias,map.PcfRadius,filter,MaximumCascadePcfRadius);
             if(!float.IsFinite(map.NearDepth)||!float.IsFinite(map.FarDepth)||map.NearDepth<0||map.FarDepth<=map.NearDepth||i>0&&map.NearDepth!=copy[i-1].FarDepth)throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS");
+            if(!Enum.IsDefined(map.Update))throw new RenderContractException("RENDER_SHADOW_CASCADE_UPDATE",$"Cascade '{map.Id}' has an unknown update mode.");
+            if(map.Revision<0||map.Revision!=0&&map.Update!=RenderShadowMapUpdate.Manual)
+                throw new RenderContractException("RENDER_SHADOW_CASCADE_UPDATE",$"Cascade '{map.Id}' sets Revision {map.Revision}. Revision is a nonnegative counter for Update = Manual; leave it 0 for the other modes.");
+            if(map.Layers==0)throw new RenderContractException("RENDER_SHADOW_CASCADE_LAYERS",$"Cascade '{map.Id}' has Layers 0, so it would draw no casters. Use a nonzero mask; unlisted instances use layer mask 1.");
         }
+        var layers=instanceLayers??[];
+        if(layers.Length>MaximumInstanceLayers)throw new RenderContractException("RENDER_SHADOW_INSTANCE_LAYERS",$"{layers.Length} instance layer entries; at most {MaximumInstanceLayers}.");
+        var seen=new HashSet<uint>();
+        foreach(var entry in layers)if(entry.ObjectId==0||!seen.Add(entry.ObjectId))throw new RenderContractException("RENDER_SHADOW_INSTANCE_LAYERS",$"Instance layer entries need distinct nonzero object IDs; {entry.ObjectId} is zero or repeated.");
         this.cascades=copy;IsCascaded=true;SelectionView=selectionView;ViewDepthPlane=new(-selectionView.M13,-selectionView.M23,-selectionView.M33,-selectionView.M43);BlendFraction=blendFraction;
-        ContentSha256=ShaderTypes.Hash((Filter==RenderShadowFilter.Nearest?"render-directional-shadow-cascades-v1\n":"render-directional-shadow-cascades-v2\n")+ToJson());
+        instanceLayerEntries=layers;
+        ContentSha256=ShaderTypes.Hash((UsesDrawOptions?"render-directional-shadow-cascades-v3\n":Filter==RenderShadowFilter.Nearest?"render-directional-shadow-cascades-v1\n":"render-directional-shadow-cascades-v2\n")+ToJson());
     }
+    /// <summary>Most instance layer entries one cascaded shadow can carry.</summary>
+    public const int MaximumInstanceLayers=1024;
+    private readonly RenderViewInstanceLayers[] instanceLayerEntries=[];
+    /// <summary>Shadow layer masks by instance object ID. Unlisted instances use mask 1.</summary>
+    public IReadOnlyList<RenderViewInstanceLayers> InstanceLayers=>instanceLayerEntries.ToArray();
+    /// <summary>A copy whose cascades draw only the instances whose layer mask shares a bit with RenderShadowCascade.Layers.
+    /// Three.js: object.layers tested against the shadow camera layers. Unlisted instances use mask 1.</summary>
+    public RenderDirectionalShadow WithInstanceLayers(IEnumerable<RenderViewInstanceLayers> instanceLayers)
+    {
+        ArgumentNullException.ThrowIfNull(instanceLayers);
+        if(!IsCascaded)throw new RenderContractException("RENDER_SHADOW_INSTANCE_LAYERS","Instance layers apply to cascaded directional shadows.");
+        return new(Id,SceneId,LightId,DirectionToLight,SelectionView,cascades,BlendFraction,Filter,instanceLayers.ToArray());
+    }
+    /// <summary>Mask of the instance with this object ID for cascade selection.</summary>
+    internal uint ShadowLayersOf(uint objectId)
+    {
+        if(instanceLayerEntries.Length==0)return 1u;
+        instanceLayerLookup??=instanceLayerEntries.ToDictionary(e=>e.ObjectId,e=>e.Layers);
+        return instanceLayerLookup.GetValueOrDefault(objectId,1u);
+    }
+    private Dictionary<uint,uint>? instanceLayerLookup;
+    /// <summary>Identity of the instance layer entries, for proving that a reused map selected the same casters.</summary>
+    internal string InstanceLayersKey=>instanceLayersKey??=instanceLayerEntries.Length==0?"":ShaderTypes.Hash(string.Join(";",instanceLayerEntries.Select(e=>e.ObjectId+":"+e.Layers)));
+    private string? instanceLayersKey;
+    internal static void RejectForwardDrawOptions(RenderDirectionalShadow shadow,string path)
+    {
+        if(shadow.UsesDrawOptions)throw new RenderContractException("RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED",
+            $"Shadow '{shadow.Id}' sets cascade Update, Revision, Layers or instance layers, which {path} does not implement.")
+            {Hint="Use these options with ForwardLightShadow.ProjectedDirectionalCascades on Windows Forward, or remove them for this shadow."};
+    }
+    /// <summary>True when a cascade uses an update mode, revision or layer mask, or instance layers are declared.
+    /// Only Windows Forward implements these; other renderers reject them.</summary>
+    public bool UsesDrawOptions=>IsCascaded&&(cascades.Any(c=>c.UsesDrawOptions)||instanceLayerEntries.Length>0);
     private static RenderShadowCascade First(IReadOnlyList<RenderShadowCascade>? maps)
     {
         if(maps is null||maps.Count is <1 or >MaximumCascades||maps.Any(c=>c is null))throw new RenderContractException("RENDER_SHADOW_CASCADE_CAPACITY");
@@ -78,17 +143,47 @@ public sealed partial class RenderDirectionalShadow
     {writer.WriteStartArray(name);foreach(float v in new[]{m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44})writer.WriteNumberValue(v);writer.WriteEndArray();}
     private void WriteCascadesTo(Utf8JsonWriter writer)
     {
-        ArgumentNullException.ThrowIfNull(writer);writer.WriteStartObject();writer.WriteNumber("schemaVersion",Filter==RenderShadowFilter.Nearest?2:4);writer.WriteString("id",Id);writer.WriteString("sceneId",SceneId);writer.WriteString("lightId",LightId);
+        ArgumentNullException.ThrowIfNull(writer);writer.WriteStartObject();writer.WriteNumber("schemaVersion",UsesDrawOptions?5:Filter==RenderShadowFilter.Nearest?2:4);writer.WriteString("id",Id);writer.WriteString("sceneId",SceneId);writer.WriteString("lightId",LightId);
         writer.WriteStartArray("directionToLight");writer.WriteNumberValue(DirectionToLight.X);writer.WriteNumberValue(DirectionToLight.Y);writer.WriteNumberValue(DirectionToLight.Z);writer.WriteEndArray();
         Matrix(writer,"selectionView",SelectionView);writer.WriteNumber("blendFraction",BlendFraction);
         if(Filter==RenderShadowFilter.Interpolated)writer.WriteString("filter","Interpolated");writer.WriteStartArray("cascades");
-        foreach(var map in cascades){writer.WriteStartObject();writer.WriteString("id",map.Id);Matrix(writer,"viewProjection",map.ViewProjection);writer.WriteNumber("size",map.Size);writer.WriteNumber("nearDepth",map.NearDepth);writer.WriteNumber("farDepth",map.FarDepth);writer.WriteNumber("depthBias",map.DepthBias);writer.WriteNumber("pcfRadius",map.PcfRadius);writer.WriteEndObject();}
-        writer.WriteEndArray();writer.WriteEndObject();
+        foreach(var map in cascades){writer.WriteStartObject();writer.WriteString("id",map.Id);Matrix(writer,"viewProjection",map.ViewProjection);writer.WriteNumber("size",map.Size);writer.WriteNumber("nearDepth",map.NearDepth);writer.WriteNumber("farDepth",map.FarDepth);writer.WriteNumber("depthBias",map.DepthBias);writer.WriteNumber("pcfRadius",map.PcfRadius);
+            if(map.Update!=RenderShadowMapUpdate.EveryFrame)writer.WriteString("update",map.Update.ToString());if(map.Revision!=0)writer.WriteNumber("revision",map.Revision);if(map.Layers!=uint.MaxValue)writer.WriteNumber("layers",map.Layers);writer.WriteEndObject();}
+        writer.WriteEndArray();
+        if(instanceLayerEntries.Length>0){writer.WriteStartArray("instanceLayers");foreach(var entry in instanceLayerEntries){writer.WriteStartObject();writer.WriteNumber("objectId",entry.ObjectId);writer.WriteNumber("layers",entry.Layers);writer.WriteEndObject();}writer.WriteEndArray();}
+        writer.WriteEndObject();
     }
     private static void Keys(JsonElement value,params string[] keys)
     {if(value.ValueKind!=JsonValueKind.Object)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");var names=value.EnumerateObject().Select(p=>p.Name).ToArray();if(names.Length!=keys.Length||names.Distinct(StringComparer.Ordinal).Count()!=names.Length||names.Any(n=>!keys.Contains(n,StringComparer.Ordinal)))throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");}
     private static Matrix4x4 ReadMatrix(JsonElement value)
     {if(value.ValueKind!=JsonValueKind.Array||value.GetArrayLength()!=16)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");var m=value.EnumerateArray().Select(v=>v.GetSingle()).ToArray();return new(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]);}
+    private static void OptionalKeys(JsonElement value,string[] required,params string[] optional)
+    {if(value.ValueKind!=JsonValueKind.Object)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");var names=value.EnumerateObject().Select(p=>p.Name).ToArray();if(names.Distinct(StringComparer.Ordinal).Count()!=names.Length||required.Any(k=>!names.Contains(k,StringComparer.Ordinal))||names.Any(n=>!required.Contains(n,StringComparer.Ordinal)&&!optional.Contains(n,StringComparer.Ordinal)))throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");}
+    /// <summary>Schema 5: cascades with update modes, revisions, layer masks or instance layers. The filter is optional (Interpolated only).</summary>
+    private static RenderDirectionalShadow ParseDrawOptionCascades(JsonElement root)
+    {
+        OptionalKeys(root,["schemaVersion","id","sceneId","lightId","directionToLight","selectionView","blendFraction","cascades"],"filter","instanceLayers");
+        var filter=root.TryGetProperty("filter",out _)?ReadFilteredMode(root):RenderShadowFilter.Nearest;var d=root.GetProperty("directionToLight");var maps=root.GetProperty("cascades");
+        if(d.ValueKind!=JsonValueKind.Array||d.GetArrayLength()!=3||maps.ValueKind!=JsonValueKind.Array||maps.GetArrayLength() is <1 or >MaximumCascades)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
+        var copy=new List<RenderShadowCascade>();
+        foreach(var m in maps.EnumerateArray())
+        {
+            OptionalKeys(m,["id","viewProjection","size","nearDepth","farDepth","depthBias","pcfRadius"],"update","revision","layers");
+            var update=RenderShadowMapUpdate.EveryFrame;
+            if(m.TryGetProperty("update",out var mode)&&(mode.ValueKind!=JsonValueKind.String||!Enum.TryParse(mode.GetString(),false,out update)||!Enum.IsDefined(update)||update==RenderShadowMapUpdate.EveryFrame))throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
+            copy.Add(new(m.GetProperty("id").GetString()??"",ReadMatrix(m.GetProperty("viewProjection")),m.GetProperty("size").GetInt32(),m.GetProperty("nearDepth").GetSingle(),m.GetProperty("farDepth").GetSingle(),m.GetProperty("depthBias").GetSingle(),m.GetProperty("pcfRadius").GetInt32())
+                {Update=update,Revision=m.TryGetProperty("revision",out var revision)?revision.GetInt64():0,Layers=m.TryGetProperty("layers",out var layers)?layers.GetUInt32():uint.MaxValue});
+        }
+        RenderViewInstanceLayers[]? entries=null;
+        if(root.TryGetProperty("instanceLayers",out var list))
+        {
+            if(list.ValueKind!=JsonValueKind.Array||list.GetArrayLength() is <1 or >MaximumInstanceLayers)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
+            entries=list.EnumerateArray().Select(e=>{Keys(e,"objectId","layers");return new RenderViewInstanceLayers(e.GetProperty("objectId").GetUInt32(),e.GetProperty("layers").GetUInt32());}).ToArray();
+        }
+        var shadow=new RenderDirectionalShadow(root.GetProperty("id").GetString()??"",root.GetProperty("sceneId").GetString()??"",root.GetProperty("lightId").GetString()??"",new(d[0].GetSingle(),d[1].GetSingle(),d[2].GetSingle()),ReadMatrix(root.GetProperty("selectionView")),copy,root.GetProperty("blendFraction").GetSingle(),filter,entries);
+        if(!shadow.UsesDrawOptions)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
+        return shadow;
+    }
     private static RenderDirectionalShadow ParseCascades(JsonElement root,bool filtered)
     {
         if(filtered)Keys(root,"schemaVersion","id","sceneId","lightId","directionToLight","selectionView","blendFraction","filter","cascades");

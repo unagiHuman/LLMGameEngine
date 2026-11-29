@@ -82,7 +82,7 @@ public sealed class ColorSampleBinding
     }
     internal string? ContentSha256=>ForwardShadowLightId is { } id ? ShaderTypes.Hash("forward-shadow:" + id) : ShadowProducer?.ContentSha256??Asset?.ContentSha256??CubeAsset?.ContentSha256;
     public static ColorSampleBinding Shadow(RenderDirectionalShadow shadow)
-    {ArgumentNullException.ThrowIfNull(shadow);return new(RenderShadowSampling.KindFor(shadow),null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){ShadowProducer=shadow};}
+    {ArgumentNullException.ThrowIfNull(shadow);RenderDirectionalShadow.RejectForwardDrawOptions(shadow,"a post or material shadow sample");return new(RenderShadowSampling.KindFor(shadow),null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){ShadowProducer=shadow};}
     internal RenderImage? ImageProducer {get;private init;}
     internal RenderStorageBuffer? BufferProducer { get; private init; }
     internal RenderDepth? DepthProducer { get; private init; }

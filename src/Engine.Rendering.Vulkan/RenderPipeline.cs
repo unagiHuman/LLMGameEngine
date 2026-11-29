@@ -523,7 +523,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         ProfileScenePhase(ref sceneProfile, "main-instance-extraction");
-        var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
+        PlanLocalShadowDraws(input,instances);var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
         PrepareRenderViews(input, shadow, shadowSize, displacementBounds, sharedPreparation?.Views);

@@ -16,7 +16,7 @@ internal static partial class Program
         for (int i = 0; i < args.Length; i++) { if (i + 1 >= args.Length || !options.TryAdd(args[i], args[++i])) return 2; }
         string output = Path.GetFullPath(options["--output"]); if (Directory.Exists(output)) return 2; Directory.CreateDirectory(output);
         var report = new PipelineReport { Runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
-        try { Checks.AddRange(BasicGapsChecks.Clipping()); Checks.AddRange(BasicGapsChecks.Decal()); Checks.AddRange(GlslBranchSampleChecks.Run()); report.Status = "passed"; }
+        try { Checks.AddRange(BasicGapsChecks.Clipping()); Checks.AddRange(BasicGapsChecks.Decal()); Checks.AddRange(GlslBranchSampleChecks.Run()); Checks.AddRange(ShadowCascadeReuseChecks.Run()); report.Status = "passed"; }
         catch (Exception e) { report.Status = "failed"; report.Failure = e.ToString(); Console.Error.WriteLine(e); }
         report.Checks = Checks.ToArray();
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, PipelineJson.Default.PipelineReport));
@@ -29,7 +29,7 @@ internal static partial class Program
         string shaders = Path.GetFullPath(args[0]), output = Path.GetFullPath(args[1]);
         if (Directory.Exists(output)) return 2; Directory.CreateDirectory(output);
         var report = new PipelineReport { Runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
-        try { Checks.AddRange(BasicGapsChecks.StencilGpu(shaders, output, report)); report.Status = "passed"; report.GpuStatus = "passed"; }
+        try { Checks.AddRange(BasicGapsChecks.StencilGpu(shaders, output, report)); Checks.AddRange(ShadowCascadeReuseChecks.Gpu(shaders, output, report)); report.Status = "passed"; report.GpuStatus = "passed"; }
         catch (Exception e) { report.Status = "failed"; report.Failure = e.ToString(); Console.Error.WriteLine(e); }
         report.Checks = Checks.ToArray();
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, PipelineJson.Default.PipelineReport));

@@ -27,6 +27,8 @@ public sealed unsafe partial class ForwardRenderer
         public required DirectionalShadowMapTarget[] Layers;
         public required ImageView[] Views;
         public bool HasAttributeFrames;
+        /// <summary>What each layer holds, for cascades that may reuse their map. Committed after submission.</summary>
+        public LocalShadowLayerState?[]? States;
     }
 
     private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
@@ -341,10 +343,22 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
             int faces = LocalShadowLayerCount(light, shadow);
-            var maps = shadow.ExplicitCascades?.Cascades;
-            for (int face = 0; face < faces; face++)
-                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)(maps?[face].Size ?? shadow.MapSize), light.Id, face);
+            var explicitMaps = shadow.ExplicitCascades;
+            var maps = explicitMaps?.Cascades;
+            for (int face = 0; face < faces; face++, layer++)
+            {
+                uint size = (uint)(maps?[face].Size ?? shadow.MapSize);
+                string? update = LocalShadowUpdateReason(layer);
+                if (ReusesLocalShadowLayer(layer))
+                {
+                    if (ProfileSceneWork) _gpuProfileShadows.Add(new(light.Id, face, size, 0, 0) { Update = update });
+                    continue;
+                }
+                RecordShadow(input, target.Layers[layer].Depth, instances, size, light.Id, face,
+                    explicitMaps?.UsesDrawOptions == true ? explicitMaps : null, maps?[face].Layers ?? uint.MaxValue, update);
+            }
         }
+        PrepareLocalShadowCommit();
     }
 
     private CompiledRenderGraph AddLocalShadowGraph(CompiledRenderGraph graph, RenderGraphCapacity capacity)
@@ -353,7 +367,12 @@ public sealed unsafe partial class ForwardRenderer
         if (UsesForwardPostShadows) return graph;
         if (graph.Resources.Any(resource => resource.Id == LocalShadowResource))
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_RESOURCE_ID", $"'{LocalShadowResource}' is reserved by Forward.");
-        var resources = graph.Resources.Append(new GraphResource(LocalShadowResource, "depth", _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", false, null));
+        string format = _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM";
+        // A frame that keeps a previous cascade map imports the array in the layout the last frame left it in.
+        var resource = PreservesLocalShadows
+            ? new GraphResource(LocalShadowResource, "depth", format, true, null) { InitialAccess = "sampled-read" }
+            : new GraphResource(LocalShadowResource, "depth", format, false, null);
+        var resources = graph.Resources.Append(resource);
         var passes = graph.Passes.Select(AddLocalShadowAccess);
         return RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()), capacity,
             _pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes) with { Scope = graph.Scope };

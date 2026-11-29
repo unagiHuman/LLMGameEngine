@@ -12,6 +12,12 @@ public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples)
 public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances)
 {
     public int CulledInstances { get; init; }
+    /// <summary>Casters left out by the cascade layer mask (RenderShadowCascade.Layers).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerExcludedInstances { get; init; }
+    /// <summary>Why a cascade with Update WhenChanged or Manual was drawn, or "reused" when the previous map was kept.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Update { get; init; }
 }
 public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
 public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int MeshInstances);
