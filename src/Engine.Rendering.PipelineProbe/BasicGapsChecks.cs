@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -16,6 +17,19 @@ internal static partial class Program
         string output = Path.GetFullPath(options["--output"]); if (Directory.Exists(output)) return 2; Directory.CreateDirectory(output);
         var report = new PipelineReport { Runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
         try { Checks.AddRange(BasicGapsChecks.Clipping()); Checks.AddRange(BasicGapsChecks.Decal()); report.Status = "passed"; }
+        catch (Exception e) { report.Status = "failed"; report.Failure = e.ToString(); Console.Error.WriteLine(e); }
+        report.Checks = Checks.ToArray();
+        File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, PipelineJson.Default.PipelineReport));
+        Console.WriteLine(report.Status + " " + output); return report.Status == "passed" ? 0 : 1;
+    }
+
+    private static int BasicGapsGpuRun(string[] args)
+    {
+        if (args.Length != 2) return 2;
+        string shaders = Path.GetFullPath(args[0]), output = Path.GetFullPath(args[1]);
+        if (Directory.Exists(output)) return 2; Directory.CreateDirectory(output);
+        var report = new PipelineReport { Runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
+        try { Checks.AddRange(BasicGapsChecks.StencilGpu(shaders, output, report)); report.Status = "passed"; report.GpuStatus = "passed"; }
         catch (Exception e) { report.Status = "failed"; report.Failure = e.ToString(); Console.Error.WriteLine(e); }
         report.Checks = Checks.ToArray();
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, PipelineJson.Default.PipelineReport));
@@ -143,6 +157,56 @@ internal static class BasicGapsChecks
         var direct = new ForwardScene([ForwardGeometry.Quad("quad", 0)], [half], [new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, "quad/a")], ForwardCamera.Patch);
         string builderRequired = Rejected(direct.ValidateMaterials);
         Check("reject-direct-scene", builderRequired == "MATERIAL_CLIPPING_BUILDER_REQUIRED", "A directly built ForwardScene with planes: " + builderRequired);
+        return checks.ToArray();
+    }
+
+    /// <summary>A portal: an invisible mask writes stencil 1 in the centre; a full-screen quad draws only where the stencil is 1.</summary>
+    internal static PipelineCheck[] StencilGpu(string shaders, string output, PipelineReport report)
+    {
+        var checks = new List<PipelineCheck>();
+        void Check(string name, bool passed, string detail)
+        { checks.Add(new("stencil-" + name, passed, detail)); if (!passed) throw new RenderContractException("STENCIL_VERIFY_" + name, detail); }
+        var paths = new ForwardShaderPaths(Path.Combine(shaders, "forward.vert.spv"), Path.Combine(shaders, "hdr.frag.spv"), Path.Combine(shaders, "shadow.vert.spv"),
+            Path.Combine(shaders, "ui.vert.spv"), Path.Combine(shaders, "ui.frag.spv"), Path.Combine(shaders, "forward.frag.spv.reflection.json"));
+        const int width = 64, height = 48;
+        var mask = Material("mask") with
+        {
+            RasterState = new() { ColorWrite = false, DepthWrite = false, StencilWrite = true, StencilRef = 1, StencilZPass = ForwardStencilOp.Replace }
+        };
+        var inside = Material("inside") with
+        {
+            BaseColorLinear = new(.1f, .8f, .2f, 1),
+            RasterState = new() { StencilWrite = true, StencilRef = 1, StencilFunc = ForwardStencilFunc.Equal }
+        };
+        RenderSceneFrame Scene(ForwardMaterial insideMaterial) => new RenderSceneBuilder()
+            .AddMesh(ForwardGeometry.Quad("quad")).AddMaterial(mask).AddMaterial(insideMaterial)
+            .AddInstance("mask", "quad", "mask", Matrix4x4.CreateScale(.5f, .5f, 1), 1, false, -1)
+            .AddInstance("inside", "quad", insideMaterial.Id, Matrix4x4.CreateScale(1.6f, 1.6f, 1), 2, false, 0)
+            .AddCamera("main", ForwardCamera.Patch with { Ambient = 1 })
+            .BuildFrame(Binding, "main", shadowEnabled: false);
+        byte[] Capture(bool stencil, ForwardMaterial insideMaterial)
+        {
+            using var renderer = AuthorShaderComposition.CreateStandardHdrForward(paths, new RenderPipelineSettings(width, height, width, height) { Stencil = stencil }, false, false);
+            report.Device = renderer.DeviceInfo;
+            return renderer.CapturePipeline(Scene(insideMaterial).ToForwardFrameInput()).ColorRgba;
+        }
+        byte[] Pixel(byte[] rgba, int x, int y) => rgba.AsSpan((y * width + x) * 4, 4).ToArray();
+        var portal = Capture(true, inside);
+        File.WriteAllBytes(Path.Combine(output, "portal-64x48.rgba"), portal);
+        var plain = Capture(true, inside with { RasterState = default });
+        File.WriteAllBytes(Path.Combine(output, "plain-64x48.rgba"), plain);
+        var centre = Pixel(portal, width / 2, height / 2); var corner = Pixel(portal, 10, 12);
+        var plainCentre = Pixel(plain, width / 2, height / 2); var plainCorner = Pixel(plain, 10, 12);
+        Check("portal-centre", centre.SequenceEqual(plainCentre) && centre[1] > centre[0] + 40,
+            $"Inside the mask the green quad draws: portal {string.Join(',', centre)}, without stencil {string.Join(',', plainCentre)}.");
+        Check("portal-outside", !corner.SequenceEqual(plainCorner) && corner[1] < plainCorner[1] - 40,
+            $"Outside the mask the stencil test rejects it: portal {string.Join(',', corner)}, without stencil {string.Join(',', plainCorner)}.");
+        string missing = Rejected(() => Capture(false, inside));
+        Check("buffer-required", missing == "MATERIAL_STENCIL_BUFFER_REQUIRED", "A stencil material on a renderer without a stencil buffer: " + missing);
+        string values = Rejected(() => (Material("bad") with { RasterState = new() { StencilRef = 1 } }).Validate());
+        Check("write-required", values == "MATERIAL_STENCIL_STATE", "Stencil values without StencilWrite: " + values);
+        string msaa = Rejected(() => new RenderPipelineSettings(64, 48, 64, 48) { Stencil = true, Msaa = RenderMsaaSamples.Four }.Validate());
+        Check("msaa", msaa == "FORWARD_STENCIL_MSAA_UNSUPPORTED", "Stencil with MSAA: " + msaa);
         return checks.ToArray();
     }
 

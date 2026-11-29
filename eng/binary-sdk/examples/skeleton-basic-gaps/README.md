@@ -33,6 +33,30 @@ Copy-Item -LiteralPath "$example/GameRules.cs" -Destination $game
 
 Use `find-api.ps1 -ThreeJs clippingPlanes`, `-ThreeJs clipIntersection` and `-ThreeJs renderer.clippingPlanes` for the mappings, and `-Code MATERIAL_CLIPPING_SHADOW` for the rejections.
 
+## Stencil portal
+
+The portal draws only after the renderer has a stencil buffer. In the generated `GameShell.cs`, change the line to:
+
+```csharp
+public static bool Stencil => true; // Three.js new WebGLRenderer({ stencil: true })
+```
+
+Then capture the `portal` view as well: `-Views 'near,far,portal'`.
+
+| Three.js | This engine |
+| --- | --- |
+| `new WebGLRenderer({ stencil: true })` | `GameShell.Stencil => true` (or `RenderPipelineSettings.Stencil`) |
+| `material.stencilWrite = true` | `RasterState = new() { StencilWrite = true, ... }` |
+| `stencilFunc = THREE.EqualStencilFunc` | `StencilFunc = ForwardStencilFunc.Equal` |
+| `stencilRef`, `stencilFuncMask`, `stencilWriteMask` | `StencilRef`, `StencilFuncMask`, `StencilWriteMask` |
+| `stencilFail`, `stencilZFail`, `stencilZPass = THREE.ReplaceStencilOp` | `StencilFail`, `StencilZFail`, `StencilZPass = ForwardStencilOp.Replace` |
+| `material.colorWrite = false` | `ColorWrite = false` |
+| `mesh.renderOrder` | `renderOrder:` of `draw.Mesh` |
+
+`GameRules.DescribePortal` draws an invisible window first (`renderOrder: -1`, `ColorWrite = false`, `DepthWrite = false`). It writes stencil 1 where it covers the screen. The gem and the dark backdrop behind it test `StencilFunc = Equal` with `StencilRef = 1`, so they appear only inside the window frame. As in Three.js, the stencil test and operations run only when `StencilWrite` is true; setting other stencil values without it is rejected with `MATERIAL_STENCIL_STATE`.
+
+The stencil buffer belongs to the main Forward view. A stencil material is rejected with additional render views (`MATERIAL_STENCIL_VIEW_UNSUPPORTED`), with MSAA (`FORWARD_STENCIL_MSAA_UNSUPPORTED`) and in Deferred. When some material reads the scene (opaque depth or color), transparent materials draw with read-only depth and stencil, so a transparent material that writes the stencil is rejected (`MATERIAL_STENCIL_TRANSPARENT_WRITE`); write the stencil with an opaque material instead. Use `find-api.ps1 -ThreeJs stencilWrite`.
+
 ## Decals
 
 | Three.js | This engine |

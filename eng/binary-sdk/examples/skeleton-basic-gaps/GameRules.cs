@@ -4,7 +4,7 @@ using Engine.Core.Numerics.Prototypes;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
 
-// Three.js basic rendering features in the standard game skeleton: clipping planes and decals.
+// Three.js basic rendering features in the standard game skeleton: clipping planes, decals and a stencil portal.
 public sealed class GameRules
 {
     public sealed class StateData { public int Tick { get; set; } }
@@ -25,9 +25,9 @@ public sealed class GameRules
     {
         string view = draw.CaptureView;
         float seconds = view.Length == 0 ? State.Tick / 64f : 1.2f;
-        bool near = view == "near";
-        Vector3 eye = near ? new(-.6f, 2.1f, 3.4f) : new(-4.5f, 4.2f, 7.5f);
-        Vector3 target = near ? new(-.9f, 1, 0) : new(0, .8f, 0);
+        bool near = view == "near", portal = view == "portal";
+        Vector3 eye = near ? new(-.6f, 2.1f, 3.4f) : portal ? new(.6f, 1.6f, 1.6f) : new(-4.5f, 4.2f, 7.5f);
+        Vector3 target = near ? new(-.9f, 1, 0) : portal ? new(-.2f, 1.3f, -2.4f) : new(0, .8f, 0);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(.8f, draw.Aspect, .1f, 60);
         projection.M22 = -projection.M22;
         draw.Camera = ForwardCamera.Create(eye, target, Sun * 8, Vector3.Zero) with
@@ -42,6 +42,46 @@ public sealed class GameRules
         draw.Mesh("ground", Ground, GroundMaterial, Matrix4x4.Identity, castShadow: false);
         DescribeClipping(draw, seconds);
         DescribeDecals(draw);
+        // The stencil needs GameShell.Stencil => true (Three.js new WebGLRenderer({ stencil: true })).
+        if (GameShell.Stencil) DescribePortal(draw, seconds);
+    }
+
+    // A portal: an invisible window writes stencil 1 (colorWrite: false, depthWrite: false, stencilZPass: ReplaceStencilOp),
+    // and the objects behind it draw only where the stencil equals 1 (stencilFunc: EqualStencilFunc).
+    private static readonly PrimitiveAsset Window = PrimitiveFactory.Plane("window-mesh", Fix64.Parse("1.6"), Fix64.Parse("1.6"));
+    private static readonly PrimitiveAsset Gem = PrimitiveFactory.Icosahedron("gem-mesh", Fix64.Parse("0.6"), 1);
+    private static readonly PrimitiveAsset Bar = PrimitiveFactory.Box("bar-mesh", Fix64.Parse("1"), Fix64.Parse("1"), Fix64.Parse("1"));
+    private static readonly PrimitiveAsset Backdrop = PrimitiveFactory.Plane("backdrop-mesh", Fix64.Parse("3"), Fix64.Parse("3"));
+
+    private static void DescribePortal(SceneDraw draw, float seconds)
+    {
+        var centre = new Vector3(-.2f, 1.3f, -2.4f);
+        var mask = Material("portal-mask", Vector4.One, 1) with
+        {
+            RasterState = new() { ColorWrite = false, DepthWrite = false, StencilWrite = true, StencilRef = 1, StencilZPass = ForwardStencilOp.Replace }
+        };
+        // The window plane stands upright, facing the camera (+Z). renderOrder draws it before the stencil-tested objects.
+        draw.Mesh("portal-mask", Window, mask, Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(centre), castShadow: false, renderOrder: -1);
+        var inside = new StencilInside(1);
+        draw.Mesh("portal-gem", Gem, inside.Apply(Material("portal-gem", new(.85f, .25f, .7f, 1), .3f)),
+            Matrix4x4.CreateRotationY(seconds * .7f) * Matrix4x4.CreateTranslation(centre + new Vector3(0, 0, -1.2f)), castShadow: false);
+        draw.Mesh("portal-back", Backdrop, inside.Apply(Material("portal-back", new(.12f, .18f, .35f, 1), .8f)),
+            Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(centre + new Vector3(0, 0, -2.2f)), castShadow: false);
+        // One mesh and material, four instances: register them once on the builder.
+        draw.Builder.AddMesh(Bar.Mesh).AddMaterial(Material("portal-frame", new(.35f, .27f, .2f, 1), .7f));
+        var bars = new[] { (new Vector3(0, .85f, 0), new Vector3(1.9f, .1f, .1f)), (new Vector3(0, -.85f, 0), new Vector3(1.9f, .1f, .1f)),
+            (new Vector3(.85f, 0, 0), new Vector3(.1f, 1.8f, .1f)), (new Vector3(-.85f, 0, 0), new Vector3(.1f, 1.8f, .1f)) };
+        for (int i = 0; i < bars.Length; i++)
+            draw.Builder.AddInstance("portal-frame-" + i, Bar.Id, "portal-frame",
+                Matrix4x4.CreateScale(bars[i].Item2) * Matrix4x4.CreateTranslation(centre + bars[i].Item1), 900u + (uint)i, castShadow: true);
+    }
+
+    private readonly record struct StencilInside(byte Reference)
+    {
+        public ForwardMaterial Apply(ForwardMaterial material) => material with
+        {
+            RasterState = new() { StencilWrite = true, StencilRef = Reference, StencilFunc = ForwardStencilFunc.Equal }
+        };
     }
 
     // material.clippingPlanes with clipShadows and side: DoubleSide; the plane sweeps up and down.

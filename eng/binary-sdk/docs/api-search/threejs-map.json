@@ -1668,6 +1668,39 @@
     },
     {
       "category": "Draw state",
+      "name": "material.stencilWrite / stencilFunc / stencilRef / stencilZPass",
+      "engine": "ForwardRasterState.StencilWrite / ForwardRasterState.StencilFunc / ForwardRasterState.StencilRef / ForwardRasterState.StencilZPass",
+      "difference": "Windows Forward の主ビュー。Three.js と同じく StencilWrite = true の時だけ stencil の比較と操作を行う（ほかの値だけを指定すると MATERIAL_STENCIL_STATE）。StencilFuncMask・StencilWriteMask（null は 0xFF）、StencilFail・StencilZFail・StencilZPass、比較は ForwardStencilFunc、操作は ForwardStencilOp（Increment/Decrement は飽和、Wrap は循環）。描く順は renderOrder（ForwardInstance.RenderOrder、骨組みの draw.Mesh の renderOrder）。renderer に stencil が要る（RenderPipelineSettings.Stencil、骨組みは GameShell.Stencil、無ければ MATERIAL_STENCIL_BUFFER_REQUIRED）。追加ビュー・cube・Deferred・MSAA と、場面を読む材質がある時の半透明材質からの書き込みは拒否する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar mask = new ForwardRasterState { ColorWrite = false, DepthWrite = false, StencilWrite = true, StencilRef = 1, StencilZPass = ForwardStencilOp.Replace };\nvar inside = new ForwardRasterState { StencilWrite = true, StencilRef = 1, StencilFunc = ForwardStencilFunc.Equal };",
+      "refs": ["P:Engine.Rendering.ForwardRasterState.StencilWrite", "P:Engine.Rendering.ForwardRasterState.StencilFunc", "P:Engine.Rendering.ForwardRasterState.StencilRef", "P:Engine.Rendering.ForwardRasterState.StencilZPass", "T:Engine.Rendering.ForwardStencilFunc", "T:Engine.Rendering.ForwardStencilOp"],
+      "searchTerms": ["stencil", "stencilWrite", "stencilFunc", "stencilRef", "stencilFuncMask", "stencilWriteMask", "stencilFail", "stencilZFail", "stencilZPass", "EqualStencilFunc", "ReplaceStencilOp", "portal", "outline", "MATERIAL_STENCIL_BUFFER_REQUIRED", "MATERIAL_STENCIL_STATE"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "material.colorWrite",
+      "engine": "ForwardRasterState.ColorWrite",
+      "difference": "Windows Forward。false では色・object id・面のデータを書かず、深度と stencil だけを設定どおりに書く。影の pass では無視する（Three.js と同じ）。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { ColorWrite = false, DepthWrite = false };",
+      "refs": ["P:Engine.Rendering.ForwardRasterState.ColorWrite"],
+      "searchTerms": ["colorWrite", "color mask", "depth only", "invisible occluder"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "new WebGLRenderer({ stencil: true })",
+      "engine": "RenderPipelineSettings.Stencil",
+      "difference": "Windows Forward の主ビューに 8 bit の stencil を持たせ、毎 frame 0 で消す。深度は D32_SFLOAT_S8_UINT になる（false では元の形式のまま）。骨組みは GameShell.cs の public static bool Stencil => true;（author shader の経路は AuthorShaderComposition.Stencil）。MSAA とは同時に使えない（FORWARD_STENCIL_MSAA_UNSUPPORTED）。",
+      "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Stencil = true };",
+      "refs": ["P:Engine.Rendering.RenderPipelineSettings.Stencil", "P:Engine.Rendering.Vulkan.AuthorShaderComposition.Stencil"],
+      "searchTerms": ["WebGLRenderer stencil", "stencil buffer", "stencil: true", "FORWARD_STENCIL_MSAA_UNSUPPORTED", "FORWARD_STENCIL_FORMAT_UNSUPPORTED"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-basic-gaps/README.md"
+    },
+    {
+      "category": "Draw state",
       "name": "wireframe / WireframeGeometry",
       "engine": "ForwardRasterState.Wireframe",
       "difference": "Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。",
