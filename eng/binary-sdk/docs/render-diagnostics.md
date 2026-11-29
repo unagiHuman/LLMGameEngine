@@ -12,6 +12,16 @@ API: `Engine.Rendering.RenderShadowCascade`, `Engine.Rendering.RenderShadowMapUp
 
 Example: [Three.js map: LightShadow.autoUpdate / needsUpdate](threejs-map.md)
 
+## RENDER_SHADOW_COMPARISON_FILTER
+
+RenderDirectionalShadow.WithComparisonSampler was used on a shadow whose filter is not RenderShadowFilter.Interpolated, or on a single-map shadow. The comparison sampler reads each bilinear tap of the Interpolated filter in one instruction. FORWARD_SHADOW_COMPARISON_UNSUPPORTED means the device cannot filter the depth format linearly.
+
+Fix: Declare the cascades with RenderShadowFilter.Interpolated, or remove WithComparisonSampler. On a device without linear depth filtering, remove WithComparisonSampler; Interpolated gives the same picture with depth reads.
+
+API: `Engine.Rendering.RenderDirectionalShadow`, `Engine.Rendering.RenderShadowFilter`
+
+Example: [Three.js map: sampler2DShadow / PCFShadowMap](threejs-map.md)
+
 ## RENDER_SHADOW_CASCADE_LAYERS
 
 A cascade has Layers 0, so it would draw no casters. RENDER_SHADOW_INSTANCE_LAYERS reports instance layer entries with a zero or repeated object ID, or more than 1024 entries. RENDER_SHADOW_CASCADE_UPDATE reports an unknown update mode, or a Revision on a cascade whose Update is not Manual.

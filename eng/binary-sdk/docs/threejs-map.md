@@ -209,10 +209,11 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `LightShadow.mapSize / bias for custom cascades` | `ForwardLightShadow.ProjectedDirectionalCascades` | Windows Forward では RenderShadowCascade ごとに正方形のサイズ、正射影行列、深度 bias、PCF 半径を指定できる。選択は主ビューの連続した線形深度区間。DepthBias は正値を受信深度から引く。normalBias は単一マップの ForwardLightShadow.NormalBias に対応する。 | [C#](#example-160) |
 | `PCFSoftShadowMap / LightShadow.radius with cascades` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius` | Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。pcfRadius 引数で指定する。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。 | [C#](#example-161) |
 | `LightShadow.autoUpdate / needsUpdate` | `RenderShadowCascade.Update / RenderShadowCascade.Revision` | Windows Forward のカスケード影で、段ごとに map を描く頻度を選ぶ。EveryFrame（既定）は毎 frame、Manual は Revision が変わるか投影・大きさが変わるまで前の map を使う（Three.js の shadow.autoUpdate = false と needsUpdate = true）。Manual は影を落とす物の変化を見ないので、物を動かしたら Revision を上げる。WhenChanged は投影・大きさ・宣言・影を落とす物（object id、mesh、変換）が同じと証明できる時だけ使い回し、頂点が動く物や作者の材質の program があれば毎回描く。遠い段だけ投影を数 m ごとに据え置けば、遠い段をたまにだけ描ける。ForwardRenderer.InspectLocalShadowUpdates と GPU profile が段ごとに reused か描いた理由を返す。Deferred・WebGPU・名前付きの影は RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED。 | [C#](#example-162) |
-| `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-163) |
-| `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-164) |
+| `sampler2DShadow / PCFShadowMap` | `RenderDirectionalShadow.WithComparisonSampler` | Windows Forward のカスケード影で、Interpolated の各 tap を比較つきの sampler（線形 filter、LESS_OR_EQUAL）で 1 命令ずつ読む。半径 r の (2r+1)² tap が、深度を 1 つずつ読む今の Interpolated と同じ重みになり、違いは sampler の重みの精度の分だけ（数値で 1 段階ほど）。既定ではない。map の端で 2×2 が map の外に出る tap は、今の読み方で読む。遠い段は pcfRadius 0 にすると 1 回の読み込みになる（Three.js で遠くを 1 回の shadow2D で読むのに当たる）。Interpolated 以外は RENDER_SHADOW_COMPARISON_FILTER、深度の線形 filter が使えない device は FORWARD_SHADOW_COMPARISON_UNSUPPORTED。 | [C#](#example-163) |
+| `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-164) |
+| `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-165) |
 | **Shader** | | | |
-| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-165) |
+| `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-166) |
 
 ## Example 1
 
@@ -2227,6 +2228,24 @@ var shadow = ForwardLightShadow.ProjectedDirectionalCascades(new RenderDirection
 
 ## Example 163
 
+`sampler2DShadow / PCFShadowMap`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var sun = RenderLight.Directional("sun", Vector3.Normalize(new Vector3(.4f, 1, .2f)), Vector3.One, 2, castShadow: true);
+var lens = Matrix4x4.CreateOrthographic(20, 20, .5f, 400);
+lens.M22 = -lens.M22;
+var view = Matrix4x4.CreateLookTo(sun.DirectionToLight * 200, -sun.DirectionToLight, Vector3.UnitY);
+var near = new RenderShadowCascade("near", view * lens, 2048, 0, 10, .0004f, PcfRadius: 1);
+// Far maps can use pcfRadius 0: one tap, like a single shadow2D lookup.
+var far = new RenderShadowCascade("far", view * lens, 2048, 10, 270, .0004f, PcfRadius: 0);
+var shadow = ForwardLightShadow.ProjectedDirectionalCascades(
+    new RenderDirectionalShadow("sun-maps", "main", sun, ForwardCamera.Patch, [near, far], .1f, RenderShadowFilter.Interpolated).WithComparisonSampler());
+```
+
+## Example 164
+
 `object.layers for shadow cascades`
 
 ```csharp
@@ -2243,7 +2262,7 @@ var shadow = new RenderDirectionalShadow("sun-maps", "main", sun, ForwardCamera.
     .WithInstanceLayers([new RenderViewInstanceLayers(201, 2)]);
 ```
 
-## Example 164
+## Example 165
 
 `ShadowMaterial`
 
@@ -2255,7 +2274,7 @@ using System.Numerics;
 var floor = ForwardMaterial.Shadow("floor", new Vector3(0, 0, 0), .5f);
 ```
 
-## Example 165
+## Example 166
 
 `Material.alphaToCoverage`
 

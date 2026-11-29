@@ -35,6 +35,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<(object Slot, uint CameraMap), DirectionalShadowMapTarget> _shadowlessFrames = [];
     private readonly Dictionary<ulong, PipelineLayout> _localShadowLayouts = [];
     private DescriptorSetLayout _localShadowLayout;
+    private Sampler _localShadowCompareSampler;
     private LocalShadowTarget? _activeLocalShadows;
     private DirectionalShadowMapTarget? _activeShadowlessFrame;
     private bool _needsShadowlessFrame;
@@ -75,6 +76,13 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEPTH_UNSUPPORTED");
         if (_deviceLimits.MaxBoundDescriptorSets <= ForwardLocalShadowSetIndex)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DESCRIPTOR_SETS", $"Local shadows require {ForwardLocalShadowSetIndex + 1} descriptor sets. This device supports {_deviceLimits.MaxBoundDescriptorSets}.");
+        if (lighting.LocalShadows.Values.Any(shadow => shadow.ExplicitCascades?.ComparisonSampler == true))
+        {
+            _vk.GetPhysicalDeviceFormatProperties(_physical, _depthFormat, out var depthFeatures);
+            if ((depthFeatures.OptimalTilingFeatures & FormatFeatureFlags.SampledImageFilterLinearBit) == 0)
+                throw new RenderContractException("FORWARD_SHADOW_COMPARISON_UNSUPPORTED", $"This device cannot filter {_depthFormat} linearly, which the comparison sampler needs.")
+                    { Hint = "Remove WithComparisonSampler; the Interpolated filter gives the same result with depth reads." };
+        }
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
@@ -202,7 +210,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         target.Values = Buffer((ulong)valueBytes, BufferUsageFlags.StorageBufferBit);
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
-            { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1), new(DescriptorType.Sampler, 1) };
+            { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1), new(DescriptorType.Sampler, 2) };
         var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 3, PPoolSizes = sizes };
         CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateLocalShadowPool");
         Created();
@@ -215,28 +223,42 @@ public sealed unsafe partial class ForwardRenderer
         // Shadow lookups use Gather with the renderer's nearest clamp-to-edge sampler. Products cooked before the
         // sampler existed do not declare binding 2 and keep their per-texel Loads.
         var gather = new DescriptorImageInfo { Sampler = _sampler };
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3]
+        var compare = new DescriptorImageInfo { Sampler = _localShadowCompareSampler };
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4]
         {
             new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 0, DescriptorCount = 1,
                 DescriptorType = DescriptorType.SampledImage, PImageInfo = &depth },
             new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 1, DescriptorCount = 1,
                 DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &values },
             new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 2, DescriptorCount = 1,
-                DescriptorType = DescriptorType.Sampler, PImageInfo = &gather }
+                DescriptorType = DescriptorType.Sampler, PImageInfo = &gather },
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 3, DescriptorCount = 1,
+                DescriptorType = DescriptorType.Sampler, PImageInfo = &compare }
         };
-        _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
+        _vk.UpdateDescriptorSets(_device, 4, writes, 0, null);
     }
 
     private void EnsureLocalShadowLayout()
     {
         if (_localShadowLayout.Handle != 0) return;
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3]
+        if (_localShadowCompareSampler.Handle == 0)
+        {
+            // Bilinear LESS_OR_EQUAL comparison for RenderDirectionalShadow.WithComparisonSampler. Always bound, so the
+            // layout does not depend on the scene; only lights that select it read it.
+            var sampler = new SamplerCreateInfo { SType = StructureType.SamplerCreateInfo, MagFilter = Filter.Linear, MinFilter = Filter.Linear,
+                MipmapMode = SamplerMipmapMode.Nearest, AddressModeU = SamplerAddressMode.ClampToEdge, AddressModeV = SamplerAddressMode.ClampToEdge,
+                AddressModeW = SamplerAddressMode.ClampToEdge, CompareEnable = true, CompareOp = CompareOp.LessOrEqual };
+            CandidateCheck(_vk.CreateSampler(_device, in sampler, null, out _localShadowCompareSampler), "CreateLocalShadowCompareSampler");
+            Created();
+        }
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[4]
         {
             new(0, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit),
             new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit),
-            new(2, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit)
+            new(2, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit),
+            new(3, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit)
         };
-        var create = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 3, PBindings = bindings };
+        var create = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = bindings };
         CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in create, null, out _localShadowLayout), "CreateLocalShadowLayout");
         Created();
     }
@@ -272,7 +294,8 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var camera = input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera;
                 var fitted = shadow.ExplicitCascades ?? shadow.Cascades!.Fit(light, camera);
-                Vector(values, offset, new(-fitted.CascadeCount, (float)fitted.Filter, cascadeOffset / 4, layer));
+                // Filter 2 selects the comparison sampler in forwardCascadeVisibility.
+                Vector(values, offset, new(-fitted.CascadeCount, fitted.ComparisonSampler ? 2 : (float)fitted.Filter, cascadeOffset / 4, layer));
                 var metadata = MaterialShaderAuthoring.CascadeShadowData(fitted, 0);
                 if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, fitted.CascadeCount, metadata);
                 MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
@@ -407,5 +430,6 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var target in _shadowlessFrames.Values) DestroyDirectionalShadowMap(target, true);
         foreach (var layout in _localShadowLayouts.Values) { _vk.DestroyPipelineLayout(_device, layout, null); Destroyed(); }
         if (_localShadowLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _localShadowLayout, null); Destroyed(); }
+        if (_localShadowCompareSampler.Handle != 0) { _vk.DestroySampler(_device, _localShadowCompareSampler, null); Destroyed(); }
     }
 }

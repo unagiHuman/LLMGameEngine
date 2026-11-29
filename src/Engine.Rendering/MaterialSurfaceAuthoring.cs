@@ -178,12 +178,13 @@ public static partial class MaterialShaderAuthoring
         => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
 
     internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
-        bool facing, bool localShadows, bool rectArea = true, bool shadowGather = true)
+        bool facing, bool localShadows, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         string sceneLights = (rectArea, localShadows) switch
         {
             (true, true) when !shadowGather => GlslLitPreGatherLocalShadowsSource.Value,
+            (true, true) when !shadowCompare => GlslLitPreCompareLocalShadowsSource.Value,
             (true, true) => GlslLitLocalShadowsSource.Value,
             (true, false) => GlslLitSceneLightsSource.Value,
             (false, true) => GlslLitLegacyLocalShadowsSource.Value,
@@ -408,18 +409,20 @@ public static partial class MaterialShaderAuthoring
     private static readonly Lazy<string> GlslLitSceneLightsSource = new(() => MakeLitSceneLightSource(false));
     private static readonly Lazy<string> GlslLitLocalShadowsSource = new(() => MakeLitSceneLightSource(true));
     // Local-shadow products cooked before shadow maps were read with Gather.
-    private static readonly Lazy<string> GlslLitPreGatherLocalShadowsSource = new(() => MakeLitSceneLightSource(true, shadowGather: false));
+    private static readonly Lazy<string> GlslLitPreGatherLocalShadowsSource = new(() => MakeLitSceneLightSource(true, shadowGather: false, shadowCompare: false));
+    // Local-shadow products cooked with Gather but before the comparison sampler.
+    private static readonly Lazy<string> GlslLitPreCompareLocalShadowsSource = new(() => MakeLitSceneLightSource(true, shadowCompare: false));
     private static readonly Lazy<string> GlslLitLegacySceneLightsSource = new(() => MakeLitSceneLightSource(false, false));
     private static readonly Lazy<string> GlslLitLegacyLocalShadowsSource = new(() => MakeLitSceneLightSource(true, false));
-    private static string MakeLitSceneLightSource(bool localShadows, bool rectArea = true, bool shadowGather = true) =>
+    private static string MakeLitSceneLightSource(bool localShadows, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true) =>
         GlslLitEnvironmentSource.Value.Replace("forwardEnvironmentSurface", "legacyEnvironmentSurface", StringComparison.Ordinal)
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-lights-surface.slang")
             .Replace("#define forwardEnvironmentSurface legacyEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#undef forwardEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#include \"scene-environment-surface.slang\"", "", StringComparison.Ordinal)
-            .Replace("#include \"forward-scene-lights.slang\"", EmbeddedForwardLightSource(localShadows, rectArea, shadowGather && rectArea), StringComparison.Ordinal);
+            .Replace("#include \"forward-scene-lights.slang\"", EmbeddedForwardLightSource(localShadows, rectArea, shadowGather && rectArea, shadowCompare && shadowGather && rectArea), StringComparison.Ordinal);
 
-    private static string EmbeddedForwardLightSource(bool localShadows, bool rectArea, bool shadowGather)
+    private static string EmbeddedForwardLightSource(bool localShadows, bool rectArea, bool shadowGather, bool shadowCompare)
     {
         string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang");
         if (rectArea)
@@ -432,6 +435,7 @@ public static partial class MaterialShaderAuthoring
         {
             string shadows = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-local-shadows.slang");
             // Products cooked before Gather embed the shadow source without the marked Gather blocks.
+            if (!shadowCompare) shadows = Regex.Replace(shadows, @"(?m)^// BEGIN SHADOW COMPARE\r?\n[\s\S]*?^// END SHADOW COMPARE\r?\n", "");
             if (!shadowGather) shadows = Regex.Replace(shadows, @"(?m)^// BEGIN SHADOW GATHER\r?\n[\s\S]*?^// END SHADOW GATHER\r?\n", "");
             return "#define ENGINE_FORWARD_LOCAL_SHADOWS 1\n" + source.Replace(include, shadows, StringComparison.Ordinal);
         }
