@@ -129,7 +129,7 @@ internal static class ApiIndex
         new(["Engine.Rendering.ForwardMaterial","Engine.Rendering.RenderBudgetPolicy","Engine.Rendering.Vulkan.ForwardRenderer"], ["MATERIAL_PROGRAM_TEXTURE_BUDGET"], "docs/api-authoring.md",
             "Material texture uploads are counted per material. Reduce texture bytes or use sufficient scene and DeviceBudget pipeline input budgets. The fixed limit is 64 MiB. In a game-skeleton, implement ISkeletonRenderBudget in PostModule (examples/skeleton-render-budget)."),
         new(["Engine.Rendering.ForwardRasterState", "Engine.Rendering.ShaderGraphBuilder", "Engine.Rendering.RenderPipelineSettings"],
-            ["MATERIAL_ALPHA_TO_COVERAGE_BLEND", "MATERIAL_ALPHA_TO_COVERAGE_PROGRAM", "MATERIAL_ALPHA_TO_COVERAGE_SURFACE", "MATERIAL_ALPHA_TO_COVERAGE_MSAA"],
+            ["MATERIAL_ALPHA_TO_COVERAGE_BLEND", "MATERIAL_ALPHA_TO_COVERAGE_PROGRAM", "MATERIAL_ALPHA_TO_COVERAGE_SURFACE", "MATERIAL_ALPHA_TO_COVERAGE_MSAA", "MATERIAL_ALPHA_TO_COVERAGE_REFLECTION"],
             "examples/forward-msaa/README.md",
             "For Three.js Material.alphaToCoverage, use Opaque blend, set RasterState.AlphaToCoverage and build the shader with BuildAlphaToCoverageSurface. Select MSAA on the main Forward view. The 1x offscreen views and shadows use alphaTest 0.5."),
         new(["Engine.Rendering.RenderPipelineSettings", "Engine.Rendering.RenderViews"],

@@ -109,6 +109,7 @@ public static partial class MaterialShaderAuthoring
         =>ValidateReflection(json,program,Vertex());
     public static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex)
     {
+        if (IsAlphaToCoverage(program)) json = ValidateAlphaToCoverageReflection(json);
         if (IsGlslLit(program)) json = ValidateGlslLitEnvironmentReflection(json);
         if(RequiresOpaqueDepth(program)||MaterialSceneSampling.ReadsDepth(program))json=ValidateOpaqueDepthReflection(json);
         if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);
@@ -160,6 +161,41 @@ public static partial class MaterialShaderAuthoring
                 var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
             }
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException){throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+    }
+
+    private static string ValidateAlphaToCoverageReflection(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("parameters");
+            bool found = false;
+            foreach (var parameter in document.RootElement.GetProperty("parameters").EnumerateArray())
+            {
+                if (parameter.GetProperty("name").GetString() != "_engineMultisampleCoverage")
+                {
+                    parameter.WriteTo(writer);
+                    continue;
+                }
+
+                var binding = parameter.GetProperty("binding");
+                var type = parameter.GetProperty("type");
+                if (found || binding.GetProperty("kind").GetString() != "specializationConstant" ||
+                    binding.GetProperty("index").GetInt32() != 0 || type.GetProperty("kind").GetString() != "scalar" ||
+                    type.GetProperty("scalarType").GetString() != "bool")
+                    throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_REFLECTION",
+                        "Expected one Boolean _engineMultisampleCoverage specialization constant with ID 0.");
+                found = true;
+            }
+            if (!found)
+                throw new RenderContractException("MATERIAL_ALPHA_TO_COVERAGE_REFLECTION",
+                    "Missing the _engineMultisampleCoverage specialization constant.");
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     internal static string ValidateGlslLitEnvironmentReflection(string json)

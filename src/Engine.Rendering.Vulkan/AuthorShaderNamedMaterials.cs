@@ -192,7 +192,8 @@ public sealed partial class AuthorShaderComposition
                 throw new RenderContractException("AUTHOR_MATERIAL_BLEND_CONFLICT",
                     $"Material '{material.Id}' uses {material.Blend}, but program '{state.Binding.ProgramId}' requires {blend}.");
             bound ??= source.ToArray();
-            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = state.ForEnvironment(environment) };
+            var binding = state.ForEnvironment(environment).WithSceneTextures(material.ProgramBinding);
+            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = binding };
         }
         return bound;
 

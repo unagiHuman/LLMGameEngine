@@ -61,8 +61,9 @@ public sealed class MaterialProgramLibrary
             var fragment = package.Fragment;
             if (MaterialShaderAuthoring.IsTemporal(fragment) && MaterialShaderAuthoring.IsPremultiplied(fragment))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
-            bool litCutout = MaterialShaderAuthoring.IsGlslDiscard(fragment) && MaterialShaderAuthoring.IsGlslLit(fragment);
-            if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) && !litCutout ||
+            bool supportedCutout = MaterialShaderAuthoring.IsAlphaToCoverage(fragment) ||
+                MaterialShaderAuthoring.IsGlslDiscard(fragment) && MaterialShaderAuthoring.IsGlslLit(fragment);
+            if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) && !supportedCutout ||
                 MaterialShaderAuthoring.IsStraightAlpha(fragment) ||
                 MaterialShaderAuthoring.IsPremultiplied(fragment) && !fragment.HasGlslTranslucentMaterial)
                 throw new RenderContractException("AUTHOR_MATERIAL_FRAGMENT",

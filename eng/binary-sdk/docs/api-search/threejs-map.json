@@ -1674,20 +1674,6 @@
       "examplePath": "examples/forward-msaa/README.md"
     },
     {
-      "category": "Shader",
-      "name": "Material.alphaToCoverage",
-      "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
-      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildAlphaToCoverageSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { materialOpacity = vUv.x; }\"));\n_ = new ForwardRasterState { AlphaToCoverage = true };",
-      "refs": [
-        "P:Engine.Rendering.ForwardRasterState.AlphaToCoverage",
-        "M:Engine.Rendering.ShaderGraphBuilder.BuildAlphaToCoverageSurface(System.String,Engine.Rendering.ShaderMaterialSurface,System.Boolean)"
-      ],
-      "noEquivalent": false,
-      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask"],
-      "examplePath": "examples/forward-msaa/README.md"
-    },
-    {
       "category": "Post-processing",
       "name": "TAARenderPass",
       "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing",
@@ -2223,6 +2209,20 @@
       "refs": ["M:Engine.Rendering.ForwardLightShadow.ProjectedDirectionalCascades(Engine.Rendering.RenderDirectionalShadow)", "T:Engine.Rendering.RenderShadowCascade"],
       "searchTerms": ["LightShadow.mapSize", "LightShadow.bias", "shadow map size non power of two", "custom shadow cascade projection"],
       "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "Material.alphaToCoverage",
+      "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
+      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildAlphaToCoverageSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { materialOpacity = vUv.x; }\"));\n_ = new ForwardRasterState { AlphaToCoverage = true };",
+      "refs": [
+        "P:Engine.Rendering.ForwardRasterState.AlphaToCoverage",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildAlphaToCoverageSurface(System.String,Engine.Rendering.ShaderMaterialSurface,System.Boolean)"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask"],
+      "examplePath": "examples/forward-msaa/README.md"
     }
   ]
 }
