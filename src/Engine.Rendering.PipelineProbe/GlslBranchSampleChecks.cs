@@ -7,11 +7,12 @@ namespace Engine.Rendering.PipelineProbe;
 /// expression keeps the eager Select lowering, and the non-finite hint names its samples.</summary>
 internal static class GlslBranchSampleChecks
 {
-    private static ShaderProgram Material(string source, string module)
+    private static ShaderProgram Material(string source, string module, string? bindBool = null)
     {
         var graph = new ShaderGraphBuilder();
         var glsl = GlslInputs.Material(graph, graph.Constant(0f));
         glsl.BindCube("environment", graph.TextureCube("environment"));
+        if (bindBool is not null) glsl.Bind(bindBool, graph.Uniform<ShaderBool>(bindBool));
         var color = glsl.CompileMaterial(source, module);
         return graph.BuildSurface("branchSample", GlslOutputs.Material(graph, color));
     }
@@ -73,6 +74,21 @@ internal static class GlslBranchSampleChecks
             """, "branch-arithmetic.frag.glsl");
         Check("arithmetic-unchanged", !arithmetic.UsesGlslRuntimeControl,
             "A branch without texture reads keeps the original lowering, so its IR does not change.");
+
+        var early = Material(header + "\n" + """
+            uniform bool uUseCube;
+            void main() {
+                vec3 n = normalize(vNormal);
+                if (n.y > 0.0) {
+                    vec3 seen = uUseCube ? texture(environment, n).rgb : vec3(0.1);
+                    gl_FragColor = vec4(seen, 1.0);
+                    return;
+                }
+                gl_FragColor = vec4(texture(environment, -n).rgb, 1.0);
+            }
+            """, "branch-return.frag.glsl", bindBool: "uUseCube");
+        Check("return-arm", early.UsesGlslRuntimeControl,
+            "An if whose arm returns keeps the eager lowering, and the ?: with a sample inside it still becomes a real branch.");
 
         var plain = Material(header + "\n" + """
             void main() { gl_FragColor = vec4(texture(environment, normalize(vNormal)).rgb, 1.0); }

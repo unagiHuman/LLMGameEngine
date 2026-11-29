@@ -82,12 +82,13 @@ public sealed partial class ShaderGlslCompiler
             return samples;
         }
 
-        // discard is not supported inside runtime control, and break/continue would leave through the branch to an
-        // enclosing unrolled loop. Such arms keep the ordinary lowering.
+        // discard is not supported inside runtime control; break/continue would leave through the branch to an enclosing
+        // unrolled loop, and return would leave the function from a branch that has no loop to stop. Such arms keep the
+        // ordinary lowering (a nested branch inside them can still be real).
         private static bool EndsOutside(Statement statement) => statement switch
         {
             Discard => true,
-            Jump { Keyword.Text: "break" or "continue" } => true,
+            Jump => true,
             Block block => block.Statements.Any(EndsOutside),
             Sequence sequence => sequence.Statements.Any(EndsOutside),
             If branch => EndsOutside(branch.Yes) || branch.No is not null && EndsOutside(branch.No),
