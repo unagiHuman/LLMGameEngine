@@ -2299,6 +2299,26 @@
     },
     {
       "category": "Light and shadow",
+      "name": "LightShadow.autoUpdate / needsUpdate",
+      "engine": "RenderShadowCascade.Update / RenderShadowCascade.Revision",
+      "difference": "Windows Forward のカスケード影で、段ごとに map を描く頻度を選ぶ。EveryFrame（既定）は毎 frame、Manual は Revision が変わるか投影・大きさが変わるまで前の map を使う（Three.js の shadow.autoUpdate = false と needsUpdate = true）。Manual は影を落とす物の変化を見ないので、物を動かしたら Revision を上げる。WhenChanged は投影・大きさ・宣言・影を落とす物（object id、mesh、変換）が同じと証明できる時だけ使い回し、頂点が動く物や作者の材質の program があれば毎回描く。遠い段だけ投影を数 m ごとに据え置けば、遠い段をたまにだけ描ける。ForwardRenderer.InspectLocalShadowUpdates と GPU profile が段ごとに reused か描いた理由を返す。Deferred・WebGPU・名前付きの影は RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar sun = RenderLight.Directional(\"sun\", Vector3.Normalize(new Vector3(.4f, 1, .2f)), Vector3.One, 2, castShadow: true);\nvar lens = Matrix4x4.CreateOrthographic(80, 80, .5f, 400);\nlens.M22 = -lens.M22;\nvar view = Matrix4x4.CreateLookTo(sun.DirectionToLight * 200, -sun.DirectionToLight, Vector3.UnitY);\n// autoUpdate = false: keep the map; increase Revision to draw it again (needsUpdate = true).\nvar far = new RenderShadowCascade(\"far\", view * lens, 2048, 0, 270, .0004f) { Update = RenderShadowMapUpdate.Manual, Revision = 1 };\nvar shadow = ForwardLightShadow.ProjectedDirectionalCascades(new RenderDirectionalShadow(\"sun-maps\", \"main\", sun, ForwardCamera.Patch, [far]));",
+      "refs": ["T:Engine.Rendering.RenderShadowMapUpdate", "P:Engine.Rendering.RenderShadowCascade.Update", "P:Engine.Rendering.RenderShadowCascade.Revision", "M:Engine.Rendering.Vulkan.ForwardRenderer.InspectLocalShadowUpdates"],
+      "searchTerms": ["shadow.autoUpdate", "shadow.needsUpdate", "LightShadow.autoUpdate", "static shadow map", "cache far cascade", "update shadow only when moved", "RenderShadowMapUpdate"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "object.layers for shadow cascades",
+      "engine": "RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers",
+      "difference": "Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar sun = RenderLight.Directional(\"sun\", Vector3.Normalize(new Vector3(.4f, 1, .2f)), Vector3.One, 2, castShadow: true);\nvar lens = Matrix4x4.CreateOrthographic(20, 20, .5f, 400);\nlens.M22 = -lens.M22;\nvar view = Matrix4x4.CreateLookTo(sun.DirectionToLight * 200, -sun.DirectionToLight, Vector3.UnitY);\n// Layer 1 is every unlisted instance. Pebbles (object 201) use layer 2 and are drawn only into the near map.\nvar near = new RenderShadowCascade(\"near\", view * lens, 2048, 0, 10) { Layers = 1 | 2 };\nvar far = new RenderShadowCascade(\"far\", view * lens, 2048, 10, 270) { Layers = 1 };\nvar shadow = new RenderDirectionalShadow(\"sun-maps\", \"main\", sun, ForwardCamera.Patch, [near, far])\n    .WithInstanceLayers([new RenderViewInstanceLayers(201, 2)]);",
+      "refs": ["P:Engine.Rendering.RenderShadowCascade.Layers", "M:Engine.Rendering.RenderDirectionalShadow.WithInstanceLayers(System.Collections.Generic.IEnumerable{Engine.Rendering.RenderViewInstanceLayers})", "T:Engine.Rendering.RenderViewInstanceLayers"],
+      "searchTerms": ["object.layers", "shadow.camera.layers", "layers shadow", "exclude from shadow cascade", "per object shadow cascade", "RENDER_SHADOW_CASCADE_LAYERS", "RENDER_SHADOW_INSTANCE_LAYERS"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
       "name": "ShadowMaterial",
       "engine": "ForwardMaterial.Shadow",
       "difference": "Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。",

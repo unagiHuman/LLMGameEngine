@@ -2,6 +2,25 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## RENDER_SHADOW_DRAW_OPTIONS_UNSUPPORTED
+
+A cascaded directional shadow sets RenderShadowCascade.Update, Revision, Layers or RenderDirectionalShadow.WithInstanceLayers, and the shadow is used by a renderer that does not implement them: a named shadow in a render authoring plan or job, a post or material shadow sample, Deferred, or WebGPU. Only Windows Forward light shadows (ForwardLightShadow.ProjectedDirectionalCascades) keep, redraw and filter cascade maps.
+
+Fix: Use the options through ForwardLightShadow.ProjectedDirectionalCascades on Windows Forward, or remove them for this shadow.
+
+API: `Engine.Rendering.RenderShadowCascade`, `Engine.Rendering.RenderShadowMapUpdate`, `Engine.Rendering.RenderDirectionalShadow`
+
+Example: [Three.js map: LightShadow.autoUpdate / needsUpdate](threejs-map.md)
+
+## RENDER_SHADOW_CASCADE_LAYERS
+
+A cascade has Layers 0, so it would draw no casters. RENDER_SHADOW_INSTANCE_LAYERS reports instance layer entries with a zero or repeated object ID, or more than 1024 entries. RENDER_SHADOW_CASCADE_UPDATE reports an unknown update mode, or a Revision on a cascade whose Update is not Manual.
+
+Fix: Give each cascade a nonzero layer mask. Unlisted instances use mask 1, so a cascade with Layers 1 draws them. List each object ID once. Use Revision only with RenderShadowMapUpdate.Manual and increase it to draw the map again.
+
+API: `Engine.Rendering.RenderShadowCascade`, `Engine.Rendering.RenderViewInstanceLayers`
+
+Example: [Three.js map: object.layers for shadow cascades](threejs-map.md)
 ## MATERIAL_PROGRAM_CAPACITY
 
 The skeleton named material program count is 1–8 by default, with at most 128 material IDs. This is the 材質 上限 (material program count limit) for a skeleton without a declared DeviceBudget. The Hint identifies the declared count and current limit.
