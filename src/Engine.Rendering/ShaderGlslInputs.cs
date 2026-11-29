@@ -72,6 +72,16 @@ public static class GlslInputs
     public static ShaderGlslCompiler FlatMaterial(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, ShaderSampled2D? colorMap = null)
         => MaterialCore(graph, time, colorMap, true);
 
+    /// <summary>The four values of the view being drawn: RenderView2D.MaterialValues in an additional view (for example a
+    /// planar reflection), zero in the main view and in shadow maps. GLSL materials read them as uniform vec4 uRenderView;
+    /// bind another name with Bind(name, RenderViewValues(graph)). Three.js: set a uniform before rendering each view.
+    /// Windows Forward colour passes only.</summary>
+    public static ShaderExpr<ShaderFloat4> RenderViewValues(ShaderGraphBuilder graph)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return graph.ReuseInput<ShaderFloat4>(MaterialShaderAuthoring.RenderViewInput, ShaderSemantic.None);
+    }
+
     private static ShaderGlslCompiler MaterialCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time,
         ShaderSampled2D? colorMap, bool flat)
     {
@@ -83,6 +93,7 @@ public static class GlslInputs
         compiler.BindDeferred("gl_FrontFacing", () => graph.ReuseInput<ShaderBool>(MaterialShaderAuthoring.FrontFacingInput, ShaderSemantic.None));
         compiler.BindDeferred("vWorldPosition",()=>graph.ReuseInput<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition));
         compiler.BindDeferred("vViewDirection",()=>graph.ReuseInput<ShaderFloat3>("worldViewDirection",ShaderSemantic.WorldDirection));
+        compiler.BindDeferred("uRenderView",()=>RenderViewValues(graph));
         compiler.BindDeferred("vMaterialViewDepth", () => graph.ReuseInput<ShaderFloat>(MaterialShaderAuthoring.ViewDepthInput, ShaderSemantic.None));
         compiler.BindDeferred("vMaterialViewNormal", () => graph.ReuseInput<ShaderFloat3>(
             flat ? MaterialShaderAuthoring.FlatViewNormalInput : MaterialShaderAuthoring.ViewNormalInput, ShaderSemantic.None));

@@ -4,6 +4,10 @@ namespace Engine.Rendering;
 public static class ForwardLayout
 {
     public const int VertexStride=32,InstanceStride=160,FrameBytes=208;
+    /// <summary>Colour-pass frame buffers carry one more float4 after the 208-byte frame: the render view values
+    /// (RenderView2D.MaterialValues) that a material reads as the input materialRenderView. Shaders that do not read it
+    /// keep the 208-byte frame struct.</summary>
+    public const int ViewFrameBytes=224;
     public static void ValidateMaterialReflection(string json,ShaderProgram program)=>MaterialShaderAuthoring.ValidateReflection(json,program);
     public static void ValidateReflection(string json)
     {
@@ -13,10 +17,11 @@ public static class ForwardLayout
             if(parameters.GetArrayLength()!=5)throw new RenderContractException("SHADER_DESCRIPTOR_BINDING");
             var frame=Parameter(parameters,"frame");Binding(frame,0,0);var type=frame.GetProperty("type");
             if(type.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("SHADER_FRAME_BINDING");
-            var element=type.GetProperty("elementType");if(element.GetProperty("kind").GetString()!="struct"||UniformSize(element)!=FrameBytes)throw new RenderContractException("SHADER_FRAME_LAYOUT");
-            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters"];int[] offsets=[0,64,128,144,160,176,192],sizes=[64,64,16,16,16,16,16];var fields=element.GetProperty("fields");
-            if(fields.GetArrayLength()!=7)throw new RenderContractException("SHADER_FRAME_LAYOUT");
-            for(int i=0;i<7;i++)
+            var element=type.GetProperty("elementType");if(element.GetProperty("kind").GetString()!="struct"||UniformSize(element) is not (FrameBytes or ViewFrameBytes))throw new RenderContractException("SHADER_FRAME_LAYOUT");
+            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters","viewParameters"];int[] offsets=[0,64,128,144,160,176,192,208],sizes=[64,64,16,16,16,16,16,16];var fields=element.GetProperty("fields");
+            int count=UniformSize(element)==ViewFrameBytes?8:7;
+            if(fields.GetArrayLength()!=count)throw new RenderContractException("SHADER_FRAME_LAYOUT");
+            for(int i=0;i<count;i++)
             {
                 var field=fields[i];var binding=field.GetProperty("binding");var fieldType=field.GetProperty("type");
                 if(field.GetProperty("name").GetString()!=names[i]||binding.GetProperty("kind").GetString()!="uniform"||binding.GetProperty("offset").GetInt32()!=offsets[i]||binding.GetProperty("size").GetInt32()!=sizes[i]||UniformSize(fieldType)!=sizes[i])throw new RenderContractException("SHADER_FRAME_LAYOUT");

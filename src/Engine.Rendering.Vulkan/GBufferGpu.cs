@@ -232,7 +232,7 @@ public sealed unsafe partial class ForwardRenderer
             if(IsLateMaterial(input.Scene.Materials[instances[i].MaterialIndex]))visible[i]=false;
         ProfileMark("deferred-geometry-culling");ProfileMark("deferred-geometry-prepare");
         if(input.Scene.GpuGrassWindTick is not null)for(int i=0;i<instances.Count;i++)if(instances[i].GpuGrassWind)visible[i]=true;
-        var uniform=_uniformBytes.ToArray();PrepareGBufferMaterialShadows(target,input,uniform);
+        var uniform=_uniformBytes.AsSpan(0,ForwardLayout.FrameBytes).ToArray();PrepareGBufferMaterialShadows(target,input,uniform);
         return new(input,instances,graph,uniform,visible);
     }
     private int RecordGBufferDraw(GBufferTarget target,PreparedGBufferDraw prepared)

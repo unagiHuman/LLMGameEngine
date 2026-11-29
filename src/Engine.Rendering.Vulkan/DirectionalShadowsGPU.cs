@@ -121,7 +121,7 @@ public sealed unsafe partial class ForwardRenderer
         Span<byte> bytes=stackalloc byte[208];
         foreach(var target in _directionalShadows.Values.Where(t=>!IsDeferred||!GBufferUsesMaterialShadows(GBuffer(_deferredGeometry!))))for(int index=0;index<target.Maps.Length;index++)
         {
-            _uniformBytes.CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(target.Definition,index));Write(target.Maps[index].Uniform!,bytes);
+            _uniformBytes.AsSpan(0,ForwardLayout.FrameBytes).CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(target.Definition,index));Write(target.Maps[index].Uniform!,bytes);
         }
     }
     private bool GBufferUsesMaterialShadows(GBufferTarget target)

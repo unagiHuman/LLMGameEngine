@@ -25,6 +25,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteBoolean("retainDepth", view.RetainDepth);
             writer.WriteNumber("layers", view.Layers);
             writer.WriteBoolean("excludeReaders", view.ExcludeReaders);
+            if (view.MaterialValues != default) Numbers(writer, "materialValues", [view.MaterialValues.X, view.MaterialValues.Y, view.MaterialValues.Z, view.MaterialValues.W]);
             if (schema >= 18)
             {
                 if (view.Reflection is { } reflection)
@@ -110,6 +111,8 @@ public static partial class RenderSceneDocumentJson
             var views = Array(root, "views", schema >= 19 ? 0 : 1, maxViews).Select(view =>
             {
                 string[] viewFields = ["id", "camera", "width", "height", "outputScale", "colorFormat", "retainDepth", "layers", "excludeReaders"];
+                bool values = view.TryGetProperty("materialValues", out var materialValues);
+                if (values) viewFields = [..viewFields, "materialValues"];
                 Fields(view, schema >= 18 ? [..viewFields, "reflection"] : viewFields);
                 int width = view.GetProperty("width").GetInt32();
                 int height = view.GetProperty("height").GetInt32();
@@ -123,6 +126,13 @@ public static partial class RenderSceneDocumentJson
                 var result = new RenderView2D(Text(view, "id"), ReadCamera(view.GetProperty("camera")), extent,
                     EnumValue<RenderViewColorFormat>(view, "colorFormat"), view.GetProperty("retainDepth").GetBoolean(),
                     view.GetProperty("layers").GetUInt32(), view.GetProperty("excludeReaders").GetBoolean());
+                if (values)
+                {
+                    if (materialValues.ValueKind != JsonValueKind.Array || materialValues.GetArrayLength() != 4) throw new RenderContractException("RENDER_SCENE_SCHEMA");
+                    var v = materialValues.EnumerateArray().Select(item => item.GetSingle()).ToArray();
+                    result = result with { MaterialValues = new(v[0], v[1], v[2], v[3]) };
+                    if (!RenderMath.Finite(result.MaterialValues)) throw new RenderContractException("RENDER_VIEW_MATERIAL_VALUES");
+                }
                 if (schema < 18) return result;
                 var reflection = view.GetProperty("reflection");
                 if (reflection.ValueKind == JsonValueKind.Null) return result;

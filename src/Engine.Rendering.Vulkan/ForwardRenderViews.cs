@@ -203,7 +203,7 @@ public sealed unsafe partial class ForwardRenderer
                 target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
                 target.Depth = Image(width, height, _depthFormat, depthUsage, ImageAspectFlags.DepthBit);
             }
-            target.Uniform = Buffer(208, BufferUsageFlags.UniformBufferBit);
+            target.Uniform = Buffer(ForwardLayout.ViewFrameBytes, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
             if (!key.OutputOnly)
             {
@@ -232,7 +232,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateDescriptorSets(_device, in allocate, out target.Frame.Set), "AllocateRenderViewFrameSet");
             Created();
             target.Frame.Image = shadow.Image;
-            var uniform = new DescriptorBufferInfo(target.Uniform.Handle, 0, 208);
+            var uniform = new DescriptorBufferInfo(target.Uniform.Handle, 0, ForwardLayout.ViewFrameBytes);
             var image = new DescriptorImageInfo { ImageView = shadow.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
             var sampler = new DescriptorImageInfo { Sampler = _sampler };
             WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3]
@@ -458,6 +458,7 @@ public sealed unsafe partial class ForwardRenderer
                 reverseWinding = true;
             }
         }
+        camera = camera with { ViewMaterialValues = view.MaterialValues };
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
             Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
@@ -481,13 +482,13 @@ public sealed unsafe partial class ForwardRenderer
 
     private void UploadOffscreenView(RenderViewTarget target, uint shadowSize)
     {
-        Span<byte> uniform = stackalloc byte[208];
+        Span<byte> uniform = stackalloc byte[ForwardLayout.ViewFrameBytes];
         PackFrameUniform(target.Input!, shadowSize, uniform);
         Write(target.Uniform!, uniform);
         if (target.ShadowlessFrame?.Uniform is { } shadowless)
         {
             MemoryMarshal.Cast<byte, float>(uniform)[48] = 0;
-            Write(shadowless, uniform);
+            Write(shadowless, uniform[..ForwardLayout.FrameBytes]);
         }
         int size = checked(target.VisibleCount * 160);
         if (size > 0)

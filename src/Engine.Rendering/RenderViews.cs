@@ -54,6 +54,10 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
 {
     /// <summary>Optionally derive the view camera from the frame camera and a reflector plane.</summary>
     public RenderPlanarReflection? Reflection { get; init; }
+    /// <summary>Four values materials read while this view is drawn (GLSL uniform vec4 uRenderView, or
+    /// GlslInputs.RenderViewValues). The main view reads zero. Three.js: change a uniform before rendering this view,
+    /// for example a cheaper material branch in reflections. Windows Forward only.</summary>
+    public System.Numerics.Vector4 MaterialValues { get; init; }
 }
 
 public enum RenderViewPlane

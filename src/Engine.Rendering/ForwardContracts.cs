@@ -176,6 +176,8 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     Matrix4x4 LightViewProjection,Vector3 DirectionToLight,Vector3 LightColor,float LightIntensity,float Ambient,float Exposure)
 {
     [System.Text.Json.Serialization.JsonIgnore] public Vector2 JitterPixels {get;init;}
+    /// <summary>RenderView2D.MaterialValues of the view this camera draws; zero for the main view.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] internal Vector4 ViewMaterialValues {get;init;}
     public static ForwardCamera Patch {get;}=new(Matrix4x4.Identity,new(0,0,4),Vector3.UnitZ,true,Matrix4x4.Identity,Vector3.UnitZ,Vector3.One,1,0,1);
     public static ForwardCamera Game {get;}
         =Create(new(8,7,10),new(0,1,0),new(5,9,4),Vector3.Zero);

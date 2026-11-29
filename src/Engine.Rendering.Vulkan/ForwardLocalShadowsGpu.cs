@@ -56,6 +56,10 @@ public sealed unsafe partial class ForwardRenderer
         _activeShadowlessFrame = null;
         _activeLocalShadows = null;
         _needsShadowlessFrame = scene.Instances.Any(instance => !instance.ReceiveShadow);
+        if (_needsShadowlessFrame && scene.Instances.FirstOrDefault(instance => !instance.ReceiveShadow && _materials.TryGetValue(scene.Materials[instance.MaterialIndex].Id, out var prepared)
+                && prepared.Program?.Package.Fragment is { } fragment && MaterialShaderAuthoring.ReadsRenderView(fragment)) is { } viewInstance)
+            throw new RenderContractException("MATERIAL_RENDER_VIEW_RECEIVE_SHADOW", $"Instance {viewInstance.ObjectId} has ReceiveShadow=false and a material that reads the render view values.")
+                { Hint = "Draw it with ReceiveShadow=true, or remove uRenderView from its material." };
         if (_needsShadowlessFrame)
         {
             if (IsDeferred || _directionalShadows.Count > 0 || UsesOpaqueDepthPhase ||
@@ -267,7 +271,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (_activeLocalShadows is null && !_needsShadowlessFrame) return;
         Span<byte> uniform = stackalloc byte[208];
-        _uniformBytes.CopyTo(uniform);
+        _uniformBytes.AsSpan(0, ForwardLayout.FrameBytes).CopyTo(uniform);
         var frame = MemoryMarshal.Cast<byte, float>(uniform);
         if (_needsShadowlessFrame)
         {
