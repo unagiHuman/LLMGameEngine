@@ -112,7 +112,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- [GPU1 のフレーム間隔 第2回](plans/engine-cpu-gpu-overlap-2-progress.md)。空きスロットでカメラ定数を先行記録し、CPU の材質・可視・モーション準備を前倒し。照合と計測は専用報告を参照。
+- [GPU1 のフレーム間隔 第3回](plans/engine-cpu-gpu-overlap-3-progress.md)。空きスロットで標準の出力パックを先行記録し、Immediate の表示呼び出しを次の描画提出と重ねる。計測、照合、候補 SDK の結果は専用報告を参照。
 
 - B-2 のフレーム費用は[専用進捗](plans/engine-b2-frame-cost-progress.md#第8回)に記録。GPU1 Immediate で追加ビューのCPU検査と可視判定を前フレームのフェンス待ち前に実行する。製品と開発セッションの計測、公開と残作業は第8回の報告を参照。
 
