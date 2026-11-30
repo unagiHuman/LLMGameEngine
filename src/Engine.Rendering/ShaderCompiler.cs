@@ -196,14 +196,24 @@ public static class ShaderCompiler
                 var implicitImage = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == resource.Name);
                 if (implicitImage is not null)
                 {
-                    lines.Add($"float4 _engineSampleImage_{resource.Name}(float2 uv);");
+                    if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleImageImplicit &&
+                        node.Name == resource.Name && node.Arguments.Length == 1))
+                        lines.Add($"float4 _engineSampleImage_{resource.Name}(float2 uv);");
+                    if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleImageImplicit &&
+                        node.Name == resource.Name && node.Arguments.Length == 3))
+                        lines.Add($"float4 _engineSampleImage_{resource.Name}(float2 uv, float2 dx, float2 dy);");
                     map.Add(new(lines.Count, lines.Count, implicitImage.Id, implicitImage.Source));
                 }
                 var implicitCube = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleCube
                     && node.Name == resource.Name && node.Values is [1f]);
                 if (implicitCube is not null)
                 {
-                    lines.Add($"float4 _engineSampleCubeImplicit_{resource.Name}(float3 direction);");
+                    if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube &&
+                        node.Name == resource.Name && node.Arguments.Length == 1))
+                        lines.Add($"float4 _engineSampleCubeImplicit_{resource.Name}(float3 direction);");
+                    if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube &&
+                        node.Name == resource.Name && node.Arguments.Length == 3))
+                        lines.Add($"float4 _engineSampleCubeImplicit_{resource.Name}(float3 direction, float3 dx, float3 dy);");
                     map.Add(new(lines.Count, lines.Count, implicitCube.Id, implicitCube.Source));
                 }
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
@@ -619,6 +629,7 @@ public static class ShaderCompiler
             ShaderOperation.FragmentDerivativeY or ShaderOperation.GlslDerivativeY => $"ddy({A(0)})",
             ShaderOperation.GlslGradientLod when node.Arguments.Length == 0 => "0.0",
             ShaderOperation.TextureFootprintLod or ShaderOperation.GlslGradientLod => $"(0.5 * log2(max(1.0, max(dot({A(0)}, {A(0)}), dot({A(1)}, {A(1)})))))",
+            ShaderOperation.SampleImageImplicit when node.Arguments.Length == 3 => $"_engineSampleImage_{node.Name}({A(0)}, {A(1)}, {A(2)})",
             ShaderOperation.SampleImageImplicit => $"_engineSampleImage_{node.Name}({A(0)})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
@@ -626,6 +637,7 @@ public static class ShaderCompiler
             ShaderOperation.DirectLighting => "_engineDirectLighting("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
             ShaderOperation.DirectLightingShadowed=>"_engineDirectLightingShadowed_"+node.Name+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
             ShaderOperation.ShadowVisibility=>"_engineShadowVisibility_"+node.Name+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
+            ShaderOperation.SampleCube when node.Arguments.Length == 3 => $"_engineSampleCubeImplicit_{node.Name}({A(0)}, {A(1)}, {A(2)})",
             ShaderOperation.SampleCube when node.Values.Length != 0 => $"_engineSampleCubeImplicit_{node.Name}({A(0)})",
             ShaderOperation.SampleCube => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.PreviousViewProjectedUv => $"_enginePreviousViewProject({A(0)}).xy",
@@ -960,10 +972,13 @@ internal static class ShaderValidation
                 Require(texelResource.Kind=="storageBuffer"&&texelResource.Type==ShaderValueType.Float4&&texelResource.Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
             case ShaderOperation.SampleImageImplicit:
-                Count(1);
+                bool imageFootprint = node.Arguments.Length == 3;
+                Count(imageFootprint ? 3 : 1);
                 Require(node.Name is not null && resources is not null && resources.TryGetValue(node.Name, out var image)
                     && image.Kind == "texture2D" && node.Type == image.Type && node.Semantic == image.Semantic, "SHADER_RESOURCE_TYPE");
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None);
+                if (imageFootprint) Require(A(1).Type == ShaderValueType.Float2 && A(2).Type == ShaderValueType.Float2 &&
+                    A(1).Semantic == ShaderSemantic.None && A(2).Semantic == ShaderSemantic.None);
                 break;
             case ShaderOperation.Sample2D:
             case ShaderOperation.Sample2DWhen:
@@ -1002,7 +1017,12 @@ internal static class ShaderValidation
                 Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition,"SHADER_SHADOW_POSITION");break;
             case ShaderOperation.SampleCube:
                 bool implicitCube = node.Values is [1f];
-                if (implicitCube) Require(node.Arguments.Length == 1);
+                if (implicitCube)
+                {
+                    Require(node.Arguments.Length is 1 or 3);
+                    if (node.Arguments.Length == 3) Require(A(1).Type == ShaderValueType.Float3 && A(2).Type == ShaderValueType.Float3 &&
+                        A(1).Semantic == ShaderSemantic.None && A(2).Semantic == ShaderSemantic.None);
+                }
                 else Count(2);
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var cube)&&cube.Kind=="textureCube"&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.LinearColor);
                 Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic is ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal

@@ -17,9 +17,12 @@ public sealed record RenderAuthoredShaderInspection(string Subject, string Entry
     public RenderAuthoredResourceInspection[] Bindings { get; init; } = [];
     /// <summary>Pure declaration costs, separate from execution timings. Null for older/manual snapshots.</summary>
     public ShaderNativeBudgetInspection? NativeExpressions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderGlslControlInspection? GlslControl { get; init; }
     internal static RenderAuthoredShaderInspection Copy(RenderAuthoredShaderInspection shader)
         => shader with { Bindings = [.. shader.Bindings],
             NativeExpressions = shader.NativeExpressions is {} native ? native with { Functions = [.. native.Functions] } : null,
+            GlslControl = shader.GlslControl is { } control ? control with { EagerSites = [.. control.EagerSites] } : null,
             Components = shader.Components.Select(c => c with {
             Inputs = [.. c.Inputs], Outputs = [.. c.Outputs], ResourcePorts = [.. c.ResourcePorts],
             Structure = c.Structure with { Resources = [.. c.Structure.Resources], NativeFunctions = [.. c.Structure.NativeFunctions],

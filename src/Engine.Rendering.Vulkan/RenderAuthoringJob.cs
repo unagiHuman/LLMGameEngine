@@ -26,7 +26,7 @@ public sealed partial class RenderAuthoringComposer
         long start = Stopwatch.GetTimestamp();
         try { shaderInspections[subject] = new(subject, program.EntryPoint, program.Stage, program.IrSha256,
             program.HasComponentAuthoringMetadata, ShaderAuthoringInspection.InspectCost(program),
-            ShaderAuthoringInspection.InspectComponents(program)) { Capacity = program.Capacity, InputBudgetBytes = program.InputBudgetBytes, BudgetSource = budgetSource, NativeExpressions = ShaderAuthoringInspection.InspectNative(program), Bindings = samples is null ? [] : samples
+            ShaderAuthoringInspection.InspectComponents(program)) { Capacity = program.Capacity, InputBudgetBytes = program.InputBudgetBytes, BudgetSource = budgetSource, NativeExpressions = ShaderAuthoringInspection.InspectNative(program), GlslControl = ShaderAuthoringInspection.InspectGlslControl(program), Bindings = samples is null ? [] : samples
                 .Select(p => new RenderAuthoredResourceInspection(p.Key, p.Value.Kind, p.Value.Resource,
                     p.Value.Filter, p.Value.Address)).ToArray() }; }
         finally { InspectionTicks += Stopwatch.GetTimestamp() - start; InspectionCount++; }

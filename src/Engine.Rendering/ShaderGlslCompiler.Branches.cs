@@ -6,34 +6,65 @@ public sealed partial class ShaderGlslCompiler
 {
     private sealed partial class Lower
     {
-        // GLSL evaluates only the chosen arm of if/else and ?:. Ordinary lowering builds both arms and selects the
-        // result, which runs every texture read in both arms and lets a sample in the arm that is not chosen
-        // invalidate the pixel. An if/else, or a whole-statement ?: assignment, whose arms read a texture is emitted
-        // as real runtime control flow instead, so only the chosen arm runs. Branches without texture reads keep the
-        // original lowering, so their IR is unchanged.
+        // Cheap arithmetic arms keep the existing select lowering. Count scalar syntax operations and expand
+        // helper calls for the estimate, independently of the graph's numeric-check policy.
+        private const int BranchOperationThreshold = 48;
         private static readonly HashSet<string> SamplingBuiltins = new(StringComparer.Ordinal)
         {
             "texture", "texture2D", "textureCube", "texture2DLod", "textureCubeLod", "textureLod", "textureGrad",
             "textureOffset", "textureLodOffset", "textureGradOffset", "textureProj", "textureProjLod", "texelFetch", "texelFetchOffset"
         };
         private readonly Dictionary<string, bool> functionSamples = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> functionControlCosts = new(StringComparer.Ordinal);
+        private int eagerControlDepth;
+        internal bool KeepLegacyControl { get; init; }
 
         private bool WantsRuntimeBranch(If branch)
-            => runtimeConstructionDepth == 0 && loopDepth == 0 &&
-               !EndsOutside(branch.Yes) && (branch.No is null || !EndsOutside(branch.No)) &&
-               (Samples(branch.Yes) || branch.No is not null && Samples(branch.No));
+            => runtimeConstructionDepth == 0 && loopDepth == 0 && eagerControlDepth == 0 &&
+               (KeepLegacyControl || forceUnrollForTest || unit.HasDiscard
+                   ? !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No)) &&
+                       (Samples(branch.Yes) || branch.No is not null && Samples(branch.No))
+                   : ControlCost(branch.Yes) >= BranchOperationThreshold ||
+                     branch.No is not null && ControlCost(branch.No) >= BranchOperationThreshold);
 
-        private Flow ExecuteRuntimeBranch(If branch, Mask mask)
+        private int ControlCost(Statement statement) => statement switch
         {
-            diagnostics.Add(new("SHADER_GLSL_BRANCH_RUNTIME", "info",
-                "if/else reads a texture in an arm; it is emitted as a real branch so only the chosen arm runs.", Source: branch.Span));
-            return ExecuteRuntimeLoop(branch, mask);
+            For or While => BranchOperationThreshold,
+            Block block => block.Statements.Sum(ControlCost),
+            Sequence sequence => sequence.Statements.Sum(ControlCost),
+            Variable { Initial: { } value } => ControlCost(value),
+            Assignment assignment => 1 + ControlCost(assignment.Target) + ControlCost(assignment.Value),
+            ExpressionStatement expression => ControlCost(expression.Value),
+            If branch => 1 + ControlCost(branch.Condition) + ControlCost(branch.Yes) + (branch.No is null ? 0 : ControlCost(branch.No)),
+            Jump { Value: { } value } => ControlCost(value),
+            _ => 0
+        };
+
+        private int ControlCost(Expression expression) => expression switch
+        {
+            Call call => Math.Min(BranchOperationThreshold, FunctionControlCost(call.Identifier.Text) + call.Arguments.Sum(ControlCost)),
+            Unary unary => 1 + ControlCost(unary.Value),
+            Postfix postfix => 1 + ControlCost(postfix.Value),
+            Binary binary => 1 + ControlCost(binary.Left) + ControlCost(binary.Right),
+            Conditional conditional => 1 + ControlCost(conditional.Condition) + ControlCost(conditional.Yes) + ControlCost(conditional.No),
+            Member member => ControlCost(member.Target),
+            Subscript subscript => 1 + ControlCost(subscript.Target) + ControlCost(subscript.Index),
+            _ => 0
+        };
+
+        private int FunctionControlCost(string name)
+        {
+            if (SamplingBuiltins.Contains(name)) return BranchOperationThreshold;
+            if (!functions.TryGetValue(name, out var function)) return 1;
+            if (functionControlCosts.TryGetValue(name, out int cost)) return cost;
+            functionControlCosts[name] = 1; // Recursion is rejected when the function is lowered.
+            return functionControlCosts[name] = Math.Min(BranchOperationThreshold, ControlCost(function.Body));
         }
 
         // x = c ? a : b; and T x = c ? a : b; where an arm reads a texture become the equivalent if/else.
         private Statement? RuntimeTernary(Statement statement)
         {
-            if (runtimeConstructionDepth != 0 || loopDepth != 0) return null;
+            if (runtimeConstructionDepth != 0 || loopDepth != 0 || eagerControlDepth != 0) return null;
             if (statement is Variable { Constant: false, Initial: Conditional declared } variable && (Samples(declared.Yes) || Samples(declared.No)))
             {
                 var name = new Name(variable.Identifier);
@@ -82,16 +113,12 @@ public sealed partial class ShaderGlslCompiler
             return samples;
         }
 
-        // discard is not supported inside runtime control; break/continue would leave through the branch to an enclosing
-        // unrolled loop, and return would leave the function from a branch that has no loop to stop. Such arms keep the
-        // ordinary lowering (a nested branch inside them can still be real).
-        private static bool EndsOutside(Statement statement) => statement switch
+        private static bool ContainsLoopExit(Statement statement) => statement switch
         {
-            Discard => true,
             Jump => true,
-            Block block => block.Statements.Any(EndsOutside),
-            Sequence sequence => sequence.Statements.Any(EndsOutside),
-            If branch => EndsOutside(branch.Yes) || branch.No is not null && EndsOutside(branch.No),
+            Block block => block.Statements.Any(ContainsLoopExit),
+            Sequence sequence => sequence.Statements.Any(ContainsLoopExit),
+            If branch => ContainsLoopExit(branch.Yes) || branch.No is not null && ContainsLoopExit(branch.No),
             _ => false
         };
     }

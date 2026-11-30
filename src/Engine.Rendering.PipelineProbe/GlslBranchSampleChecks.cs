@@ -88,13 +88,30 @@ internal static class GlslBranchSampleChecks
             }
             """, "branch-return.frag.glsl", bindBool: "uUseCube");
         Check("return-arm", early.UsesGlslRuntimeControl,
-            "An if whose arm returns keeps the eager lowering, and the ?: with a sample inside it still becomes a real branch.");
+            "The sampled return arm uses runtime control.");
 
         var plain = Material(header + "\n" + """
             void main() { gl_FragColor = vec4(texture(environment, normalize(vNormal)).rgb, 1.0); }
             """, "plain-sample.frag.glsl");
         Check("no-hint-without-branch", ShaderGlslBranchSamples.Hint([plain]).Length == 0,
             "A sample outside any selection adds no hint, so other non-finite messages stay unchanged.");
+
+        var fallback = Material("""
+            varying vec3 vNormal;
+            uniform samplerCube environment;
+            void main() {
+                vec3 seen = vec3(0.1);
+                if (vNormal.y > 0.0) {
+                    vec3 direction = normalize(vNormal + vec3(0.0, 1.0, 0.0));
+                    seen = texture(environment, direction).rgb;
+                }
+                gl_FragColor = vec4(seen, 1.0);
+            }
+            """, "branch-footprint-fallback.glsl");
+        var inspection = ShaderAuthoringInspection.InspectGlslControl(fallback);
+        Check("dependent-derivative-eager", inspection is { Branches: 0, EagerSites: [{ Reason: var reason }] }
+            && reason.Contains("only available inside", StringComparison.Ordinal),
+            "An arm-local direction retains eager sampling and reports the reason.");
         return checks.ToArray();
     }
 }

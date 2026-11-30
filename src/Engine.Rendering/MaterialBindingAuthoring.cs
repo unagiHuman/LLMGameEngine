@@ -90,14 +90,21 @@ public static partial class MaterialShaderAuthoring
             {
                 s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] TextureCube<float4> {texture};");
                 s.AppendLine($"float4 _engineSample_{name}(float3 direction,float lod){{float lengthSquared=dot(direction,direction);if(!_engineSurfaceFinite(direction)||!_engineSurfaceFinite(lengthSquared)||lengthSquared<1e-12||!_engineSurfaceFinite(lod)||lod<0||lod>{meta}.x-1){{_engineSurfaceInvalid=true;return float4(0);}}float4 value={texture}.SampleLevel(_engineMaterialCubeSampler,direction,lod);if(!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return value;}}");
-                if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube && node.Name == name && node.Values is [1f]))
+                if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube && node.Name == name && node.Arguments.Length == 1))
                     s.AppendLine($"float4 _engineSampleCubeImplicit_{name}(float3 direction){{float len=dot(direction,direction);bool valid=_engineSurfaceFinite(direction)&&_engineSurfaceFinite(len)&&len>=1e-12;float4 value={texture}.Sample(_engineMaterialCubeSampler,valid?direction:float3(0,0,1));if(!valid||!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return valid?value:float4(0);}}");
+                if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube && node.Name == name && node.Arguments.Length == 3))
+                    s.AppendLine($"float4 _engineSampleCubeImplicit_{name}(float3 direction,float3 dx,float3 dy){{float len=dot(direction,direction);if(!_engineSurfaceFinite(direction)||!_engineSurfaceFinite(len)||len<1e-12||!_engineSurfaceFinite(dx)||!_engineSurfaceFinite(dy)){{_engineSurfaceInvalid=true;return float4(0);}}float4 value={texture}.SampleGrad(_engineMaterialCubeSampler,direction,dx,dy);if(!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return value;}}");
                 continue;
             }
             s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] Texture2D<float4> {texture};");
             s.AppendLine($"float4 _engineMaterialLevel{i}(float2 uv,int level,bool linear,bool repeat){{uint w,h,count;{texture}.GetDimensions(level,w,h,count);int2 size=int2(w,h);uv=repeat?frac(uv):saturate(uv);if(!linear)return {texture}.Load(int3(engineAddressTexel(int2(floor(uv*float2(size))),size,repeat),level));float2 p=uv*float2(size)-.5;int2 low=int2(floor(p));float2 f=frac(p);float4 a={texture}.Load(int3(engineAddressTexel(low,size,repeat),level)),b={texture}.Load(int3(engineAddressTexel(low+int2(1,0),size,repeat),level)),c={texture}.Load(int3(engineAddressTexel(low+int2(0,1),size,repeat),level)),d={texture}.Load(int3(engineAddressTexel(low+int2(1,1),size,repeat),level));return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);}}");
             s.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{float4 metadata={meta};if(!_engineSurfaceFinite(uv)||!_engineSurfaceFinite(lod)||lod<0||lod>metadata.x-1){{_engineSurfaceInvalid=true;return float4(0);}}bool linear=metadata.y>0,repeat=metadata.z>0;int low=int(floor(lod));float4 v=linear?lerp(_engineMaterialLevel{i}(uv,low,true,repeat),_engineMaterialLevel{i}(uv,min(low+1,int(metadata.x-1)),true,repeat),frac(lod)):_engineMaterialLevel{i}(uv,int(floor(lod+.5)),false,repeat);if(!_engineSurfaceFinite(v))_engineSurfaceInvalid=true;return v;}}");
-            if (samplers.TryGetValue(name, out int slot)) s.AppendLine(ImageHelper(name, texture, meta, slot));
+            if (samplers.TryGetValue(name, out int slot))
+            {
+                var reads = program.NodeData.ToArray().Where(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == name);
+                s.AppendLine(ImageHelper(name, texture, meta, slot, reads.Any(node => node.Arguments.Length == 1),
+                    reads.Any(node => node.Arguments.Length == 3)));
+            }
         }
         if(MaterialLighting.RequiresLights(program))s.AppendLine(UsesDeviceAbi(program)?LightingHelpers.Replace("struct _engineMaterialLightBlock{float4 values[65];};", "").Replace("ConstantBuffer<_engineMaterialLightBlock>","StructuredBuffer<float4>").Replace("_engineMaterialLights.values[","_engineMaterialLights["):LightingHelpers);
         if(RenderShadowSampling.RequiresShadow(program))s.AppendLine(ShadowHelpers(program));

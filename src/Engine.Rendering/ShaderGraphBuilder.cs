@@ -107,6 +107,15 @@ public sealed partial class ShaderGraphBuilder
         return Append<ShaderFloat4>(ShaderOperation.SampleCube, ShaderSemantic.LinearColor, [Own(direction).Id], [1f], resource.Name, source);
     }
 
+    internal ShaderExpr<ShaderFloat4> SampleCubeWithFootprint(ShaderSampledCube resource, ShaderExpr<ShaderFloat3> direction,
+        ShaderExpr<ShaderFloat3> dx, ShaderExpr<ShaderFloat3> dy, ShaderSourceSpan source)
+    {
+        if (resource is null || !ReferenceEquals(resource.Owner, this))
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "Resource belongs to another graph.", source: source);
+        return Append<ShaderFloat4>(ShaderOperation.SampleCube, ShaderSemantic.LinearColor,
+            [Own(direction).Id, Own(dx).Id, Own(dy).Id], [1f], resource.Name, source);
+    }
+
     /// <summary>Float4 render-extent color buffer binding. Sampling color space must match its producing pass.</summary>
     public ShaderSampled2D ColorBuffer(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)
         => Resource(name, "colorBuffer", ShaderValueType.Float4, semantic);
@@ -231,6 +240,14 @@ public sealed partial class ShaderGraphBuilder
         var binding = Own(resource);
         if (binding.Kind != "texture2D") throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleImage requires a Texture2D image.", actual: binding.Kind);
         return Append<ShaderFloat4>(ShaderOperation.SampleImageImplicit, binding.Semantic, [Own(uv).Id], [], binding.Name, Source(source, file, line));
+    }
+
+    internal ShaderExpr<ShaderFloat4> SampleImageWithFootprint(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderExpr<ShaderFloat2> dx, ShaderExpr<ShaderFloat2> dy, ShaderSourceSpan source)
+    {
+        var binding = Own(resource);
+        return Append<ShaderFloat4>(ShaderOperation.SampleImageImplicit, binding.Semantic,
+            [Own(uv).Id, Own(dx).Id, Own(dy).Id], [], binding.Name, source);
     }
 
     public ShaderExpr<ShaderFloat> SampleDepth(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
@@ -417,7 +434,7 @@ public sealed partial class ShaderGraphBuilder
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
         ShaderDiagnostic[] warnings=encoding==ColorOutputEncoding.SceneLinear&&outputWarnings.TryGetValue(node.Id,out var warningSource)
             ? [new("GLSL_POST_DOUBLE_SRGB","warning","Post ends with LinearToSrgb but is declared SceneLinear; tone and sRGB encoding will still follow.",Source:warningSource,Hint:"If the result is display-encoded, select ColorOutputEncoding.DisplaySrgb and use it as the final Color.")] : [];
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings,numericChecks:NumericChecks,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),marksVertexUniforms:stage==ShaderStage.Vertex&&nodes.Any(n=>n.Operation==ShaderOperation.Uniform),glslPassSource:glslPassOutputs.GetValueOrDefault(node.Id),usesGlslPostView:usesGlslPostView);
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:[..warnings,..glslControlDiagnostics],numericChecks:NumericChecks,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),marksVertexUniforms:stage==ShaderStage.Vertex&&nodes.Any(n=>n.Operation==ShaderOperation.Uniform),glslPassSource:glslPassOutputs.GetValueOrDefault(node.Id),usesGlslPostView:usesGlslPostView);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
@@ -480,7 +497,7 @@ public sealed partial class ShaderGraphBuilder
             pId=Map(pId);nId=Map(nId);
             varyings=varyings.Select(v=>v.NodeId is {} id?v with{NodeId=Map(id)}:v).ToArray();
         }
-        var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,vertexResources,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId,numericChecks:NumericChecks,glslVertexSource:outputs.Source,glslVaryings:varyings,marksVertexUniforms:outputs.Source is null&&retained.Any(n=>n.Operation==ShaderOperation.Uniform),displacementBound:outputs.DisplacementBound);
+        var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,vertexResources,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId,authoringWarnings:[..glslControlDiagnostics],numericChecks:NumericChecks,glslVertexSource:outputs.Source,glslVaryings:varyings,marksVertexUniforms:outputs.Source is null&&retained.Any(n=>n.Operation==ShaderOperation.Uniform),displacementBound:outputs.DisplacementBound);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 
@@ -549,7 +566,7 @@ public sealed partial class ShaderGraphBuilder
             outputs = outputs with { Physical = new(Own(physical.CoatAnisotropy).Id, Own(physical.CoatNormal).Id,
                 Own(physical.Film).Id, Own(physical.Specular).Id, Own(physical.Ior).Id, Own(physical.Sheen).Id) };
         var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.Where(resource=>!MaterialSceneSampling.IsResource(resource.Kind)||
-            nodes.Any(node=>node.Operation==ShaderOperation.Sample2D&&node.Name==resource.Name)).ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
+            nodes.Any(node=>node.Operation==ShaderOperation.Sample2D&&node.Name==resource.Name)).ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),authoringWarnings:[..glslControlDiagnostics],numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 
@@ -578,7 +595,7 @@ public sealed partial class ShaderGraphBuilder
         var outputs = new ShaderComputePairOutputs(roots[0], roots[1]) { Third = roots.ElementAtOrDefault(2), Fourth = roots.ElementAtOrDefault(3) };
         var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
             functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
-            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),glslPassSource:origin,numericChecks:origin is null?ShaderNumericChecks.PerNode:NumericChecks);
+            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),glslPassSource:origin,authoringWarnings:[..glslControlDiagnostics],numericChecks:origin is null?ShaderNumericChecks.PerNode:NumericChecks);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
