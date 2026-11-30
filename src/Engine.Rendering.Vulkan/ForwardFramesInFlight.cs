@@ -14,6 +14,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
+        internal NativeBuffer? SharedFrameUniform;
+        internal byte[]? SharedFrameUniformBytes;
         internal NativeBuffer? OverlayVertices;
         internal NativeBuffer[] DataTextureStaging = [];
         internal UiOverlayObservation? OverlayObservation;

@@ -407,10 +407,12 @@ public sealed unsafe partial class ForwardRenderer
         PreparedSharedViewFrame? sharedPreparation=null)
     {
         Own();
+        var command = _command;
         try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame,sharedPreparation);}
         catch{AbortComputeReuse();if(_deferredFramePendingSubmission>0&&_submitted>=_deferredFramePendingSubmission&&!_poisoned)Poison("Deferred frame failed after QueueSubmit; owner must be recreated");if(publication is {} shared)PoisonSubmittedSharedPublication(shared);throw;}
         finally
         {
+            _command = command;
             RestoreRenderViewProgramImages();
             _renderViewProgramBindings = null;
             _deferredFramePendingSubmission=0;
@@ -482,19 +484,29 @@ public sealed unsafe partial class ForwardRenderer
             frameUniforms = sharedPreparation.Uniforms;
         }
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        ProfileMark("pipeline-environment-overlay");
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
-        foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
+        for (int index = 0; index < input.Scene.Materials.Length; index++)
+            EnsureMaterial(input.Scene.Materials[index], sharedPreparation?.MaterialHashes[index]);
+        ProfileMark("pipeline-material-ensure");
         PrepareForwardSceneLighting(input.Scene);
-        PrepareForwardRasterPipelines(input);
-        var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
+        ProfileMark("pipeline-scene-lighting");
+        PrepareForwardRasterPipelines(input, sharedPreparation?.RasterRequests);
+        ProfileMark("pipeline-raster-prepare");
+        var preparedMotion = sharedPreparation?.Motion;
+        var motionFrame=preparedMotion?.Current??PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
         var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input);
         var appearanceCauses=resetReason=="appearance-change"&&input.TemporalResetReason is null&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change");
         string? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset);
         if(resetReason is not null)PrepareGpuSkinning(input,motionFrame);
         if(resetReason is not null&&(_usesMotion||_colorHistories.Count!=0))ResetFrameTemporalHistory(resetReason,viewOnlyReset,resetReason=="appearance-change"&&input.TemporalResetReason is null);
-        var motionTable=PrepareMotionTable(motionFrame,resetReason is null);
+        // The provisional table is only CPU data. The previous transform must
+        // now be the accepted receipt, and any reset still wins after the fence.
+        var motionTable = preparedMotion is not null && resetReason is null &&
+            ReferenceEquals(TemporalMotionPrevious, preparedMotion.Previous)
+            ? preparedMotion.Table : PrepareMotionTable(motionFrame, resetReason is null);
         void CommitAcceptedFrame()
         {
             CommitComputeReuse();
@@ -513,6 +525,7 @@ public sealed unsafe partial class ForwardRenderer
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
+        ProfileMark("pipeline-history-motion-upload");
         long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
         var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
@@ -531,14 +544,26 @@ public sealed unsafe partial class ForwardRenderer
         PrepareForwardCube(input, shadow, shadowSize, displacementBounds);
         PrepareOutputViewports(input, shadow, shadowSize, displacementBounds);
         ProfileScenePhase(ref sceneProfile, "cube-and-output-views");
-        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadow);WriteDirectionalShadowUniforms();
+        int sharedCommandIndex = sharedPreparation?.CommandIndex ?? -1;
+        if (sharedCommandIndex < 0) WriteUniform(input, shadowSize);
+        WriteLocalShadowUniforms(input,shadow);WriteDirectionalShadowUniforms();
         ProfileScenePhase(ref sceneProfile, "frame-and-shadow-uniforms");
         WriteInstances(input.Scene,instances);
         ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         WriteForwardPostShadows();
         WriteRenderViewPostParameters(input.Scene.Views);
-        PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();RecordDataTextureCopies();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
+        ProfileMark("pipeline-post-uniforms");
+        PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
+        if (sharedCommandIndex < 0) Begin();
+        else
+        {
+            var slot = _sharedPreparationCommands[sharedCommandIndex]!;
+            _command = slot.Command;
+            BeginGpuFrameTiming();
+            if (sharedPreparation!.UploadUniform) RecordSharedUniformCopy(slot);
+        }
+        RecordDataTextureCopies();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
         BeginGeometryValidation();
         if(deferredFrame is not null&&HasPreSourceCompute)
         {
@@ -607,6 +632,18 @@ public sealed unsafe partial class ForwardRenderer
             if (!directSharedOutput)
                 RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
+            if (sharedCommandIndex >= 0)
+            {
+                _lastSharedCommand = sharedCommandIndex;
+                _sharedEarlyRecordings++;
+                if (sharedPreparation!.UploadUniform)
+                {
+                    _sharedPreparationCommands[sharedCommandIndex]!.SharedFrameUniformBytes!.CopyTo(_uploadedFrameUniform, 0);
+                    _frameUniformUploaded = true;
+                    _cpuUniformUploads++;
+                }
+                else _cpuUniformUploadReuses++;
+            }
         }
         else{if(deferredFrame is not null)_gpuProfileSubmission="deferred-frame";Submit();}
         CommitDataTextureCopies();
@@ -631,6 +668,7 @@ public sealed unsafe partial class ForwardRenderer
             // Split synchronous frame: the same completion work as below, run after the owner Fence.
             if(gpuOnly&&!diagnostics&&!buildMetadata&&deferredFrame is null&&publication is not null)
             {
+                split.Motion = motionFrame;
                 split.Completion=()=>
                 {
                     try

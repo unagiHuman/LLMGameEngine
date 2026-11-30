@@ -411,7 +411,18 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         var allocate=new CommandBufferAllocateInfo{SType=StructureType.CommandBufferAllocateInfo,CommandPool=_commandPool,Level=CommandBufferLevel.Primary,CommandBufferCount=1};Check(_vk.AllocateCommandBuffers(_device,in allocate,out _command),"AllocateCommandBuffer");
         var fence=new FenceCreateInfo{SType=StructureType.FenceCreateInfo};Check(_vk.CreateFence(_device,in fence,null,out _fence),"CreateFence");Created();
     }
-    private void Begin(){Check(_vk.ResetCommandBuffer(_command,0),"ResetCommandBuffer");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};Check(_vk.BeginCommandBuffer(_command,in begin),"BeginCommandBuffer");BeginGpuFrameTiming();RecordGpuFrameUploads();}
+    private void Begin()
+    {
+        BeginFrameCommand(_command);
+        BeginGpuFrameTiming();
+        RecordGpuFrameUploads();
+    }
+    private void BeginFrameCommand(CommandBuffer command)
+    {
+        Check(_vk.ResetCommandBuffer(command, 0), "ResetCommandBuffer");
+        var begin = new CommandBufferBeginInfo { SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit };
+        Check(_vk.BeginCommandBuffer(command, in begin), "BeginCommandBuffer");
+    }
     private void Submit()
     {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;CommitLocalShadowDraws();Wait();}
     private void Wait()
@@ -465,7 +476,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyMaterialProgramPipelines();
             DestroyForwardAttributes();
             DestroyDirectionalShadows();
-            DestroyGpuSharing();DestroyGpuFrameCommands();
+            DestroyGpuSharing();DestroyGpuFrameCommands();DestroySharedPreparationCommands();
             DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();
             DestroyOpaqueDepthPhase();
             DestroyMsaaGuideResolve();

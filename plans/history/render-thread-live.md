@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-11-30：[GPU1 のフレーム間隔 第2回](../engine-cpu-gpu-overlap-2-progress.md)。空きスロットのカメラ定数と CPU の準備を前倒しした。既定画像・保存互換・資源回収を照合し、計測と SDK の状況を専用報告に記録。
+
 2026-11-24：[game-skeleton の素材差し替え](../engine-dev-asset-reload-progress.md)。asset tier で画像・glTF・HDR の候補を検査し、実行中のウィンドウに採用。検証、既存画像の照合、統合と公開は専用報告を参照。
 
 2026-11-14：[第3回統合 S8](../engine-round3-integration-progress.md#区切り-s8)。実窓の Shader 交換・失敗時保持と pipeline cache 保存／再利用、資源回収を統合後に確認。Shader と各 host の接続、画質・長期安定は別工程。
