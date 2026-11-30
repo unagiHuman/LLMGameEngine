@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-30：[材質単位のカスケード影 PCF](../../artifacts/material-shadow/m1/report.md)。Windows Forward に `ForwardMaterial.ShadowPcfRadius` を追加。ビューと材質の両方に指定があれば小さい半径を用い、半径に対応するシャドウ値バッファを draw ごとに選ぶ。検証、候補 SDK、植生の計測は専用報告へ。
+
 2026-11-28：[B-2 第4回](../engine-b2-frame-cost-progress.md#第4回)。GPU1 Forwardが検証済みの場面データを参照し、メッシュ準備とビュー・材質変更の再検査を削減。
 
 2026-11-28：[B-2 第3回](../engine-b2-frame-cost-progress.md#第3回)。Windows Vulkan GPU1 の追加ビューを次フレームのCPU準備と並行して実行。ビューの確定と一時バインドの復元はフェンス後に行う。

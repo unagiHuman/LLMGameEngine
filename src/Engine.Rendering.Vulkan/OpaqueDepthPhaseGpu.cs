@@ -252,6 +252,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordTransparentForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
+        _boundForwardShadowSets = default;
         int firstDraw = draws;
         BeginRasterWork();
         // LOAD needs attachment access masks; Apply extends the original Depth barrier to read-only Depth tests.

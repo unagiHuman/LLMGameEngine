@@ -1,3 +1,5 @@
+2026-11-30：[材質単位のカスケード影 PCF](artifacts/material-shadow/m1/report.md)。Windows Forward で材質とビューの指定のうち小さい半径を使う。検証と計測は専用報告へ。
+
 2026-11-28：[B-2 のフレーム費用 第4回](plans/engine-b2-frame-cost-progress.md#第4回)。GPU1 Forwardで検証済みの場面を再利用し、描画入力のコピーと追加ビュー・材質の変更時の再検査を削減。計測と公開は専用報告へ。
 
 2026-11-28：[骨組みの材質プログラムと切り抜き影](plans/engine-skeleton-material-capacity-progress.md)。PostModule の入力予算、インスタンス属性を使った影、開発セッションの拒否診断、Windows NativeAOT の工具検出を接続。

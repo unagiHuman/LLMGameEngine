@@ -352,6 +352,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
+        _boundForwardShadowSets = default;
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         uint width = _recordingRenderView?.Raster?.Width ?? _renderWidth;
         uint height = _recordingRenderView?.Raster?.Height ?? _renderHeight;
@@ -377,6 +378,7 @@ public sealed unsafe partial class ForwardRenderer
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
             ? BeginGpuProfileDetail("main-background") : -1;
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
+        _boundForwardShadowSets = default;
         EndGpuProfileDetail(environmentTiming);
         if(!UsesOpaqueDepthPhase&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
@@ -452,7 +454,7 @@ public sealed unsafe partial class ForwardRenderer
             if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, instance.ReceiveShadow)) currentPipeline = default;
             else if (_materialProgramLibrary is not null && recordProgram)
             {
-                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow, baseTexture);
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow, baseTexture, material.ShadowPcfRadius);
                 _materialProgramsDrawnForward.Add(material.Id);
             }
             else
@@ -464,7 +466,7 @@ public sealed unsafe partial class ForwardRenderer
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, baseTexture);
-                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow);
+                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow, material.ShadowPcfRadius);
             }
             int timing = _recordMainDrawProfile || _recordViewDrawProfile is not null
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",

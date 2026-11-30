@@ -71,6 +71,15 @@ public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2,AlphaBlen
 /// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Mask and blend use base color alpha combined with the image alpha.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
+    public const string ShadowPcfRadiusRangeCode = "MATERIAL_SHADOW_PCF";
+    public const string ShadowPcfRadiusUnsupportedCode = "MATERIAL_SHADOW_PCF_UNSUPPORTED";
+
+    /// <summary>Windows Forward directional cascade PCF radius (0–4 texels) while drawing this material.
+    /// Zero uses one 2×2 lookup per cascade sample. Null uses the cascade radius unless the view supplies a radius.
+    /// When the view also supplies a radius, the smaller value wins. Local point, spot and single-map filters are unaffected.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ShadowPcfRadius { get; init; }
+
     /// <summary>Multiply the standard surface base color by the mesh's linear RGBA vertex colors.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool VertexColors { get; init; }
@@ -126,6 +135,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 
     public void Validate()
     {
+        if (ShadowPcfRadius is < 0 or > RenderDirectionalShadow.MaximumCascadePcfRadius)
+            throw new RenderContractException(ShadowPcfRadiusRangeCode,
+                $"Material '{Id}' sets ShadowPcfRadius {ShadowPcfRadius}; use 0 to {RenderDirectionalShadow.MaximumCascadePcfRadius} or null.");
         RasterState.Validate(Id);
         if (PbrMaps?.ShadowOnly == true && Blend != ForwardMaterialBlend.AlphaBlend)
             throw new RenderContractException("MATERIAL_SHADOW_ONLY_BLEND", $"Shadow-only material '{Id}' needs Blend = AlphaBlend; ForwardMaterial.Shadow sets it.");

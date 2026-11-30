@@ -108,6 +108,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateMaterialProgramsCore(ForwardScene scene,RenderDirectionalShadow? pendingShadow)
     {
+        if (IsDeferred) RejectMaterialShadowRadius(scene);
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
         if(scene.LodCrossfadeEnabled&&(!IsDeferred||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.UsesDeformationMotion||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("LOD_CROSSFADE_PIPELINE");
@@ -302,6 +303,13 @@ public sealed unsafe partial class ForwardRenderer
         foreach(string id in _materialBlendHashes.Keys)if(!ids.Contains(id))_materialBlendHashRemovals.Add(id);
         foreach(string id in _materialBlendHashRemovals)_materialBlendHashes.Remove(id);
         _materialBlendHashRemovals.Clear();
+    }
+
+    private static void RejectMaterialShadowRadius(ForwardScene scene)
+    {
+        if (scene.Materials.FirstOrDefault(material => material.ShadowPcfRadius.HasValue) is { } material)
+            throw new RenderContractException(ForwardMaterial.ShadowPcfRadiusUnsupportedCode,
+                $"Material '{material.Id}' sets ShadowPcfRadius, which requires Windows Forward.");
     }
     private MaterialProgramBinding? ResolveMaterialProgram(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
@@ -526,7 +534,8 @@ public sealed unsafe partial class ForwardRenderer
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
-        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null)
+        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null,
+        int? shadowPcfRadius=null)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
@@ -549,7 +558,7 @@ public sealed unsafe partial class ForwardRenderer
             fixed(float* parameters=_sceneReadParameters)
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
         }
-        if (!shadow) BindForwardSceneLights(layout, receiveShadow);
+        if (!shadow) BindForwardSceneLights(layout, receiveShadow, shadowPcfRadius);
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)

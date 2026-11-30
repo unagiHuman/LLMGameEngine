@@ -261,7 +261,7 @@ public sealed unsafe partial class ForwardRenderer
         float* draw = stackalloc float[4] { material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
             (material.Blend == ForwardMaterialBlend.AlphaBlend || colors && material.Blend == ForwardMaterialBlend.AlphaAdditive) ? 1 : 0, material.AlphaCutoff ?? -1 };
         _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
-        BindForwardSceneLights(layout, receiveShadow);
+        BindForwardSceneLights(layout, receiveShadow, material.ShadowPcfRadius);
     }
 
     private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors, bool physicalMaps, bool extras, ForwardRasterState raster, bool mirrored)
