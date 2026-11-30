@@ -133,7 +133,7 @@ public sealed unsafe partial class ForwardRenderer
         byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");byte[] budgetExtension=Encoding.UTF8.GetBytes("VK_EXT_memory_budget\0");
         byte[] statsExtension=Encoding.UTF8.GetBytes("VK_KHR_pipeline_executable_properties\0");
         byte[] timingExtension=Encoding.UTF8.GetBytes("VK_EXT_calibrated_timestamps\0");
-        _gpuFrameCalibrated=_gpuFrameTimingDirectory is not null && extensions.Contains("VK_EXT_calibrated_timestamps");
+        _gpuFrameCalibrated=(_gpuFrameTimingDirectory is not null || _gpuProfileTimeline) && extensions.Contains("VK_EXT_calibrated_timestamps");
         var statsFeatures=new PhysicalDevicePipelineExecutablePropertiesFeaturesKHR{SType=StructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr};
         if(_pipelineStatsRequested && extensions.Contains("VK_KHR_pipeline_executable_properties"))
         {

@@ -521,17 +521,39 @@ public sealed unsafe partial class ForwardRenderer
         }
         catch{if(!_poisoned){if(staging is not null)Free(staging);Free(image);}throw;}
     }
-    private void UpdateMaterialProgramUniforms(MaterialTarget target,ForwardMaterial material)
+    internal sealed record PreparedMaterialValues(string TargetHash, MaterialProgramBinding Binding,
+        byte[]? Uniforms, byte[]? Lights, byte[]? Shadow);
+
+    private PreparedMaterialValues? PrepareMaterialValues(MaterialTarget target, ForwardMaterial material)
     {
-        var binding=ResolveMaterialProgram(material);if(binding is null||target.ValueHash==binding.ContentSha256)return;
+        var binding=ResolveMaterialProgram(material);if(binding is null||target.ValueHash==binding.ContentSha256)return null;
+        byte[]? uniforms = null;
         if(target.ProgramUniform is not null)
         {
-            var data=_materialProgramLibrary!.UniformData(binding);if(data.Length!=MaterialShaderAuthoring.UniformByteCount(target.Program!.Package.Fragment,target.Program.Package.Vertex))throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
-            Write(target.ProgramUniform,data);target.UniformWrites++;
+            uniforms = _materialProgramLibrary!.UniformData(binding);
+            if (uniforms.Length != MaterialShaderAuthoring.UniformByteCount(target.Program!.Package.Fragment, target.Program.Package.Vertex))
+                throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
         }
-        if(target.ProgramLights is not null)Write(target.ProgramLights,binding.Lighting!.ExportBuffer());
-        if(target.ProgramShadow is not null)Write(target.ProgramShadow,MaterialShaderAuthoring.ShadowData(target.Program!.Package.Fragment,target.Program.Package.Vertex,binding));
-        target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
+        return new(target.Hash, binding, uniforms, target.ProgramLights is null ? null : binding.Lighting!.ExportBuffer(),
+            target.ProgramShadow is null ? null : MaterialShaderAuthoring.ShadowData(
+                target.Program!.Package.Fragment, target.Program.Package.Vertex, binding));
+    }
+
+    private void UpdateMaterialProgramUniforms(MaterialTarget target, ForwardMaterial material,
+        PreparedMaterialValues? prepared = null)
+    {
+        var values = prepared?.TargetHash == target.Hash ? prepared : PrepareMaterialValues(target, material);
+        if (values is null || target.ValueHash == values.Binding.ContentSha256) return;
+        if (values.Uniforms is { } uniforms)
+        {
+            Write(target.ProgramUniform!, uniforms);
+            target.UniformWrites++;
+        }
+        if (values.Lights is { } lights) Write(target.ProgramLights!, lights);
+        if (values.Shadow is { } shadow) Write(target.ProgramShadow!, shadow);
+        target.Binding = values.Binding;
+        target.ValueHash = values.Binding.ContentSha256;
+        _preparedPreview = null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
         ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null,

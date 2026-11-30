@@ -16,6 +16,16 @@ public sealed unsafe partial class ForwardRenderer
         internal NativeBuffer? Upload;
         internal NativeBuffer? SharedFrameUniform;
         internal byte[]? SharedFrameUniformBytes;
+        internal CommandBuffer SharedOutputPack;
+        internal NativeBuffer? SharedOutputUi;
+        internal NativeBuffer? SharedOutputInput;
+        internal NativeBuffer? SharedOutputPacked;
+        internal NativeBuffer? SharedOutputSecondary;
+        internal byte[]? SharedOutputUiBytes;
+        internal DescriptorPool SharedOutputPool;
+        internal DescriptorSet SharedOutputSet;
+        internal bool SharedOutputRecorded;
+        internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
         internal NativeBuffer[] DataTextureStaging = [];
         internal UiOverlayObservation? OverlayObservation;

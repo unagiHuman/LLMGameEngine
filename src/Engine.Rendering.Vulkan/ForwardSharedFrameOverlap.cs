@@ -34,13 +34,15 @@ public sealed unsafe partial class ForwardRenderer
 
     internal sealed record PreparedSharedViewFrame(RenderSceneFrame.RenderInput Snapshot,
         Dictionary<string, MaterialProgramBinding>? ViewBindings, RenderViewInputs? ColorView,
-        Dictionary<string, IReadOnlyDictionary<string, float[]>> Uniforms, float[] Displacement,
+        Dictionary<string, PreparedColorUniforms> Uniforms, float[] Displacement,
         PreparedOffscreenView[] Views, double PreparationMilliseconds)
     {
         internal int CommandIndex { get; init; } = -1;
         internal bool UploadUniform { get; init; }
+        internal long PreparationEndQpc { get; init; }
         internal PreparedSharedMotion? Motion { get; init; }
         internal string[] MaterialHashes { get; init; } = [];
+        internal PreparedMaterialValues?[] MaterialValues { get; init; } = [];
         internal ForwardRasterRequest[] RasterRequests { get; init; } = [];
     }
     private PreparedRenderWorld? _nextSharedCull;
@@ -50,6 +52,7 @@ public sealed unsafe partial class ForwardRenderer
     private string? _sharedPreparationSkip;
     private string? _lastSharedPreparationSkip;
     private long _sharedEarlyRecordings;
+    private long _sharedEarlyOutputPacks;
     private readonly GpuFrameSlot?[] _sharedPreparationCommands = new GpuFrameSlot?[2];
     private int _lastSharedCommand = -1;
 
@@ -124,6 +127,13 @@ public sealed unsafe partial class ForwardRenderer
             (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
             var offscreen = views is null ? [] : views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
             var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
+            var materialValues = new PreparedMaterialValues?[hashes.Length];
+            for (int index = 0; index < hashes.Length; index++)
+            {
+                var material = input.Scene.Materials[index];
+                if (_materials.TryGetValue(material.Id, out var target) && target.Hash == hashes[index])
+                    materialValues[index] = PrepareMaterialValues(target, material);
+            }
             var raster = PrepareSharedRasterRequests(input.Scene);
             PreparedSharedMotion? motion = null;
             if (_usesMotion && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
@@ -139,13 +149,20 @@ public sealed unsafe partial class ForwardRenderer
             bool upload = false;
             if (input.Overlay is { Quads.Count: > 0 })
                 _sharedPreparationSkip = "image-overlay-recording";
-            else if (ActiveDeviceBudget is not null)
+            else if (ActiveDeviceBudget is not null || input.Scene.DeviceBudget is not null)
                 _sharedPreparationSkip = "explicit-device-budget-recording";
-            else commandIndex = RecordSharedPreparationCommands(input, out upload);
-            double milliseconds = started == 0 ? 0 : Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            else
+            {
+                commandIndex = RecordSharedPreparationCommands(input, out upload);
+                if (commandIndex >= 0) RecordSharedOutputPack(_sharedPreparationCommands[commandIndex]!, input);
+            }
+            long ended = started == 0 ? 0 : Stopwatch.GetTimestamp();
+            double milliseconds = started == 0 ? 0 : GpuProfileOutput.Milliseconds(started, ended);
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
             {
-                CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes, RasterRequests = raster
+                CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes,
+                MaterialValues = materialValues, RasterRequests = raster,
+                PreparationEndQpc = _gpuProfileTimeline ? ended : 0
             };
         }
         finally { _renderViewProgramBindings = null; }
@@ -274,8 +291,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         CheckOwner();
         return (_sharedEarlyRecordings, _lastSharedPreparationSkip,
-            _sharedPreparationCommands.Sum(slot => (long)(slot?.SharedFrameUniform?.Allocation ?? 0)));
+            _sharedPreparationCommands.Sum(slot =>
+                (long)((slot?.SharedFrameUniform?.Allocation ?? 0) + (slot?.SharedOutputUi?.Allocation ?? 0))));
     }
+
+    internal long InspectSharedOutputPacks() { CheckOwner(); return _sharedEarlyOutputPacks; }
 
     private void DestroySharedPreparationCommands()
     {
@@ -284,6 +304,7 @@ public sealed unsafe partial class ForwardRenderer
             if (slot is null) continue;
             _vk.DestroyCommandPool(_device, slot.Pool, null);
             Destroyed();
+            DestroySharedOutputPack(slot);
             if (slot.SharedFrameUniform is { } uniform) Free(uniform);
         }
         Array.Clear(_sharedPreparationCommands);

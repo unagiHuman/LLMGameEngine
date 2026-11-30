@@ -22,7 +22,9 @@ internal static partial class Program
             .AddCamera("view", ForwardCamera.Patch);
         var snapshot = scene.BuildFrame(Input(Hash("shared-preparation"u8)).Binding, "view", shadowEnabled: false);
         var bright = snapshot.WithCamera(ForwardCamera.Patch with { Ambient = 0.8f });
-        var dark = snapshot.WithCamera(ForwardCamera.Patch with { Ambient = 0.05f });
+        scene.AddUi(new(.1f, .1f, .2f, .2f, new(.1f, .7f, .3f, 1)));
+        var dark = scene.BuildFrame(snapshot.Binding, "view", shadowEnabled: false)
+            .WithCamera(ForwardCamera.Patch with { Ambient = 0.05f });
         nint window = NativeDemo.Create(0, "STATIC", "GPU1 shared preparation verification",
             0x10cf0000, 0, 0, 1280, 720, 0, 0, NativeDemo.Module(null), 0);
         if (window == 0) throw new InvalidOperationException("GPU1_PREPARATION_WINDOW_CREATE");
@@ -52,18 +54,21 @@ internal static partial class Program
                     var resources = candidate.Resources();
                     oneSubmission &= resources.SubmittedSerial - resources.CompletedSerial == 1;
                 }
+                var discarded = candidate.PrepareNextSharedViewFrame(bright, "world");
                 bool rejected = false;
                 try { local.BeginPresent(bright, "wrong-world"); }
                 catch (RenderContractException error) when (error.Code.StartsWith("TARGET_SCENE_VIEW_BINDING", StringComparison.Ordinal))
                 { rejected = true; }
-                Check("gpu1-preparation-rejected-frame", rejected && local.PresentPending, "An invalid next scene leaves the submitted frame available.");
+                Check("gpu1-preparation-rejected-frame", rejected && local.PresentPending && discarded?.CommandIndex >= 0,
+                    "An unsubmitted recording in the other slot leaves the last submitted frame available after a rejection.");
                 local.EndPresent(captureDiagnostic: true);
                 Check("gpu1-preparation-byte-identical", local.CaptureDiagnosticRgba().AsSpan().SequenceEqual(synchronousImage),
                     "The accepted frame uses the same camera bytes after an invalid next frame.");
                 var preparation = candidate.InspectSharedFramePreparation();
                 Check("gpu1-preparation-single-submission", oneSubmission && preparation.EarlyRecordings == 239 &&
-                    preparation.EarlyPreparationSkip is null && preparation.SlotAllocationBytes > 0,
-                    $"Early recordings={preparation.EarlyRecordings}, slot allocation={preparation.SlotAllocationBytes}.");
+                    preparation.EarlyPreparationSkip is null && candidate.InspectSharedOutputPacks() == 239 &&
+                    preparation.SlotAllocationBytes >= 2 * 512 * 32,
+                    $"Early recordings={preparation.EarlyRecordings}, early output packs={candidate.InspectSharedOutputPacks()}, slot allocation={preparation.SlotAllocationBytes}.");
             }
             finally { local.Dispose(); candidate.Dispose(); }
             var producer = candidate.Resources();

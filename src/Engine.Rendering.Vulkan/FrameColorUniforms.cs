@@ -2,9 +2,11 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
-    private Dictionary<string,IReadOnlyDictionary<string,float[]>> ValidateFrameColorUniforms(IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? updates)
+    internal sealed record PreparedColorUniforms(float[] Packed, Dictionary<string, float[]> Owned);
+
+    private Dictionary<string, PreparedColorUniforms> ValidateFrameColorUniforms(IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? updates)
     {
-        var result=new Dictionary<string,IReadOnlyDictionary<string,float[]>>(StringComparer.Ordinal);
+        var result = new Dictionary<string, PreparedColorUniforms>(StringComparer.Ordinal);
         if(updates is null)return result;
         if(updates.Count>16)throw new RenderContractException("FRAME_COLOR_UNIFORMS_CAPACITY");
         foreach(var update in updates)
@@ -12,8 +14,8 @@ public sealed unsafe partial class ForwardRenderer
             var pass=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==update.Key||p.Id=="user-"+update.Key)
                 ??throw new RenderContractException("COLOR_PLAN_PASS");
             if(pass.Shader is null||update.Value is null)throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
-            var (_,owned)=ColorPipelineBuilder.ValidateUniforms(pass.Shader.Program,update.Value);
-            result.Add(pass.Id,owned);
+            var (values, owned) = ColorPipelineBuilder.ValidateUniforms(pass.Shader.Program, update.Value);
+            result.Add(pass.Id, new(values, owned));
         }
         return result;
     }

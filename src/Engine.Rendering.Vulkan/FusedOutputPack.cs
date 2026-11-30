@@ -27,7 +27,7 @@ public sealed unsafe partial class ForwardRenderer
             ? shader : null;
     }
 
-    private void DispatchFusedOutputPack(uint uiCount)
+    private void DispatchFusedOutputPack(uint uiCount, DescriptorSet? preparedSet = null)
     {
         var settings = _pipelineSettings!;
         var parameters = new EffectParameters
@@ -39,7 +39,7 @@ public sealed unsafe partial class ForwardRenderer
             UiCount = uiCount
         };
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, _fusedOutputPackPipeline);
-        var set = FrameEffectSet(FusedOutputPackPass);
+        var set = preparedSet ?? FrameEffectSet(FusedOutputPackPass);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _effectLayout, 0, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, _effectLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
         BudgetDispatch(_command, (parameters.OutWidth + 7) / 8, (parameters.OutHeight + 7) / 8, 1);
