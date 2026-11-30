@@ -20,6 +20,7 @@ public sealed unsafe partial class ForwardRenderer
         internal NativeBuffer? SharedOutputUi;
         internal NativeBuffer? SharedOutputInput;
         internal NativeBuffer? SharedOutputPacked;
+        internal NativeBuffer? SharedOutputSecondary;
         internal byte[]? SharedOutputUiBytes;
         internal DescriptorPool SharedOutputPool;
         internal DescriptorSet SharedOutputSet;

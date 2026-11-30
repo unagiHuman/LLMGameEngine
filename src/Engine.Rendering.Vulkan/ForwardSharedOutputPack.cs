@@ -63,6 +63,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var input = _pipelineBuffers[step.Input];
         var output = _pipelineBuffers[step.Output];
+        var secondary = _pipelineBuffers[step.Id == FusedOutputPackPass ? "scaled" : _neuralRgbSource];
         if (slot.SharedOutputPack.Handle == 0)
         {
             var allocate = new CommandBufferAllocateInfo
@@ -100,11 +101,13 @@ public sealed unsafe partial class ForwardRenderer
             CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocate, out slot.SharedOutputSet), "SharedOutputPackSet");
             Created();
         }
-        if (!ReferenceEquals(input, slot.SharedOutputInput) || !ReferenceEquals(output, slot.SharedOutputPacked))
+        if (!ReferenceEquals(input, slot.SharedOutputInput) || !ReferenceEquals(output, slot.SharedOutputPacked) ||
+            !ReferenceEquals(secondary, slot.SharedOutputSecondary))
         {
             WriteEffectDescriptors(step, slot.SharedOutputSet, slot.SharedOutputUi);
             slot.SharedOutputInput = input;
             slot.SharedOutputPacked = output;
+            slot.SharedOutputSecondary = secondary;
         }
         if (_gpuProfileEnabled && _pipelineQueryCount != 0 && slot.SharedPipelineQueries.Handle == 0)
         {
@@ -123,7 +126,8 @@ public sealed unsafe partial class ForwardRenderer
         string id = _fusedOutputPackPipeline.Handle != 0 ? FusedOutputPackPass : "ui-pack-pass";
         var step = _effectSteps.Find(step => step.Id == id);
         if (step is null || !ReferenceEquals(slot.SharedOutputInput, _pipelineBuffers[step.Input]) ||
-            !ReferenceEquals(slot.SharedOutputPacked, _pipelineBuffers[step.Output]))
+            !ReferenceEquals(slot.SharedOutputPacked, _pipelineBuffers[step.Output]) ||
+            !ReferenceEquals(slot.SharedOutputSecondary, _pipelineBuffers[id == FusedOutputPackPass ? "scaled" : _neuralRgbSource]))
         {
             _sharedPreparationSkip = "output-pack-buffer-rebound";
             return false;
@@ -160,7 +164,7 @@ public sealed unsafe partial class ForwardRenderer
             slot.SharedOutputSet = default;
         }
         if (slot.SharedOutputUi is { } ui) Free(ui);
-        slot.SharedOutputUi = slot.SharedOutputInput = slot.SharedOutputPacked = null;
+        slot.SharedOutputUi = slot.SharedOutputInput = slot.SharedOutputPacked = slot.SharedOutputSecondary = null;
         slot.SharedOutputUiBytes = null;
     }
 }

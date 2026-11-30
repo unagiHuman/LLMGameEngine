@@ -560,8 +560,8 @@ public sealed unsafe partial class ForwardRenderer
         ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         var sharedSlot = sharedCommandIndex < 0 ? null : _sharedPreparationCommands[sharedCommandIndex]!;
         bool earlyOutput = sharedSlot is not null && CanUseSharedOutputPack(sharedSlot, frameGraph);
-        if (earlyOutput) _pipelineUiCount = checked((uint)input.Ui.Length);
-        else WritePipelineUi(input.Ui);
+        // Development proof pipelines also use this completed-frame UI payload.
+        WritePipelineUi(input.Ui);
         WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         WriteForwardPostShadows();
         WriteRenderViewPostParameters(input.Scene.Views);
