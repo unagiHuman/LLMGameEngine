@@ -7,13 +7,13 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private DescriptorSet FrameEffectSet(string id)=>_recordingGpuFrame?.EffectSets.GetValueOrDefault(id)??_effectSets[id];
-    private void WriteEffectDescriptors(EffectStep step,DescriptorSet set)
+    private void WriteEffectDescriptors(EffectStep step,DescriptorSet set,NativeBuffer? ui=null)
     {
         DescriptorBufferInfo* buffers=stackalloc DescriptorBufferInfo[4];WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[5];
         bool custom=step.Custom?.Shader is not null;
         _fusedPostEnds.TryGetValue(step.Id, out var fusion);
         string input = fusion?.First.Input ?? step.Input;
-        var aux=custom?_pipelineBuffers[ColorUniformId(step.Id)]:step.Mode>=10?_neuralWeights!:_pipelineUi!;
+        var aux=custom?_pipelineBuffers[ColorUniformId(step.Id)]:step.Mode>=10?_neuralWeights!:ui??_pipelineUi!;
         var rgb=_pipelineBuffers[fusion?.First.Output ?? (step.Id==FusedOutputPackPass?"scaled":
             custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource)];
         var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:_color.View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};

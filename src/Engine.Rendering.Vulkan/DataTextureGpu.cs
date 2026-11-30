@@ -73,7 +73,7 @@ public sealed unsafe partial class ForwardRenderer
         return buffers;
     }
 
-    private void RecordDataTextureCopies()
+    private void RecordDataTextureCopies(QueryPool queries)
     {
         _dataTextureUploadRecordMilliseconds = null;
         uint? profileQuery = _gpuProfileActive ? _dataTextureUploadQuery : null;
@@ -85,8 +85,8 @@ public sealed unsafe partial class ForwardRenderer
             if (profileQuery is { } startQuery && profileStart is null)
             {
                 profileStart = Stopwatch.GetTimestamp();
-                _vk.CmdResetQueryPool(_command, _pipelineQueries, startQuery, 2);
-                _vk.CmdWriteTimestamp(_command, PipelineStageFlags.TopOfPipeBit, _pipelineQueries, startQuery);
+                _vk.CmdResetQueryPool(_command, queries, startQuery, 2);
+                _vk.CmdWriteTimestamp(_command, PipelineStageFlags.TopOfPipeBit, queries, startQuery);
             }
             // The synchronous renderer has waited above. An overlapped frame owns its staging slot
             // until its fence completes. The GPU destination is shared and ordered on the same queue.
@@ -101,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (profileQuery is { } endQuery && profileStart is { } start)
         {
-            _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, _pipelineQueries, endQuery + 1);
+            _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, queries, endQuery + 1);
             _dataTextureUploadRecordMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         }
     }
