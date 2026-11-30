@@ -36,6 +36,7 @@ internal static partial class Program
             Checks.AddRange(RenderViewValueChecks(shaders, output, report));
             Checks.AddRange(ViewShadowRadiusChecks(shaders, output, report));
             Checks.AddRange(MaterialShadowRadiusChecks(shaders, output, report));
+            Checks.AddRange(HdrColorChecks(shaders, output, report));
             report.Status = "passed";
             report.GpuStatus = "passed";
         }

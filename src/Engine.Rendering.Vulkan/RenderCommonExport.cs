@@ -36,6 +36,8 @@ public sealed partial class RenderAuthoringComposer
         RenderTargetProfile profile,ShaderProgram? defaultSurface=null)
     {
         ArgumentNullException.ThrowIfNull(compose);ArgumentNullException.ThrowIfNull(profile);
+        if (profile.HdrColor == RenderHdrColorFormat.Rgba16Float)
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float main HDR requires the Windows Vulkan Forward composition.");
         if(profile.Msaa!=RenderMsaaSamples.Disabled)
             throw new RenderContractException("COMMON_EXPORT_MSAA_UNSUPPORTED","Use the Windows Vulkan composition and DevelopmentPipelinePackage for MSAA.");
         using var cooker=ShaderDevelopmentCooker.CreateDeclarationCapture();

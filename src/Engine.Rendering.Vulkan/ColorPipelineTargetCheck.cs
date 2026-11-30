@@ -72,6 +72,14 @@ public sealed partial class ColorPipelinePlan
     public RenderTargetCheckResult CheckTarget(string target)
     {
         var check=RenderTargetSupport.Check(TargetCheckRequest(),target);
+        if (Composition?.Profile.HdrColor == RenderHdrColorFormat.Rgba16Float && check.CanonicalTarget != "windows")
+        {
+            var hdr = RenderingAuthoringDiagnostics.Create("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED",
+                "Rgba16Float main HDR requires Windows Vulkan Forward.", "target:geometry", "Windows Vulkan Forward",
+                check.CanonicalTarget, "Use the default Rgba32Float setting for this target.", target: target);
+            check = new(check.Target,check.CanonicalTarget,check.Backend,check.ShaderTarget,check.CompilerImplemented,
+                check.RuntimeImplemented,check.ShaderCompileCompatible,false,check.ExecutionProfile,[..check.Diagnostics,hdr],check.StorageBufferBudgets);
+        }
         if(Composition?.Profile.Msaa is not { } samples || samples==RenderMsaaSamples.Disabled || check.CanonicalTarget=="windows")
             return check;
         var diagnostic=RenderingAuthoringDiagnostics.Create("TARGET_FORWARD_MSAA","The profile selects multisampling, which requires Windows Vulkan Forward.",

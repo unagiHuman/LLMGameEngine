@@ -34,6 +34,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private ForwardCubeTarget? _forwardCube;
     private bool _recordingCubeFace;
+    private bool CubeUsesFullColorPass => HdrAttachmentFormat == Format.R16G16B16A16Sfloat;
     private ForwardCubeInspection? _cubeInspection;
 
     public ForwardCubeInspection? InspectRenderCube()
@@ -77,7 +78,7 @@ public sealed unsafe partial class ForwardRenderer
             for (int face = 0; face < 6; face++)
                 target.Faces.Add(CreateRenderViewTarget(new(capture.Id, key.Size, key.Size, RenderViewColorFormat.Rgba32Float,
                     false, key.Instances, key.ShadowSize, key.Shadowless), shadow,
-                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled));
+                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled, fullColorCube: CubeUsesFullColorPass));
             if (capture.Prefilter is { } options)
             {
                 target.Diffuse = CubeImage((uint)options.DiffuseSize, 1);
@@ -186,6 +187,11 @@ public sealed unsafe partial class ForwardRenderer
         var cube = target.Source!;
         CubeMipBarrier(cube, 0, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
             PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, AccessFlags.TransferWriteBit);
+        if (CubeUsesFullColorPass && target.Faces[0].Input?.Scene.EnvironmentBackground is not null &&
+            _fullColorCubeBackgroundPipeline.Handle == 0)
+            _fullColorCubeBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
+                ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), OffscreenViewPass(false, fullColorCube: true),
+                _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
         _recordingCubeFace = true;
         try
         {

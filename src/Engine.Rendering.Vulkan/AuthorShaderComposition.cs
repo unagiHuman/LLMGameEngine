@@ -46,7 +46,7 @@ public sealed partial class AuthorShaderComposition
         RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
         RenderRequirement[] requirements = enableFxaa ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])] : [geometry];
         var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
-        var plan = target.Compile(target.Colors.SceneColor, profile, SkeletonCapabilities(), requirements);
+        var plan = target.Compile(target.Colors.SceneColor, profile.WithHdrColor(settings.HdrColor), SkeletonCapabilities(), requirements);
         return ForwardRenderer.CreatePipeline(paths with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), DefaultFxaaCompute = null },
             settings, new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, gpuPresentation: presentation,
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
@@ -96,22 +96,34 @@ public sealed partial class AuthorShaderComposition
     public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
         IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
         RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa)
-        => BuildPlanCore(post, dataTextures, configureTargets, deviceBudget, enableFxaa, msaa, null, null, null);
+        => BuildPlan(post, dataTextures, configureTargets, deviceBudget, enableFxaa, msaa, RenderHdrColorFormat.Rgba32Float);
+
+    /// <summary>Build the author plan with an explicit main HDR attachment format.</summary>
+    public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
+        IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor)
+        => BuildPlanCore(post, dataTextures, configureTargets, deviceBudget, enableFxaa, msaa, hdrColor, null, null, null);
 
     /// <summary>Compose skeleton Forward with explicit author post settings and bindings.</summary>
     public static ColorPipelinePlan BuildPostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
         SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
         RenderBudgetPolicy? deviceBudget = null, bool enableFxaa = true, RenderMsaaSamples msaa = RenderMsaaSamples.Disabled)
+        => BuildPostPlan(post, cooker, settings, configurePost, deviceBudget, enableFxaa, msaa, RenderHdrColorFormat.Rgba32Float);
+
+    /// <summary>Compose author post processing with an explicit main HDR attachment format.</summary>
+    public static ColorPipelinePlan BuildPostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
+        SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor)
     {
         ArgumentNullException.ThrowIfNull(cooker);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(configurePost);
-        return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, cooker, settings, configurePost);
+        return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, hdrColor, cooker, settings, configurePost);
     }
 
     private static ColorPipelinePlan BuildPlanCore(PostShaderPackage post,
         IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
-        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor,
         ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost)
     {
         var temporal = settings?.TemporalAntialiasing;
@@ -200,7 +212,7 @@ public sealed partial class AuthorShaderComposition
         RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
         string? antialiasing=temporal is not null?ForwardTemporalAntialiasing.Implementation:enableFxaa?"fxaa-v1":profile.MsaaImplementation;
         RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
-        return target.Compile(output, profile, SkeletonCapabilities(), requirements);
+        return target.Compile(output, profile.WithHdrColor(hdrColor), SkeletonCapabilities(), requirements);
     }
 
     /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>

@@ -80,6 +80,7 @@ public sealed class RenderTargetProfile
     public string[] RequiredFeatures=>requiredFeatures.ToArray();
     /// <summary>Explicit multisampling selected by this profile. The executing device checks every attachment.</summary>
     public RenderMsaaSamples Msaa { get; }
+    internal RenderHdrColorFormat HdrColor { get; private init; }
     internal string? MsaaImplementation => Msaa == RenderMsaaSamples.Disabled ? null : MsaaName(Msaa);
     internal bool HasForwardTaa => Id == "windows-forward-taa" &&
         implementations.Contains(ForwardTemporalAntialiasing.Implementation, StringComparer.Ordinal);
@@ -117,8 +118,15 @@ public sealed class RenderTargetProfile
         if(!Enum.IsDefined(samples))throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT","Select 2, 4, or 8 samples.");
         var list=implementations.Where(value=>MsaaFromName(value)==RenderMsaaSamples.Disabled);
         if(samples!=RenderMsaaSamples.Disabled)list=list.Where(value=>value!="fxaa-v1").Append(MsaaName(samples));
-        return new(Id,Version,Target,list,Backend,requiredFeatures);
+        return new(Id,Version,Target,list,Backend,requiredFeatures) { HdrColor = HdrColor };
     }
+    internal RenderTargetProfile WithHdrColor(RenderHdrColorFormat format)
+    {
+        if (!Enum.IsDefined(format))
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float or Rgba16Float.");
+        return format == HdrColor ? this : new(Id, Version, Target, implementations, Backend, requiredFeatures) { HdrColor = format };
+    }
+
     private static string MsaaName(RenderMsaaSamples samples)=>samples switch
     {
         RenderMsaaSamples.Two=>"msaa-2-v1", RenderMsaaSamples.Four=>"msaa-4-v1", RenderMsaaSamples.Eight=>"msaa-8-v1",
@@ -291,7 +299,7 @@ public sealed class RenderCompositionDeclaration
         var rr=plan.Deferred is {} deferredResources?deferredResources.Layout.Attachments.Select(a=>new RenderResourceDeclaration(GeometryPlane(a.Id),"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",forward,GeometryPlane(a.Id))).Concat([
             new(geometryDepth,"image2D",capabilities.DepthFormat,readsDeferredGuides?"device-depth-zero-to-one;same-frame-G-buffer-alias":"device-depth-zero-to-one","render",["depth-write","compute-sampled-read","transfer-read"],"plan-owned",forward,geometryDepth),
             new(geometryIdentity,"image2D","R32_UINT",readsDeferredGuides?"exact-object-id-background-zero;same-frame-G-buffer-alias":"exact-object-id-background-zero","render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",forward,geometryIdentity),
-            new("extracted","buffer","float32x4","LinearColor;authored-radiance-plus-explicit-emission;no-exposure","render",["compute-write","compute-read","transfer-read"],"plan-owned",forward+"-lighting","extracted")]).ToList():new List<RenderResourceDeclaration>{new("color","image2D","RGBA32_SFLOAT","linear-hdr","render",["color-write","compute-sampled-read"],"plan-owned",forward,"color"),
+            new("extracted","buffer","float32x4","LinearColor;authored-radiance-plus-explicit-emission;no-exposure","render",["compute-write","compute-read","transfer-read"],"plan-owned",forward+"-lighting","extracted")]).ToList():new List<RenderResourceDeclaration>{new("color","image2D",Profile.HdrColor == RenderHdrColorFormat.Rgba16Float ? "RGBA16_SFLOAT" : "RGBA32_SFLOAT","linear-hdr","render",["color-write","compute-sampled-read"],"plan-owned",forward,"color"),
             new("depth","image2D",capabilities.DepthFormat,"device-depth-zero-to-one","render",["depth-write","compute-sampled-read"],"plan-owned",forward,"depth"),
             new("objectId","image2D","R32_UINT","object-id","render",plan.Passes.Any(p=>p.ReadsMotion)?["color-write","compute-sampled-read","transfer-read"]:["color-write","transfer-read"],"plan-owned",forward,"objectId"),
             new("extracted","buffer","float32x4","LinearColor","render",["compute-write","compute-read"],"plan-owned",forward+"-extract","extracted")};
@@ -411,6 +419,9 @@ public sealed class RenderCompositionDeclaration
     }
     internal static RenderSelection[] Select(RenderTargetProfile profile,RenderDeviceCapabilities caps,RenderRequirement[] requests,string geometryKind="forward")
     {
+        if (profile.HdrColor == RenderHdrColorFormat.Rgba16Float &&
+            (geometryKind != "forward" || profile.Target != "windows" || profile.Backend != "vulkan-forward-v1"))
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float main HDR requires Windows Vulkan Forward.");
         RenderTargetCatalog.ValidateCompilation(profile,caps);
         if(requests.Length is <1 or >16||requests.Select(r=>r.Id).Distinct(StringComparer.Ordinal).Count()!=requests.Length)throw new RenderContractException("TARGET_REQUIREMENT");
         if(geometryKind is not("forward" or "deferred"))throw new RenderContractException("TARGET_GEOMETRY_KIND");

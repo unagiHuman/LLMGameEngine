@@ -238,7 +238,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private CompiledRenderGraph BuildPipelineGraph(bool diagnostics=false,bool gpuOnly=false,bool readColor=false,bool readDepth=false,bool transmission=false)
     {
-        var resources=new List<GraphResource>{new("shadow","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null),new("color","color","RGBA32_SFLOAT",false,null),new("depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null),new("objectId","color","R32_UINT",false,null),new("output","color","RGBA8_UNORM",false,null),new("pipeline-readback","buffer","packed",false,null)};
+        var resources=new List<GraphResource>{new("shadow","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null),new("color","color",MainHdrGraphFormat,false,null),new("depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null),new("objectId","color","R32_UINT",false,null),new("output","color","RGBA8_UNORM",false,null),new("pipeline-readback","buffer","packed",false,null)};
         if (UsesForwardPostShadows)
             resources.Add(new(LocalShadowResource, "depth", _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", false, null));
         if(IsDeferred)resources.RemoveAll(r=>r.Id is "shadow" or "color" or "depth" or "objectId");
@@ -823,6 +823,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_readback.Bytes>=bytes)return;
         var replacement=Buffer(bytes,BufferUsageFlags.TransferDstBit);var old=_readback;_readback=replacement;Free(old);
     }
+    private string MainHdrGraphFormat => HdrAttachmentFormat == Format.R16G16B16A16Sfloat ? "RGBA16_SFLOAT" : "RGBA32_SFLOAT";
+
     private void CopyPipelineReadback(){_frameCopies.Add(new("output",0,(ulong)_pipelineSettings!.OutputWidth*(uint)_pipelineSettings.OutputHeight*4));var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_pipelineOutput!.Width,_pipelineOutput.Height,1)};_vk.CmdCopyImageToBuffer(_command,_pipelineOutput.Handle,ImageLayout.TransferSrcOptimal,_pipelineReadback!.Handle,1,in copy);}
     private byte[] ReadPipelineBuffer(NativeBuffer buffer,int length){void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,(ulong)length,0,ref mapped),"MapPipelineReadback");try{return new ReadOnlySpan<byte>(mapped,length).ToArray();}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
     /// <summary>Explicit, allocating diagnostic export after a capture. Never used by the normal GPU pass chain.</summary>
