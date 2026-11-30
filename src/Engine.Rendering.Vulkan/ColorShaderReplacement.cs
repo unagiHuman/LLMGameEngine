@@ -329,10 +329,13 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var sample in replay.Where(p=>p.Custom?.Shader is not null).SelectMany(p=>p.Custom!.Samples.Values))
                 if(RenderSurfaceSampling.IsStorageSample(sample.Kind))extraBuffers++;else extraImages++;
 #endif
-            var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatchCount+extraImages)),
-                new(DescriptorType.StorageBuffer,checked(dispatchCount*4+(uint)validated.Length*2+extraBuffers))};
+            uint samplers = checked((uint)replay.Where(p => p.Mode != 7)
+                .Sum(p => p.Custom?.Shader is { } shader ? ColorSamplerCount(shader.Program) : 0));
+            var sizes=stackalloc DescriptorPoolSize[3]{new(DescriptorType.SampledImage,checked(dispatchCount+extraImages)),
+                new(DescriptorType.StorageBuffer,checked(dispatchCount*4+(uint)validated.Length*2+extraBuffers)),
+                new(DescriptorType.Sampler,samplers)};
             var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,
-                MaxSets=checked(dispatchCount+(uint)validated.Length),PoolSizeCount=2,PPoolSizes=sizes};
+                MaxSets=checked(dispatchCount+(uint)validated.Length),PoolSizeCount=samplers == 0 ? 2u : 3u,PPoolSizes=sizes};
             Check(CreateBudgetDescriptorPool(_device,in poolInfo,null,out pool),"CreateColorReplacementPool");Created();
             var descriptor=_effectDescriptorLayout;
             var allocation=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=pool,DescriptorSetCount=1,PSetLayouts=&descriptor};

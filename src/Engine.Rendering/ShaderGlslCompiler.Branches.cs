@@ -22,10 +22,13 @@ public sealed partial class ShaderGlslCompiler
         private bool WantsRuntimeBranch(If branch)
             => runtimeConstructionDepth == 0 && loopDepth == 0 && eagerControlDepth == 0 &&
                (KeepLegacyControl || forceUnrollForTest || unit.HasDiscard
-                   ? !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No)) &&
-                       (Samples(branch.Yes) || branch.No is not null && Samples(branch.No))
+                   ? WasRuntimeSampleBranch(branch)
                    : ControlCost(branch.Yes) >= BranchOperationThreshold ||
                      branch.No is not null && ControlCost(branch.No) >= BranchOperationThreshold);
+
+        private bool WasRuntimeSampleBranch(If branch)
+            => !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No)) &&
+               (Samples(branch.Yes) || branch.No is not null && Samples(branch.No));
 
         private int ControlCost(Statement statement) => statement switch
         {

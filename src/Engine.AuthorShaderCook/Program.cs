@@ -28,6 +28,8 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
         Console.WriteLine($"{module}: SHADER_GLSL_CONTROL {subject} branches={control.Branches} loops={control.Loops} eager={control.EagerSites.Length}");
         foreach (var site in control.EagerSites)
             Console.WriteLine($"{module}: SHADER_GLSL_CONTROL_EAGER {subject} {site.Source?.File}:{site.Source?.Line}:{site.Source?.Column} {site.Reason}");
+        foreach (var site in control.LegacyDerivativeSites)
+            Console.WriteLine($"{module}: SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE {subject} {site.Source?.File}:{site.Source?.Line}:{site.Source?.Column} {site.Reason}");
     }
     if (Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
         Console.WriteLine($"GAME_AUTHOR_SHADER_CACHE module={module} compilerStarts={result.Timing.CompilerStarts} diskHits={result.Timing.DiskHits} memoryHits={result.Timing.MemoryHits}");

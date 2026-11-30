@@ -22,7 +22,8 @@ public sealed record RenderAuthoredShaderInspection(string Subject, string Entry
     internal static RenderAuthoredShaderInspection Copy(RenderAuthoredShaderInspection shader)
         => shader with { Bindings = [.. shader.Bindings],
             NativeExpressions = shader.NativeExpressions is {} native ? native with { Functions = [.. native.Functions] } : null,
-            GlslControl = shader.GlslControl is { } control ? control with { EagerSites = [.. control.EagerSites] } : null,
+            GlslControl = shader.GlslControl is { } control ? control with
+            { EagerSites = [.. control.EagerSites], LegacyDerivativeSites = [.. control.LegacyDerivativeSites] } : null,
             Components = shader.Components.Select(c => c with {
             Inputs = [.. c.Inputs], Outputs = [.. c.Outputs], ResourcePorts = [.. c.ResourcePorts],
             Structure = c.Structure with { Resources = [.. c.Structure.Resources], NativeFunctions = [.. c.Structure.NativeFunctions],

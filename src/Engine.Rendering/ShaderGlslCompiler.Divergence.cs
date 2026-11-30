@@ -150,6 +150,18 @@ public sealed partial class ShaderGlslCompiler
             static Expression Coordinate(Call call) => call.Arguments[^1];
 
             InspectStatement(statement);
+            // Existing lit materials already use runtime sample branches. Three representative lit
+            // materials changed rendered pixels when these branches moved their footprints or became
+            // eager. Keep their established evaluation, including the original derivative position.
+            // This is limited to branches selected by the previous compiler, not new GLSL control.
+            if (litMaterial && statement is If branch && WasRuntimeSampleBranch(branch) &&
+                (sites.Count != 0 || fallback is not null))
+            {
+                diagnostics.Add(new("SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE", "info",
+                    "Preserves the existing lit-material branch and derivative position for image compatibility.",
+                    Source: statement.Span));
+                return true;
+            }
             if (sites.Count != 0 && (runtimeConstructionDepth != 0 || loopDepth != 0 ||
                 sites.Any(site => !Available(Coordinate(site.Call)))))
                 fallback ??= "the derivative operand is only available inside non-uniform control flow";

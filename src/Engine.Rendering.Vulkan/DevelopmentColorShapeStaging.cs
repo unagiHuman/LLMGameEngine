@@ -80,8 +80,12 @@ public sealed unsafe partial class ForwardRenderer
             uint images=0,extraBuffers=0;
             foreach(var sample in steps.Where(s=>s.Custom?.Shader is not null).SelectMany(s=>s.Custom!.Samples.Values))
                 if(RenderSurfaceSampling.IsStorageSample(sample.Kind))extraBuffers++;else images++;
-            var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatchCount+images)),new(DescriptorType.StorageBuffer,checked(dispatchCount*4+extraBuffers))};
-            var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=dispatchCount,PoolSizeCount=2,PPoolSizes=sizes};
+            uint samplers = checked((uint)steps.Where(s => s.Mode is not (7 or 9 or 15))
+                .Sum(s => s.Custom?.Shader is { } shader ? ColorSamplerCount(shader.Program) : 0));
+            var sizes=stackalloc DescriptorPoolSize[3]{new(DescriptorType.SampledImage,checked(dispatchCount+images)),
+                new(DescriptorType.StorageBuffer,checked(dispatchCount*4+extraBuffers)),new(DescriptorType.Sampler,samplers)};
+            var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=dispatchCount,
+                PoolSizeCount=samplers == 0 ? 2u : 3u,PPoolSizes=sizes};
             var poolResult=CreateBudgetDescriptorPool(_device,in poolInfo,null,out var createdPool);
             CandidateCheck(poolResult,"CreateShapeStagingPool");pool=createdPool;Created();
             NativeBuffer Source(string id)=>buffers.GetValueOrDefault(id)??_pipelineBuffers[id];

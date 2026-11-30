@@ -112,6 +112,27 @@ internal static class GlslBranchSampleChecks
         Check("dependent-derivative-eager", inspection is { Branches: 0, EagerSites: [{ Reason: var reason }] }
             && reason.Contains("only available inside", StringComparison.Ordinal),
             "An arm-local direction retains eager sampling and reports the reason.");
+
+        ShaderProgram LitBranch(bool legacy)
+        {
+            var graph = new ShaderGraphBuilder();
+            var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+            glsl.KeepLegacyControlForTest = legacy;
+            glsl.BindResource("noise", graph.StorageBuffer("noise", TextureMipFilter.Linear));
+            var material = glsl.CompileLitMaterial("""
+                uniform sampler2D noise;
+                varying vec2 vUv;
+                void main() {
+                    if (vUv.x > 1.5) materialBaseColor = texture(noise, vUv * 3.0).rgb;
+                    else materialBaseColor = texture(noise, vUv * 7.0).rgb;
+                }
+                """, "lit-branch-footprint.glsl");
+            return graph.BuildSurface("litBranch", material);
+        }
+        var lit = LitBranch(false);
+        Check("lit-derivative-compatibility", lit.CanonicalJson == LitBranch(true).CanonicalJson &&
+            ShaderAuthoringInspection.InspectGlslControl(lit) is { LegacyDerivativeSites.Length: 1, EagerSites.Length: 0 },
+            "A previously optimized lit branch retains its derivative placement and canonical IR.");
         return checks.ToArray();
     }
 }
