@@ -114,9 +114,9 @@ public sealed unsafe partial class ForwardRenderer
         if (mesh.Indices is not null) Free(mesh.Indices);
         if (mesh.Tangents is not null) Free(mesh.Tangents);
     }
-    private void EnsureMaterial(ForwardMaterial material)
+    private void EnsureMaterial(ForwardMaterial material, string? preparedHash = null)
     {
-        string hash=MaterialNativeHash(material);if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash){UpdateMaterialProgramUniforms(old,material);return;}
+        string hash=preparedHash??MaterialNativeHash(material);if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash){UpdateMaterialProgramUniforms(old,material);return;}
         _preparedPreview=null;
         var target=CreateMaterialTarget(material);
         _materials[material.Id]=target;_materialCandidates.Remove(target);

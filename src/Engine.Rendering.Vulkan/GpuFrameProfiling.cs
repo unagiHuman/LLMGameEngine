@@ -50,7 +50,7 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileSceneWork? SceneWork { get; init; }
-    /// <summary>Why this split frame's input checks and visibility could not run before the previous frame's fence; null when they did or when no split was requested.</summary>
+    /// <summary>Why this window frame could not record ahead of the previous frame's fence, when the split path was requested.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EarlyPreparationSkip { get; init; }
 }
@@ -222,6 +222,8 @@ public sealed unsafe partial class ForwardRenderer
         // GPU skinning has its own completed-owner contract, including when retiring old skin targets.
         SharedGpuPublication? publication=null;
         bool split=SplitSharedEligible && _gpuSkins.Count==0 && !Array.Exists(input.Scene.Meshes,mesh=>mesh.UsesGpuDeformation);
+        if (_splitSharedRequested && !split)
+            _sharedPreparationSkip = SplitSharedEligible ? "gpu-deformation" : "synchronous-renderer";
         _gpuProfileActive=_gpuProfileEnabled || _measureWindowDraw;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         if (_gpuProfileActive && sharedPreparation is not null)
@@ -252,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
                         if (_gpuProfileActive)
                         {
                             ProfileMark("draw-submit");
-                            string? skip=sharedPreparation is null?_sharedPreparationSkip??"not-requested":null;
+                            string? skip = _sharedPreparationSkip ?? (sharedPreparation is null ? "not-requested" : null);
                             var finish=submitted.Completion;
                             submitted.Completion=()=>
                             {
@@ -270,7 +272,8 @@ public sealed unsafe partial class ForwardRenderer
             else if(_pipelineSettings is not null){_=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,preparedFrame:preparedFrame);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal,sequence);}
             else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";var presented=_defaultFxaaOutput??_color;frame=PublishSharedGpuImage(presented.Handle,presented.Width,presented.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
             ProfileMark(publication is null?"shared-copy-record-submit-and-fence":"shared-copy-completed-with-post");
-            if(_gpuProfileEnabled)AppendSharedFrameProfile(frame,input.Scene,publication is null?"separate":"post",split:false);
+            if(_gpuProfileEnabled)AppendSharedFrameProfile(frame,input.Scene,publication is null?"separate":"post",split:false,
+                earlyPreparationSkip: _splitSharedRequested ? _sharedPreparationSkip : null);
             // Commit slot metadata last, after completed cache/History and optional profile output.
             // A pre-commit exception must never make a signalled binary semaphore reusable.
             if (publication is {} completed) frame = CommitSharedGpuPublication(completed);
@@ -317,7 +320,7 @@ public sealed unsafe partial class ForwardRenderer
             SharedCopySubmission=sharedCopySubmission,DeferredFrameSubmission=DeferredFrameSubmissionMode,
             DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
-            SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=split?earlyPreparationSkip:null};
+            SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=earlyPreparationSkip};
         _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
     }
 }

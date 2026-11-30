@@ -177,7 +177,40 @@ public sealed unsafe partial class ForwardRenderer
         return target.Program?.Shadow ?? _shadowPipeline;
     }
 
-    private void PrepareForwardRasterPipelines(ForwardFrameInput input)
+    internal readonly record struct ForwardRasterRequest(int MaterialIndex, bool SingleSampleView, bool Mirrored,
+        bool Tangents, bool ReceiveShadow, bool CastShadow);
+
+    private static ForwardRasterRequest RasterRequest(ForwardScene scene, ForwardInstance instance,
+        bool separateSamples, bool capturesCube)
+    {
+        var material = scene.Materials[instance.MaterialIndex];
+        var views = scene.Views;
+        bool singleSampleView = separateSamples && material.Blend == ForwardMaterialBlend.Opaque &&
+            (capturesCube && views!.IncludesCube(views.CubeCapture!, material.Id, instance.ObjectId) ||
+            views!.Views.Any(view => views.Includes(view, material.Id, instance.ObjectId)));
+        return new(instance.MaterialIndex, singleSampleView, UsesMirroredFaces(material, instance),
+            !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty, instance.ReceiveShadow, instance.CastShadow);
+    }
+
+    private ForwardRasterRequest[] PrepareSharedRasterRequests(ForwardScene scene)
+    {
+        // Preparation excludes a frame that captures its cube. The remaining
+        // draw variants depend on declarations, not on the retiring frame.
+        bool separateSamples = Msaa != RenderMsaaSamples.Disabled && scene.Views?.Views.Count > 0;
+        bool reverse = scene.Views?.Views.Any(view => view.Reflection is not null) == true;
+        if (!separateSamples && !reverse && scene.Lighting is not { Count: > 0 } &&
+            !scene.Materials.Any(material => material.RasterState != default)) return [];
+        var seen = new HashSet<ForwardRasterRequest>();
+        var requests = new List<ForwardRasterRequest>();
+        foreach (var instance in scene.Instances)
+        {
+            var request = RasterRequest(scene, instance, separateSamples, capturesCube: false);
+            if (seen.Add(request)) requests.Add(request);
+        }
+        return requests.ToArray();
+    }
+
+    private void PrepareForwardRasterPipelines(ForwardFrameInput input, ForwardRasterRequest[]? prepared = null)
     {
         var scene = input.Scene;
         var views = scene.Views;
@@ -190,42 +223,15 @@ public sealed unsafe partial class ForwardRenderer
         var previous = _rasterVariants.Keys.ToHashSet();
         try
         {
-            foreach (var instance in scene.Instances)
+            if (prepared is not null)
             {
-                var material = scene.Materials[instance.MaterialIndex];
-                bool inSingleSampleView = separateSamples && material.Blend == ForwardMaterialBlend.Opaque &&
-                    (capturesCube && views!.IncludesCube(cube!, material.Id, instance.ObjectId) ||
-                    views!.Views.Any(view => views.Includes(view, material.Id, instance.ObjectId)));
-                if (!inSingleSampleView && !reverse && material.RasterState == default && _activeForwardLights is null) continue;
-                var target = _materials[material.Id];
-                bool mirrored = UsesMirroredFaces(material, instance);
-                bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
-                var color = SceneRasterBase(scene, material, target, tangents);
-                if (HasTwoFaceDraws(material))
-                {
-                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
-                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
-                    if (reverse && !separateSamples)
-                    {
-                        _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
-                        _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
-                    }
-                }
-                else
-                {
-                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: instance.ReceiveShadow);
-                    if (reverse && !separateSamples) _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: instance.ReceiveShadow);
-                    if (inSingleSampleView)
-                    {
-                        _ = RasterPipeline(color, material.RasterState, mirrored: mirrored,
-                            receiveShadow: instance.ReceiveShadow, singleSampleView: true);
-                        if (reverse)
-                            _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored,
-                                receiveShadow: instance.ReceiveShadow, singleSampleView: true);
-                    }
-                }
-                if ((input.ShadowEnabled || _activeLocalShadows is not null) && instance.CastShadow && material.PbrMaps?.UsesTransmission != true)
-                    _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);
+                foreach (var request in prepared)
+                    PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
+            }
+            else
+            {
+                foreach (var instance in scene.Instances)
+                    PrepareForwardRasterPipeline(input, RasterRequest(scene, instance, separateSamples, capturesCube), reverse, separateSamples);
             }
         }
         catch
@@ -237,5 +243,38 @@ public sealed unsafe partial class ForwardRenderer
             }
             throw;
         }
+    }
+
+    private void PrepareForwardRasterPipeline(ForwardFrameInput input, ForwardRasterRequest request, bool reverse, bool separateSamples)
+    {
+        var scene = input.Scene;
+        var material = scene.Materials[request.MaterialIndex];
+        if (!request.SingleSampleView && !reverse && material.RasterState == default && _activeForwardLights is null) return;
+        var target = _materials[material.Id];
+        var color = SceneRasterBase(scene, material, target, request.Tangents);
+        bool mirrored = request.Mirrored, receiveShadow = request.ReceiveShadow;
+        if (HasTwoFaceDraws(material))
+        {
+            _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back, receiveShadow: receiveShadow);
+            _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front, receiveShadow: receiveShadow);
+            if (reverse && !separateSamples)
+            {
+                _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Back, receiveShadow: receiveShadow);
+                _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Front, receiveShadow: receiveShadow);
+            }
+        }
+        else
+        {
+            _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: receiveShadow);
+            if (reverse && !separateSamples) _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: receiveShadow);
+            if (request.SingleSampleView)
+            {
+                _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: receiveShadow, singleSampleView: true);
+                if (reverse)
+                    _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: receiveShadow, singleSampleView: true);
+            }
+        }
+        if ((input.ShadowEnabled || _activeLocalShadows is not null) && request.CastShadow && material.PbrMaps?.UsesTransmission != true)
+            _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);
     }
 }

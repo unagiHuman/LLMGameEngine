@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Engine.Rendering;
+using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
@@ -17,6 +18,7 @@ public sealed unsafe partial class ForwardRenderer
         internal SharedGpuPublication Publication;
         internal SharedGpuFrame? SynchronousFrame;
         internal Action? Completion;
+        internal RenderMotionFrame? Motion;
         internal bool Completed;
         internal long SubmitSerial;
     }
@@ -28,31 +30,43 @@ public sealed unsafe partial class ForwardRenderer
         => _splitSharedRequested && _pipelineSettings is not null && !_legacySharedCopy && !IsDeferred
             && !DevelopmentNonfiniteMarkers && !_legacyFrameMetadata && !_legacyCpuPreparation && _recordingGpuFrame is null && !HasPendingGpuFrames;
 
+    internal sealed record PreparedSharedMotion(RenderMotionFrame Current, RenderMotionFrame? Previous, RenderMotionTable Table);
+
     internal sealed record PreparedSharedViewFrame(RenderSceneFrame.RenderInput Snapshot,
         Dictionary<string, MaterialProgramBinding>? ViewBindings, RenderViewInputs? ColorView,
         Dictionary<string, IReadOnlyDictionary<string, float[]>> Uniforms, float[] Displacement,
-        PreparedOffscreenView[] Views, double PreparationMilliseconds);
-
+        PreparedOffscreenView[] Views, double PreparationMilliseconds)
+    {
+        internal int CommandIndex { get; init; } = -1;
+        internal bool UploadUniform { get; init; }
+        internal PreparedSharedMotion? Motion { get; init; }
+        internal string[] MaterialHashes { get; init; } = [];
+        internal ForwardRasterRequest[] RasterRequests { get; init; } = [];
+    }
     private PreparedRenderWorld? _nextSharedCull;
     private const int SharedViewCullCapacity = 4096;
 
     // Reason recorded for the profile and stats when the next frame's preparation could not move before the fence.
     private string? _sharedPreparationSkip;
+    private string? _lastSharedPreparationSkip;
+    private long _sharedEarlyRecordings;
+    private readonly GpuFrameSlot?[] _sharedPreparationCommands = new GpuFrameSlot?[2];
+    private int _lastSharedCommand = -1;
 
     private string? SharedPreparationSkip(RenderSceneFrame? scene)
     {
         if (_pendingSharedFrame is not { Completed: false }) return "no-pending-frame";
         if (_legacyOwnedMeshCopies) return "legacy-owned-mesh-copies";
-        if (_usesMotion) return "motion-vectors";
+        if (_gpuFrames.Count != 0) return "gpu-frames-in-flight";
         if (_pipelinePaths?.ColorPipeline is not { } plan) return "no-color-pipeline";
         if (plan.Composition?.Profile.HasForwardTaa == true) return "forward-taa";
-        if (scene?.PrivateViews is not { } views || views.Views.Count == 0) return "no-additional-views";
-        if (views.OutputViews.Count != 0) return "output-views";
-        if (views.Views.Count > RenderViews.DefaultViewCount) return "view-count";
+        var views = scene?.PrivateViews;
+        if (views?.OutputViews.Count > 0) return "output-views";
+        if (views?.Views.Count > RenderViews.DefaultViewCount) return "view-count";
         // A declared cube that already holds its completed capture (Update false, CaptureIfMissing satisfied) is only
         // sampled this frame; the capture pass and its resources run after the fence as before. A frame that captures
         // the cube keeps the original order.
-        if (views.CubeCapture is { } cube && WillCaptureCube(cube)) return "cube-capture";
+        if (views?.CubeCapture is { } cube && WillCaptureCube(cube)) return "cube-capture";
         return null;
     }
 
@@ -62,7 +76,7 @@ public sealed unsafe partial class ForwardRenderer
         _sharedPreparationSkip = SharedPreparationSkip(scene);
         if (_sharedPreparationSkip is not null) return null;
         var plan = _pipelinePaths!.ColorPipeline!;
-        var views = scene.PrivateViews!;
+        var views = scene.PrivateViews;
 
         long started = _gpuProfileEnabled ? Stopwatch.GetTimestamp() : 0;
         ValidateCompositionFrame(plan, scene, sceneId);
@@ -71,8 +85,18 @@ public sealed unsafe partial class ForwardRenderer
         // Keep the extra CPU work arrays within the stock workspace size. Larger DeviceBudget
         // scenes still go through the same render and capacity checks after the fence.
         if (input.Scene.Instances.Length > SharedViewCullCapacity) { _sharedPreparationSkip = "instance-capacity"; return null; }
+        if (input.Scene.Instances.Length == 0 && views is null && !_usesMotion)
+        {
+            _sharedPreparationSkip = "empty-scene";
+            return null;
+        }
 
         snapshot.Require(input);
+        if (_gpuSkins.Count != 0 || Array.Exists(input.Scene.Meshes, mesh => mesh.UsesGpuDeformation))
+        {
+            _sharedPreparationSkip = "gpu-deformation";
+            return null;
+        }
         ValidateRenderViews(input.Scene);
         var bindings = RenderViewProgramBindings(input.Scene);
         _renderViewProgramBindings = bindings;
@@ -98,19 +122,42 @@ public sealed unsafe partial class ForwardRenderer
             }
 
             (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
-            var offscreen = views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
+            var offscreen = views is null ? [] : views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
+            var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
+            var raster = PrepareSharedRasterRequests(input.Scene);
+            PreparedSharedMotion? motion = null;
+            if (_usesMotion && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
+                input.Scene.Meshes.All(mesh => _meshes.TryGetValue(mesh.Id, out var target) && ReferenceEquals(target.OwnedSource, mesh)))
+            {
+                var previous = _pendingSharedFrame!.Motion;
+                var current = PrepareMotionFrame(input)!;
+                var table = RenderMotionTable.Create(current, previous, (int)_renderWidth, (int)_renderHeight,
+                    allowPrevious: true, includePreviousViewRay: _usesPreviousViewRay);
+                motion = new(current, previous, table);
+            }
+            int commandIndex = -1;
+            bool upload = false;
+            if (input.Overlay is { Quads.Count: > 0 })
+                _sharedPreparationSkip = "image-overlay-recording";
+            else if (ActiveDeviceBudget is not null)
+                _sharedPreparationSkip = "explicit-device-budget-recording";
+            else commandIndex = RecordSharedPreparationCommands(input, out upload);
             double milliseconds = started == 0 ? 0 : Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds);
+            return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
+            {
+                CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes, RasterRequests = raster
+            };
         }
         finally { _renderViewProgramBindings = null; }
     }
 
     internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence,
-        PreparedSharedViewFrame? prepared = null)
+        PreparedSharedViewFrame? prepared, string? skip)
     {
         Own();
         if (_pendingSharedFrame is not null)
             throw new RenderContractException("GPU_SHARED_SPLIT_PENDING", "End the submitted frame before drawing the next one.");
+        _sharedPreparationSkip ??= skip ?? (prepared is null ? "no-pending-frame" : null);
         _splitSharedRequested = true;
         try
         {
@@ -120,7 +167,12 @@ public sealed unsafe partial class ForwardRenderer
             if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }
-        finally { _splitSharedRequested = false; _sharedPreparationSkip = null; }
+        finally
+        {
+            _lastSharedPreparationSkip = _sharedPreparationSkip;
+            _splitSharedRequested = false;
+            _sharedPreparationSkip = null;
+        }
     }
 
     internal SharedGpuFrame EndDrawSharedGpuFrame()
@@ -146,4 +198,94 @@ public sealed unsafe partial class ForwardRenderer
 
     // Observed by the overlap probe and the skeleton's tests; not part of the public observation records.
     internal (long Submissions, long Fallbacks, bool Pending) InspectSplitShared() => (_splitSharedSubmissions, _splitSharedFallbacks, _pendingSharedFrame is not null);
+
+    private int RecordSharedPreparationCommands(ForwardFrameInput input, out bool upload)
+    {
+        int index = _lastSharedCommand == 0 ? 1 : 0;
+        GpuFrameSlot slot;
+        byte[] packed;
+        try
+        {
+            slot = _sharedPreparationCommands[index] ??= CreateSharedPreparationCommands();
+            packed = slot.SharedFrameUniformBytes ??= new byte[ForwardLayout.ViewFrameBytes];
+            PackFrameUniform(input, input.Profile == "Desktop" ? 512u : 128u, packed);
+            upload = !_frameUniformUploaded || !packed.AsSpan().SequenceEqual(_uploadedFrameUniform);
+            if (upload)
+                slot.SharedFrameUniform ??= Buffer(ForwardLayout.ViewFrameBytes,
+                    BufferUsageFlags.TransferSrcBit, BufferMemoryRole.GpuStorage, recoverable: true);
+        }
+        catch (RenderContractException) when (!_poisoned)
+        {
+            _sharedPreparationSkip = "slot-allocation";
+            upload = false;
+            return -1;
+        }
+        BeginFrameCommand(slot.Command);
+        if (upload)
+            fixed (byte* bytes = packed)
+                _vk.CmdUpdateBuffer(slot.Command, slot.SharedFrameUniform!.Handle, 0, ForwardLayout.ViewFrameBytes, bytes);
+        return index;
+    }
+
+    private GpuFrameSlot CreateSharedPreparationCommands()
+    {
+        // A recording slot borrows the GPU1 fence at submit time. Its command
+        // buffer is never sent through the GPU2 queue or the shared image ring.
+        var slot = new GpuFrameSlot(false, BudgetHostStagingDelta, ForwardLayout.ViewFrameBytes);
+        var pool = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
+            QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
+        CandidateCheck(_vk.CreateCommandPool(_device, in pool, null, out slot.Pool), "SharedPreparationPool");
+        Created();
+        try
+        {
+            var allocate = new CommandBufferAllocateInfo { SType = StructureType.CommandBufferAllocateInfo,
+                CommandPool = slot.Pool, Level = CommandBufferLevel.Primary, CommandBufferCount = 1 };
+            CandidateCheck(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "SharedPreparationCommand");
+            return slot;
+        }
+        catch
+        {
+            _vk.DestroyCommandPool(_device, slot.Pool, null);
+            Destroyed();
+            throw;
+        }
+    }
+
+    private void RecordSharedUniformCopy(GpuFrameSlot slot)
+    {
+        var upload = slot.SharedFrameUniform!;
+        var barrier = new BufferMemoryBarrier { SType = StructureType.BufferMemoryBarrier,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Buffer = upload.Handle, Size = ForwardLayout.ViewFrameBytes, SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.TransferReadBit };
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit,
+            0, 0, null, 1, in barrier, 0, null);
+        var copy = new BufferCopy(0, 0, ForwardLayout.ViewFrameBytes);
+        _vk.CmdCopyBuffer(_command, upload.Handle, _uniform.Handle, 1, in copy);
+        barrier.Buffer = _uniform.Handle;
+        barrier.DstAccessMask = AccessFlags.UniformReadBit;
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit,
+            PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit,
+            0, 0, null, 1, in barrier, 0, null);
+    }
+
+    /// <summary>Reports the last GPU1 window preparation decision without waiting for the submitted frame.</summary>
+    public (long EarlyRecordings, string? EarlyPreparationSkip, long SlotAllocationBytes) InspectSharedFramePreparation()
+    {
+        CheckOwner();
+        return (_sharedEarlyRecordings, _lastSharedPreparationSkip,
+            _sharedPreparationCommands.Sum(slot => (long)(slot?.SharedFrameUniform?.Allocation ?? 0)));
+    }
+
+    private void DestroySharedPreparationCommands()
+    {
+        foreach (var slot in _sharedPreparationCommands)
+        {
+            if (slot is null) continue;
+            _vk.DestroyCommandPool(_device, slot.Pool, null);
+            Destroyed();
+            if (slot.SharedFrameUniform is { } uniform) Free(uniform);
+        }
+        Array.Clear(_sharedPreparationCommands);
+    }
 }

@@ -60,7 +60,8 @@ public sealed class ForwardWindowPresenter : IDisposable
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
             : null;
         CompletePresent(captureDiagnostic: false, nextFrame: true);
-        renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared); pendingPresent = true;
+        renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared,
+            presenter.IsImmediate ? null : "present-mode"); pendingPresent = true;
     }
     /// <summary>Wait for the frame submitted by BeginPresent and show it. Returns null when no frame is pending.</summary>
     public SharedGpuPresentObservation? EndPresent(bool captureDiagnostic = false)
