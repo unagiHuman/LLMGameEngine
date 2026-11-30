@@ -1,3 +1,5 @@
+2026-11-30：[GLSL の制御フローと後処理画像](plans/engine-threejs-post-water-2-progress.md)。分岐と早期終了を GPU に残し、骨組みで画像を保存・復元して読む。確認と計測は専用報告を参照。
+
 2026-11-30：[材質単位のカスケード影 PCF](artifacts/material-shadow/m1/report.md)。Windows Forward で材質とビューの指定のうち小さい半径を使う。検証と計測は専用報告へ。
 
 2026-11-30：[主 HDR 色の RGBA16F](artifacts/hdr-half-color/h1/report.md)。Windows Vulkan Forward の主色と MSAA 色を選択できる。検証と実測は専用報告を参照。
