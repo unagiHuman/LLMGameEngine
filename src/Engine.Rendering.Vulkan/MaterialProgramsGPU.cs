@@ -108,6 +108,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateMaterialProgramsCore(ForwardScene scene,RenderDirectionalShadow? pendingShadow)
     {
+        if (IsDeferred) RejectMaterialShadowRadius(scene);
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
         if(scene.LodCrossfadeEnabled&&(!IsDeferred||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.UsesDeformationMotion||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("LOD_CROSSFADE_PIPELINE");
@@ -156,7 +157,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if(material.PbrMaps is null&&!StandardVertexColors(material)&&!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
                     throw new RenderContractException("MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED");
-                if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)
+                if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))
                     throw new RenderContractException("MATERIAL_ALPHA_FORMAT_UNSUPPORTED");
             }
             var resolved=ResolveMaterialProgram(material,pendingShadow);
@@ -211,12 +212,12 @@ public sealed unsafe partial class ForwardRenderer
                 if(IsDeferred&&!UsesPremultipliedLayer)throw new RenderContractException("MATERIAL_PREMULTIPLIED_DEFERRED_UNSUPPORTED");
                 if(IsDeferred&&(MaterialShaderAuthoring.IsTemporal(authored!)||MaterialShaderAuthoring.RequiresOpaqueDepth(authored!)))throw new RenderContractException("PREMULTIPLIED_LAYER_TEMPORAL_OR_OPAQUE_SAMPLE_UNSUPPORTED");
                 if(_pipelineSettings is null)throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_REQUIRED");
-                if(!Capabilities.Supports("forward-premultiplied-hdr-v1")||_color.Format!=Format.R32G32B32A32Sfloat)throw new RenderContractException("MATERIAL_PREMULTIPLIED_FORMAT_UNSUPPORTED");
+                if(!Capabilities.Supports("forward-premultiplied-hdr-v1")||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))throw new RenderContractException("MATERIAL_PREMULTIPLIED_FORMAT_UNSUPPORTED");
             }
             if(material.Blend!=ForwardMaterialBlend.Additive)continue;
             if(IsDeferred)throw new RenderContractException("MATERIAL_ADDITIVE_DEFERRED_UNSUPPORTED");
             if(_pipelineSettings is null)throw new RenderContractException("MATERIAL_ADDITIVE_HDR_REQUIRED");
-            if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)throw new RenderContractException("MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED");
+            if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))throw new RenderContractException("MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED");
         }
         ValidatePremultipliedLayerScene(scene);
         ValidateDirectionalShadows(scene,pendingShadow);
@@ -302,6 +303,13 @@ public sealed unsafe partial class ForwardRenderer
         foreach(string id in _materialBlendHashes.Keys)if(!ids.Contains(id))_materialBlendHashRemovals.Add(id);
         foreach(string id in _materialBlendHashRemovals)_materialBlendHashes.Remove(id);
         _materialBlendHashRemovals.Clear();
+    }
+
+    private static void RejectMaterialShadowRadius(ForwardScene scene)
+    {
+        if (scene.Materials.FirstOrDefault(material => material.ShadowPcfRadius.HasValue) is { } material)
+            throw new RenderContractException(ForwardMaterial.ShadowPcfRadiusUnsupportedCode,
+                $"Material '{material.Id}' sets ShadowPcfRadius, which requires Windows Forward.");
     }
     private MaterialProgramBinding? ResolveMaterialProgram(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
@@ -526,7 +534,8 @@ public sealed unsafe partial class ForwardRenderer
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
-        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null)
+        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null,
+        int? shadowPcfRadius=null)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
@@ -549,7 +558,7 @@ public sealed unsafe partial class ForwardRenderer
             fixed(float* parameters=_sceneReadParameters)
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
         }
-        if (!shadow) BindForwardSceneLights(layout, receiveShadow);
+        if (!shadow) BindForwardSceneLights(layout, receiveShadow, shadowPcfRadius);
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)

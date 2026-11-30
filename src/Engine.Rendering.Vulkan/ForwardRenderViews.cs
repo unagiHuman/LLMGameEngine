@@ -54,7 +54,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string, NativeBuffer> _renderViewPostBuffers = new(StringComparer.Ordinal);
     private readonly List<(DescriptorSet Set, NativeBuffer Original)> _renderViewPostBufferBindings = [];
     private ForwardRenderViewInspection[] _renderViewInspection = [];
-    private RenderPass _offscreenViewPass, _offscreenViewDepthPass;
+    private RenderPass _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass;
     private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View);
 
     /// <summary>Additional views of the last recorded frame and their Vulkan allocation sizes.</summary>
@@ -117,7 +117,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
         {
-            RequireViewFormat(Format.R32G32B32A32Sfloat, FormatFeatureFlags.BlitSrcBit);
+            RequireViewFormat(_color.Format, FormatFeatureFlags.BlitSrcBit);
             RequireViewFormat(Format.R16G16B16A16Sfloat, FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageBit);
         }
         if (views.Views.Any(view => view.RetainDepth))
@@ -176,7 +176,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow, bool discardUnusedAttachments = false)
+    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow, bool discardUnusedAttachments = false, bool fullColorCube = false)
     {
         var target = new RenderViewTarget(key);
         uint width = (uint)key.Width, height = (uint)key.Height;
@@ -186,16 +186,17 @@ public sealed unsafe partial class ForwardRenderer
             {
                 const ImageUsageFlags colorUsage = ImageUsageFlags.ColorAttachmentBit |
                     ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
+                var rasterFormat = fullColorCube ? Format.R32G32B32A32Sfloat : _color.Format;
                 var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
-                if (Msaa != RenderMsaaSamples.Disabled)
+                if (Msaa != RenderMsaaSamples.Disabled || fullColorCube)
                 {
-                    RequireSingleSampleViewImage(key, _color.Format, colorUsage);
+                    RequireSingleSampleViewImage(key, rasterFormat, colorUsage);
                     RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
                     RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
                     if (key.Format == RenderViewColorFormat.Rgba16Float)
                         RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit);
                 }
-                target.Raster = Image(width, height, _color.Format,
+                target.Raster = Image(width, height, rasterFormat,
                     colorUsage, ImageAspectFlags.ColorBit);
                 if (key.Format == RenderViewColorFormat.Rgba16Float)
                     target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
@@ -208,7 +209,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!key.OutputOnly)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
-                target.Pass = discardUnusedAttachments ? OffscreenViewPass(key.RetainDepth) : _forwardPass;
+                target.Pass = discardUnusedAttachments || fullColorCube ? OffscreenViewPass(key.RetainDepth, fullColorCube) : _forwardPass;
                 var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = target.Pass,
                     AttachmentCount = 3, PAttachments = attachments, Width = width, Height = height, Layers = 1 };
                 Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
@@ -598,15 +599,15 @@ public sealed unsafe partial class ForwardRenderer
         finally { _recordingRenderView = null; }
     }
 
-    private RenderPass OffscreenViewPass(bool retainDepth)
+    private RenderPass OffscreenViewPass(bool retainDepth, bool fullColorCube = false)
     {
-        ref RenderPass pass = ref (retainDepth ? ref _offscreenViewDepthPass : ref _offscreenViewPass);
+        ref RenderPass pass = ref (fullColorCube ? ref _fullColorCubePass : ref (retainDepth ? ref _offscreenViewDepthPass : ref _offscreenViewPass));
         if (pass.Handle != 0) return pass;
         // Match the single-sample Forward subpass so every existing material pipeline remains compatible.
         // Only color and explicitly retained depth can be sampled by an offscreen view's consumers.
         AttachmentDescription* attachments = stackalloc AttachmentDescription[3]
         {
-            Attachment(_color.Format, ImageLayout.ColorAttachmentOptimal),
+            Attachment(fullColorCube ? Format.R32G32B32A32Sfloat : _color.Format, ImageLayout.ColorAttachmentOptimal),
             Attachment(Format.R32Uint, ImageLayout.ColorAttachmentOptimal),
             Attachment(_depthFormat, ImageLayout.DepthStencilAttachmentOptimal)
         };
@@ -641,7 +642,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyOffscreenViewPasses()
     {
-        foreach (var pass in new[] { _offscreenViewPass, _offscreenViewDepthPass })
+        foreach (var pass in new[] { _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass })
         {
             if (pass.Handle == 0) continue;
             _vk.DestroyRenderPass(_device, pass, null);
@@ -652,7 +653,8 @@ public sealed unsafe partial class ForwardRenderer
     private void CommitRenderViewInspection()
     {
         _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
-            target.Key.Id, target.Key.Width, target.Key.Height, target.Key.Format, target.Key.RetainDepth,
+            target.Key.Id, target.Key.Width, target.Key.Height,
+            target.Color.Format == Format.R16G16B16A16Sfloat ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float, target.Key.RetainDepth,
             target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason }).ToArray();
     }
 

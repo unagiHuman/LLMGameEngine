@@ -136,6 +136,10 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidatePrepared(ForwardReloadCandidate candidate,ForwardFrameInput prepared)
     {
         var old=_developmentInput!;if(candidate.ExpectedRenderEpoch!=_developmentEpoch||prepared.Binding.RenderEpoch!=checked(_developmentEpoch+1)||prepared.Binding.AssetHash==_developmentManifest||prepared.Binding.RunId!=old.Binding.RunId||prepared.Binding.BuildHash!=old.Binding.BuildHash||prepared.Binding.Tick!=old.Binding.Tick||prepared.Binding.SimEpoch!=old.Binding.SimEpoch||prepared.Profile!=old.Profile||prepared.ShadowEnabled!=old.ShadowEnabled||prepared.Instanced!=old.Instanced||!prepared.Ui.SequenceEqual(old.Ui)||prepared.Scene.Camera!=old.Scene.Camera||prepared.Scene.DirectionalShadowSelectionCamera!=old.Scene.DirectionalShadowSelectionCamera||!prepared.Scene.Instances.SequenceEqual(old.Scene.Instances)||prepared.Scene.Meshes.Length!=old.Scene.Meshes.Length||prepared.Scene.Materials.Length!=old.Scene.Materials.Length)throw new RenderContractException("RELOAD_PREPARED_BINDING");
+        for (int i = 0; i < old.Scene.Materials.Length; i++)
+            if (old.Scene.Materials[i].ShadowPcfRadius != prepared.Scene.Materials[i].ShadowPcfRadius)
+                throw new RenderContractException(ForwardMaterial.ShadowPcfRadiusUnsupportedCode,
+                    "Legacy mesh, texture and fragment reload payloads cannot change ShadowPcfRadius. Use a scene update.");
         bool found = false;
         for (int i = 0; i < old.Scene.Meshes.Length; i++)
         {

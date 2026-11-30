@@ -188,18 +188,31 @@ public sealed unsafe partial class ForwardRenderer
         if (old is not null) FreeForwardLightTarget(old);
     }
 
-    private void BindForwardSceneLights(PipelineLayout baseLayout, bool receiveShadow = true)
+    private (ulong Layout, ulong Lights, ulong Shadows) _boundForwardShadowSets;
+
+    private void BindForwardSceneLights(PipelineLayout baseLayout, bool receiveShadow = true, int? materialRadius = null)
     {
         if (_activeForwardLights is not { } lights) return;
         if (receiveShadow && _activeLocalShadows is { } shadows && _localShadowLayouts.TryGetValue(baseLayout.Handle, out var shadowLayout))
         {
             var shadowSet = shadows.Set;
-            if (_recordingRenderView?.Input?.Scene.Camera.ViewShadowPcfRadius is int radius && shadows.ViewSets?.TryGetValue(radius, out var viewSet) == true)
-                shadowSet = viewSet.Set;
+            if (shadows.ActiveRadii != 0)
+            {
+                int? viewRadius = _recordingRenderView?.Input?.Scene.Camera.ViewShadowPcfRadius;
+                int? radius = materialRadius is int m && viewRadius is int v ? Math.Min(m, v) : materialRadius ?? viewRadius;
+                if (radius is int r && (shadows.ActiveRadii & (1u << r)) != 0)
+                    shadowSet = shadows.RadiusSets![r].Set;
+            }
+            // The lower sets bound by consecutive draws with the same layout are compatible.
+            // Pass boundaries, a background draw and shadowless layouts invalidate this record.
+            var binding = (shadowLayout.Handle, lights.Set.Handle, shadowSet.Handle);
+            if (_boundForwardShadowSets == binding) return;
             DescriptorSet* sets = stackalloc DescriptorSet[2] { lights.Set, shadowSet };
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, shadowLayout, ForwardLightSetIndex, 2, sets, 0, null);
+            _boundForwardShadowSets = binding;
             return;
         }
+        _boundForwardShadowSets = default;
         if (!_forwardLightLayouts.TryGetValue(baseLayout.Handle, out var layout)) return;
         var set = lights.Set;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, ForwardLightSetIndex, 1, in set, 0, null);

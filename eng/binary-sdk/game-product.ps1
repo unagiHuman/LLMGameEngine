@@ -56,6 +56,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeD1Hashes=@{'Program.cs'='b98aa5e36e3ca938a5099c4a24c6b4f7c39953e4d5db483e4968e6fc8f56970f';'GameShell.cs'='08fc514ad64fb4ba5adcd63a315ee5df1a31bfa7b12edd8c481ae28774e39747'}
     # Preserve the last shipped host pair and its checked host-policy regions.
     $beforeFrameSampleHashes=@{'Program.cs'='7c11008b3daea6b13da2bf48a39a05d2874ed1c249fbf405299124dc1ba00cc2';'GameShell.cs'='819e9582ad24b02c87aded97d0cc0011f724d854a60aa1034f446712b02027a4'}
+    $beforeHdrColorHashes=@{'Program.cs'='af9fc19044cc85002625ba46ee571b527ed9b57a9bf9a122667342c533771022';'GameShell.cs'='e20c8dc4e43b8ca233a35f64bb48c54f8a5a8af3fd7a606b19751d3225ef31f0'}
+    $beforeHdrColor=$true
     $beforeFrameSample=$true
     $beforeD1=$true
     $session1b=$true
@@ -71,6 +73,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
+        if($canonicalHash -cne $beforeHdrColorHashes[$name]){$beforeHdrColor=$false}
         if($canonicalHash -cne $beforeFrameSampleHashes[$name]){$beforeFrameSample=$false}
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
         if($hash -cne $preReleaseHashes[$name]){$preRelease=$false}
@@ -86,7 +89,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    if(-not $current -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

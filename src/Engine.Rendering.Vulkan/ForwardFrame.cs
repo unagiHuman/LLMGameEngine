@@ -352,6 +352,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
+        _boundForwardShadowSets = default;
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         uint width = _recordingRenderView?.Raster?.Width ?? _renderWidth;
         uint height = _recordingRenderView?.Raster?.Height ?? _renderHeight;
@@ -377,6 +378,7 @@ public sealed unsafe partial class ForwardRenderer
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
             ? BeginGpuProfileDetail("main-background") : -1;
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
+        _boundForwardShadowSets = default;
         EndGpuProfileDetail(environmentTiming);
         if(!UsesOpaqueDepthPhase&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
@@ -452,7 +454,7 @@ public sealed unsafe partial class ForwardRenderer
             if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, instance.ReceiveShadow)) currentPipeline = default;
             else if (_materialProgramLibrary is not null && recordProgram)
             {
-                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow, baseTexture);
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow, baseTexture, material.ShadowPcfRadius);
                 _materialProgramsDrawnForward.Add(material.Id);
             }
             else
@@ -464,7 +466,7 @@ public sealed unsafe partial class ForwardRenderer
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, baseTexture);
-                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow);
+                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow, material.ShadowPcfRadius);
             }
             int timing = _recordMainDrawProfile || _recordViewDrawProfile is not null
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
@@ -568,7 +570,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_activeTransmission && _transmissionDepth is { } transmissionDepth)
             bindings.Add(new("transmission-depth", "same-view-transmission-depth", PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+transmissionDepth.Width+":"+transmissionDepth.Height)),
                 transmissionDepth.Handle.Handle, transmissionDepth.View.Handle, 0, 0, (ulong)transmissionDepth.Width*transmissionDepth.Height*DepthBytes));
-        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,colorCopy.MipLevels > 1 ? TransmissionMipBytes(colorCopy) : (ulong)colorCopy.Width*colorCopy.Height*16));
+        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,HdrImageBytes(colorCopy)));
         return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)

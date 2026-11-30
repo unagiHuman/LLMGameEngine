@@ -29,7 +29,17 @@ internal static partial class Program
         string shaders = Path.GetFullPath(args[0]), output = Path.GetFullPath(args[1]);
         if (Directory.Exists(output)) return 2; Directory.CreateDirectory(output);
         var report = new PipelineReport { Runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
-        try { Checks.AddRange(BasicGapsChecks.StencilGpu(shaders, output, report)); Checks.AddRange(ShadowCascadeReuseChecks.Gpu(shaders, output, report)); Checks.AddRange(RenderViewValueChecks(shaders, output, report)); Checks.AddRange(ViewShadowRadiusChecks(shaders, output, report)); report.Status = "passed"; report.GpuStatus = "passed"; }
+        try
+        {
+            Checks.AddRange(BasicGapsChecks.StencilGpu(shaders, output, report));
+            Checks.AddRange(ShadowCascadeReuseChecks.Gpu(shaders, output, report));
+            Checks.AddRange(RenderViewValueChecks(shaders, output, report));
+            Checks.AddRange(ViewShadowRadiusChecks(shaders, output, report));
+            Checks.AddRange(MaterialShadowRadiusChecks(shaders, output, report));
+            Checks.AddRange(HdrColorChecks(shaders, output, report));
+            report.Status = "passed";
+            report.GpuStatus = "passed";
+        }
         catch (Exception e) { report.Status = "failed"; report.Failure = e.ToString(); Console.Error.WriteLine(e); }
         report.Checks = Checks.ToArray();
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, PipelineJson.Default.PipelineReport));

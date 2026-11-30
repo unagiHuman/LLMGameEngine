@@ -11,10 +11,16 @@ public sealed unsafe partial class ForwardRenderer
     public float[] ReadDevelopmentForwardHdr()
     {
         Own();
-        if (!_pipelineFrameAvailable || IsDeferred || UsesOpaqueDepthPhase || _activeSceneReadColor || _activeSceneReadDepth || _color.Format != Format.R32G32B32A32Sfloat
+        if (!_pipelineFrameAvailable || IsDeferred || UsesOpaqueDepthPhase || _activeSceneReadColor || _activeSceneReadDepth
             || _pipelineGraph?.Passes.SelectMany(p=>p.Accesses).LastOrDefault(a=>a.ResourceId=="color")?.Access!="compute-sampled-read")
             throw new RenderContractException("SHADER_DEV_FORWARD_HDR_UNAVAILABLE");
-        ulong bytes=checked((ulong)_color.Width*_color.Height*16);
+        int bytesPerPixel = _color.Format switch
+        {
+            Format.R32G32B32A32Sfloat => 16,
+            Format.R16G16B16A16Sfloat => 8,
+            _ => throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"HDR readback cannot decode {_color.Format}.")
+        };
+        ulong bytes=checked((ulong)_color.Width*_color.Height*(uint)bytesPerPixel);
         Wait();var staging=EnsureTensorReadback(bytes);Begin();
         Transition(_color,ImageLayout.ShaderReadOnlyOptimal,ImageLayout.TransferSrcOptimal,
             PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,
@@ -27,7 +33,13 @@ public sealed unsafe partial class ForwardRenderer
             DstAccessMask=AccessFlags.HostReadBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,
             Buffer=staging.Handle,Size=bytes};
         _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,in mapped,0,null);
-        Submit();return MemoryMarshal.Cast<byte,float>(ReadPipelineBuffer(staging,checked((int)bytes))).ToArray();
+        Submit();
+        byte[] data = ReadPipelineBuffer(staging, checked((int)bytes));
+        if (bytesPerPixel == 16) return MemoryMarshal.Cast<byte, float>(data).ToArray();
+        var halves = MemoryMarshal.Cast<byte, Half>(data);
+        var floats = new float[halves.Length];
+        for (int i = 0; i < floats.Length; i++) floats[i] = (float)halves[i];
+        return floats;
     }
 }
 #endif

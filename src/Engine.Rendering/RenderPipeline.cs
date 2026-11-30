@@ -2,6 +2,9 @@ using System.Numerics;
 
 namespace Engine.Rendering;
 
+/// <summary>Storage format of the main HDR color attachment in Windows Vulkan Forward.</summary>
+public enum RenderHdrColorFormat { Rgba32Float = 0, Rgba16Float = 1 }
+
 /// <summary>Opt-in presentation settings. Render/output extents are independent of authoritative simulation.</summary>
 public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHeight = 256,
     int OutputWidth = 256, int OutputHeight = 256, bool Bloom = false, float BloomThreshold = 1,
@@ -11,6 +14,10 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public RenderMsaaSamples Msaa { get; init; }
 
+    /// <summary>Optional half-float storage for the main HDR color and its MSAA attachment.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public RenderHdrColorFormat HdrColor { get; init; } = RenderHdrColorFormat.Rgba32Float;
+
     /// <summary>Give the main Windows Forward view an 8-bit stencil buffer, cleared to 0 each frame (Three.js
     /// <c>new WebGLRenderer({ stencil: true })</c>). The depth becomes D32_SFLOAT_S8_UINT; false keeps the original depth format.
     /// Materials use it through the stencil fields of <see cref="ForwardRasterState"/>.</summary>
@@ -19,6 +26,8 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
 
     public void Validate()
     {
+        if (!Enum.IsDefined(HdrColor))
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float or Rgba16Float.");
         if (!Enum.IsDefined(Msaa))
             throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT", "Select 2, 4, or 8 samples.");
         if (Stencil && Msaa != RenderMsaaSamples.Disabled)

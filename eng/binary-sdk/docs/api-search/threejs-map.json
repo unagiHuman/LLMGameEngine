@@ -327,7 +327,7 @@
         "textureLod"
       ],
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope",
-      "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType は `RenderBufferFormat.Rgba16Float`。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
+      "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar foam = targets.GlslTarget(\"foam\", 256, 128, previousFrame: \"tPrev\");\ntargets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);\nvar graph = new ShaderGraphBuilder(ShaderCapacity.Standard);\nvar pass = GlslInputs.Pass(graph);\npass.BindResource(\"tPrev\", graph.StorageBuffer(\"tPrev\"));\npass.Bind(\"uTime\", graph.Uniform<ShaderFloat>(\"uTime\"));\npass.Bind(\"uDt\", graph.Uniform<ShaderFloat>(\"uDt\"));\nvar state = pass.CompilePass(\"\"\"\n    uniform sampler2D tPrev;\n    uniform float uTime;\n    uniform float uDt;\n    void main() {\n        vec4 prev = texture(tPrev, vUv);\n        float source = 0.1 * (1.0 + sin(uTime + vUv.x));\n        gl_FragColor = vec4(clamp(prev.r + uDt * (source - prev.r), 0.0, 1.0), 0.0, 0.0, 1.0);\n    }\n    \"\"\", \"foam.glsl\");\nvar program = graph.Build(\"foamStep\", state);\nvoid AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)\n{\n    targets.Compute(\"foam\", cookPass(program), foam,\n        new Dictionary<string, float[]> { [\"uTime\"] = [0f], [\"uDt\"] = [0f] },\n        new Dictionary<string, ColorSampleBinding>\n        { [\"tPrev\"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });\n    targets.HistoryClock(\"user-foam\", \"uTime\");\n    targets.HistoryClock(\"user-foam\", \"uDt\");\n}\n_ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;\n// Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).\n// In GameRules.Describe, update with finite seconds and a nonnegative step.\n// draw.SetShaderValue(\"foam\", \"uTime\", seconds);\n// draw.SetShaderValue(\"foam\", \"uDt\", deltaSeconds);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -2321,10 +2321,20 @@
       "category": "Light and shadow",
       "name": "Cheaper shadow lookups while rendering a reflection",
       "engine": "RenderView2D.ShadowPcfRadius",
-      "difference": "Windows Forward で、追加のビュー（平面反射など）を描く間だけ、平行光のカスケード影の PCF 半径を 0〜4 texel に置き換える。0 は受信点ごとに 2×2 を 1 回読むだけになる。主ビューは各段の半径のまま。null（既定）は段の半径を使う。Three.js では反射を描く前に材質の影の読み方を切り替える自作の分岐に当たる（例：uRefl で 1 回の shadow2D にする）。点光源・spot・単一 map の影は今の filter のまま。範囲外は RENDER_VIEW_SHADOW_PCF。",
-      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);\n// One bilinear 2x2 shadow lookup per receiver in the reflection; the main view keeps each cascade's radius.\nvar reflection = RenderPlanarReflector.View(\"water-reflection\", plane, RenderViewExtent.Fixed(512, 288))\n    with { ShadowPcfRadius = 0 };",
+      "difference": "Windows Forward で、追加のビュー（平面反射など）を描く間だけ、平行光のカスケード影の PCF 半径を 0〜4 texel に置き換える。0 は受信点ごとに 2×2 を 1 回読むだけになる。主ビューにはビュー指定がなく、null（既定）は各段の半径を使う。材質にも指定があれば、両方の値があるときは小さいほう、片方だけならその値を使う。Three.js では反射を描く前に材質の影の読み方を切り替える自作の分岐に当たる（例：uRefl で 1 回の shadow2D にする）。点光源・spot・単一 map の影は今の filter のまま。範囲外は RENDER_VIEW_SHADOW_PCF。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar plane = new RenderPlanarReflection(700, Vector3.Zero, Vector3.UnitY, .003f);\n// One bilinear 2x2 lookup per sampled cascade in the reflection.\nvar reflection = RenderPlanarReflector.View(\"water-reflection\", plane, RenderViewExtent.Fixed(512, 288))\n    with { ShadowPcfRadius = 0 };",
       "refs": ["P:Engine.Rendering.RenderView2D.ShadowPcfRadius", "M:Engine.Rendering.RenderPlanarReflector.View(System.String,Engine.Rendering.RenderPlanarReflection,Engine.Rendering.RenderViewExtent)"],
       "searchTerms": ["cheaper shadows in reflection", "reflection shadow quality", "single shadow tap in reflection", "shadow2D in reflection", "Reflector shadow cost", "RENDER_VIEW_SHADOW_PCF"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "Cheaper shadow lookup in one material",
+      "engine": "ForwardMaterial.ShadowPcfRadius",
+      "difference": "Windows Forward で、主ビューと追加ビューの平行光カスケード影の PCF 半径を材質単位で 0〜4 texel に設定する。0 はサンプルする段ごとに 2×2 を 1 回読み、段の間の補間は維持する。ビューにも値があれば小さいほうを使い、両方が null なら各段の半径を使う。Three.js では、材質の shader で 1 回の shadow2D を使い、単一の段を選ぶ自作の分岐に当たる。点光源・spot・単一 map は既存の filter を使う。範囲外は MATERIAL_SHADOW_PCF、Deferred と WebGPU は MATERIAL_SHADOW_PCF_UNSUPPORTED。",
+      "example": "using Engine.Rendering;\nvar foliage = new ForwardMaterial(\"foliage\", new(.2f, .5f, .15f, 1), 0, .8f,\n    [255, 255, 255, 255], new string('0', 64), \"Foliage\") { ShadowPcfRadius = 0 };",
+      "refs": ["P:Engine.Rendering.ForwardMaterial.ShadowPcfRadius"],
+      "searchTerms": ["cheaper shadow lookup in one material", "foliage shadow cost", "per material PCF radius", "sunShadowFast", "MATERIAL_SHADOW_PCF", "MATERIAL_SHADOW_PCF_UNSUPPORTED"],
       "noEquivalent": false
     },
     {
@@ -2370,6 +2380,17 @@
       ],
       "noEquivalent": false,
       "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask"],
+      "examplePath": "examples/forward-msaa/README.md"
+    },
+    {
+      "category": "Render targets",
+      "name": "HalfFloatType main render target",
+      "engine": "RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor",
+      "difference": "Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。",
+      "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings { HdrColor = RenderHdrColorFormat.Rgba16Float };\nsettings.Validate();",
+      "refs": ["P:Engine.Rendering.RenderPipelineSettings.HdrColor", "T:Engine.Rendering.RenderHdrColorFormat", "T:Engine.Rendering.Live.ISkeletonHdrColor"],
+      "searchTerms": ["HalfFloatType main render target", "RGBA16F main HDR attachment", "half float MSAA", "FORWARD_HDR_COLOR_DEVICE_FORMAT"],
+      "noEquivalent": false,
       "examplePath": "examples/forward-msaa/README.md"
     }
   ]

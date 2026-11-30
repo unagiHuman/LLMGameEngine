@@ -462,6 +462,11 @@ public sealed partial class RenderSceneBuilder
                 writer.Write("forward-environment-intensity-v1");
                 writer.Write(intensity);
             }
+            if (material.ShadowPcfRadius is int radius)
+            {
+                writer.Write("forward-shadow-pcf-radius-v1");
+                writer.Write(radius);
+            }
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }

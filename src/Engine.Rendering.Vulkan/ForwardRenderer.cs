@@ -217,9 +217,21 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             else if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))throw new RenderContractException("GPU_PRESENT_EXTENT");
         }
         else { if(pipelinePaths?.PresentationUpscale is not null)throw new RenderContractException("GPU_PRESENT_UPSCALE_ONLY");settings?.Validate(); }
-        Msaa=SelectMsaa(settings,pipelinePaths?.ColorPipeline);
+        var plan = pipelinePaths?.ColorPipeline;
+        var hdrColor = settings?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
+        if (plan?.Composition?.Profile.HdrColor == RenderHdrColorFormat.Rgba16Float)
+        {
+            if (settings is null)
+                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float requires an HDR pipeline.");
+            hdrColor = RenderHdrColorFormat.Rgba16Float;
+        }
+        if (hdrColor == RenderHdrColorFormat.Rgba16Float &&
+            (!OperatingSystem.IsWindows() || plan?.Deferred is not null ||
+             plan?.Composition is { Profile.Target: not "windows" }))
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float main HDR requires Windows Vulkan Forward.");
+        Msaa=SelectMsaa(settings,plan);
         _ownedMsaaShaders=paths.OwnedMsaaShaders;
-        _pipelineSettings=settings is not null && settings.Msaa!=Msaa ? settings with { Msaa=Msaa } : settings;
+        _pipelineSettings=settings is not null && (settings.Msaa!=Msaa || settings.HdrColor!=hdrColor) ? settings with { Msaa=Msaa, HdrColor=hdrColor } : settings;
         _pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
         if(Msaa!=RenderMsaaSamples.Disabled && UsesTransparentTemporal)
             throw new RenderContractException("FORWARD_MSAA_TRANSPARENT_TEMPORAL", "The transparent temporal guide attachments require single-sampled Forward.");
@@ -267,7 +279,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit,mutableSrgb:settings is null&&_overlayShaderPaths is not null);
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,HdrAttachmentUsage,ImageAspectFlags.ColorBit,mutableSrgb:settings is null&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);

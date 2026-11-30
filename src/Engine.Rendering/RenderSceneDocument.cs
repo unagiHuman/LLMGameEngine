@@ -131,6 +131,9 @@ public sealed partial class RenderSceneDocument
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            foreach (var material in scene.Materials.Where(material => material.ShadowPcfRadius.HasValue))
+                Reject(ForwardMaterial.ShadowPcfRadiusUnsupportedCode,
+                    $"Material '{material.Id}' sets ShadowPcfRadius, which requires Windows Forward.", "material:" + material.Id, "Windows Forward", target);
             if (scene.Lighting?.RectAreaLights.Count > 0)
                 Reject("TARGET_FORWARD_RECT_AREA_UNSUPPORTED", "LTC rectangle lights require Windows Forward.", "scene:rectArea", "Windows Forward", target);
             if (scene.Lighting?.SpotCookies.Count > 0)
