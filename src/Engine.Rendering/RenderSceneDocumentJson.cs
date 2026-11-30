@@ -87,7 +87,16 @@ public static partial class RenderSceneDocumentJson
                 if (pbr) materialFields = [..materialFields, "pbr", "alphaCutoff", "environmentIntensity"];
                 if (streams) materialFields = [..materialFields, "vertexColors"];
                 if (raster) materialFields = [..materialFields, "rasterState"];
+                bool hasShadowRadius = material.TryGetProperty("shadowPcfRadius", out var shadowRadius);
+                if (hasShadowRadius) materialFields = [..materialFields, "shadowPcfRadius"];
                 Fields(material, materialFields);
+                int? radius = null;
+                if (hasShadowRadius)
+                {
+                    if (shadowRadius.ValueKind != JsonValueKind.Number || !shadowRadius.TryGetInt32(out int value))
+                        throw new RenderContractException(ForwardMaterial.ShadowPcfRadiusRangeCode, "shadowPcfRadius must be an integer from 0 to 4.");
+                    radius = value;
+                }
                 byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
                 var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"),budget);
                 bytes = Charge(bytes, texture?.LogicalBytes ?? 4);
@@ -97,6 +106,7 @@ public static partial class RenderSceneDocumentJson
                 {
                     Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding,
                     RasterState = raster ? ReadRasterState(material.GetProperty("rasterState")) : default,
+                    ShadowPcfRadius = radius,
                     VertexColors = streams && material.GetProperty("vertexColors").GetBoolean(),
                     ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter"),
                     PbrMaps = pbr ? ReadPbrMaps(material.GetProperty("pbr"), budget, extra => bytes = Charge(bytes, extra)) : null,
@@ -204,6 +214,7 @@ public static partial class RenderSceneDocumentJson
             }
             if (streams) writer.WriteBoolean("vertexColors", material.VertexColors);
             if (raster) WriteRasterState(writer, material.RasterState);
+            if (material.ShadowPcfRadius is int radius) writer.WriteNumber("shadowPcfRadius", radius);
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");

@@ -286,7 +286,7 @@ public sealed unsafe partial class ForwardRenderer
             RenderSceneTransparency.IsSorted(material.Blend) ? 1 : 0, material.AlphaCutoff ?? -1
         };
         _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 0, 16, draw);
-        BindForwardSceneLights(_sceneEnvironmentLayout, receiveShadow);
+        BindForwardSceneLights(_sceneEnvironmentLayout, receiveShadow, material.ShadowPcfRadius);
         return true;
     }
 
