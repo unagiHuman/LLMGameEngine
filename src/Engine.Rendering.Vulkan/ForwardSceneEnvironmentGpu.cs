@@ -13,7 +13,7 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineLayout _sceneEnvironmentLayout;
     private Sampler _sceneEnvironmentSampler;
     private readonly Dictionary<ForwardMaterialBlend, Pipeline> _sceneEnvironmentPipelines = [];
-    private Pipeline _sceneBackgroundPipeline;
+    private Pipeline _sceneBackgroundPipeline, _fullColorCubeBackgroundPipeline;
     private Pipeline _singleSampleViewBackgroundPipeline;
     private Pipeline _sceneEnvironmentMaskShadowPipeline;
     private static readonly Lazy<string> StandardSurfaceHash = new(() => MaterialShaderAuthoring.SurfaceFragment().IrSha256);
@@ -311,6 +311,7 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.EnvironmentBackground is null || _sceneEnvironment is null) return;
         Matrix4x4.Invert(scene.Camera.ViewProjection, out var inverse);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics,
+            _recordingCubeFace && CubeUsesFullColorPass ? _fullColorCubeBackgroundPipeline :
             RecordingSingleSampleView ? _singleSampleViewBackgroundPipeline : _sceneBackgroundPipeline);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 1, in frame, 0, null);
         var set = _sceneEnvironment.Set;
@@ -343,6 +344,7 @@ public sealed unsafe partial class ForwardRenderer
         _sceneEnvironment = null;
         foreach (var pipeline in _sceneEnvironmentPipelines.Values) FreePipeline(pipeline);
         FreePipeline(_sceneBackgroundPipeline);
+        FreePipeline(_fullColorCubeBackgroundPipeline);
         FreePipeline(_singleSampleViewBackgroundPipeline);
         FreePipeline(_sceneEnvironmentMaskShadowPipeline);
         if (_sceneEnvironmentLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _sceneEnvironmentLayout, null); Destroyed(); }

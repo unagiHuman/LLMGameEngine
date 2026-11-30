@@ -568,7 +568,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_activeTransmission && _transmissionDepth is { } transmissionDepth)
             bindings.Add(new("transmission-depth", "same-view-transmission-depth", PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+transmissionDepth.Width+":"+transmissionDepth.Height)),
                 transmissionDepth.Handle.Handle, transmissionDepth.View.Handle, 0, 0, (ulong)transmissionDepth.Width*transmissionDepth.Height*DepthBytes));
-        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,colorCopy.MipLevels > 1 ? TransmissionMipBytes(colorCopy) : (ulong)colorCopy.Width*colorCopy.Height*16));
+        if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,HdrImageBytes(colorCopy)));
         return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)

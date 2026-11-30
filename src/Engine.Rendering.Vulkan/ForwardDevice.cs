@@ -7,6 +7,10 @@ public sealed unsafe partial class ForwardRenderer
 {
     private bool _independentBlendEnabled,_hdrBlendSupported;
     private bool _wireframeSupported;
+    private Format HdrAttachmentFormat => _pipelineSettings?.HdrColor == RenderHdrColorFormat.Rgba16Float
+        ? Format.R16G16B16A16Sfloat : Format.R32G32B32A32Sfloat;
+    private const ImageUsageFlags HdrAttachmentUsage =
+        ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
     private void CreateDevice()
     {
         uint loaderVersion = 0;
@@ -162,7 +166,19 @@ public sealed unsafe partial class ForwardRenderer
             MipmapPrecisionBits = selectedProperties.Limits.MipmapPrecisionBits
         };
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R32G32B32A32Sfloat, out var hdrCapabilities);
-        _hdrBlendSupported=(hdrCapabilities.OptimalTilingFeatures&FormatFeatureFlags.ColorAttachmentBlendBit)!=0;
+        var mainHdrCapabilities = hdrCapabilities;
+        if (HdrAttachmentFormat == Format.R16G16B16A16Sfloat)
+        {
+            _vk.GetPhysicalDeviceFormatProperties(_physical, HdrAttachmentFormat, out mainHdrCapabilities);
+            const FormatFeatureFlags requiredHdr = FormatFeatureFlags.ColorAttachmentBit |
+                FormatFeatureFlags.ColorAttachmentBlendBit | FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferSrcBit;
+            var missing = requiredHdr & ~mainHdrCapabilities.OptimalTilingFeatures;
+            if (missing != 0)
+                throw new RenderContractException("FORWARD_HDR_COLOR_DEVICE_FORMAT", $"{deviceName}: {HdrAttachmentFormat} lacks {missing}.");
+            RequireMultisampleImage(HdrAttachmentFormat, HdrAttachmentUsage, "main HDR color", SampleCountFlags.Count1Bit,
+                "FORWARD_HDR_COLOR_DEVICE_FORMAT");
+        }
+        _hdrBlendSupported=(mainHdrCapabilities.OptimalTilingFeatures&FormatFeatureFlags.ColorAttachmentBlendBit)!=0;
         _vk.GetPhysicalDeviceFormatProperties(_physical,Format.R32Sfloat,out var coverageCapabilities);
         var temporalRequired=FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.ColorAttachmentBlendBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
         bool transparentTemporalSupported=_independentBlendEnabled&&selectedProperties.Limits.MaxColorAttachments>=7
@@ -192,7 +208,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         Capabilities = new RenderDeviceCapabilities(deviceName, VersionText(selectedProperties.ApiVersion),
             (selectedQueueFlags & QueueFlags.GraphicsBit) != 0, (selectedQueueFlags & QueueFlags.ComputeBit) != 0,
-            (hdrCapabilities.OptimalTilingFeatures & hdrRequired) == hdrRequired,
+            (mainHdrCapabilities.OptimalTilingFeatures & hdrRequired) == hdrRequired,
             (depthCapabilities.OptimalTilingFeatures & depthCapabilityRequired) == depthCapabilityRequired,
             (outputCapabilities.OptimalTilingFeatures & outputRequired) == outputRequired,
             selectedProperties.Limits.MaxColorAttachments, selectedProperties.Limits.MaxStorageBufferRange,

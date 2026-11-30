@@ -36,6 +36,12 @@ public interface ISkeletonMultisampling : IShaderDevelopmentModule
     RenderMsaaSamples Msaa { get; }
 }
 
+/// <summary>Select the main Windows Vulkan Forward HDR color storage from PostModule.</summary>
+public interface ISkeletonHdrColor : IShaderDevelopmentModule
+{
+    RenderHdrColorFormat HdrColor { get; }
+}
+
 /// <summary>Optional skeleton PostModule declaration of one RenderBudgetPolicy. The skeleton uses it for the
 /// per-frame RenderSceneBuilder (SceneDraw.Builder), the author pipeline (UseDeviceBudget before any declaration)
 /// and SceneDraw.RenderBudget for UiCanvas. Without it the Standard compatibility limits apply.</summary>
@@ -407,6 +413,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 throw new RenderContractException("SKELETON_FXAA_MODULE", "Declare ISkeletonAntialiasing in PostModule.");
             if (module is ISkeletonMultisampling && kind != ShaderDevelopmentKind.Color)
                 throw new RenderContractException("SKELETON_MSAA_MODULE", "Declare ISkeletonMultisampling in PostModule.");
+            if (module is ISkeletonHdrColor && kind != ShaderDevelopmentKind.Color)
+                throw new RenderContractException("SKELETON_HDR_COLOR_MODULE", "Declare ISkeletonHdrColor in PostModule.");
             if (module is ISkeletonMaterialPrograms named)
             {
                 if (kind != ShaderDevelopmentKind.Material)
@@ -473,18 +481,19 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
                     "ISkeletonRenderBudget.RenderBudget returned null. Return new RenderBudgetPolicy(nativeBytes, inputBytes).");
             var msaa = (module as ISkeletonMultisampling)?.Msaa ?? RenderMsaaSamples.Disabled;
+            var hdrColor = (module as ISkeletonHdrColor)?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
             bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? (msaa==RenderMsaaSamples.Disabled);
             if (module is ISkeletonPostProcessing postProcessing)
                 targets = AuthorShaderComposition.BuildPostPlan(color!, cooker, postProcessing.PostSettings,
-                    colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa);
+                    colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa, hdrColor);
             else if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
                 targets = AuthorShaderComposition.BuildPlan(color, null, builder => skeleton.ConfigureTargets(builder,
-                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package), budget, enableFxaa, msaa);
+                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package), budget, enableFxaa, msaa, hdrColor);
             }
-            else if (budget is not null || !enableFxaa || msaa!=RenderMsaaSamples.Disabled)
-                targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget, enableFxaa, msaa);
+            else if (budget is not null || !enableFxaa || msaa!=RenderMsaaSamples.Disabled || hdrColor!=RenderHdrColorFormat.Rgba32Float)
+                targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget, enableFxaa, msaa, hdrColor);
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)

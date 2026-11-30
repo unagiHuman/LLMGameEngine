@@ -17,7 +17,7 @@ public static class RenderTargetCompositionJson
         if(value.GeometryKind=="deferred"){w.WriteString("geometryKind",value.GeometryKind);w.WriteString("geometry",value.GeometryId);}else w.WriteString("forward",value.ForwardId);
         w.WriteString("scene",value.SceneId);w.WriteString("view",value.ViewId);
         if(value.ToneMapExposure is {} exposure){w.WriteString("toneOperator",value.ToneMapOperator.ToString());w.WriteNumber("toneExposure",exposure);}
-        w.WriteStartObject("profile");w.WriteString("id",value.Profile.Id);w.WriteNumber("version",value.Profile.Version);w.WriteString("target",value.Profile.Target);w.WriteString("backend",value.Profile.Backend);Strings(w,"implementations",value.Profile.Implementations);Strings(w,"requiredFeatures",value.Profile.RequiredFeatures);w.WriteEndObject();
+        w.WriteStartObject("profile");w.WriteString("id",value.Profile.Id);w.WriteNumber("version",value.Profile.Version);w.WriteString("target",value.Profile.Target);w.WriteString("backend",value.Profile.Backend);Strings(w,"implementations",value.Profile.Implementations);Strings(w,"requiredFeatures",value.Profile.RequiredFeatures);if(value.Profile.HdrColor!=RenderHdrColorFormat.Rgba32Float)w.WriteNumber("hdrColor",(int)value.Profile.HdrColor);w.WriteEndObject();
         w.WriteStartArray("requirements");foreach(var r in value.Requirements){w.WriteStartObject();w.WriteString("id",r.Id);w.WriteBoolean("required",r.Required);Strings(w,"allowed",r.AllowedImplementations);w.WriteEndObject();}w.WriteEndArray();
         if(capabilities){w.WritePropertyName("compiledAgainst");WriteCapabilities(w,value.CompiledAgainst,false);}w.WriteEndObject();
     }
@@ -93,8 +93,20 @@ public static class RenderTargetCompositionJson
         bool deferred=version is 3 or 5,explicitTone=version is 4 or 5;
         if(deferred){if(explicitTone)Fields(root,"version","geometryKind","geometry","scene","view","toneOperator","toneExposure","profile","requirements","compiledAgainst");else Fields(root,"version","geometryKind","geometry","scene","view","profile","requirements","compiledAgainst");if(Text(root,"geometryKind")!="deferred"||plan.Deferred is null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
         else{if(explicitTone)Fields(root,"version","forward","scene","view","toneOperator","toneExposure","profile","requirements","compiledAgainst");else Fields(root,"version","forward","scene","view","profile","requirements","compiledAgainst");if(plan.Deferred is not null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
-        var p=root.GetProperty("profile");if(version==1)Fields(p,"id","version","target","implementations");else Fields(p,"id","version","target","backend","implementations","requiredFeatures");
+        var p=root.GetProperty("profile");
+        if(version==1)Fields(p,"id","version","target","implementations");
+        else
+        {
+            string[] fields = ["id","version","target","backend","implementations","requiredFeatures"];
+            Fields(p, p.TryGetProperty("hdrColor",out _) ? [..fields,"hdrColor"] : fields);
+        }
         var profile=new RenderTargetProfile(Text(p,"id"),p.GetProperty("version").GetInt32(),Text(p,"target"),Array(p,"implementations",16),version==1?"vulkan-forward-v1":Text(p,"backend"),version==1?[]:Array(p,"requiredFeatures",16));
+        if (p.TryGetProperty("hdrColor", out var hdrColor))
+        {
+            if (hdrColor.ValueKind != JsonValueKind.Number || !hdrColor.TryGetInt32(out int format))
+                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float or Rgba16Float.");
+            profile = profile.WithHdrColor((RenderHdrColorFormat)format);
+        }
         var rq=root.GetProperty("requirements");if(rq.ValueKind!=JsonValueKind.Array||rq.GetArrayLength() is <1 or >16)throw new RenderContractException("TARGET_REQUIREMENT");
         var requirements=rq.EnumerateArray().Select(r=>{Fields(r,"id","required","allowed");return new RenderRequirement(Text(r,"id"),r.GetProperty("required").GetBoolean(),Array(r,"allowed",16));}).ToArray();
         var caps=ReadCapabilities(root.GetProperty("compiledAgainst"),version==1);
