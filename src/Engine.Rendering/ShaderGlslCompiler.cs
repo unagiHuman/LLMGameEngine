@@ -34,6 +34,7 @@ public sealed partial class ShaderGlslCompiler
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
     public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
     internal bool ForceUnrollForTest { get; set; }
+    internal bool KeepLegacyControlForTest { get; set; }
     public int RuntimeLoopIterationLimit { get; set; } = ShaderGlslControl.DefaultIterations;
     internal bool UseLitVertexColors { get; set; }
     internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
@@ -153,8 +154,14 @@ public sealed partial class ShaderGlslCompiler
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
         var unit=PrepareVertex(parsed);
-        var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit);
-        try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
+        var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
+        { KeepLegacyControl = KeepLegacyControlForTest };
+        try
+        {
+            var result = lower.RunVertex(module);
+            graph.NoteGlslControlDiagnostics(diagnostics);
+            return result with { DisplacementBound = displacementBound };
+        }
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
     }
     internal static void ValidateDisplacementBound(float bound,ShaderSourceSpan? source)
@@ -197,7 +204,7 @@ public sealed partial class ShaderGlslCompiler
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
-        { LitNormal = LitNormal, LitPhysical = physical };
+        { LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest };
         try
         {
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
@@ -251,6 +258,7 @@ public sealed partial class ShaderGlslCompiler
                 numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" {choice} Use PerNode to locate intermediate NaN.";
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
+            graph.NoteGlslControlDiagnostics(diagnostics);
             graph.NoteGlslOutput(result);
             if (!post && !pass && !translucent && !lit && graph.NumericChecks == ShaderNumericChecks.FinalOutput)
                 graph.NoteGlslMaterialOutput(result);
@@ -650,7 +658,7 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit) { LitPhysical = LitPhysical };
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit) { LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
             body.explicitParameterCount = function.Parameters.Length;
@@ -1047,10 +1055,15 @@ public sealed partial class ShaderGlslCompiler
             if(statement is ExpressionStatement expression){_ = Evaluate(expression.Value,mask);return new(mask,False,False,False);}
             if(statement is If branch)
             {
-                if(WantsRuntimeBranch(branch))return ExecuteRuntimeBranch(branch,mask);
-                Mask condition=Condition(Evaluate(branch.Condition,mask),branch.Condition.Span);
-                var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
-                return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
+                if (WantsRuntimeBranch(branch))
+                {
+                    if (KeepLegacyControl || forceUnrollForTest) return ExecuteRuntimeLoop(branch, mask);
+                    if (TryRuntimeRegion(branch, mask, out var runtime)) return runtime;
+                    eagerControlDepth++;
+                    try { return ExecuteEagerBranch(branch, mask); }
+                    finally { eagerControlDepth--; }
+                }
+                return ExecuteEagerBranch(branch, mask);
             }
             if(statement is For loop)return ExecuteFor(loop,mask);
             if(statement is While runtimeLoop)return ExecuteRuntimeLoop(runtimeLoop,mask);
@@ -1064,10 +1077,32 @@ public sealed partial class ShaderGlslCompiler
             }
             throw Error("SHADER_GLSL_SYNTAX",statement.Span,"Unknown statement.");
         }
-        private Flow ExecuteSequence(IEnumerable<Statement> statements,Mask mask)
+
+        private Flow ExecuteEagerBranch(If branch, Mask mask)
+        {
+                Mask condition=Condition(Evaluate(branch.Condition,mask),branch.Condition.Span);
+                var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
+                return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
+        }
+        private Flow ExecuteSequence(Statement[] statements,Mask mask)
         {
             var result=new Flow(mask,False,False,False);
-            foreach(var statement in statements){var next=Execute(statement,result.Normal);result=new(next.Normal,Or(result.Break,next.Break,statement.Span),Or(result.Continue,next.Continue,statement.Span),Or(result.Return,next.Return,statement.Span));}
+            for (int i = 0; i < statements.Length; i++)
+            {
+                var statement = statements[i];
+                if (!KeepLegacyControl && !forceUnrollForTest && statement is If && i + 1 < statements.Length && ContainsReturn(statement) &&
+                    loopDepth == 0 && eagerControlDepth == 0 &&
+                    (ControlCost(statement) >= BranchOperationThreshold ||
+                        statements.Skip(i + 1).Sum(ControlCost) >= BranchOperationThreshold))
+                {
+                    var tail = new Sequence(new Token("", statement.Span), statements[i..]);
+                    if (TryRuntimeRegion(tail, result.Normal, out var runtime))
+                        return new(runtime.Normal, result.Break, result.Continue, Or(result.Return, runtime.Return, statement.Span));
+                }
+                var next = Execute(statement, result.Normal);
+                result = new(next.Normal, Or(result.Break, next.Break, statement.Span),
+                    Or(result.Continue, next.Continue, statement.Span), Or(result.Return, next.Return, statement.Span));
+            }
             return result;
         }
         private static int ConstantInteger(Expression expression)
@@ -1089,6 +1124,9 @@ public sealed partial class ShaderGlslCompiler
         {
             if (runtimeConstructionDepth != 0 || NeedsRuntime(loop, loopDepth)) return ExecuteRuntimeLoop(loop, mask);
             if (!LegacyBounds(loop, out var initial, out int start, out int end)) return ExecuteRuntimeLoop(loop, mask);
+            if (!KeepLegacyControl && !forceUnrollForTest && eagerControlDepth == 0 && loopDepth == 0 &&
+                (ContainsLoopExit(loop.Body) || ContainsReturn(loop.Body)) &&
+                TryRuntimeRegion(loop, mask, out var runtime)) return runtime;
             loopDepth++;
             try
             {
@@ -1369,7 +1407,8 @@ public sealed partial class ShaderGlslCompiler
                 throw TypeError(at, "Cube sampling argument count differs.", operation);
             var cube = Evaluate(call.Arguments[0]).Cube
                 ?? throw TypeError(at, "Cube sampling requires a bound samplerCube.");
-            var numeric = Numeric(Evaluate(call.Arguments[1]), at);
+            hoistedFootprints.TryGetValue(call, out var footprint);
+            var numeric = Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]), at);
             var direction = math.As<ShaderFloat3>(numeric, at);
             if (graph.Node(direction.NodeId).Semantic is not (ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal))
             {
@@ -1378,7 +1417,8 @@ public sealed partial class ShaderGlslCompiler
             }
             var sample = explicitLod
                 ? graph.SampleCube(cube, direction, math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]), at), at), at)
-                : graph.SampleCubeImplicit(cube, direction, at);
+                : footprint is null ? graph.SampleCubeImplicit(cube, direction, at)
+                    : graph.SampleCubeWithFootprint(cube, direction, math.As<ShaderFloat3>(footprint.Dx, at), math.As<ShaderFloat3>(footprint.Dy, at), at);
             return new("vec4", ShaderGlslArithmetic.From(sample));
         }
 
@@ -1602,13 +1642,15 @@ public sealed partial class ShaderGlslCompiler
                 RequireMaterialDerivative(at, name);
                 if (unit.HasDiscard) discardCalls.TryAdd(at, name);
                 if (call.Arguments.Length != 1) throw TypeError(at, "Derivative requires one argument.", name);
-                var value = Evaluate(call.Arguments[0]);
+                hoistedFootprints.TryGetValue(call, out var footprint);
+                var value = footprint?.Coordinate ?? Evaluate(call.Arguments[0]);
                 if (value.Type is not ("float" or "vec2" or "vec3" or "vec4"))
                     throw TypeError(at, "Derivative requires a float or a floating-point vector.", value.Type);
+                var dx = name == "dFdy" ? default : footprint?.Dx ?? Derivative(value, true, at);
+                var dy = name == "dFdx" ? default : footprint?.Dy ?? Derivative(value, false, at);
                 return value with { Number = name == "fwidth"
-                    ? math.Binary("+", math.Call("abs", [Derivative(value, true, at)], at),
-                        math.Call("abs", [Derivative(value, false, at)], at), at)
-                    : Derivative(value, name == "dFdx", at) };
+                    ? math.Binary("+", math.Call("abs", [dx], at), math.Call("abs", [dy], at), at)
+                    : name == "dFdx" ? dx : dy };
             }
             if ((name.StartsWith("texture", StringComparison.Ordinal) || name == "texelFetch")
                 && call.Arguments.FirstOrDefault() is Name volume
@@ -1656,10 +1698,12 @@ public sealed partial class ShaderGlslCompiler
             {
                 if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
-                var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
+                hoistedFootprints.TryGetValue(call, out var footprint);
+                var uv=math.As<ShaderFloat2>(Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]),at),at);
                 bool image = resource.Binding.Kind == "texture2D";
                 if (image && name != "textureLod" && !(post || passEntry || vertexEntry))
-                    return new("vec4", ShaderGlslArithmetic.From(graph.SampleImage(resource, uv, at)));
+                    return new("vec4", ShaderGlslArithmetic.From(footprint is null ? graph.SampleImage(resource, uv, at)
+                        : graph.SampleImageWithFootprint(resource, uv, math.As<ShaderFloat2>(footprint.Dx, at), math.As<ShaderFloat2>(footprint.Dy, at), at)));
                 var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
                 if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&resource.Binding.NumericTexture.MipFilter==TextureMipFilter.None
                     &&graph.Node(lod.NodeId) is not {Operation:ShaderOperation.Constant,Values:[0f]})
@@ -1672,7 +1716,7 @@ public sealed partial class ShaderGlslCompiler
                         diagnostics.Add(new("SHADER_GLSL_IMPLICIT_LOD_STAGE","warning",
                             "Implicit LOD is unavailable in this stage. This sample uses LOD 0.",Source:at,Hint:"Use textureLod for an explicit LOD."));
                     else
-                        lod = graph.TextureFootprintLod(resource, uv, at);
+                        lod = footprint?.Lod ?? graph.TextureFootprintLod(resource, uv, at);
                 }
                 if (resource.Binding.Kind == RenderSurfaceSampling.NormalKind)
                 {

@@ -32,15 +32,36 @@ internal static partial class Program
         }
         """;
 
-    private static ShaderProgram RuntimeLoopProgram(string source, int limit)
+    private const string ConstantControlFixture = """
+        float value(float bound) {
+            float result = 0.0;
+            if (bound < 2.0) return 0.25;
+            for (int step = 0; step < 8; step++) {
+                if (step == 1) continue;
+                if (float(step) > bound) break;
+                for (int inner = 0; inner < 3; inner++) {
+                    if (inner == 1 && bound > 5.0) return result;
+                    result += 0.03125;
+                }
+            }
+            return result;
+        }
+        void main() {
+            float bound = ceil(vUv.x * 8.0);
+            gl_FragColor = vec4(value(bound), bound * 0.0625, 0.0, 1.0);
+        }
+        """;
+
+    private static ShaderProgram RuntimeLoopProgram(string source, int limit, bool forceUnroll = false)
     {
         var graph = new ShaderGraphBuilder();
         var compiler = GlslInputs.Pass(graph);
         compiler.RuntimeLoopIterationLimit = limit;
+        compiler.ForceUnrollForTest = forceUnroll;
         return graph.Build("runtimeLoop", compiler.CompilePass(source, "runtime-loop.glsl"));
     }
 
-    private static int GlslRuntimeLoopProbe(string engineRoot, string shaders, string output)
+    private static int GlslRuntimeLoopProbe(string engineRoot, string shaders, string output, bool compareConstantLoop = false)
     {
         if (Directory.Exists(output) || File.Exists(output)) return 2;
         Directory.CreateDirectory(output);
@@ -62,7 +83,7 @@ internal static partial class Program
             using var cooker = new ShaderDevelopmentCooker(engineRoot, Path.Combine(output, "cook"));
             var job = new RenderAuthoringJob(cooker);
             var scene = AtmosphereScene(report.BuildHash);
-            var program = RuntimeLoopProgram(RuntimeLoopFixture, 4);
+            var program = compareConstantLoop ? RuntimeLoopProgram(ConstantControlFixture, 256) : RuntimeLoopProgram(RuntimeLoopFixture, 4);
             var expected = new float[] { 0, 1, 0, 1, 2, 2, 0, 1, 2, 3, 0, 1, 6, 4, 0, 1,
                 0, 4, 1, 1, 0, 4, 1, 1, 0, 3, 1, 1, 0, 3, 1, 1 };
             var slang = ComputeShaderAuthoring.Generate(program);
@@ -72,6 +93,22 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(output, "typed.slang"), slang.GeneratedSource);
             var cookClock = Stopwatch.StartNew();
             var cooked = cooker.Cook(program, RenderShaderKind.Compute);
+            if (compareConstantLoop)
+            {
+                byte[] binary = cooked.Package.ExportFiles().Single(pair => pair.Key.EndsWith(".spv", StringComparison.Ordinal)).Value;
+                bool HasInstruction(int opcode)
+                {
+                    var instructions = MemoryMarshal.Cast<byte, uint>(binary.AsSpan());
+                    for (int index = 5; index < instructions.Length; index += (int)(instructions[index] >> 16))
+                        if ((instructions[index] & 0xffff) == opcode) return true;
+                    return false;
+                }
+                Check("control-flow-spirv", HasInstruction(250) && HasInstruction(246),
+                    "OpBranchConditional and OpLoopMerge found in the cooked shader.");
+                Check("control-flow-cook-inspection", cooked.GlslControl is { Loops: >= 2, Branches: >= 3 },
+                    "Cook reports both branches and nested loops.");
+                Check("control-flow-ir", ShaderProgram.ParseJson(program.CanonicalJson).CanonicalJson == program.CanonicalJson, "canonical IR round trip");
+            }
             cookClock.Stop();
             File.WriteAllText(Path.Combine(output, "cook-ms.txt"), FormattableString.Invariant($"{cookClock.Elapsed.TotalMilliseconds:F3}\n"));
             using var session = job.CreateSession(paths, settings, effects);
@@ -96,6 +133,20 @@ internal static partial class Program
                 Check("runtime-loop-apply", applied.Applied, applied.Diagnostics.FirstOrDefault()?.ToString() ?? "accepted");
                 var values = session.ReadPipelineTensor("user-buffer-loop");
                 File.WriteAllBytes(Path.Combine(output, "actual.f32"), MemoryMarshal.AsBytes(values.AsSpan()).ToArray());
+                if (compareConstantLoop)
+                {
+                    var eager = RuntimeLoopProgram(ConstantControlFixture, 256, forceUnroll: true);
+                    var eagerResult = job.TryApply(session, session.Revision, scene, "world", settings, effects,
+                        composer => Compose(composer, eager), RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(eagerResult, report);
+                    Check("control-flow-eager-bytes", eagerResult.Applied &&
+                        MemoryMarshal.AsBytes(session.ReadPipelineTensor("user-buffer-loop").AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan())),
+                        "8×1 RGBA32F GPU output compared byte for byte with the eager graph.");
+                    var accepted = job.TryApply(session, session.Revision, scene, "world", settings, effects,
+                        composer => Compose(composer, program), RenderTargetProfile.WindowsLight);
+                    Check("control-flow-reapply", accepted.Applied, "Runtime plan reinstalled for save/restore.");
+                    expected = values;
+                }
                 Check("runtime-loop-exact", values.SequenceEqual(expected), "32 float32 channels: " + string.Join(",", values));
                 var image = session.Capture(scene.ToForwardFrameInput()).ColorRgba;
                 var revision = session.Revision;

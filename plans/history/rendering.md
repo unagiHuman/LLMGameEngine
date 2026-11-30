@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-11-30：[GLSL の制御フローと後処理画像](../engine-threejs-post-water-2-progress.md)。作者 GLSL の分岐と早期終了、分岐前の微分、骨組み PostModule の画像を Windows Vulkan に接続。実機照合、計測とローカル候補 SDK は専用報告を参照。
+
 2026-11-30：[材質単位のカスケード影 PCF](../../artifacts/material-shadow/m1/report.md)。Windows Forward に `ForwardMaterial.ShadowPcfRadius` を追加。ビューと材質の両方に指定があれば小さい半径を用い、半径に対応するシャドウ値バッファを draw ごとに選ぶ。検証、候補 SDK、植生の計測は専用報告へ。
 
 2026-11-30：[主 HDR 色の RGBA16F](../../artifacts/hdr-half-color/h1/report.md)。主色とその MSAA 色の形式を選ぶ API を、組み込み Forward と作者 GLSL の PostModule に追加。GPU、保存互換、候補 SDK と比較画像の記録は専用報告を参照。

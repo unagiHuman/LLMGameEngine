@@ -23,6 +23,14 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
     }
     foreach(var d in result.Diagnostics.Where(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"))
         Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
+    foreach (var (subject, control) in result.GlslControl)
+    {
+        Console.WriteLine($"{module}: SHADER_GLSL_CONTROL {subject} branches={control.Branches} loops={control.Loops} eager={control.EagerSites.Length}");
+        foreach (var site in control.EagerSites)
+            Console.WriteLine($"{module}: SHADER_GLSL_CONTROL_EAGER {subject} {site.Source?.File}:{site.Source?.Line}:{site.Source?.Column} {site.Reason}");
+        foreach (var site in control.LegacyDerivativeSites)
+            Console.WriteLine($"{module}: SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE {subject} {site.Source?.File}:{site.Source?.Line}:{site.Source?.Column} {site.Reason}");
+    }
     if (Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
         Console.WriteLine($"GAME_AUTHOR_SHADER_CACHE module={module} compilerStarts={result.Timing.CompilerStarts} diskHits={result.Timing.DiskHits} memoryHits={result.Timing.MemoryHits}");
     return result;

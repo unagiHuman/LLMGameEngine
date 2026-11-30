@@ -89,6 +89,8 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     public RenderBudgetPolicy? SkeletonDeviceBudget => SkeletonTargets is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public bool RequiresSkeletonScreenData => SkeletonTargets?.Inspect().Any(pass => pass.ReadsSurface) == true;
     public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
+    public IReadOnlyDictionary<string, ShaderGlslControlInspection> GlslControl { get; init; } =
+        new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
     public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
@@ -430,6 +432,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
                 cooker.BeginJob();
                 var programs = new AuthorMaterialProgram[count];
+                var control = new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
                 for (int i = 0; i < programs.Length; i++)
                 {
                     var declaration = declarations![i];
@@ -441,8 +444,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
                     // CookMaterial adds variants only for lit GLSL. The renderer keeps the
                     // original variant for scenes without additional Forward lights.
-                    var package = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
-                        vertex: declaration.Vertex, cancellation: cancellation).Package;
+                    var cooked = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
+                        vertex: declaration.Vertex, cancellation: cancellation);
+                    var package = cooked.Package;
+                    if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(declaration.Id + "/fragment", fragmentControl);
+                    if (cooked.VertexGlslControl is { } vertexControl) control.TryAdd(declaration.Id + "/vertex", vertexControl);
 #if SHADER_DEVELOPMENT_WORKER
                     package = package.WithDevelopmentSource(declaration.Fragment, declaration.Vertex);
 #endif
@@ -451,7 +457,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 }
                 cookMs = stage.Elapsed.TotalMilliseconds;
                 return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired)
-                    { SkeletonMaterials = programs };
+                    { SkeletonMaterials = programs, GlslControl = control };
             }
             ShaderProgram? vertex = null;
             if (module is ISkeletonVertexMaterial withVertex)
@@ -468,6 +474,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cooker.BeginJob();
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
             ColorPipelinePlan? targets = null;
+            var shaderControl = new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
+            if (ShaderAuthoringInspection.InspectGlslControl(shader) is { } shaderReport)
+                shaderControl.Add(kind == ShaderDevelopmentKind.Color ? "post" : "fragment", shaderReport);
+            if (vertex is not null && ShaderAuthoringInspection.InspectGlslControl(vertex) is { } vertexReport)
+                shaderControl.Add("vertex", vertexReport);
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
             else
             {
@@ -495,9 +506,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
             else if (budget is not null || !enableFxaa || msaa!=RenderMsaaSamples.Disabled || hdrColor!=RenderHdrColorFormat.Rgba32Float)
                 targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget, enableFxaa, msaa, hdrColor);
             cookMs = stage.Elapsed.TotalMilliseconds;
-            var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
+            var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
-                { SkeletonTargets = targets,
+                { SkeletonTargets = targets, GlslControl = shaderControl,
 #if SHADER_DEVELOPMENT_WORKER
                     AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
                     MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0

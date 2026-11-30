@@ -17,14 +17,10 @@ public static partial class MaterialShaderAuthoring
             .Where(sampler => names.Contains(sampler.Name)).ToArray();
     }
 
-    private static string ImageHelper(string name, string image, string metadata, int binding)
+    private static string ImageHelper(string name, string image, string metadata, int binding, bool implicitRead, bool gradientRead)
     {
         string sampler = "_engineMaterialImageSampler_" + name;
-        return $$"""
-        [[vk::binding({{binding}},2)]] SamplerState {{sampler}};
-        float4 _engineSampleImage_{{name}}(float2 uv)
-        {
-            float2 dx = ddx(uv), dy = ddy(uv);
+        string body = $$"""
             float4 metadata = {{metadata}};
             if (metadata.x == 1) return _engineSample_{{name}}(uv, 0);
             if (!_engineSurfaceFinite(uv) || !_engineSurfaceFinite(dx) || !_engineSurfaceFinite(dy))
@@ -51,8 +47,25 @@ public static partial class MaterialShaderAuthoring
             }
             if (!_engineSurfaceFinite(value)) _engineSurfaceInvalid = true;
             return value;
+        """;
+        var source = $$"""
+        [[vk::binding({{binding}},2)]] SamplerState {{sampler}};
+
+        """;
+        if (implicitRead) source += $$"""
+        float4 _engineSampleImage_{{name}}(float2 uv)
+        {
+            float2 dx = ddx(uv), dy = ddy(uv);
+        {{body}}
         }
         """;
+        if (gradientRead) source += (implicitRead ? "\n" : "") + $$"""
+        float4 _engineSampleImage_{{name}}(float2 uv, float2 dx, float2 dy)
+        {
+        {{body}}
+        }
+        """;
+        return source;
     }
 
     private static void ValidateImplicitImageCoverage(ShaderProgram program, IReadOnlyDictionary<string, Texture2DAsset> images)
