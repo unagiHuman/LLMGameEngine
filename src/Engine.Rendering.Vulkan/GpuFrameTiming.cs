@@ -60,7 +60,34 @@ public sealed unsafe partial class ForwardRenderer
                 milliseconds=((ticks[1]-ticks[0])&mask)*_timestampPeriod/1_000_000.0;
             }
         }
-        ulong? calibratedGpu=null,calibratedQpc=null,deviation=null;int? calibrationResult=null;
+        var (calibratedGpu, calibratedQpc, deviation, calibrationResult) = CalibrateGpuQpc();
+        static double Ms(long a,long b)=>a>0&&b>=a?(b-a)*1000.0/Stopwatch.Frequency:0;
+        var phases=new[]{new GpuProfilePhase("owner-assets",Ms(slot.PreparationStarted,slot.AssetsReady)),
+            new GpuProfilePhase("owner-prepare",Ms(slot.AssetsReady,slot.Prepared)),
+            new GpuProfilePhase("owner-record-submit",Ms(slot.Prepared,slot.SubmittedAt))};
+        var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Frame.ConnectionId,
+            slot.Publication.Frame.Sequence,"gpu2-timestamp-only",_renderWidth,_renderHeight,
+            Ms(slot.PreparationStarted,slot.SubmittedAt),phases,[],[],[],milliseconds,milliseconds,start,end,
+            _timestampPeriod,_timestampBits,queryResult,calibratedGpu,calibratedQpc,deviation,calibrationResult,
+            slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency);
+        try
+        {
+            _gpuFrameTimingOutput??=new("producer-gpu2-"+Environment.ProcessId+".ndjson");
+            _gpuFrameTimingOutput.Append(_gpuFrameTimingDirectory,record,GpuFrameTimingJson.Default.GpuFrameTimingRecord);
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { _gpuFrameTimingFailure=error.GetType().Name+": "+error.Message; }
+    }
+
+    private GpuProfileClock ReadGpuProfileClock()
+    {
+        var (gpu, qpc, deviation, result) = CalibrateGpuQpc();
+        return new(Stopwatch.Frequency, gpu, qpc, deviation, result);
+    }
+
+    private (ulong? Gpu, ulong? Qpc, ulong? Deviation, int? Result) CalibrateGpuQpc()
+    {
+        int? calibrationResult = null;
         if(_gpuFrameCalibrated)
         {
             // Unsupported clock domains or unavailable entrypoints yield missing calibration,
@@ -81,28 +108,13 @@ public sealed unsafe partial class ForwardRenderer
                         ulong* pair=stackalloc ulong[2];ulong maximum=0;
                         var fn=(delegate* unmanaged<Device,uint,CalibratedTimestampInfoEXT*,ulong*,ulong*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkGetCalibratedTimestampsEXT");
                         status=fn(_device,2,info,pair,&maximum);calibrationResult=(int)status;
-                        if(status==Result.Success){calibratedGpu=pair[0];calibratedQpc=pair[1];deviation=maximum;}
+                        if(status==Result.Success) return (pair[0], pair[1], maximum, calibrationResult);
                     }
                 }
             }
             catch(NotSupportedException){ }
         }
-        static double Ms(long a,long b)=>a>0&&b>=a?(b-a)*1000.0/Stopwatch.Frequency:0;
-        var phases=new[]{new GpuProfilePhase("owner-assets",Ms(slot.PreparationStarted,slot.AssetsReady)),
-            new GpuProfilePhase("owner-prepare",Ms(slot.AssetsReady,slot.Prepared)),
-            new GpuProfilePhase("owner-record-submit",Ms(slot.Prepared,slot.SubmittedAt))};
-        var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Frame.ConnectionId,
-            slot.Publication.Frame.Sequence,"gpu2-timestamp-only",_renderWidth,_renderHeight,
-            Ms(slot.PreparationStarted,slot.SubmittedAt),phases,[],[],[],milliseconds,milliseconds,start,end,
-            _timestampPeriod,_timestampBits,queryResult,calibratedGpu,calibratedQpc,deviation,calibrationResult,
-            slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency);
-        try
-        {
-            _gpuFrameTimingOutput??=new("producer-gpu2-"+Environment.ProcessId+".ndjson");
-            _gpuFrameTimingOutput.Append(_gpuFrameTimingDirectory,record,GpuFrameTimingJson.Default.GpuFrameTimingRecord);
-        }
-        catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { _gpuFrameTimingFailure=error.GetType().Name+": "+error.Message; }
+        return (null, null, null, calibrationResult);
     }
     internal string? InspectGpuFrameTimingFailure() { Own();return _gpuFrameTimingFailure; }
     private void DisposeGpuFrameTiming()=>_gpuFrameTimingOutput?.Dispose();

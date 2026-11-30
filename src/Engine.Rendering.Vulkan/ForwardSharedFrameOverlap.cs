@@ -39,6 +39,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal int CommandIndex { get; init; } = -1;
         internal bool UploadUniform { get; init; }
+        internal long PreparationEndQpc { get; init; }
         internal PreparedSharedMotion? Motion { get; init; }
         internal string[] MaterialHashes { get; init; } = [];
         internal ForwardRasterRequest[] RasterRequests { get; init; } = [];
@@ -142,10 +143,12 @@ public sealed unsafe partial class ForwardRenderer
             else if (ActiveDeviceBudget is not null)
                 _sharedPreparationSkip = "explicit-device-budget-recording";
             else commandIndex = RecordSharedPreparationCommands(input, out upload);
-            double milliseconds = started == 0 ? 0 : Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            long ended = started == 0 ? 0 : Stopwatch.GetTimestamp();
+            double milliseconds = started == 0 ? 0 : GpuProfileOutput.Milliseconds(started, ended);
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
             {
-                CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes, RasterRequests = raster
+                CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes, RasterRequests = raster,
+                PreparationEndQpc = _gpuProfileTimeline ? ended : 0
             };
         }
         finally { _renderViewProgramBindings = null; }
