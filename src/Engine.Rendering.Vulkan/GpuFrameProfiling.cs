@@ -355,6 +355,7 @@ public sealed unsafe partial class SharedGpuPresenter
     private long _gpuProfileStart,_gpuProfileCursor;
     private readonly List<GpuProfilePhase> _gpuProfilePhases=[];
     private void ProfileStart(){if(!_gpuProfileEnabled)return;_gpuProfilePhases.Clear();_gpuProfileStart=_gpuProfileCursor=Stopwatch.GetTimestamp();}
+    private void ResumePresentProfile(){if(_gpuProfileEnabled)_gpuProfileCursor=Stopwatch.GetTimestamp();}
     private void ProfileMark(string name){if(!_gpuProfileEnabled)return;long now=Stopwatch.GetTimestamp();_gpuProfilePhases.Add(new(name,GpuProfileOutput.Milliseconds(_gpuProfileCursor,now))
         { EndQpc = _gpuProfileTimeline ? now : 0 });_gpuProfileCursor=now;}
     private void ProfileFinish(SharedGpuFrame frame)

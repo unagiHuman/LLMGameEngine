@@ -59,6 +59,20 @@ public sealed class ForwardWindowPresenter : IDisposable
         var prepared = pendingPresent && presenter.IsImmediate
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
             : null;
+        // Copy retirement is independent of the producer's native preparation budget.
+        // A prepared CPU frame with an explicit budget still submits through the GPU1 split path.
+        if (prepared is not null && prepared.Snapshot.Input.Overlay is not { Quads.Count: > 0 })
+        {
+            pendingPresent = false;
+            var previous = renderer.EndDrawSharedGpuFrame();
+            presenter.PresentBeforeNextLocalFrame(previous, release =>
+            {
+                renderer.AcknowledgeSharedGpuRelease(release);
+                renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared, skip: null);
+                pendingPresent = true;
+            });
+            return;
+        }
         CompletePresent(captureDiagnostic: false, nextFrame: true);
         renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared,
             presenter.IsImmediate ? null : "present-mode"); pendingPresent = true;
