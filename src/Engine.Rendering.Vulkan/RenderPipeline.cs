@@ -482,11 +482,14 @@ public sealed unsafe partial class ForwardRenderer
             frameUniforms = sharedPreparation.Uniforms;
         }
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        ProfileMark("pipeline-environment-overlay");
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
         PrepareForwardSceneLighting(input.Scene);
+        ProfileMark("pipeline-scene-lighting");
         PrepareForwardRasterPipelines(input);
+        ProfileMark("pipeline-raster-prepare");
         var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
         var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input);
         var appearanceCauses=resetReason=="appearance-change"&&input.TemporalResetReason is null&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):null;
@@ -513,6 +516,7 @@ public sealed unsafe partial class ForwardRenderer
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
+        ProfileMark("pipeline-history-motion-upload");
         long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
         var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
@@ -538,6 +542,7 @@ public sealed unsafe partial class ForwardRenderer
         WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         WriteForwardPostShadows();
         WriteRenderViewPostParameters(input.Scene.Views);
+        ProfileMark("pipeline-post-uniforms");
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();RecordDataTextureCopies();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
         BeginGeometryValidation();
         if(deferredFrame is not null&&HasPreSourceCompute)
