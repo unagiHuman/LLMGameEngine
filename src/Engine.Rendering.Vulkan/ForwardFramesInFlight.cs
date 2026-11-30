@@ -88,7 +88,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         uint sampled=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0));
         uint storage=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
-        uint samplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));
+        uint samplers=(uint)_effectSteps.Sum(p=>p.Custom?.Shader is{} shader ? ColorSamplerCount(shader.Program) : 0);
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,checked((uint)_effectSteps.Count+sampled));
         sizes[1]=new(DescriptorType.StorageBuffer,checked((uint)_effectSteps.Count*4+storage));if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};

@@ -43,6 +43,7 @@ public static partial class ColorShaderAuthoring
         if(RenderPreviousViewShader.RequiresPreviousView(program))text.Append(Previous(PreviousViewSource()));
         if(RenderPreviousViewShader.RequiresIncidentDirection(program))text.Append(Previous(PreviousViewRaySource()));
         if(RenderCubeSampling.RequiresCube(program))text.AppendLine($"[[vk::binding({RenderCubeSampling.SamplerBinding(program)},0)]] SamplerState _engineColorCubeSampler;");
+        var postImages = PostImageSampling.Names(program);
 
         int slot=0;
         string CoordinateGuard(string type)=>finalOnly
@@ -67,6 +68,17 @@ public static partial class ColorShaderAuthoring
             bool packed=packedBuffers&&resource.Kind=="storageBuffer";
             string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind is "depth2D" or RenderIdentitySampling.Kind||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
             text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
+            int postImage = Array.IndexOf(postImages, resource.Name);
+            if (postImage >= 0)
+            {
+                string sampler = PostImageSampling.Sampler(resource.Name);
+                text.AppendLine($"[[vk::binding({PostImageSampling.FirstSamplerBinding(program) + postImage},0)]] SamplerState {sampler};");
+                string invalid = finalOnly ? "return float4(asfloat(2143289344));" : "_engineSampleInvalid=true;return float4(0);";
+                string valueGuard = finalOnly ? "" : "if(!_engineSampleFinite(value)){_engineSampleInvalid=true;return float4(0);}";
+                text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)){{{invalid}}}float4 value={v}.SampleLevel({sampler},uv,lod);{valueGuard}return value;}}");
+                slot++;
+                continue;
+            }
             if(resource.Kind=="textureCube")
             {
                 string guard=finalOnly?$"if(!_engineSampleFinite(direction)||!_engineSampleFinite(lengthSquared)||!_engineSampleFinite(lod))return float4(asfloat(2143289344));if(lengthSquared<1e-12||lod<0||lod>uniformValues[{m+2}]-1){{_engineSampleInvalid=true;return float4(0);}}":$"if(!_engineSampleFinite(direction)||!_engineSampleFinite(lengthSquared)||lengthSquared<1e-12||!_engineSampleFinite(lod)||lod<0||lod>uniformValues[{m+2}]-1){{_engineSampleInvalid=true;return float4(0);}}";

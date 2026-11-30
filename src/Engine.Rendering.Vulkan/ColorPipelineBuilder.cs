@@ -101,13 +101,21 @@ public sealed class ColorSampleBinding
     private ColorSampleBinding(string kind, RenderColor? producer, Texture2DAsset? asset, string? path, TextureFilter filter, TextureAddress address,RenderHistory? history=null)
     { Kind=kind; Producer=producer; Asset=asset; SourcePath=path; Filter=filter; Address=address;HistoryHandle=history; }
     public static ColorSampleBinding Texture(Texture2DAsset asset)
-    { ArgumentNullException.ThrowIfNull(asset); return new("texture2D",null,asset,null,asset.Filter,asset.Address); }
+    { ArgumentNullException.ThrowIfNull(asset); return MaterialImage(asset); }
     /// <summary>Declare the image slot read by a scene's <see cref="RenderViewPostInput"/>.</summary>
     public static ColorSampleBinding RenderViewInput(RenderViewPlane plane = RenderViewPlane.Color)
         => Texture(RenderViews.SamplerLayout(plane));
     internal static ColorSampleBinding MaterialImage(Texture2DAsset asset)
         => new("texture2D", null, asset, null, asset.Sampler.MinFilter,
             asset.Sampler.WrapU == TextureWrap.Repeat ? TextureAddress.Repeat : TextureAddress.Clamp);
+
+    internal void RequirePostImageSampler(string name, bool nativeImage)
+    {
+        if (nativeImage && Asset is not { IsBlockCompressed: false })
+            throw new RenderContractException("COLOR_POST_TEXTURE2D_ASSET_REQUIRED", $"'{name}' requires an owned RGBA8 Texture2DAsset.");
+        if (!nativeImage && Asset is { HasLegacySampler: false })
+            throw new RenderContractException("COLOR_POST_TEXTURE2D_SAMPLER_REQUIRED", $"Declare '{name}' with ShaderGraphBuilder.PostTexture2D to use its TextureSampler.");
+    }
     public static ColorSampleBinding Cube(TextureCubeAsset asset)
     {ArgumentNullException.ThrowIfNull(asset);return new("textureCube",null,null,null,TextureFilter.Linear,TextureAddress.Clamp){CubeAsset=asset};}
     public static ColorSampleBinding CubeFile(string path)
@@ -411,6 +419,7 @@ public sealed partial class ColorPipelineBuilder
         var resources = package.Program.Resources;
         bool opaqueDepth = ShaderGlslPostView.ReadsOpaqueDepth(package.Program);
         bool bindOpaqueDepth = opaqueDepth && samples?.ContainsKey(ShaderGlslPostView.DepthResource) != true;
+        var nativeImages = PostImageSampling.Names(package.Program);
         if((samples?.Count??0)+(bindOpaqueDepth?1:0)!=resources.Length)throw new RenderContractException("COLOR_SAMPLE_BINDINGS");
         foreach(var r in resources)
         {
@@ -422,6 +431,7 @@ public sealed partial class ColorPipelineBuilder
                 continue;
             }
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
+            s.RequirePostImageSampler(r.Name, nativeImages.Contains(r.Name, StringComparer.Ordinal));
             s.RequireNumericLayout(r);
             if(s.Producer is {} producer)Own(producer);
             if(s.BufferProducer is {} buffer)ReadBuffer(buffer,RenderBufferUsage.StorageRead);

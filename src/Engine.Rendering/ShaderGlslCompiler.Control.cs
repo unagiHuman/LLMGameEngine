@@ -93,6 +93,15 @@ public sealed partial class ShaderGlslCompiler
             _ => false
         };
 
+        private bool TryRuntimeRegion(Statement statement, Mask mask, out Flow flow)
+        {
+            flow = default;
+            if (!TryPrepareRegion(statement, out var prepared)) return false;
+            try { flow = ExecuteRuntimeLoop(statement, mask); }
+            finally { foreach (var call in prepared) hoistedFootprints.Remove(call); }
+            return true;
+        }
+
         private Flow ExecuteRuntimeLoop(Statement statement, Mask mask)
         {
             if (post && !functionBody && !preparedRuntimePostInputs)
@@ -139,11 +148,11 @@ public sealed partial class ShaderGlslCompiler
             {
                 case Block block:
                     Push();
-                    try { foreach (var child in block.Statements) RuntimeStatement(child, enclosingLoop, returned); }
+                    try { RuntimeSequence(block.Statements, 0); }
                     finally { Pop(); }
                     break;
                 case Sequence sequence:
-                    foreach (var child in sequence.Statements) RuntimeStatement(child, enclosingLoop, returned);
+                    RuntimeSequence(sequence.Statements, 0);
                     break;
                 case If branch:
                     Control("if", at, Boolean(Condition(Evaluate(branch.Condition, True), branch.Condition.Span), at));
@@ -154,6 +163,7 @@ public sealed partial class ShaderGlslCompiler
                         Scoped(other, enclosingLoop);
                     }
                     Control("end-if", at);
+                    diagnostics.Add(new("SHADER_GLSL_BRANCH_RUNTIME", "info", "Emits a GPU branch.", Source: at));
                     break;
                 case While loop:
                     RuntimeLoop(loop.Body, loop.Condition, null, null, loop.TestAfterBody);
@@ -171,7 +181,7 @@ public sealed partial class ShaderGlslCompiler
                             throw TypeError(at, "Return value does not match function type.");
                         if (jump.Value is { } result) returned!.Result!.Write(Convert(Evaluate(result, True), frame.Type, at));
                         returned!.Flag.Write(new("bool", math.Boolean(true, at)));
-                        Control("break", at, enclosingLoop);
+                        if (enclosingLoop.Node.Builder is not null) Control("break", at, enclosingLoop);
                     }
                     break;
                 case Discard:
@@ -180,6 +190,22 @@ public sealed partial class ShaderGlslCompiler
                 default:
                     _ = Execute(statement, True);
                     break;
+            }
+
+            void RuntimeSequence(Statement[] children, int first)
+            {
+                int guards = 0;
+                for (int i = first; i < children.Length; i++)
+                {
+                    var child = children[i];
+                    RuntimeStatement(child, enclosingLoop, returned);
+                    if (i + 1 < children.Length && returned is not null && enclosingLoop.Node.Builder is null && ContainsReturn(child))
+                    {
+                        Control("if", child.Span, Boolean(Not(Condition(returned.Flag.Read(), child.Span), child.Span), child.Span));
+                        guards++;
+                    }
+                }
+                for (int i = 0; i < guards; i++) Control("end-if", at);
             }
 
             void RuntimeLoop(Statement body, Expression condition, Statement? initializer, Statement? increment, bool testAfterBody)

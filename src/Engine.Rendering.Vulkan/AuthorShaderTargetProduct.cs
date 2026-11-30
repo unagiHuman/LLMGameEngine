@@ -9,6 +9,8 @@ public static class AuthorShaderTargetProduct
 {
     private const string PlanName = "target-plan.json";
     private const int MaximumPlanFileBytes = 1048576; // The existing ColorPipelineJson and texture-part bounds.
+    private const string TexturePrefix = "targets/textures/";
+    private const string TextureSuffix = ".ftx";
 
     public static string Save(string authorDirectory, ColorPipelinePlan plan, PostShaderPackage post)
     {
@@ -22,7 +24,14 @@ public static class AuthorShaderTargetProduct
                 foreach (var file in shader.ExportFiles()) files.Add($"targets/{key}/{file.Key}", file.Value);
             return key;
         }
-        var planBytes = Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan, PackageReference, _ => throw UnsupportedSample(),
+        string TextureReference(ColorSampleBinding sample)
+        {
+            if (sample.Asset is not { } asset) throw UnsupportedSample();
+            string reference = TexturePrefix + asset.ContentSha256 + TextureSuffix;
+            if (!files.ContainsKey(reference)) files.Add(reference, ForwardTexturePayload.Encode(asset));
+            return reference;
+        }
+        var planBytes = Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan, PackageReference, TextureReference,
             dataTextureReferences: DevelopmentPipelinePackage.DataTextureWriter(files, plan)));
         files.Add(PlanName, planBytes);
         foreach (var file in files)
@@ -48,13 +57,29 @@ public static class AuthorShaderTargetProduct
             if (package.Manifest.CacheKey != reference) throw new RenderContractException("SKELETON_TARGET_PACKAGE_HASH");
             return package;
         }
-        return ColorPipelineJson.Read(bytes, authorDirectory, Resolve, _ => throw UnsupportedSample(),
+        var textures = new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal);
+        ColorSampleBinding ResolveTexture(string reference)
+        {
+            if (textures.TryGetValue(reference, out var texture)) return texture;
+            if (reference.Length != TexturePrefix.Length + 64 + TextureSuffix.Length ||
+                !reference.StartsWith(TexturePrefix, StringComparison.Ordinal) || !reference.EndsWith(TextureSuffix, StringComparison.Ordinal))
+                throw new RenderContractException("SKELETON_TARGET_TEXTURE_REFERENCE");
+            string hash = reference.Substring(TexturePrefix.Length, 64);
+            if (hash.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
+                throw new RenderContractException("SKELETON_TARGET_TEXTURE_REFERENCE");
+            var asset = ForwardTexturePayload.Decode(ReadBounded(reference, "COLOR_SAMPLE_TEXTURE_SIZE", ForwardReloadPayload.MaximumPayloadBytes));
+            if (asset.ContentSha256 != hash) throw new RenderContractException("COLOR_SAMPLE_TEXTURE_HASH");
+            texture = ColorSampleBinding.Texture(asset);
+            textures.Add(reference, texture);
+            return texture;
+        }
+        return ColorPipelineJson.Read(bytes, authorDirectory, Resolve, ResolveTexture,
             cubeResolver: _ => throw UnsupportedSample(), dataTextureResolver: path => ReadBounded(path, "DATA_TEXTURE_PAYLOAD"));
 
-        byte[] ReadBounded(string path, string code)
+        byte[] ReadBounded(string path, string code, int maximum = MaximumPlanFileBytes)
         {
             using var input = new FileStream(Path.Combine(authorDirectory, path), FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (input.Length is <= 0 or > MaximumPlanFileBytes) throw new RenderContractException(code);
+            if (input.Length <= 0 || input.Length > maximum) throw new RenderContractException(code);
             var result = new byte[checked((int)input.Length)];
             input.ReadExactly(result);
             return result;
@@ -63,5 +88,5 @@ public static class AuthorShaderTargetProduct
 
     private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static RenderContractException UnsupportedSample() => new("SKELETON_TARGET_SAMPLE_UNSUPPORTED",
-        "The skeleton target product supports the declared numerical buffers and histories. Use an owned composition for external texture assets.");
+        "The skeleton target product supports declared buffers, histories and owned Texture2DAsset images. Use an owned composition for cube assets.");
 }

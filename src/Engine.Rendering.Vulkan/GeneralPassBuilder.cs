@@ -237,6 +237,7 @@ public sealed partial class ColorPipelineBuilder
         {
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
             s.RequireNumericLayout(r);
+            s.RequirePostImageSampler(r.Name, PostImageSampling.Names(package.Program).Contains(r.Name, StringComparer.Ordinal));
             if (glsl && s.Kind != "storageBuffer")
                 throw new RenderContractException("GLSL_PASS_SAMPLE_RESOURCE", "GLSL prepasses require a numerical target, data texture or own previous frame: " + r.Name + ".");
             if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||pair.OtherResources().Contains(b.ResourceId,StringComparer.Ordinal)))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");if(glsl)OwnBuffer(b,RenderBufferUsage.StorageRead);else ReadBuffer(b,RenderBufferUsage.StorageRead);}

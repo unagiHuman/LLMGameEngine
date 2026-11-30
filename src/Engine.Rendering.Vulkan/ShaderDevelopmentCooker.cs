@@ -8,8 +8,15 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
-public sealed record ShaderCookProduct(PostShaderPackage Package, string DependencyKey, bool CacheHit);
-public sealed record MaterialCookProduct(MaterialShaderPackage Package, string DependencyKey, bool CacheHit);
+public sealed record ShaderCookProduct(PostShaderPackage Package, string DependencyKey, bool CacheHit)
+{
+    public ShaderGlslControlInspection? GlslControl { get; init; }
+}
+public sealed record MaterialCookProduct(MaterialShaderPackage Package, string DependencyKey, bool CacheHit)
+{
+    public ShaderGlslControlInspection? FragmentGlslControl { get; init; }
+    public ShaderGlslControlInspection? VertexGlslControl { get; init; }
+}
 
 /// <summary>Explicit development tool. Owned Runtime packages and Shipping never construct or depend on this service.</summary>
 public sealed partial class ShaderDevelopmentCooker : IDisposable
@@ -107,12 +114,14 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
+        ShaderCookProduct Product(PostShaderPackage package, string key, bool cacheHit)
+            => new(package, key, cacheHit) { GlslControl = ShaderAuthoringInspection.InspectGlslControl(program) };
         if (declarationOnly)
         {
             if (packedBuffers && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
                 throw new RenderContractException("AUTHORING_PACKED_BUFFER_KIND");
             var declaration = PostShaderPackage.Capture(program, kind, packedBuffers);
-            return new(declaration, program.IrSha256, false);
+            return Product(declaration, program.IrSha256, false);
         }
         ShaderCookDependencyReceipt dependency;
         using (MeasureCpu(CookCpuStage.Dependency))
@@ -122,17 +131,17 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         {
             var owned = LoadOrReuseCookPackage("post", key, files, PostShaderPackage.LoadFiles,
                 p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi);
-            CacheHits++; return new(owned, key, true);
+            CacheHits++; return Product(owned, key, true);
         }
         if (TryRestoredCookCache("post", key, postCache, PostShaderPackage.LoadFiles,
             p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
             p => p.ExportFiles(), out PostShaderPackage? reused))
-            return new(reused!, key, true);
+            return Product(reused!, key, true);
         Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("post", key, PostShaderPackage.LoadFiles,
             p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
             out PostShaderPackage? restored, ProductCacheFileBytes(program)))
-        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(postCache, key, files); RetainCookPackage("post", key, restored!, files); return new(restored!, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(postCache, key, files); RetainCookPackage("post", key, restored!, files); return Product(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         PostShaderPackage package;
@@ -142,7 +151,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 ,developmentCompiler
 #endif
                 );
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishProductPersistent("post", key, files, ProductCacheFileBytes(program)); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishProductPersistent("post", key, files, ProductCacheFileBytes(program)); CookCount++; return Product(package, key, false);
     }
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ShaderProgram? vertex = null, CancellationToken cancellation = default,bool screenData=false)
         => CookMaterial(fragment, default(ForwardRasterState), vertex, cancellation, screenData);
@@ -162,13 +171,19 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         ShaderProgram? vertex = null, CancellationToken cancellation = default, bool screenData = false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
+        MaterialCookProduct Product(MaterialShaderPackage package, string key, bool cacheHit)
+            => new(package, key, cacheHit)
+            {
+                FragmentGlslControl = ShaderAuthoringInspection.InspectGlslControl(fragment),
+                VertexGlslControl = vertex is null ? null : ShaderAuthoringInspection.InspectGlslControl(vertex)
+            };
         bool facing = rasterState.UsesFacingNormals && MaterialShaderAuthoring.IsGlslLit(fragment);
         bool sceneLights = (sceneLighting || localShadows) && MaterialShaderAuthoring.IsGlslLit(fragment);
         localShadows &= sceneLights;
         if (declarationOnly)
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
-            return new(MaterialShaderPackage.Capture(fragment, vertex, screenData), fragment.IrSha256, false);
+            return Product(MaterialShaderPackage.Capture(fragment, vertex, screenData), fragment.IrSha256, false);
         }
         string sourceHash, key;
         using (MeasureCpu(CookCpuStage.Dependency))
@@ -183,21 +198,21 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                     p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
                     (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows);
-            CacheHits++; return new(owned, key, true);
+            CacheHits++; return Product(owned, key, true);
         }
         if (TryRestoredCookCache("material", key, materialCache, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
                 (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
             p => p.ExportFiles(), out MaterialShaderPackage? reused))
-            return new(reused!, key, true);
+            return Product(reused!, key, true);
         Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
                 (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
             out MaterialShaderPackage? restored, ProductCacheFileBytes(fragment,vertex)))
-        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return new(restored!, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return Product(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         MaterialShaderPackage package;
@@ -208,7 +223,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #endif
                 , facing: facing, sceneLights: sceneLights, localShadows: localShadows
                 );
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return Product(package, key, false);
     }
     private string Key(string ir, string source, string abi, string vertex, bool usesGlslNoiseLibrary)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)

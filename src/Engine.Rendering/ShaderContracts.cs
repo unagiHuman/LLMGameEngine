@@ -41,6 +41,7 @@ public sealed class ShaderSampled2D
 {
     internal ShaderGraphBuilder Owner { get; }
     internal ShaderResourceBinding Binding { get; }
+    internal bool NativePostImage { get; init; }
     public string Name => Binding.Name;
     public string Kind => Binding.Kind;
     public ShaderValueType Type => Binding.Type;

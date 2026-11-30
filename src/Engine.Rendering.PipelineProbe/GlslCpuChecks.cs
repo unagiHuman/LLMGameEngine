@@ -114,8 +114,8 @@ internal static partial class Program
             var vectorMatrix=Material("varying vec2 vUv; void main(){vec2 a=vUv*mat2(1.0,2.0,3.0,4.0);gl_FragColor=vec4(a,0.0,1.0);}",out _);
             Check("glsl-vector-mat2",Eval(vectorMatrix,2,3)==new Vector4(8,18,0,1),"vector times GLSL matrix");
             var unrolled=Material("varying vec2 vUv; void main(){float a=0.0;for(int i=0;i<4;i++){if(float(i)>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out var unrolledCompiler);
-            Check("glsl-unrolled-break",Eval(unrolled,1,.5f)==new Vector4(2,0,0,1)&&unrolledCompiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_UNROLLED"),"eager masked break");
-            Check("glsl-cost-success",unrolledCompiler.LastCost.Nodes>0&&unrolledCompiler.LastCost.Loops.Any(x=>!x.Folded&&x.Reason=="Material stage")&&unrolledCompiler.Diagnostics.Count(d=>d.Code=="SHADER_GLSL_COST")==1,"successful lowering reports material loop and cost");
+            Check("glsl-runtime-break",Eval(unrolled,1,.5f)==new Vector4(2,0,0,1)&&unrolledCompiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_RUNTIME"),"runtime break skips subsequent iterations");
+            Check("glsl-cost-success",unrolledCompiler.LastCost.Nodes>0&&unrolledCompiler.LastCost.Loops.Any(x=>!x.Folded&&x.Reason=="bounded runtime loop")&&unrolledCompiler.Diagnostics.Count(d=>d.Code=="SHADER_GLSL_COST")==1,"successful lowering reports material loop and cost");
             var limited=new ShaderGraphBuilder();for(int i=0;i<4090;i++)limited.Constant((float)i);
             var limitedCompiler=new ShaderGlslCompiler(limited);
             try{limitedCompiler.CompileMaterial("float f(float x){return x+1.0;}void main(){gl_FragColor=vec4(f(1.0));}","limit.glsl");throw new Exception("node limit accepted");}
@@ -127,7 +127,7 @@ internal static partial class Program
             Check("glsl-vector-constructor-truncate",Eval(truncate,0,0)==new Vector4(1,2,3,1),"vector constructor selects the needed components");
             var matrixCast=Material("varying vec2 vUv;void main(){vec2 a=mat2(mat3(2.0))*vUv;gl_FragColor=vec4(a,0.0,1.0);}",out _);
             Check("glsl-matrix-constructor-cast",Eval(matrixCast,2,3)==new Vector4(4,6,0,1),"matrix constructor keeps upper-left components");
-            var graph=new ShaderGraphBuilder();var post=new ShaderGlslCompiler(graph);post.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
+            var graph=new ShaderGraphBuilder();var post=new ShaderGlslCompiler(graph){KeepLegacyControlForTest=true};post.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
             var fold=post.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
             var foldProgram=graph.Build("foldProbe",fold);Check("glsl-fold-selected",foldProgram.UsesFoldRanges&&post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256==foldProgram.IrSha256&&ComputeShaderAuthoring.Generate(foldProgram).Success,"fold owns mask and state");
             Check("glsl-numeric-check-cost",post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("numeric check calls",StringComparison.Ordinal)&&d.Message.Contains("ShaderNumericChecks.FinalOutput",StringComparison.Ordinal)),"PerNode diagnostic reports the Color snapshot and opt-in policy");
@@ -203,7 +203,7 @@ internal static partial class Program
             var fg=new ShaderGraphBuilder();var fc=new ShaderGlslCompiler(fg);fc.Bind("fragCoord",fg.Input<ShaderFloat2>("uv"));
             var fv=fc.CompilePost("float twice(float x){return x*2.0;}void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<4;i++){a+=twice(p.x);}c=vec4(a,0.0,0.0,1.0);}","fold-function.glsl");
             var fp=fg.Build("foldFunction",fv);Check("glsl-fold-pure-function",fp.UsesFoldRanges&&fc.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ComputeShaderAuthoring.Generate(fp).Success,"inlined pure helper fits carried state");
-            var rg=new ShaderGraphBuilder();var rc=new ShaderGlslCompiler(rg);rc.Bind("fragCoord",rg.Input<ShaderFloat2>("uv"));
+            var rg=new ShaderGraphBuilder();var rc=new ShaderGlslCompiler(rg){KeepLegacyControlForTest=true};rc.Bind("fragCoord",rg.Input<ShaderFloat2>("uv"));
             var rv=rc.CompilePost("float f(float x){float a=0.0;for(int i=0;i<8;i++){if(a>x)return a;a+=1.0;}return a;}void mainImage(out vec4 c,in vec2 p){c=vec4(f(p.x),0.0,0.0,1.0);}","fold-return.glsl");
             var rp=rg.Build("foldReturn",rv);Check("glsl-fold-return-mask",(rp.UsesFoldRanges||rp.GraphFunctions.Any(f=>f.Nodes.Any(n=>n.Operation=="FoldRange")))&&rc.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ComputeShaderAuthoring.Generate(rp).Success,"fold carries return value and mask");
             var mg=new ShaderGraphBuilder();var mc=GlslInputs.Material(mg,mg.Constant(0f));
