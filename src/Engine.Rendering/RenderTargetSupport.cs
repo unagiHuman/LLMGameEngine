@@ -233,6 +233,12 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            foreach (var pass in request.Passes.Where(pass => pass.Program is { } p && PostImageSampling.Names(p).Length != 0))
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic(PostImageSampling.TargetDiagnostic, "PostTexture2D requires Windows Vulkan image samplers.",
+                    pass.Id, "Windows Vulkan", "WebGPU");
+            }
             if (request.Passes.Any(pass => pass.Program is { } program && RenderViewShader.RequiresMatrix(program)))
             {
                 executable = false; shaderCompatible = false;

@@ -32,7 +32,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-22) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-23) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-24) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-24) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-25) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形 HDR から Reinhard、AgX、Neutral などで sRGB へ。ToneMapForDisplay で後続の DisplaySrgb 作者パスを FXAA の前に接続する。 | [C#](#example-26) |
 | **Tone and color** | | | |
@@ -59,7 +59,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-43) |
 | **Shader** | | | |
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-44) |
-| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-45) |
+| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。Windows Vulkan の ShaderPass で RGBA8 画像をサンプラーで読む場合は `ShaderGraphBuilder.PostTexture2D` と `ColorSampleBinding.Texture(asset)` を使う。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-45) |
 | **Renderer** | | | |
 | `antialias` | `RenderTargetProfile.WithMsaa / RenderPipelineSettings.Msaa` | Three.js の antialias: true に対応する選択は Windows Vulkan Forward の4サンプル。game-skeleton の既定は FXAA。MSAA を選ぶと既定 FXAA を外し、両方を明示すると診断を返す。 | [C#](#example-46) |
 | **Shader** | | | |
@@ -201,7 +201,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |
 | **GLSL inputs** | | | |
-| `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。 | [C#](#example-156) |
+| `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。Windows Vulkan では `PostTexture2D` に結び付けた `uniform sampler2D` を SkeletonPostPass.Samples に渡せる。画像の Data は None、Srgb は LinearColor を選ぶ。post の `texture()` は LOD 0 を使い、mip は `textureLod` で選ぶ。 | [C#](#example-156) |
 | `projectionMatrix * viewMatrix in a fragment shader` | `ShaderGlslCompiler.BindMaterialCameraProjection` | Windows Forward の材質で mat4 cameraViewProjection が描画中の view を参照する。GLSL の行列とベクトルの積でワールド座標を clip へ変換する。NDC の深度は 0〜1、上端の NDC y は -1。 | [C#](#example-157) |
 | `WebGLRenderTarget.texture / DepthTexture in a later material` | `GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial` | Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。 | [C#](#example-158) |
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-159) |
@@ -2137,8 +2137,15 @@ _ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);
 ```csharp
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.Post(graph);
+glsl.BindResource("noise", graph.PostTexture2D("noise", ShaderSemantic.None));
+_ = glsl.CompilePost("uniform sampler2D noise; void mainImage(out vec4 c, in vec2 p) { c = textureLod(noise, vUv, 0.0); }");
+var noise = new Texture2DAsset(1, 1, [128, 64, 32, 255], TextureColorSpace.Data);
+System.Func<ColorPipelineBuilder, SkeletonPostPass> configure = targets => new(targets.SceneColor,
+    Samples: new Dictionary<string, ColorSampleBinding> { ["noise"] = ColorSampleBinding.Texture(noise) });
 System.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue("gain", ShaderValueType.Float, new(0.8f, 0, 0, 0));
-_ = setGain;
+_ = (configure, setGain);
 ```
 
 ## Example 157

@@ -231,7 +231,15 @@ public sealed partial class ShaderGraphBuilder
     {
         var binding = Own(resource);
         if (binding.Type != ShaderValueType.Float4) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "Use SampleDepth, SampleNormal or SampleRoughness for the declared scalar/vector surface resource.", actual: binding.Kind);
-        return Append<ShaderFloat4>(ShaderOperation.Sample2D, binding.Semantic, [Own(uv).Id, Own(lod).Id], [], binding.Name, Source(source, file, line));
+        return Append<ShaderFloat4>(ShaderOperation.Sample2D, binding.Semantic, [Own(uv).Id, Own(lod).Id],
+            resource.NativePostImage ? [1f] : [], binding.Name, Source(source, file, line));
+    }
+    /// <summary>Windows Vulkan Color or Compute image with the bound Texture2DAsset sampler.
+    /// Select the mip explicitly with textureLod (GLSL texture in Post or Compute uses level zero).</summary>
+    public ShaderSampled2D PostTexture2D(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)
+    {
+        var image = Texture2D(name, semantic);
+        return new(this, image.Binding) { NativePostImage = true };
     }
     /// <summary>Sample an RGBA8 image in a material fragment using its footprint on screen.</summary>
     public ShaderExpr<ShaderFloat4> SampleImage(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,

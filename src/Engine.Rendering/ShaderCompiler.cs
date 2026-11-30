@@ -54,6 +54,8 @@ public static class ShaderCompiler
             ShaderValidation.Program(program);
             if (program.UsesGlslRuntimeControl && profile.Backend != "spirv")
                 throw ShaderErrors.Fail(ShaderGlslControl.WebGpuDiagnostic, "Runtime GLSL loops require Windows Vulkan.", hint: "Select Windows or use a bounded constant for loop.");
+            if (profile.Backend != "spirv" && PostImageSampling.Names(program).Length != 0)
+                throw ShaderErrors.Fail(PostImageSampling.TargetDiagnostic, "PostTexture2D requires Windows Vulkan image samplers.");
             if (program.UsesGlslTypedNumeric && profile.Backend != "spirv")
                 throw ShaderErrors.Fail(ShaderGlslTypedNumeric.WebGpuDiagnostic, "Typed GLSL numerical operations require Windows Vulkan.", hint: "Select the Windows target.");
             if(program.UsesOutlinedComputeValidation&&(profile.CompilerId!="slang-2026.19"||profile.Backend!="spirv"||profile.Profile!="spirv_1_3"))
@@ -712,6 +714,8 @@ internal static class ShaderValidation
         var previous = new List<ShaderNode>(); int parameters = 0;
         foreach (ShaderNode node in program.NodeData)
         {
+            if (PostImageSampling.IsNative(node) && (program.Stage != ShaderStage.Compute || RenderGBufferSampling.RequiresGBuffer(program)))
+                throw ShaderErrors.Fail("SHADER_POST_TEXTURE2D_STAGE", "PostTexture2D requires a Color or ordinary Compute pass.", node);
             if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
                 throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Implicit image sampling requires a rasterized material fragment.", node);
             if (node.Operation == ShaderOperation.SampleCube && node.Values is [1f]
@@ -982,11 +986,14 @@ internal static class ShaderValidation
                 break;
             case ShaderOperation.Sample2D:
             case ShaderOperation.Sample2DWhen:
-                Count(node.Operation==ShaderOperation.Sample2DWhen?4:2);
+                bool postImage = PostImageSampling.IsNative(node);
+                if (postImage) Require(node.Arguments.Length == 2, "SHADER_OPERATION_SHAPE");
+                else Count(node.Operation==ShaderOperation.Sample2DWhen?4:2);
                 if(node.Operation==ShaderOperation.Sample2DWhen)
                     Require(A(2).Type==ShaderValueType.Bool&&A(2).Semantic==ShaderSemantic.None&&A(3).Type==node.Type&&A(3).Semantic==node.Semantic,"SHADER_CONDITIONAL_SAMPLE_TYPE");
                 if (node.Name is null || resources is null || !resources.TryGetValue(node.Name, out var resource))
                     throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED", "A sample refers to an undeclared resource.", node, actual: node.Name);
+                if (postImage) Require(resource.Kind == "texture2D", "SHADER_POST_TEXTURE2D_STAGE");
                 Require(resource.Kind is not("sceneLights" or "textureCube")&&!RenderShadowSampling.IsShadow(resource.Kind)&&node.Type == resource.Type && node.Semantic == resource.Semantic, "SHADER_RESOURCE_TYPE");
                 if(node.Operation==ShaderOperation.Sample2DWhen)
                     Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D" or RenderIdentitySampling.Kind||RenderSurfaceSampling.IsBufferResource(resource.Kind),"SHADER_CONDITIONAL_SAMPLE_RESOURCE");

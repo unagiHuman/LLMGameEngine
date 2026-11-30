@@ -153,6 +153,7 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="glsl-math-probe")return GlslMathRun(args[1..]);
         if(args.Length==4&&args[0]=="glsl-runtime-loop-probe")return GlslRuntimeLoopProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-control-flow-probe")return GlslRuntimeLoopProbe(args[1],args[2],args[3], compareConstantLoop: true);
+        if(args.Length==4&&args[0]=="skeleton-post-image-probe")return SkeletonPostImageProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-steps-probe")return GlslStepsProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-fragment-depth-probe")return GlslFragmentDepthProbe(args[1],args[2],args[3]);
         if(args.Length==5&&args[0]=="glsl-fragment-depth-probe"&&args[4]=="--stats")return GlslFragmentDepthProbe(args[1],args[2],args[3],true);

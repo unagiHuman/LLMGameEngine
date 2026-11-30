@@ -117,6 +117,7 @@ public static class ColorShaderReplacement
 #endif
                 return Reject("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
             if(before.Shader.Manifest.BindingAbi!=after.Shader.Manifest.BindingAbi
+                || !PostImageSampling.Names(before.Shader.Program).SequenceEqual(PostImageSampling.Names(after.Shader.Program))
                 ||!before.Shader.Program.Parameters.SequenceEqual(after.Shader.Program.Parameters)
 #if SHADER_DEVELOPMENT_WORKER
                 ||!before.Shader.Program.Resources.SequenceEqual(after.Shader.Program.Resources)
