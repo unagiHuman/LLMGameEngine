@@ -156,7 +156,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if(material.PbrMaps is null&&!StandardVertexColors(material)&&!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
                     throw new RenderContractException("MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED");
-                if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)
+                if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))
                     throw new RenderContractException("MATERIAL_ALPHA_FORMAT_UNSUPPORTED");
             }
             var resolved=ResolveMaterialProgram(material,pendingShadow);
@@ -211,12 +211,12 @@ public sealed unsafe partial class ForwardRenderer
                 if(IsDeferred&&!UsesPremultipliedLayer)throw new RenderContractException("MATERIAL_PREMULTIPLIED_DEFERRED_UNSUPPORTED");
                 if(IsDeferred&&(MaterialShaderAuthoring.IsTemporal(authored!)||MaterialShaderAuthoring.RequiresOpaqueDepth(authored!)))throw new RenderContractException("PREMULTIPLIED_LAYER_TEMPORAL_OR_OPAQUE_SAMPLE_UNSUPPORTED");
                 if(_pipelineSettings is null)throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_REQUIRED");
-                if(!Capabilities.Supports("forward-premultiplied-hdr-v1")||_color.Format!=Format.R32G32B32A32Sfloat)throw new RenderContractException("MATERIAL_PREMULTIPLIED_FORMAT_UNSUPPORTED");
+                if(!Capabilities.Supports("forward-premultiplied-hdr-v1")||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))throw new RenderContractException("MATERIAL_PREMULTIPLIED_FORMAT_UNSUPPORTED");
             }
             if(material.Blend!=ForwardMaterialBlend.Additive)continue;
             if(IsDeferred)throw new RenderContractException("MATERIAL_ADDITIVE_DEFERRED_UNSUPPORTED");
             if(_pipelineSettings is null)throw new RenderContractException("MATERIAL_ADDITIVE_HDR_REQUIRED");
-            if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)throw new RenderContractException("MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED");
+            if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))throw new RenderContractException("MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED");
         }
         ValidatePremultipliedLayerScene(scene);
         ValidateDirectionalShadows(scene,pendingShadow);

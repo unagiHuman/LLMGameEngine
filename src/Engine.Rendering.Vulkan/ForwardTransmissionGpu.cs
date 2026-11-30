@@ -141,11 +141,12 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, in barrier);
     }
 
-    private static ulong TransmissionMipBytes(NativeImage image)
+    private static ulong HdrImageBytes(NativeImage image)
     {
+        uint bytesPerPixel = image.Format == Format.R16G16B16A16Sfloat ? 8u : 16u;
         ulong bytes = 0;
         for (int level = 0; level < image.MipLevels; level++)
-            bytes += (ulong)Math.Max(1u, image.Width >> level) * Math.Max(1u, image.Height >> level) * 16;
+            bytes += (ulong)Math.Max(1u, image.Width >> level) * Math.Max(1u, image.Height >> level) * bytesPerPixel;
         return bytes;
     }
 

@@ -28,7 +28,7 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage[] _multisampleAttachments = [];
     private readonly ForwardMsaaShaderProducts? _ownedMsaaShaders;
     private SampleCountFlags ForwardSampleCount => (SampleCountFlags)(Msaa == RenderMsaaSamples.Disabled ? 1 : (int)Msaa);
-    private bool RecordingSingleSampleView => Msaa != RenderMsaaSamples.Disabled &&
+    private bool RecordingSingleSampleView => (Msaa != RenderMsaaSamples.Disabled || _recordingCubeFace && CubeUsesFullColorPass) &&
         _recordingRenderView is not null && _recordingOutputViewport is null;
     private bool CanSplitMultisampledForward => UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth;
 
@@ -66,21 +66,24 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidateMsaaDevice()
     {
         if (Msaa == RenderMsaaSamples.Disabled) return;
-        RequireMultisampleImage(Format.R32G32B32A32Sfloat, CanSplitMultisampledForward ? ImageUsageFlags.ColorAttachmentBit : MultisampleColorUsage, "HDR color");
-        RequireMultisampleImage(Format.R32Uint, MultisampleGuideUsage, "object ID");
-        RequireMultisampleImage(_depthFormat, CanSplitMultisampledForward ? MultisampleDepthUsage : MultisampleDepthUsage | ImageUsageFlags.TransientAttachmentBit, "depth");
+        RequireMultisampleImage(HdrAttachmentFormat, CanSplitMultisampledForward ? ImageUsageFlags.ColorAttachmentBit : MultisampleColorUsage,
+            "HDR color", ForwardSampleCount, HdrAttachmentFormat == Format.R16G16B16A16Sfloat
+                ? "FORWARD_HDR_COLOR_DEVICE_FORMAT" : "FORWARD_MSAA_DEVICE_SAMPLE_COUNT");
+        RequireMultisampleImage(Format.R32Uint, MultisampleGuideUsage, "object ID", ForwardSampleCount);
+        RequireMultisampleImage(_depthFormat, CanSplitMultisampledForward ? MultisampleDepthUsage : MultisampleDepthUsage | ImageUsageFlags.TransientAttachmentBit, "depth", ForwardSampleCount);
         if (UsesForwardSurfaceData)
-            RequireMultisampleImage(Format.R32G32B32A32Sfloat, MultisampleGuideUsage, "material surface data");
+            RequireMultisampleImage(Format.R32G32B32A32Sfloat, MultisampleGuideUsage, "material surface data", ForwardSampleCount);
     }
 
-    private void RequireMultisampleImage(Format format, ImageUsageFlags usage, string name)
+    private void RequireMultisampleImage(Format format, ImageUsageFlags usage, string name, SampleCountFlags samples,
+        string code = "FORWARD_MSAA_DEVICE_SAMPLE_COUNT")
     {
         Result result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
             ImageTiling.Optimal, usage, 0, out var supported);
-        if (result == Result.ErrorFormatNotSupported || (supported.SampleCounts & ForwardSampleCount) == 0 ||
+        if (result == Result.ErrorFormatNotSupported || (supported.SampleCounts & samples) == 0 ||
             supported.MaxExtent.Width < _renderWidth || supported.MaxExtent.Height < _renderHeight)
-            throw new RenderContractException("FORWARD_MSAA_DEVICE_SAMPLE_COUNT",
-                $"{DeviceInfo.Name} cannot use {(int)Msaa} samples for {name} ({format}) at {_renderWidth}x{_renderHeight}. Supported counts: {supported.SampleCounts}.");
+            throw new RenderContractException(code,
+                $"{DeviceInfo.Name} cannot use {(int)samples} samples for {name} ({format}) at {_renderWidth}x{_renderHeight}. Supported counts: {supported.SampleCounts}.");
         CandidateCheck(result, "GetPhysicalDeviceImageFormatProperties");
     }
 

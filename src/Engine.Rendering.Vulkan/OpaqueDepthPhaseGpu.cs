@@ -195,7 +195,7 @@ public sealed unsafe partial class ForwardRenderer
         var opaque=passes[index];int color=resources.FindIndex(r=>r.Id=="color");
         // These are two ordered versions of the same owned attachment, not public resource aliasing.
         resources[color]=resources[color] with{Imported=true,InitialAccess="color-write"};
-        resources.Add(new("opaque-color","color","RGBA32_SFLOAT",false,null));
+        resources.Add(new("opaque-color","color",MainHdrGraphFormat,false,null));
         string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":"Linear HDR opaque GGX before Color snapshot";
         passes[index]=opaque with{Label=label,Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
         var reads=opaque.Accesses.Where(a=>a.ResourceId is not("color" or "depth" or "objectId" or "surface-data")).ToList();
@@ -212,7 +212,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(readColor)
         {
-            resources.Add(new("opaque-color-copy","color","RGBA32_SFLOAT",false,null));
+            resources.Add(new("opaque-color-copy","color",MainHdrGraphFormat,false,null));
             reads.Add(new("opaque-color-copy","sampled-read"));
             passes.Insert(++index,new("opaque-color-snapshot","Same View opaque linear HDR GPU copy",[new("opaque-color","transfer-read"),new("opaque-color-copy","transfer-write")],["forward-pass"],"ForwardRenderer.RecordOpaqueColorSnapshot",""));
             after.Add("opaque-color-snapshot");

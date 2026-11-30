@@ -10,6 +10,13 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed partial class DevelopmentPipelinePackage
 {
+    private static void ValidateDeferredSettings(RenderPipelineSettings settings)
+    {
+        ValidateSettings(settings);
+        if (settings.HdrColor == RenderHdrColorFormat.Rgba16Float)
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Deferred does not support Rgba16Float main HDR.");
+    }
+
     private static readonly string[] GBufferNames = ["package.json", "layout.json", "fragment.ir.json", "vertex.ir.json", "gbuffer.slang", "fixed-forward.slang", "vertex.spv", "vertex.reflection.json", "gbuffer.spv", "gbuffer.reflection.json"];
     private static readonly string[] GBufferLightingNames = ["package.json", "layout.json", "program.ir.json", "lighting.slang", "lighting.spv", "lighting.reflection.json"];
     private static string DeferredGeometryFolder(int index) => "deferred/geometry" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
@@ -19,7 +26,7 @@ public sealed partial class DevelopmentPipelinePackage
     private static (byte[] Configuration, SortedDictionary<string, byte[]> Files) CollectDeferredFiles(MaterialShaderPackage material, RenderPipelineSettings settings, ForwardShaderPaths basePaths,
         string effectsPath, ColorPipelinePlan plan, MaterialProgramLibrary? library, Func<string, byte[]>? fixedResolver = null)
     {
-        ValidateSettings(settings); var deferred = plan.Deferred ?? throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
+        ValidateDeferredSettings(settings); var deferred = plan.Deferred ?? throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         void Add(string folder, IReadOnlyDictionary<string, byte[]> products) { foreach (var product in products) files.Add(folder + product.Key, product.Value); }
         Add("material/", material.ExportFiles());
@@ -114,7 +121,7 @@ public sealed partial class DevelopmentPipelinePackage
             using var stream = new MemoryStream(data, false); using var reader = new BinaryReader(stream, Encoding.UTF8, true);
             int settingsLength = reader.ReadInt32(); if (settingsLength is <= 0 or > 4096 || settingsLength > stream.Length - stream.Position) throw new RenderContractException("DEV_PIPELINE_SETTINGS_SIZE"); byte[] configuration = reader.ReadBytes(settingsLength);
             using (var document = JsonDocument.Parse(configuration)) { var root = document.RootElement; if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != root.EnumerateObject().Count()) throw new RenderContractException("DEV_PIPELINE_SETTINGS_SCHEMA"); }
-            var settings = JsonSerializer.Deserialize(configuration, DevelopmentPipelineJson.Default.RenderPipelineSettings) ?? throw new RenderContractException("DEV_PIPELINE_SETTINGS"); ValidateSettings(settings);
+            var settings = JsonSerializer.Deserialize(configuration, DevelopmentPipelineJson.Default.RenderPipelineSettings) ?? throw new RenderContractException("DEV_PIPELINE_SETTINGS"); ValidateDeferredSettings(settings);
             int count = reader.ReadInt32(); if(count<18||count>(budget is null?768:(stream.Length-stream.Position)/7)) throw new RenderContractException("DEV_PIPELINE_FILES"); var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); string previous = "";
             for (int i = 0; i < count; i++)
             {
