@@ -359,7 +359,7 @@ Build the pair with `RenderAuthoringComposer.TemporalAntialiasing` or the skelet
 
 ## appearance-change
 
-`ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. `TaaHistoryPreserved` is true when the appearance change retains TAA color, depth and motion. The renderer logs the reset and retained histories after 30 consecutive frames with the same cause.
+`ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. `TaaHistoryPreserved` is true when the appearance change retains TAA color, depth and motion. The renderer logs the reset and retained histories after 30 consecutive frames with the same cause. A change that resets no History is not logged; `InspectAppearanceReset()` still reports it.
 
 If a material or post time uniform resets TAA every frame, set `ForwardTemporalAntialiasingSettings.AppearancePolicy` to `ForwardTaaAppearancePolicy.PreserveOnValueChange`. The skeleton selects that policy when `TemporalAntialiasing = new()`. Author History still follows its own reset scope and input declarations.
 

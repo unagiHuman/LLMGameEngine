@@ -93,6 +93,8 @@ public sealed unsafe partial class ForwardRenderer
         if(warning is not null&&UsesForwardTaa&&!PreservesTaaAppearance)
             warning+=" To retain Forward TAA across value-only changes, set AppearancePolicy to ForwardTaaAppearancePolicy.PreserveOnValueChange.";
         _appearanceResetObservation=new(causes.ToArray(),_appearanceResetFrames,warning){TaaHistoryPreserved=taaPreserved};
+        // A change that resets no History loses nothing; keep it inspectable but off stderr so value-updating scenes stay quiet.
+        if(history?.StartsWith("reset: none;",StringComparison.Ordinal)==true)return;
         // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.
         if(_appearanceResetFrames==1)Console.Error.WriteLine($"[render] appearance-change: {history}. Changed inputs: {cause}");
         if(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0)Console.Error.WriteLine("[render warning] "+warning);
