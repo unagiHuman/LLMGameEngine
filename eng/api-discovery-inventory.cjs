@@ -5,6 +5,36 @@ const crypto = require('crypto');
 const root = path.resolve(__dirname, '..');
 const norm = p => p.split(path.sep).join('/');
 const codePattern = '[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+';
+const documentedSkeletonCodes = [
+  'FORWARD_TAA_SINGLE_VIEW_REQUIRED',
+  'MATERIAL_TEXTURE_BINDING',
+  'MATERIAL_TEXTURE_COLOR',
+  'MATERIAL_FIELD_FORWARD_GPU1_REQUIRED',
+  'RENDER_VIEW_INSTANCE_LAYERS',
+  'RENDER_VIEW_MATERIAL_INPUT',
+  'RENDER_VIEW_POST_INPUT',
+  'RENDER_SHADOW_CASCADE_SPLITS',
+  'MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED',
+  'MATERIAL_TEXTURE_COLOR_SPACE',
+  'RENDER_VIEW_EXTENT',
+  'RENDER_VIEW_DECLARATION',
+  'SHADER_SCHEMA_UNSUPPORTED',
+  'MATERIAL_RASTER_FACING_PRODUCT_REQUIRED',
+  'SHADER_SHADOW_POSITION',
+  'SHADER_SYMBOL_DUPLICATE',
+  'GAME_SHADER_AUTHOR_COOK_FAILED',
+  'SHADER_IDENTIFIER',
+  'FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE',
+  'SHADER_FRAGMENT_DERIVATIVE_TYPE',
+  'SHADER_GLSL_UNSUPPORTED',
+  'GAME_DEV_SESSION_STOPPED',
+  'GAME_DEV_RENDER_PLAN_FORMAT',
+  'GPU_PRESENT_EXTENT',
+  'RELOAD_SIZE',
+  'SKELETON_INSPECT_DUPLICATE',
+  'API_FIND_EMPTY',
+  'SHADER_GLSL_DISCARD_SHADOW',
+];
 const sdkProjects = new Set(JSON.parse(fs.readFileSync(path.join(root,'eng/api-discovery-sdk-projects.json'),'utf8')));
 const sdkJsSources = new Set(JSON.parse(fs.readFileSync(path.join(root,'eng/api-discovery-sdk-js.json'),'utf8')).map(x=>x.source));
 const literal = new RegExp(`new\\s+[\\w.]*(?:Exception|Diagnostic)\\s*\\(\\s*(["'])(${codePattern})\\1`, 'g');
@@ -18,6 +48,8 @@ const glslEmission = /\b(?:Error|Diagnostic)\s*\(\s*(["'])(SHADER_GLSL_[A-Z0-9_]
 const glslInfo = /\bnew\s*\(\s*(["'])(SHADER_GLSL_[A-Z0-9_]+)\1\s*,\s*["']info["']/g;
 const rejectionEmission = new RegExp(`\\b(?:Reject|Unsupported)\\s*\\(\\s*(["'])(${codePattern})\\1`, 'g');
 const developmentResultEmission = new RegExp(`(?:return\\s+new\\s*\\(id,\\s*file,\\s*false,\\s*|\\?\\?\\s*)(["'])(SHADER_DEV_[A-Z0-9_]+)\\1`, 'g');
+const documentedHelperEmission = new RegExp(
+  `(?:ShaderErrors\\.Fail\\(\\s*|,\\s*|new\\s+InvalidOperationException\\(\\s*)(["'])(${documentedSkeletonCodes.join('|')})(?=["':])`, 'g');
 function files(dir) {
   if (!fs.existsSync(dir)) return [];
   const result=[];
@@ -29,15 +61,20 @@ function files(dir) {
   }
   return result;
 }
-function guideCodes() {
+function apiGuideCodes() {
   const text=fs.readFileSync(path.join(root,'src/Engine.Gameplay.SdkGenerator/ApiIndex.cs'),'utf8');
   const region=text.slice(text.indexOf('private static readonly Guide[] Guides'),text.indexOf('using (var stream = File.Create'));
   const result=new Set();
   for(const m of region.matchAll(/new\s*\(\s*\[[\s\S]*?\]\s*,\s*\[([\s\S]*?)\]\s*,/g))
     for(const c of m[1].matchAll(/"([A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+)"/g))result.add(c[1]);
-  const diagnostics=fs.readFileSync(path.join(root,'eng/binary-sdk/docs/render-diagnostics.md'),'utf8');
-  for(const code of diagnostics.matchAll(new RegExp(`^## (${codePattern})\\r?$`,'gm')))result.add(code[1]);
   return result;
+}
+function renderDiagnosticCodes() {
+  const diagnostics=fs.readFileSync(path.join(root,'eng/binary-sdk/docs/render-diagnostics.md'),'utf8');
+  return new Set([...diagnostics.matchAll(new RegExp(`^## (${codePattern})\\r?$`,'gm'))].map(match => match[1]));
+}
+function guideCodes() {
+  return new Set([...apiGuideCodes(), ...renderDiagnosticCodes()]);
 }
 function classify(p) {
   if(p.startsWith('eng/binary-sdk/') || p.startsWith('assets/templates/'))
@@ -55,6 +92,9 @@ function inventory() {
     for(let i=0;i<lines.length;i++){
       const line=lines[i];if(/^\s*(?:\/\/|#)/.test(line))continue;
       const matchers=rel.endsWith('.ps1')?[scriptEmission]:/\.(?:js|mjs|cjs)$/.test(rel)?[jsEmission]:[literal,severityLiteral];
+      if(rel === 'assets/templates/game-skeleton/SceneDraw.cs.template' ||
+         /^src\/Engine\.Rendering\/(?:Shader.*|MaskedMaterialAuthoring)\.cs$/.test(rel))
+        matchers.push(documentedHelperEmission);
       if(/^src\/Engine\.Rendering\/ShaderGlsl.*\.cs$/.test(rel)) matchers.push(glslEmission,glslInfo);
       if(rel==='src/Engine.Rendering.Vulkan/ColorShaderReplacement.cs') matchers.push(rejectionEmission);
       if(rel==='src/Engine.Rendering.Live/ShaderDevelopmentReload.cs') matchers.push(developmentResultEmission);
@@ -77,6 +117,13 @@ function sdkJsMapping(sdk) {
   const result=[];for(const p of files(path.join(root,'src')).filter(javascript)){const sha256=hash(p),paths=hashes.get(sha256);if(paths)result.push({source:norm(path.relative(root,p)),sdkPaths:paths.sort(),sha256});}
   return result.sort((a,b)=>a.source.localeCompare(b.source));
 }
+function verifySkeletonDiagnostics() {
+  const docs=renderDiagnosticCodes(), guides=apiGuideCodes();
+  return {
+    missingDiagnosticDocs: documentedSkeletonCodes.filter(code=>!docs.has(code)),
+    missingDiagnosticGuides: documentedSkeletonCodes.filter(code=>!guides.has(code))
+  };
+}
 function verify(inv,allowPath){
  const allowed=JSON.parse(fs.readFileSync(allowPath,'utf8'));if(!Array.isArray(allowed)||new Set(allowed).size!==allowed.length)throw Error('Invalid diagnostic baseline');
  const present=new Set(inv.codes.filter(c=>c.category==='author'&&!c.indexed).map(c=>c.code));
@@ -85,8 +132,35 @@ function verify(inv,allowPath){
  const unresolvedAllowance=JSON.parse(fs.readFileSync(path.join(root,'eng/api-discovery-existing-unresolved-guides.json'),'utf8'));
  const found=new Set(inv.codes.map(c=>c.code));const unresolved=[...guideCodes()].filter(c=>!found.has(c));
  const newUnresolved=unresolved.filter(c=>!unresolvedAllowance.includes(c));const staleUnresolved=unresolvedAllowance.filter(c=>!unresolved.includes(c));
- if(extra.length||obsolete.length||newUnresolved.length||staleUnresolved.length){console.error(JSON.stringify({newUnindexed:extra,staleAllowance:obsolete,newUnresolvedGuides:newUnresolved,staleUnresolvedGuides:staleUnresolved},null,2));process.exitCode=1;return;}
+ const { missingDiagnosticDocs, missingDiagnosticGuides } = verifySkeletonDiagnostics();
+ if(extra.length||obsolete.length||newUnresolved.length||staleUnresolved.length||missingDiagnosticDocs.length||missingDiagnosticGuides.length){console.error(JSON.stringify({newUnindexed:extra,staleAllowance:obsolete,newUnresolvedGuides:newUnresolved,staleUnresolvedGuides:staleUnresolved,missingDiagnosticDocs,missingDiagnosticGuides},null,2));process.exitCode=1;return;}
  console.log(`PASS: ${present.size} explicitly allowed existing unindexed author candidates; no new unindexed candidates`);
+}
+function skeletonDiagnostics() {
+  const sourceRoots = ['src/Engine.Rendering', 'src/Engine.Rendering.Vulkan', 'src/Engine.Rendering.Live',
+    'src/Engine.AuthorShaderCook', 'src/Engine.SkeletonDevelopment', 'src/Engine.Reload.CoreClr',
+    'assets/templates/game-skeleton', 'eng/binary-sdk'];
+  const contract = new RegExp(`\\bnew\\s+RenderContractException\\s*\\(\\s*"(${codePattern})"\\s*([,)])`, 'g');
+  const game = /\b(?:new\s+\w+Exception\s*\(\s*|throw\s+|Write-(?:Host|Error|Warning|Output)\s+|Console\.(?:Error\.)?WriteLine\s*\(\s*)\(?\s*["'](GAME_[A-Z0-9_]+)([:\s"'])/g;
+  const codes = new Map();
+  for (const base of sourceRoots) for (const file of files(path.join(root, base))) {
+    const relative = norm(path.relative(root, file));
+    if (relative.startsWith('eng/binary-sdk/examples/')) continue;
+    const source = fs.readFileSync(file, 'utf8');
+    for (const matcher of [contract, game]) for (const match of source.matchAll(matcher)) {
+      const code = match[1];
+      const detail = matcher === contract ? match[2] === ',' : !/["']/.test(match[2]);
+      const lineNumber = source.slice(0, match.index).split('\n').length;
+      if (!codes.has(code)) codes.set(code, []);
+      const sites = codes.get(code);
+      if (!sites.some(site => site.path === relative && site.line === lineNumber))
+        sites.push({ path: relative, line: lineNumber, detail });
+    }
+  }
+  const docs = renderDiagnosticCodes(), guides = apiGuideCodes();
+  return [...codes].sort(([a], [b]) => a.localeCompare(b)).map(([code, sites]) => ({
+    code, messageSites: sites.filter(site => site.detail).length, sites, documented: docs.has(code), indexed: guides.has(code)
+  }));
 }
 const inv=inventory();
 if(process.argv[2]==='sdk-check'){
@@ -96,4 +170,10 @@ if(process.argv[2]==='sdk-check'){
 else if(process.argv[2]==='verify')verify(inv,process.argv[3]||path.join(root,'eng/api-discovery-existing-unindexed.json'));
 else if(process.argv[2]==='allowlist')console.log(JSON.stringify(inv.codes.filter(c=>c.category==='author'&&!c.indexed).map(c=>c.code),null,2));
 else if(process.argv[2]==='unresolved'){const found=new Set(inv.codes.map(c=>c.code));console.log(JSON.stringify([...guideCodes()].filter(c=>!found.has(c)).sort(),null,2));}
+else if(process.argv[2]==='skeleton-diagnostics')console.log(JSON.stringify(skeletonDiagnostics(),null,2));
+else if(process.argv[2]==='verify-skeleton-diagnostics'){
+ const result=verifySkeletonDiagnostics();
+ if(Object.values(result).some(codes=>codes.length)){console.error(JSON.stringify(result,null,2));process.exitCode=1;}
+ else console.log(`PASS: ${documentedSkeletonCodes.length} skeleton diagnostic codes have both a guide and a diagnostic section`);
+}
 else console.log(JSON.stringify(inv,null,2));

@@ -25,13 +25,13 @@ public readonly record struct RenderViewExtent
 
     public static RenderViewExtent Fixed(int width, int height)
     {
-        if (width < 1 || height < 1) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        if (width < 1 || height < 1) throw new RenderContractException("RENDER_VIEW_EXTENT", $"Fixed extent {width}x{height}; use positive pixel dimensions.");
         return new(width, height, 0);
     }
 
     public static RenderViewExtent RelativeToOutput(float scale)
     {
-        if (!float.IsFinite(scale) || scale <= 0) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        if (!float.IsFinite(scale) || scale <= 0) throw new RenderContractException("RENDER_VIEW_EXTENT", $"Relative extent scale {scale}; use a finite positive scale.");
         return new(0, 0, scale);
     }
 
@@ -39,10 +39,10 @@ public readonly record struct RenderViewExtent
     {
         if (Width > 0 && Height > 0) return (Width, Height);
         if (OutputScale <= 0 || outputWidth < 1 || outputHeight < 1)
-            throw new RenderContractException("RENDER_VIEW_EXTENT");
+            throw new RenderContractException("RENDER_VIEW_EXTENT", "Use RenderViewExtent.Fixed or RelativeToOutput with a valid extent and give the parent a positive size.");
         double width = Math.Ceiling((double)outputWidth * OutputScale);
         double height = Math.Ceiling((double)outputHeight * OutputScale);
-        if (width > int.MaxValue || height > int.MaxValue) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        if (width > int.MaxValue || height > int.MaxValue) throw new RenderContractException("RENDER_VIEW_EXTENT", "Relative extent exceeds the pixel dimension range. Reduce the scale.");
         return ((int)width, (int)height);
     }
 }
@@ -77,7 +77,7 @@ public sealed record RenderViewMaterialInput(string MaterialId, string? SampleNa
 /// <summary>Connect one named post-process image input to a view produced by the same frame.</summary>
 public sealed record RenderViewPostInput(string PassId, string SampleName, string ViewId, RenderViewPlane Plane = RenderViewPlane.Color);
 
-/// <summary>Associate an instance with a layer mask. Unlisted instances use layer zero.</summary>
+/// <summary>Associate an instance with a layer mask. Unlisted instances use the mask 1 (bit zero).</summary>
 public readonly record struct RenderViewInstanceLayers(uint ObjectId, uint Layers);
 
 /// <summary>Immutable additional views drawn in declaration order, followed by the main view.</summary>
@@ -171,7 +171,7 @@ public sealed class RenderViews
         for (int index = 0; index < Views.Count; index++)
         {
             var view = Views[index];
-            if (view is null || view.Camera is null) throw new RenderContractException("RENDER_VIEW_DECLARATION");
+            if (view is null || view.Camera is null) throw new RenderContractException("RENDER_VIEW_DECLARATION", "Declare a RenderView2D and supply its camera; omit unused entries.");
             RenderLight.ValidateId(view.Id);
             if (!viewOrder.TryAdd(view.Id, index)) throw new RenderContractException("RENDER_VIEW_DUPLICATE", view.Id);
             if (!Enum.IsDefined(view.ColorFormat)) throw new RenderContractException("RENDER_VIEW_FORMAT", view.Id);
@@ -214,7 +214,8 @@ public sealed class RenderViews
         else if (CubeMaterialInputs.Count != 0) throw new RenderContractException("RENDER_CUBE_SOURCE");
         foreach (var input in MaterialInputs)
         {
-            if (input is null) throw new RenderContractException("RENDER_VIEW_MATERIAL_INPUT");
+            if (input is null) throw new RenderContractException("RENDER_VIEW_MATERIAL_INPUT",
+                "Remove the empty material input or supply a RenderViewMaterialInput with a material and producer view.");
             RenderLight.ValidateId(input.MaterialId);
             RenderLight.ValidateId(input.ViewId);
             if (input.SampleName is not null && !ShaderTypes.Identifier(input.SampleName))
@@ -235,7 +236,8 @@ public sealed class RenderViews
         var postSlots = new HashSet<(string, string)>();
         foreach (var input in PostInputs)
         {
-            if (input is null) throw new RenderContractException("RENDER_VIEW_POST_INPUT");
+            if (input is null) throw new RenderContractException("RENDER_VIEW_POST_INPUT",
+                "Remove the empty post input or supply a RenderViewPostInput with a pass, sampler name and producer view.");
             RenderLight.ValidateId(input.PassId);
             if (!ShaderTypes.Identifier(input.SampleName) || !postSlots.Add((input.PassId, input.SampleName)))
                 throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", input.SampleName);
@@ -250,7 +252,8 @@ public sealed class RenderViews
         layers = new();
         foreach (var instance in InstanceLayers)
             if (instance.ObjectId == 0 || !layers.TryAdd(instance.ObjectId, instance.Layers))
-                throw new RenderContractException("RENDER_VIEW_INSTANCE_LAYERS", instance.ObjectId.ToString());
+                throw new RenderContractException("RENDER_VIEW_INSTANCE_LAYERS",
+                    $"Object ID {instance.ObjectId}. Give each instance a nonzero object ID and list it at most once in RenderViews.InstanceLayers.");
         DeclarationBytes = bytes;
     }
 

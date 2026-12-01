@@ -13,7 +13,13 @@ public static class RenderShadowCascadeFitting
         if(farDepths is null||sizes is null||farDepths.Count is <1 or >RenderDirectionalShadow.MaximumCascades||sizes.Count!=farDepths.Count||!float.IsFinite(nearDepth)||nearDepth<0||farDepths.Any(v=>!float.IsFinite(v))||!float.IsFinite(casterDepthPadding)||casterDepthPadding<=0||!float.IsFinite(blendFraction)||blendFraction is <0 or >.5f)throw new RenderContractException("RENDER_SHADOW_CASCADE_FIT_ARGUMENT");
         if(!RenderMath.Finite(camera.ViewProjection)||!Matrix4x4.Invert(camera.ViewProjection,out var inverse)||!RenderMath.Finite(inverse)||!RenderMath.Finite(camera.Eye)||!RenderMath.Finite(camera.ViewDirection)||camera.ViewDirection.LengthSquared()<1e-8f)throw new RenderContractException("RENDER_SHADOW_CASCADE_FIT_CAMERA");
         var forward=-Vector3.Normalize(camera.ViewDirection);var view=RenderDirectionalShadow.SelectionViewFor(camera);
-        var splits=new float[farDepths.Count+1];splits[0]=nearDepth;for(int i=0;i<farDepths.Count;i++){splits[i+1]=farDepths[i];if(splits[i+1]<=splits[i]||sizes[i] is <RenderDirectionalShadow.MinimumSize or >RenderDirectionalShadow.MaximumSize)throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS");}
+        var splits=new float[farDepths.Count+1];splits[0]=nearDepth;for(int i=0;i<farDepths.Count;i++)
+        {
+            splits[i+1]=farDepths[i];
+            if(splits[i+1]<=splits[i]||sizes[i] is <RenderDirectionalShadow.MinimumSize or >RenderDirectionalShadow.MaximumSize)
+                throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS",
+                    $"Cascade {i}: near {splits[i]}, far {splits[i+1]}, size {sizes[i]}. Use ascending depths and a map size from {RenderDirectionalShadow.MinimumSize} to {RenderDirectionalShadow.MaximumSize}.");
+        }
         var lightDirection=light.DirectionToLight;var lightZ=-lightDirection;var lightUp=MathF.Abs(lightZ.Y)<.95f?Vector3.UnitY:Vector3.UnitX;var lightX=Vector3.Normalize(Vector3.Cross(lightUp,lightZ));var lightY=Vector3.Cross(lightZ,lightX);
         Vector3 Corner(float x,float y,float depth)
         {

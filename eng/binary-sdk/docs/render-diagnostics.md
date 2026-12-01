@@ -150,3 +150,274 @@ Fix: Construct the sun shadow with `ForwardLightShadow.Directional` and the same
 API: `Engine.Rendering.ForwardLightShadow`
 
 Example: [Forward scene lights](../examples/forward-scene-lights/README.md), [skeleton scene lights](../examples/skeleton-scene-lights/README.md)
+
+## FORWARD_TAA_SINGLE_VIEW_REQUIRED
+
+Windows Forward TAA keeps history for the main view. A RenderViews declaration, including one used only for a main layer mask, triggers this rejection.
+
+Fix: Keep the additional views and choose FXAA or MSAA. To use TAA, remove the RenderViews declaration and select SkeletonPostSettings.TemporalAntialiasing in PostModule or RenderTargetProfile.WindowsForwardTaa in an explicit pipeline.
+
+API: `Engine.Rendering.Vulkan.SkeletonPostSettings`, `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.RenderViews`
+
+Example: [tonemap](../examples/tonemap/README.md), [render-views](../examples/render-views/README.md)
+
+## MATERIAL_TEXTURE_BINDING
+
+The material program's named image inputs must match the shader by name and sampler kind. An absent or extra entry, a cube supplied for a 2D slot, or an invalid identifier can stop binding.
+
+Fix: For a numeric sampler2D, use `glsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None))` and pass the same name and a `TextureColorSpace.Data` image in `MaterialProgramBinding`'s `textures`. Use `cubes` for a declared samplerCube. Check spelling and case and remove names the shader does not declare.
+
+API: `Engine.Rendering.MaterialProgramBinding`, `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## MATERIAL_TEXTURE_COLOR
+
+BaseTexture is a color input. Numeric Data images are rejected. An image with alpha requires mask or blend on the scene material, and a base-image reload also requires opacity.
+
+Fix: Use an sRGB image for BaseTexture and explicitly select the material's alpha mode when necessary. For numeric Data, use `glsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None))` and put the image under that name in `MaterialProgramBinding`'s `textures`. Replace a translucent base image through the scene declaration.
+
+API: `Engine.Rendering.ForwardMaterial`, `Engine.Rendering.ForwardTexturePayload`, `Engine.Rendering.MaterialProgramBinding`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md), [standard-pbr-maps](../examples/standard-pbr-maps/README.md)
+
+## MATERIAL_FIELD_FORWARD_GPU1_REQUIRED
+
+Windows Forward material fields use resources owned by the single-frame GPU path. Selecting GPU2 while a material samples a DataTexture or GlslTarget field triggers this rejection.
+
+Fix: Run with GPU1 or configure one GPU frame in flight. For a fixed RGBA8 image without a retained field producer, use a named Texture2DAsset in MaterialProgramBinding.
+
+API: `Engine.Rendering.Vulkan.ForwardRenderer`, `Engine.Rendering.RenderMaterialFieldBinding`, `Engine.Rendering.MaterialProgramBinding`
+
+Example: [glsl-targets-coast](../examples/glsl-targets-coast/README.md)
+
+## RENDER_VIEW_INSTANCE_LAYERS
+
+A RenderViewInstanceLayers list has object ID zero or repeats an object ID.
+
+Fix: Use one entry per registered nonzero object ID. Combine layer bits in that entry. Omitting an instance gives it mask 1 (bit zero). A mask of 0 hides it from layer-filtered color views. Cascade shadow masks are declared separately.
+
+API: `Engine.Rendering.RenderViewInstanceLayers`, `Engine.Rendering.RenderViews`
+
+Example: [shadow-proxy-lod](../examples/shadow-proxy-lod/README.md)
+
+## MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED
+
+A draw with a premultiplied material requests shadow casting, often because its mesh helper defaults castShadow to true.
+
+Fix: Set `castShadow: false` on the premultiplied draw. If the silhouette must cast, submit a separate opaque or alpha-cutout mesh as a caster, with independent color and shadow layer selection.
+
+API: `Engine.Rendering.ForwardMaterial`, `Engine.Rendering.ForwardInstance`, `Engine.Rendering.RenderViews`
+
+Example: [glsl-translucent-water](../examples/glsl-translucent-water/README.md), [shadow-proxy-lod](../examples/shadow-proxy-lod/README.md)
+
+## MATERIAL_TEXTURE_COLOR_SPACE
+
+A named 2D image's color space disagrees with the shader resource semantic.
+
+Fix: Pair `ShaderSemantic.None` with `TextureColorSpace.Data` for numerical texels. Pair `ShaderSemantic.LinearColor` with `TextureColorSpace.Srgb` for color texels.
+
+API: `Engine.Rendering.MaterialProgramBinding`, `Engine.Rendering.Texture2DAsset`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## RENDER_VIEW_EXTENT
+
+An additional view has a zero, negative, nonfinite or overflowing extent. A default-constructed extent also fails validation.
+
+Fix: Choose `RenderViewExtent.Fixed(width, height)` with positive dimensions or `RenderViewExtent.RelativeToOutput(scale)` with a finite positive scale and a valid parent extent. Reduce a scale that overflows.
+
+API: `Engine.Rendering.RenderViewExtent`, `Engine.Rendering.RenderView2D`
+
+Example: [render-views](../examples/render-views/README.md)
+
+## RENDER_VIEW_DECLARATION
+
+An additional view entry or its camera is null.
+
+Fix: Construct a RenderView2D with a camera and add only populated declarations to RenderViews.
+
+API: `Engine.Rendering.RenderViews`, `Engine.Rendering.RenderView2D`
+
+Example: [render-views](../examples/render-views/README.md)
+
+## SHADER_SCHEMA_UNSUPPORTED
+
+The shader document uses an unsupported schema or wraps a feature under an incompatible outer schema. This also occurs when a producer and a reader use different SDK generations.
+
+Fix: Cook the original shader with the SDK pinned by the game. Keep shader features inside the documented stage and profile and regenerate saved or cooked artifacts together with that SDK.
+
+API: `Engine.Rendering.ShaderGlslCompiler`, `Engine.Rendering.ShaderCompiler`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## MATERIAL_RASTER_FACING_PRODUCT_REQUIRED
+
+A skeleton's lit GLSL material uses Back or Double raster facing without a matching cooked material variant.
+
+Fix: Use `ForwardSide.Front` or `ForwardSide.Legacy` for the skeleton material. A standalone CookMaterial host can pass the matching Back or Double ForwardRasterState when cooking.
+
+API: `Engine.Rendering.ForwardRasterState`, `Engine.Rendering.ForwardMaterial`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## SHADER_SHADOW_POSITION
+
+An authored shadow visibility lookup receives a value without the required float3 WorldPosition semantic.
+
+Fix: Pass the world position, for example `surface.WorldPosition` in a material. In post, reconstruct world position using the scene depth and inverse view-projection before calling ShadowVisibility.
+
+API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.RenderDirectionalShadow`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## SHADER_SYMBOL_DUPLICATE
+
+Two bindings, parameters, resources, functions or entry symbols share a shader name.
+
+Fix: Give each symbol a distinct name and update the GLSL declaration and the C# binding together. Check for built-in symbols already bound by the selected GLSL inputs.
+
+API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## GAME_SHADER_AUTHOR_COOK_FAILED
+
+The SDK build failed while cooking an AuthorShaders module. The preceding diagnostic identifies the original failure.
+
+Fix: Fix the first specific diagnostic in the Cook output and rerun build-game. Keep material and post modules in the documented AuthorShaders slots.
+
+API: `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## SHADER_IDENTIFIER
+
+A shader symbol has an invalid or reserved identifier. A hyphen in a sampler name is a common cause.
+
+Fix: Use a nonreserved ASCII identifier of at most 64 characters. Start with a letter or underscore and use letters, digits or underscores in the rest, for example `noise_tex`. Match the name in the declaration and in the binding.
+
+API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE
+
+A directional cascade map size is outside the supported powers of two.
+
+Fix: Choose a power of two from 16 to 2048, for example 1024 or 2048 for a declaration that used 1536.
+
+API: `Engine.Rendering.ForwardLightShadow`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## SHADER_FRAGMENT_DERIVATIVE_TYPE
+
+A fragment derivative receives a value with a type or semantic the selected derivative overload does not accept.
+
+Fix: Use floating-point fragment expressions with the required untagged semantic. For a rejected vector fwidth expression, take supported scalar component derivatives and combine the results.
+
+API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [glsl-numeric-textures](../examples/glsl-numeric-textures/README.md)
+
+## SHADER_GLSL_UNSUPPORTED
+
+A GLSL construct is outside the supported subset for the current stage. The source span identifies the restriction that applies.
+
+Fix: Follow the source-positioned hint. For recursive calls, express the computation as a bounded loop or explicitly stage it. Check the selected shader stage and profile before replacing the construct.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [glsl-numeric-textures](../examples/glsl-numeric-textures/README.md)
+
+## GAME_DEV_SESSION_STOPPED
+
+The recorded development host has exited. Commands from an old session cannot update the abandoned host.
+
+Fix: Start dev-game again and wait for the new session to be ready before sending updates. Run product builds and captures without targeting the old session.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## GAME_DEV_RENDER_PLAN_FORMAT
+
+The skeleton build or development host found an external render plan or shader declarations outside its supported module slots.
+
+Fix: Use AuthorShaders/MaterialModule.cs and AuthorShaders/PostModule.cs in a game-skeleton. Put external render plans in a host that owns the explicit render composition. Keep GameRules focused on the scene and game state.
+
+API: `Engine.Gameplay.GameHost`, `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## GPU_PRESENT_EXTENT
+
+The regular windowed Forward path was given explicit render or output extents other than 1920×1080.
+
+Fix: Use the skeleton's normal presentation extent. For a lower internal resolution with authored DisplaySrgb post, use `GameShell.AuthorRenderScale`. For an offscreen explicit pipeline, set RenderPipelineSettings render and output dimensions independently.
+
+API: `Engine.Rendering.RenderPipelineSettings`, `Engine.Rendering.Vulkan.ForwardRenderer`
+
+Example: [threejs-discoverability](../examples/threejs-discoverability/README.md)
+
+## RELOAD_SIZE
+
+A reload payload exceeds its byte envelope. RGBA8 reload images include a header and four bytes per pixel, so checking only the pixel count can miss the limit.
+
+Fix: Check `ForwardReloadPayload.MaximumPayloadBytes`. Reduce the dimensions or use an owned scene or shader declaration when the asset needs a larger payload.
+
+API: `Engine.Rendering.ForwardReloadPayload`, `Engine.Rendering.ForwardTexturePayload`
+
+Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+
+## SKELETON_INSPECT_DUPLICATE
+
+The skeleton Inspect callback wrote the same JSON key twice. This includes a collision with an existing host field such as tick.
+
+Fix: Choose a unique key for each field when adding to JsonFields. Keep the host's own keys available.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## API_FIND_EMPTY
+
+The requested API or exact diagnostic has no results for the chosen lookup mode.
+
+Fix: Use `-ThreeJs` for a Three.js concept, `-Query` for a purpose, `-Type` for metadata and `-Code` for an exact diagnostic; follow any suggested nearby terms.
+
+API: `Engine.Rendering.RenderingAuthoringCatalog`
+
+Example: [threejs-discoverability](../examples/threejs-discoverability/README.md)
+
+
+## RENDER_VIEW_MATERIAL_INPUT
+
+A material input list contains a null entry.
+
+Fix: Remove the empty entry or declare a RenderViewMaterialInput with the destination material and producer view. Use a sampler name for named GLSL inputs.
+
+API: `Engine.Rendering.RenderViewMaterialInput`, `Engine.Rendering.RenderViews`
+
+Example: [render-views](../examples/render-views/README.md)
+
+## RENDER_VIEW_POST_INPUT
+
+A post input list contains a null entry.
+
+Fix: Remove the empty entry or declare a RenderViewPostInput with the destination pass and sampler and the producer view.
+
+API: `Engine.Rendering.RenderViewPostInput`, `Engine.Rendering.RenderViews`
+
+Example: [render-views](../examples/render-views/README.md)
+
+## RENDER_SHADOW_CASCADE_SPLITS
+
+Custom cascade depth ranges are invalid, or cascade fitting received a map size out of range. G1's 3072 map was rejected here.
+
+Fix: Use finite, increasing split depths with no gaps. Use a map within the supported extent and the power-of-two rule; 2048 is the upper supported map size on this path.
+
+API: `Engine.Rendering.RenderDirectionalShadow`, `Engine.Rendering.RenderShadowCascadeFitting`
+
+Example: [shadow-proxy-lod](../examples/shadow-proxy-lod/README.md)

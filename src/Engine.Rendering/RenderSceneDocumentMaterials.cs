@@ -21,7 +21,14 @@ public sealed partial class RenderSceneDocument
             if (program is null) { reject("TARGET_SCENE_MATERIAL_PROGRAM_MISSING", "A Scene Material binding must resolve an uncooked common plan definition.", subject, "declared program", binding.ProgramId); continue; }
             try { MaterialShaderAuthoring.ValidateBinding(program.Fragment, program.Vertex, scene.Views?.MaterialSamplerLayout(material.Id, program.Fragment, binding) ?? binding); }
             catch (Exception error) when (error is RenderContractException or ShaderBuildException)
-            { reject(error is RenderContractException contract ? contract.Code : ((ShaderBuildException)error).Diagnostic.Code, "The Scene Material binding must match the public Shader contract.", subject, "matching binding", binding.ProgramId); continue; }
+            {
+                string code = error is RenderContractException contract ? contract.Code : ((ShaderBuildException)error).Diagnostic.Code;
+                string message = code is "MATERIAL_TEXTURE_BINDING" or "MATERIAL_TEXTURE_COLOR_SPACE"
+                    ? $"Material '{material.Id}': {error.Message}"
+                    : "The Scene Material binding must match the public Shader contract.";
+                reject(code, message, subject, "matching binding", binding.ProgramId);
+                continue;
+            }
             foreach (var field in binding.Fields)
             {
                 var declared = plan.InspectMaterialInputs().SingleOrDefault(i => i.ProgramId == binding.ProgramId && i.SampleName == field.Key);

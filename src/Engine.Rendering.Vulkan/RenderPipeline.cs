@@ -469,7 +469,8 @@ public sealed unsafe partial class ForwardRenderer
 #endif
             )
         {
-            if (input.Scene.Views is not null) throw new RenderContractException("FORWARD_TAA_SINGLE_VIEW_REQUIRED");
+            if (input.Scene.Views is not null) throw new RenderContractException("FORWARD_TAA_SINGLE_VIEW_REQUIRED",
+                "Windows Forward TAA requires a single view with no RenderViews declaration. Keep the additional views and select FXAA or MSAA, or remove RenderViews to use TAA.");
             var index = _scheduledTemporalValid ? _scheduledHistoryFrames : _historyFrames;
             var camera = CameraJitter.ApplyPixels(input.Scene.Camera, CameraJitter.Halton8(index),
                 _pipelineSettings.RenderWidth, _pipelineSettings.RenderHeight);

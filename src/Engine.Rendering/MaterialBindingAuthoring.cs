@@ -24,7 +24,9 @@ public static partial class MaterialShaderAuthoring
         =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
         =>ValidateBindingCore(program,vertex,binding,checkLink:true);
-    private static void ValidateBindingCore(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding,bool checkLink)
+    internal static void ValidateBindingForMaterial(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding, string materialId)
+        => ValidateBindingCore(program, vertex, binding, checkLink: true, materialId);
+    private static void ValidateBindingCore(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding,bool checkLink,string? materialId=null)
     {
         ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");ValidateMaterial(program,vertex,checkLink);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
@@ -44,12 +46,14 @@ public static partial class MaterialShaderAuthoring
             foreach(var light in lights.Where(l=>l.CastShadow))if(!shadows.Values.Any(s=>s.LightId==light.Id))throw new RenderContractException("MATERIAL_SHADOW_REQUIRED");
         }
         var cubes=binding.Cubes;
-        if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");
+        if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))
+            throw new RenderContractException("MATERIAL_TEXTURE_BINDING", TextureBindingDetail(program, binding, resources, textures, cubes, materialId));
         foreach (var resource in resources.Where(resource => resource.Kind == "texture2D"))
         {
             var texture = textures[resource.Name];
             if (texture.ColorSpace != (resource.Semantic == ShaderSemantic.LinearColor ? TextureColorSpace.Srgb : TextureColorSpace.Data))
-                throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE");
+                throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE",
+                    $"Material program '{binding.ProgramId}' sampler '{resource.Name}' declares {resource.Semantic} and received {texture.ColorSpace}. Use an sRGB image with LinearColor or a Data image with None.");
             if (!texture.Sampler.HasLegacyFiltering || texture.Sampler.Anisotropy > 1 && !SamplesImageImplicitly(program, resource.Name))
                 throw new RenderContractException("MATERIAL_BOUND_TEXTURE_SAMPLER_UNSUPPORTED",
                     $"Named image '{resource.Name}' requires a legacy filter and wrap. Anisotropy requires an implicit image sample.");
@@ -59,6 +63,22 @@ public static partial class MaterialShaderAuthoring
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
             throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
         foreach(var field in fieldBindings.Values)field.Validate(binding.FieldExtentBudget);
+    }
+    private static string TextureBindingDetail(ShaderProgram program, MaterialProgramBinding binding, ShaderResourceBinding[] resources,
+        IReadOnlyDictionary<string, Texture2DAsset> textures, IReadOnlyDictionary<string, TextureCubeAsset> cubes, string? materialId)
+    {
+        var declared = resources.ToDictionary(r => r.Name, r => r.Kind == "textureCube" ? "cube" : "2D", StringComparer.Ordinal);
+        var supplied = textures.Keys.ToDictionary(name => name, _ => "2D", StringComparer.Ordinal);
+        foreach (var name in cubes.Keys) supplied.Add(name, "cube");
+        static string List(IEnumerable<string> items) => "[" + string.Join(", ", items.Order(StringComparer.Ordinal)) + "]";
+        static IEnumerable<string> Describe(Dictionary<string, string> samplers) => samplers.Select(p => $"'{p.Key}' ({p.Value})");
+        var mismatches = declared.Where(p => supplied.TryGetValue(p.Key, out string? kind) && kind != p.Value)
+            .Select(p => $"'{p.Key}' (declared {p.Value}, supplied {supplied[p.Key]})");
+        string material = materialId is null ? $"Material program '{binding.ProgramId}'" : $"Material '{materialId}', program '{binding.ProgramId}'";
+        return $"{material}, shader '{program.EntryPoint}'. Declared samplers: {List(Describe(declared))}. " +
+            $"Supplied samplers: {List(Describe(supplied))}. Missing names: {List(declared.Keys.Except(supplied.Keys, StringComparer.Ordinal))}. " +
+            $"Extra names: {List(supplied.Keys.Except(declared.Keys, StringComparer.Ordinal))}. Kind mismatches: {List(mismatches)}. " +
+            MaterialProgramBinding.NamedDataTextureHint + " For a samplerCube, bind a cube resource and put the same name in cubes.";
     }
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
         =>UniformData(program,Vertex(),binding);
