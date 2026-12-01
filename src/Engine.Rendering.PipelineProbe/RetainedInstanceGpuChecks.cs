@@ -15,7 +15,7 @@ internal static partial class Program
         var source = composition.Forward("geometry", "world", "view");
         var plan = composition.Compile(source.Color, RenderTargetProfile.WindowsLight, TargetDeclaredCapabilities());
         var effects = new RenderPipelineShaderPaths(Shader("effects.comp.spv")) { ColorPipeline = plan };
-        var renderer = ForwardRenderer.CreatePipeline(paths, new(640, 360, 640, 360), effects, gpuPresentation: true);
+        var renderer = ForwardRenderer.CreatePipeline(paths, new(1920, 1080, 1920, 1080), effects, gpuPresentation: true);
         nint window = NativeDemo.Create(0, "STATIC", "Retained instance verification",
             0x10cf0000, 0, 0, 640, 360, 0, 0, NativeDemo.Module(null), 0);
         if (window == 0) { renderer.Dispose(); throw new InvalidOperationException("RETAINED_INSTANCE_WINDOW_CREATE"); }
