@@ -85,9 +85,19 @@ public sealed unsafe partial class ForwardRenderer
         ValidateCompositionFrame(plan, scene, sceneId);
         var snapshot = scene.BorrowForRendering();
         var input = snapshot.Input;
-        // Keep the extra CPU work arrays within the stock workspace size. Larger DeviceBudget
-        // scenes still go through the same render and capacity checks after the fence.
-        if (input.Scene.Instances.Length > SharedViewCullCapacity) { _sharedPreparationSkip = "instance-capacity"; return null; }
+        if (input.Scene.Instances.Length > SharedViewCullCapacity)
+        {
+            // A retained snapshot can move the extra CPU selection ahead of the fence
+            // when the author explicitly budgets both the declaration and this scratch.
+            // The GPU buffer, commands and single submitted frame keep their existing owners.
+            if (!input.Scene.HasRetainedInstances || input.Scene.DeviceBudget is not { } budget)
+            { _sharedPreparationSkip = "instance-capacity"; return null; }
+
+            int viewCount = views?.Views.Count ?? 0;
+            long scratchBytes = (long)input.Scene.Instances.Length * IntPtr.Size * (2 + 2 * viewCount);
+            if (RenderSceneBudget.InputBytes(input.Scene) > budget.InputBytes - scratchBytes)
+            { _sharedPreparationSkip = "retained-instance-scratch-budget"; return null; }
+        }
         if (input.Scene.Instances.Length == 0 && views is null && !_usesMotion)
         {
             _sharedPreparationSkip = "empty-scene";
