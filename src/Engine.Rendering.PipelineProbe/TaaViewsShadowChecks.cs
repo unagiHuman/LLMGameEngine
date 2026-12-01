@@ -194,12 +194,15 @@ internal static partial class Program
                 BaseColorLinear = new(.6f, .5f, .4f, id == "pbr" ? .65f : 1f),
                 ProgramBinding = map is null ? null : new(id, shadows: new Dictionary<string, RenderDirectionalShadow> { ["sunDepth"] = map })
             };
-            var lighting = map is not null ? null : new ForwardSceneLighting(new([sun]), null, null,
+            var localSun = RenderLight.Directional("sun", Vector3.Normalize(new Vector3(-.65f, .25f, 1)),
+                Vector3.One, 2, true);
+            var lighting = map is not null ? null : new ForwardSceneLighting(new([localSun]), null, null,
                 new Dictionary<string, ForwardLightShadow> { ["sun"] = ForwardLightShadow.DirectionalCascades([3.4f, 6f], mapSize: 128, pcfRadius: 0) });
             var sceneInput = input with { Scene = input.Scene with
             {
                 Materials = input.Scene.Materials.Select(material => material.Id == "receiver" ? materialInput : material).ToArray(),
                 Lighting = lighting,
+                Camera = lighting is null ? camera : SfxCamera(true),
                 Instances = id == "rays" ? input.Scene.Instances.Select(instance => instance with { ReceiveShadow = false }).ToArray()
                     : input.Scene.Instances,
                 Views = id == "rays" ? null : new RenderViews([view])
