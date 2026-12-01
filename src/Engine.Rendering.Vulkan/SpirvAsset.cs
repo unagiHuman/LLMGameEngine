@@ -7,6 +7,25 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Bounded structural guard for W3/W4 compiler-owned shaders, not a SPIR-V validator.</summary>
 internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
 {
+    internal HashSet<uint> RasterLocations(bool inputs)
+    {
+        const uint opDecorate = 71, opVariable = 59, locationDecoration = 30;
+        uint storage = inputs ? 1u : 3u;
+        var variables = new HashSet<uint>();
+        var locations = new Dictionary<uint, uint>();
+        for (int i = 5; i < Words.Length;)
+        {
+            int count = (int)(Words[i] >> 16);
+            uint operation = Words[i] & 0xffff;
+            if (operation == opVariable && count >= 4 && Words[i + 3] == storage)
+                variables.Add(Words[i + 2]);
+            if (operation == opDecorate && count == 4 && Words[i + 2] == locationDecoration)
+                locations[Words[i + 1]] = Words[i + 3];
+            i += count;
+        }
+        return variables.Where(locations.ContainsKey).Select(id => locations[id]).ToHashSet();
+    }
+
     internal SpirvAsset WithCentroidInput(uint location)
     {
         const uint opDecorate = 71, opVariable = 59, inputStorage = 1;

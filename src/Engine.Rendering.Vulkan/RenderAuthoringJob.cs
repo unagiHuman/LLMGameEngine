@@ -257,7 +257,8 @@ public sealed partial class RenderAuthoringComposer
                     MaterialShaderAuthoring.Validate(shader.Program,vertex);
                 binding=binding.WithFields(fields);
             }
-            MaterialShaderAuthoring.ValidateBinding(shader.Program,vertex,binding);
+            MaterialShaderAuthoring.ValidateBindingForMaterial(shader.Program, vertex, binding,
+                projectedMip: cooker.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && MaterialShaderAuthoring.CastsMaskedShadow(shader.Program));
         }
         foreach(var shadow in binding.Shadows.Values)
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");

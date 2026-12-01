@@ -150,7 +150,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `wireframe / WireframeGeometry` | `ForwardRasterState.Wireframe` | Windows Forward。三角形の辺を 1 px で描画。独立した WireframeGeometry と幅の指定は未対応。 | [C#](#example-118) |
 | **Shader** | | | |
 | `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-119) |
-| `alphaTest / discard` | `ShaderGlslCompiler.CompileLitMaterial / CompileMaterial` | 不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。 | [C#](#example-120) |
+| `alphaTest / discard + castShadow` | `ShaderGlslCompiler.CompileLitMaterial / ShadowDepthMode` | 通常の GLSL 材質で discard を書き、インスタンスの castShadow を有効にする。Coverage は depth 版で coverage と必要な頂点出力だけを評価する。新しいバイナリ骨組みは CoverageProjectedMip も選ぶ。光源の mip で穴の縁が変化する。 | [C#](#example-120) |
 | **Renderer** | | | |
 | `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 | [C#](#example-121) |
 | **Post-processing** | | | |
@@ -223,7 +223,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Geometry** | | | |
 | `InstancedMesh / InstancedMesh.count / instanceMatrix.needsUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
 | **Render views** | | | |
-| `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward (G1) は `WithMainLayers`／`ForMainLayers` と `RenderView2D.Layers` で主／追加／反射ビューの色を選ぶ。各 object ID の色用マスクは 0 で色の対象外、未指定はマスク 1（bit 0）。主カメラのマスク 0 は `RENDER_VIEW_MAIN_LAYERS`。影の代理は独立した caster とし、`WithInstanceLayers` と `RenderShadowCascade.Layers` で選ぶ。影の指定は object ID ごとに最大 1024 件。`customDepthMaterial` に相当する独立した影 shader は未接続。切り抜き影は材質の対応した頂点と coverage を使う。色から外した影専用の代理材質では、BuildAlphaToCoverageSurface と mip 付きの texture() で光源投影の footprint を使える。ENGINE_GPU_PROFILE_SHADOW_DRAWS は連続する材質・メッシュ別の区間を返す。 | [C#](#example-172) |
+| `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward では WithMainLayers と RenderView2D.Layers で色ビューを選ぶ。object ID の色マスク 0 は色から除外、未指定はマスク 1。影の代理は WithInstanceLayers と RenderShadowCascade.Layers で選ぶ。通常の切り抜き材質から ShadowDepthMode で coverage と変形の深度版を生成する。独立した customDepthMaterial 相当を割り当てる用途では、色マスク 0 の別 caster に希望の材質を指定する。 | [C#](#example-172) |
 | **GLSL inputs** | | | |
 | `CanvasTexture / ShaderMaterial.uniforms sampler2D` | `ShaderGraphBuilder.Texture2D / ShaderGlslCompiler.BindResource / MaterialProgramBinding` | Canvas の draw 結果に相当する RGBA8 をゲームが供給する。色には Srgb と LinearColor、数値には Data と None を選び、GLSL と結び付けに同じ名前を使う。標準の色 map は BaseTexture。[画像の結び付け](render-diagnostics.md#material_texture_binding)。 | [C#](#example-173) |
 | **Camera and input** | | | |
@@ -1686,7 +1686,7 @@ _ = g.BuildVertex(GlslInputs.Vertex(g, g.Constant(0f)).CompileVertex("flat varyi
 
 ## Example 120
 
-`alphaTest / discard`
+`alphaTest / discard + castShadow`
 
 [ゲーム側の作例](../examples/glsl-lit-material/README.md)
 

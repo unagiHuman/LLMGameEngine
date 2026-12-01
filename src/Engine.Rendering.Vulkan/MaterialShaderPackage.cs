@@ -10,6 +10,7 @@ public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha
 {internal bool HasVertexInterface=>SchemaVersion is >=5 and <=8;
  internal int BaseSchema=>SchemaVersion is >=13 and <=16?SchemaVersion-12:SchemaVersion is >=9 and <=12?SchemaVersion-8:HasVertexInterface?SchemaVersion-4:SchemaVersion;
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MaskedShadowVersion {get;init;}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ShadowDepthMode ShadowDepth {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SurfaceSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TextureSamplingVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? FacingSourceSha256 {get;init;}
@@ -33,12 +34,22 @@ public sealed class MaterialShaderPackage
     public bool HasScreenData=>manifest.BaseSchema is 2 or 4;
     public bool SupportsIndependentBaseSampler=>manifest.TextureSamplingVersion==IndependentTextureSampling.Version;
     public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray(),SceneLightSourceSha256=manifest.SceneLightSourceSha256?.ToArray()};
+    /// <summary>Repair guidance when an authored cutout still uses the legacy complete-Surface shadow shader.</summary>
+    public ShaderDiagnostic? ShadowDepthDiagnostic => manifest.MaskedShadowVersion == 1 && manifest.ShadowDepth == ShadowDepthMode.Legacy
+        ? new("MATERIAL_SHADOW_DEPTH_LEGACY", "warning", "This cutout uses the legacy shadow shader.",
+            Hint: "Re-Cook with ShaderDevelopmentCooker.ShadowDepth = ShadowDepthMode.Coverage. In a game skeleton set Coverage or CoverageProjectedMip in skeleton-shadow-depth.txt.")
+        : null;
     internal string Reflection { get; }
     internal bool DeclarationOnly { get; private init; }
     internal SpirvAsset Asset(string name)=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
     internal SpirvAsset? FacingAsset(string name) => assets.GetValueOrDefault(name + "-facing");
     internal bool HasSceneLights => manifest.SceneLightSourceSha256 is not null;
     internal bool HasLocalShadows => manifest.SceneLightSourceSha256?.Length == 4;
+    internal bool UsesShadowProjectedMip => manifest.ShadowDepth == ShadowDepthMode.CoverageProjectedMip;
+    internal (string Name, int Binding)[] ImageSamplers()
+        => MaterialShaderAuthoring.ImageSamplers(Fragment, Vertex, UsesShadowProjectedMip);
+    internal void ValidateBinding(MaterialProgramBinding binding, string? materialId = null)
+        => MaterialShaderAuthoring.ValidateBindingForMaterial(Fragment, Vertex, binding, materialId, UsesShadowProjectedMip);
     internal bool HasRectAreaLights { get; private init; }
     internal SpirvAsset? SceneLightAsset(bool facing, bool localShadows) => assets.GetValueOrDefault(SceneLightProductName(facing, localShadows));
     internal static string SceneLightProductName(bool facing, bool localShadows) =>
@@ -111,6 +122,9 @@ public sealed class MaterialShaderPackage
         if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||!KnownHdrHash(PostShaderPackage.Hash(hdrSource))||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
 
         if(m.MaskedShadowVersion==1&&!MaterialShaderAuthoring.CastsMaskedShadow(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if (!Enum.IsDefined(m.ShadowDepth) || m.ShadowDepth != ShadowDepthMode.Legacy &&
+            (m.MaskedShadowVersion != 1 || m.TextureSamplingVersion != IndependentTextureSampling.Version))
+            throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||
@@ -169,11 +183,15 @@ public sealed class MaterialShaderPackage
             string layoutText=Encoding.UTF8.GetString(layout);
             bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
             MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
-                ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex);
+                ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex,
+                m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
             assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit));if(name=="fragment")reflection=layoutText;
         }
+        if (m.ShadowDepth != ShadowDepthMode.Legacy &&
+            !assets["shadow"].RasterLocations(inputs: false).SetEquals(assets["shadow-fragment"].RasterLocations(inputs: true)))
+            throw new RenderContractException("MATERIAL_SHADOW_VERTEX_INTERFACE");
         return new(path,m,fragment,vertex,assets,reflection,owned) { HasRectAreaLights = hasRectArea };
     }
     private static byte[] Read(string path,int maximum=1048576)=>ShaderProductLimits.Read(path,maximum);
@@ -182,14 +200,20 @@ public sealed class MaterialShaderPackage
     {
         string raw = MaterialShaderAuthoring.Wrap(fragment, vertex, forward, hdr);
         bool masked = manifest.MaskedShadowVersion == 1;
+        if (manifest.ShadowDepth != ShadowDepthMode.Legacy)
+            return actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth);
         string legacy = masked ? MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment) : raw;
         return actual == MaterialSource(manifest, legacy) || masked && manifest.TextureSamplingVersion == IndependentTextureSampling.Version &&
             actual == CookedMaterialSource(fragment, vertex, raw, masked);
     }
 
-    internal static string CookedMaterialSource(ShaderProgram fragment, ShaderProgram vertex, string raw, bool masked)
+    internal static string CookedMaterialSource(ShaderProgram fragment, ShaderProgram vertex, string raw, bool masked,
+        ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy)
     {
         if (!masked) return IndependentTextureSampling.UpgradeMaterialSource(raw);
+        if (shadowDepth != ShadowDepthMode.Legacy)
+            return IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapShadowDepth(raw, fragment))
+                + "\n// ShadowDepth " + shadowDepth + "\n";
         string legacy = MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment);
         if (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is { } alpha)
         {

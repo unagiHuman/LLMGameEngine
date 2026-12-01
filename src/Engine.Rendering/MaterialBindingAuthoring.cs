@@ -24,9 +24,11 @@ public static partial class MaterialShaderAuthoring
         =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
         =>ValidateBindingCore(program,vertex,binding,checkLink:true);
-    internal static void ValidateBindingForMaterial(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding, string materialId)
-        => ValidateBindingCore(program, vertex, binding, checkLink: true, materialId);
-    private static void ValidateBindingCore(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding,bool checkLink,string? materialId=null)
+    internal static void ValidateBindingForMaterial(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding,
+        string? materialId = null, bool projectedMip = false)
+        => ValidateBindingCore(program, vertex, binding, checkLink: true, materialId, projectedMip);
+    private static void ValidateBindingCore(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding, bool checkLink,
+        string? materialId = null, bool projectedMip = false)
     {
         ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");ValidateMaterial(program,vertex,checkLink);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
@@ -48,13 +50,15 @@ public static partial class MaterialShaderAuthoring
         var cubes=binding.Cubes;
         if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))
             throw new RenderContractException("MATERIAL_TEXTURE_BINDING", TextureBindingDetail(program, binding, resources, textures, cubes, materialId));
+        var projectedImages = projectedMip ? ImageSamplers(program, vertex, projectedMip: true).Select(s => s.Name).ToHashSet(StringComparer.Ordinal) : null;
         foreach (var resource in resources.Where(resource => resource.Kind == "texture2D"))
         {
             var texture = textures[resource.Name];
             if (texture.ColorSpace != (resource.Semantic == ShaderSemantic.LinearColor ? TextureColorSpace.Srgb : TextureColorSpace.Data))
                 throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE",
                     $"Material program '{binding.ProgramId}' sampler '{resource.Name}' declares {resource.Semantic} and received {texture.ColorSpace}. Use an sRGB image with LinearColor or a Data image with None.");
-            if (!texture.Sampler.HasLegacyFiltering || texture.Sampler.Anisotropy > 1 && !SamplesImageImplicitly(program, resource.Name))
+            if (!texture.Sampler.HasLegacyFiltering || texture.Sampler.Anisotropy > 1 &&
+                !SamplesImageImplicitly(program, resource.Name) && projectedImages?.Contains(resource.Name) != true)
                 throw new RenderContractException("MATERIAL_BOUND_TEXTURE_SAMPLER_UNSUPPORTED",
                     $"Named image '{resource.Name}' requires a legacy filter and wrap. Anisotropy requires an implicit image sample.");
         }
@@ -83,8 +87,10 @@ public static partial class MaterialShaderAuthoring
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
         =>UniformData(program,Vertex(),binding);
     public static byte[] UniformData(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
+        => UniformData(program, vertex, binding, projectedMip: false);
+    internal static byte[] UniformData(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding,bool projectedMip)
     {
-        ValidateBinding(program,vertex,binding);var result=new byte[UniformByteCount(program,vertex)];var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
+        ValidateBindingForMaterial(program,vertex,binding,projectedMip:projectedMip);var result=new byte[UniformByteCount(program,vertex)];var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         void Put(int slot,int component,float value)=>BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(slot*16+component*4,4),BitConverter.SingleToInt32Bits(value));
         for(int i=0;i<fields.Length;i++){var v=values[fields[i].Name];for(int c=0;c<v.Length;c++)Put(i,c,v[c]);}
         var resources=TextureResources(program);for(int i=0;i<resources.Length;i++){if(resources[i].Kind=="textureCube"){Put(TextureMetadataSlot(program,vertex)+i,0,binding.Cubes[resources[i].Name].MipCount);continue;}var t=textures[resources[i].Name];Put(TextureMetadataSlot(program,vertex)+i,0,t.MipCount);Put(TextureMetadataSlot(program,vertex)+i,1,t.Sampler.MinFilter==TextureFilter.Linear?1:0);Put(TextureMetadataSlot(program,vertex)+i,2,t.Sampler.WrapU==TextureWrap.Repeat?1:0);if(program.UsesImplicitImageSampling)Put(TextureMetadataSlot(program,vertex)+i,3,t.Sampler.Anisotropy);}
@@ -135,6 +141,9 @@ public static partial class MaterialShaderAuthoring
     public static void ValidateReflection(string json,ShaderProgram program)
         =>ValidateReflection(json,program,Vertex());
     public static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex)
+        => ValidateReflection(json, program, vertex, projectedMip: false);
+
+    internal static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex,bool projectedMip)
     {
         if (IsAlphaToCoverage(program)) json = ValidateAlphaToCoverageReflection(json);
         if (IsGlslLit(program)) json = ValidateGlslLitEnvironmentReflection(json);
@@ -146,7 +155,7 @@ public static partial class MaterialShaderAuthoring
         try
         {
             using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program,vertex);int uniformBytes=UniformByteCount(program,vertex);
-            var imageSamplers = ImageSamplers(program, vertex);
+            var imageSamplers = ImageSamplers(program, vertex, projectedMip);
             if(parameters.GetArrayLength()!=6+resources.Length+fieldResources.Length+imageSamplers.Length+(MaterialLighting.RequiresLights(program)?1:0)+(resources.Any(r=>r.Kind=="textureCube")?1:0)+(RenderShadowSampling.RequiresShadow(program)?1+RenderShadowSampling.MapDescriptorCount(program):0))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
             using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()));
             JsonElement P(string name)=>parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()==name);

@@ -10,6 +10,7 @@ public sealed class MaterialProgramLibrary
     private readonly Dictionary<string,RenderDirectionalShadow> shadows;
     public RenderBudgetPolicy? DeviceBudget {get;}
     internal bool IsAuthorComposition {get;}
+    internal bool UsesCoverageShadowDepth { get; }
     public IReadOnlyDictionary<string,MaterialShaderPackage> Programs=>new Dictionary<string,MaterialShaderPackage>(programs,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,MaterialProgramBinding> Defaults=>new Dictionary<string,MaterialProgramBinding>(defaults,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> DeclaredShadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
@@ -27,6 +28,7 @@ public sealed class MaterialProgramLibrary
         if((shadows?.Count??0)>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>()){if(p.Value is null||p.Key!=p.Value.Id)throw new RenderContractException("RENDER_SHADOW_ID");this.shadows.Add(p.Key,p.Value);}
         foreach(var p in programs){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>64||p.Key.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_')||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_ID");_=new MaterialProgramBinding(p.Key);this.programs.Add(p.Key,p.Value);}
+        UsesCoverageShadowDepth = this.programs.Values.Any(package => package.Manifest.ShadowDepth != ShadowDepthMode.Legacy);
         foreach(var p in defaults??new Dictionary<string,MaterialProgramBinding>()){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>128||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID");ValidateDefault(p.Value);this.defaults.Add(p.Key,p.Value);}
         if (IsAuthorComposition) ValidateAuthorComposition();
         long textureBytes=checked(this.defaults.Values.SelectMany(b=>b.Textures.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes)+this.defaults.Values.SelectMany(b=>b.Cubes.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes));
@@ -117,9 +119,9 @@ public sealed class MaterialProgramLibrary
     public void Validate(MaterialProgramBinding binding)
     {
         if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");
-        var package=Package(binding.ProgramId);MaterialShaderAuthoring.ValidateBinding(package.Fragment,package.Vertex,binding);
+        Package(binding.ProgramId).ValidateBinding(binding);
         foreach(var map in binding.Shadows.Values)
             if(!shadows.TryGetValue(map.Id,out var declared)||declared.ContentSha256!=map.ContentSha256)throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");
     }
-    public byte[] UniformData(MaterialProgramBinding binding){var package=Package(binding.ProgramId);return MaterialShaderAuthoring.UniformData(package.Fragment,package.Vertex,binding);}
+    public byte[] UniformData(MaterialProgramBinding binding){var package=Package(binding.ProgramId);return MaterialShaderAuthoring.UniformData(package.Fragment,package.Vertex,binding,package.UsesShadowProjectedMip);}
 }

@@ -82,7 +82,7 @@ public sealed partial class AuthorShaderComposition
                 field.ResourceId, field.Width, field.Height, field.Filter, field.Address)
                 { LayerRows = field.LayerRows, SliceHeight = field.SliceHeight }, StringComparer.Ordinal);
             materialBinding = new(MaterialProgramId, materialValues, null, null, null, null, fields, null, plan.MaterialFieldExtentBudget);
-            MaterialShaderAuthoring.ValidateBinding(material.Fragment, material.Vertex, materialBinding);
+            material.ValidateBinding(materialBinding);
         }
         pendingTextures.EnsureCapacity(textures.Count);
         pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count + namedUniforms.Count);

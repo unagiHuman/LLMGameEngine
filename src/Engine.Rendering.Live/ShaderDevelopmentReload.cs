@@ -351,7 +351,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             live.IncrementalShaderParsing = true;
 #endif
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
-                null, profile);
+                null, profile) { ShadowDepth = SkeletonShadowDepth() };
             compiler = live;
             cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER
@@ -388,6 +388,24 @@ public sealed class ShaderDevelopmentReload : IDisposable
             while (requests.TryTake(out var pending)) pending.Fail(error);
         }
         finally { compiler = null; }
+    }
+
+    private ShadowDepthMode SkeletonShadowDepth()
+    {
+        var authorDirectory = Path.GetDirectoryName(file)!;
+        if (kind != ShaderDevelopmentKind.Material ||
+            !string.Equals(Path.GetFileName(authorDirectory), "AuthorShaders", StringComparison.OrdinalIgnoreCase))
+            return ShadowDepthMode.Legacy;
+        string settings = Path.Combine(Path.GetDirectoryName(authorDirectory)!, "skeleton-shadow-depth.txt");
+        if (!File.Exists(settings)) return ShadowDepthMode.Legacy;
+        return File.ReadAllText(settings).Trim() switch
+        {
+            "Legacy" => ShadowDepthMode.Legacy,
+            "Coverage" => ShadowDepthMode.Coverage,
+            "CoverageProjectedMip" => ShadowDepthMode.CoverageProjectedMip,
+            _ => throw new RenderContractException("MATERIAL_SHADOW_DEPTH_MODE",
+                "In skeleton-shadow-depth.txt, select Legacy, Coverage, or CoverageProjectedMip.")
+        };
     }
 
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
@@ -442,6 +460,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 cooker.BeginJob();
                 var programs = new AuthorMaterialProgram[count];
                 var control = new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
+                var diagnostics = new List<RenderLiveDiagnostic>(compile.Diagnostics);
                 for (int i = 0; i < programs.Length; i++)
                 {
                     var declaration = declarations![i];
@@ -456,6 +475,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     var cooked = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
                         vertex: declaration.Vertex, cancellation: cancellation);
                     var package = cooked.Package;
+                    if (ShadowDepthNotice(package, declaration.Id) is { } namedNotice) diagnostics.Add(namedNotice);
                     if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(declaration.Id + "/fragment", fragmentControl);
                     if (cooked.VertexGlslControl is { } vertexControl) control.TryAdd(declaration.Id + "/vertex", vertexControl);
 #if SHADER_DEVELOPMENT_WORKER
@@ -465,7 +485,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                         declaration.InitialUniforms?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
                 }
                 cookMs = stage.Elapsed.TotalMilliseconds;
-                return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired)
+                return new(id, file, true, null, diagnostics.ToArray(), compile.SourceSha256, Timing(), null, null, retired)
                     { SkeletonMaterials = programs, GlslControl = control };
             }
             ShaderProgram? vertex = null;
@@ -521,6 +541,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 ? cooker.CookMaterial(geometry.Fragment, geometry.Vertex, cancellation).Package : null;
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
+            if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl,
 #if SHADER_DEVELOPMENT_WORKER
@@ -544,6 +565,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 origin?.Column ?? location?.GetFileColumnNumber() ?? 0) { Hint = shader?.Hint ?? contract?.Hint };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
+    }
+
+    private RenderLiveDiagnostic? ShadowDepthNotice(MaterialShaderPackage? package, string? program = null)
+    {
+        var warning = package?.ShadowDepthDiagnostic;
+        return warning is null ? null : new(warning.Code, "Warning",
+            program is null ? warning.Message : $"Program '{program}': {warning.Message}", file, 0, 0) { Hint = warning.Hint };
     }
 
 #if SHADER_DEVELOPMENT_WORKER

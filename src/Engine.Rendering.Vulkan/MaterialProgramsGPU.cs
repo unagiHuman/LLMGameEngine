@@ -259,7 +259,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(TryMaterialValidationProof(material.Id,program,binding,out var proof)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
                 else
                 {
-                    _materialBindingValidationRuns++;MaterialShaderAuthoring.ValidateBindingForMaterial(program,package.Vertex,binding,material.Id);
+                    _materialBindingValidationRuns++;package.ValidateBinding(binding,material.Id);
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }
@@ -276,11 +276,12 @@ public sealed unsafe partial class ForwardRenderer
         {
             ValidateTextureBackend(material);
             var binding=ResolveMaterialProgram(material,pendingShadow);if(binding is null)continue;
-            var program=_materialProgramLibrary.Package(binding.ProgramId).Fragment;
+            var package=_materialProgramLibrary.Package(binding.ProgramId);
+            var program=package.Fragment;
             if(TryMaterialValidationProof(material.Id,program,binding,out _)){_materialBackendValidationReuses++;continue;}
             _materialBackendValidationRuns++;
             var textures=binding.Textures;var cubes=binding.Cubes;
-            var samplers = MaterialShaderAuthoring.ImageSamplers(program, _materialProgramLibrary.Package(binding.ProgramId).Vertex);
+            var samplers = package.ImageSamplers();
             foreach (var texture in textures)
             {
                 ValidateTextureAnisotropy(texture.Value, texture.Key);
@@ -377,7 +378,12 @@ public sealed unsafe partial class ForwardRenderer
         {
             var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment,pair.Value.Vertex),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
             bool attributes = UsesForwardVertexAttributes(pair.Value);
-            _materialProgramPipelines.Add(pair.Key,target);if(attributes||MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment)||pair.Value.Vertex.UsesGlslVertexFields||MaterialShaderAuthoring.IsGlslLit(pair.Value.Fragment)||pair.Value.Fragment.UsesImplicitImageSampling)CreateDedicatedMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
+            _materialProgramPipelines.Add(pair.Key,target);
+            if (attributes || MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment) || pair.Value.Vertex.UsesGlslVertexFields ||
+                MaterialShaderAuthoring.IsGlslLit(pair.Value.Fragment) || pair.Value.Fragment.UsesImplicitImageSampling ||
+                pair.Value.UsesShadowProjectedMip && pair.Value.ImageSamplers().Length != 0)
+                CreateDedicatedMaterialLayout(target);
+            else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
             // Read and validate the same products even when Deferred has no Forward
             // raster pass. Its G-buffer program owns the actual Color pipeline;
             // these Material targets/layouts remain required by Shadow and bindings.
@@ -434,7 +440,7 @@ public sealed unsafe partial class ForwardRenderer
         if(data.Length!=uniformBytes)throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
         var uniformBuffer=Buffer((ulong)uniformBytes,BufferUsageFlags.UniformBufferBit);target.ProgramUniform=uniformBuffer;Write(uniformBuffer,data);target.UniformWrites++;
         var textures=binding.Textures;
-        var imageSamplers = MaterialShaderAuthoring.ImageSamplers(program.Package.Fragment, program.Package.Vertex);
+        var imageSamplers = program.Package.ImageSamplers();
         foreach(var resource in MaterialShaderAuthoring.TextureResources(program.Package.Fragment))
         {
             var image=resource.Kind=="textureCube"?UploadMaterialProgramCube(binding.Cubes[resource.Name]):UploadMaterialProgramTexture(textures[resource.Name]);
