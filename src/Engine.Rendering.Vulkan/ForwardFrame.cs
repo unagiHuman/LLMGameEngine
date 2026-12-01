@@ -341,6 +341,9 @@ public sealed unsafe partial class ForwardRenderer
         int timing = profileScene && _gpuProfileDetailsEnabled
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
         int casterDraws = 0, casterInstances = 0, culled = 0, layerExcluded = 0;
+        long casterTriangles = 0;
+        int cutoutDraws = 0;
+        bool profileWork = profileScene && _gpuProfileWorkRequested;
         Matrix4x4? projection = extent is null ? input.Scene.Camera.LightViewProjection : target.CullingProjection;
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
@@ -349,7 +352,10 @@ public sealed unsafe partial class ForwardRenderer
         {
             _vk.CmdEndRenderPass(_command);
             EndGpuProfileDetail(timing);
-            if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0));
+            if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0)
+            {
+                SubmittedTriangles = profileWork ? 0 : null, CutoutDrawCalls = profileWork ? 0 : null
+            });
             return;
         }
         Viewport(size);
@@ -392,11 +398,23 @@ public sealed unsafe partial class ForwardRenderer
                     count++;
             Draw(input.Scene, instances[i], i, count);
             if (profileScene) { casterDraws++; casterInstances += count; }
+            if (profileWork)
+            {
+                casterTriangles += (long)(_meshes[input.Scene.Meshes[instances[i].MeshIndex].Id].IndexCount / 3) * count;
+                var program = _materials[material.Id].Program;
+                if (material.AlphaCutoff is not null || program?.Package.Manifest.MaskedShadowVersion == 1 ||
+                    program is null && _defaultMaterialPackage is { } package && MaterialShaderAuthoring.IsGlslDiscard(package.Fragment))
+                    cutoutDraws++;
+            }
             i += count - 1;
         }
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(timing);
-        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances) { CulledInstances = culled, LayerExcludedInstances = layerExcluded, Update = update });
+        if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances)
+        {
+            CulledInstances = culled, LayerExcludedInstances = layerExcluded, Update = update,
+            SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null
+        });
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)
@@ -577,8 +595,12 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false)
     {
-        if (_gpuProfileRasterInstances is { } instances) _gpuProfileRasterInstances = instances + count;
         var sourceMesh=scene.Meshes[instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
+        if (_gpuProfileRasterInstances is { } instances)
+        {
+            _gpuProfileRasterInstances = instances + count;
+            if (_gpuProfileWorkRequested) _gpuProfileRasterTriangles += (long)(mesh.IndexCount / 3) * count;
+        }
         GpuSkinTarget? skin=null;
         if(sourceMesh.UsesGpuDeformation)_gpuSkins.TryGetValue(meshId,out skin);
         var recordingView = _recordingRenderView;

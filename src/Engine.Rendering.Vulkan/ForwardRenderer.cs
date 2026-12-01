@@ -342,8 +342,17 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         return _lastReadbackObservation is null?null:_lastReadbackObservation with{Copies=_lastReadbackObservation.Copies.ToArray()};
     }
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
-    {_vk.GetPhysicalDeviceMemoryProperties(_physical,out var memory);for(uint i=0;i<memory.MemoryTypeCount;i++)if((permitted&(1u<<(int)i))!=0&&(memory.MemoryTypes[(int)i].PropertyFlags&required)==required)return i;throw new NotSupportedException("GPU_MEMORY_TYPE");}
-    private enum BufferMemoryRole { CpuMapped,GpuStorage }
+        => FindMemoryType(permitted, required) ?? throw new NotSupportedException("GPU_MEMORY_TYPE");
+    private uint? FindMemoryType(uint permitted, MemoryPropertyFlags required)
+    {
+        _vk.GetPhysicalDeviceMemoryProperties(_physical, out var memory);
+        for (uint i = 0; i < memory.MemoryTypeCount; i++)
+            if ((permitted & (1u << (int)i)) != 0 && (memory.MemoryTypes[(int)i].PropertyFlags & required) == required)
+                return i;
+        return null;
+    }
+    private enum BufferMemoryRole { CpuMapped,GpuStorage,LargeInstanceRows }
+    private readonly bool _forceSystemInstanceRows = Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SYSTEM_INSTANCE_ROWS") == "1";
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false)
     {
         if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
@@ -359,7 +368,22 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
-            CheckBuffer(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckBuffer(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+            uint systemType = allocate.MemoryTypeIndex;
+            Result result = Result.ErrorOutOfDeviceMemory;
+            if (role == BufferMemoryRole.LargeInstanceRows && !_forceSystemInstanceRows &&
+                FindMemoryType(requirements.MemoryTypeBits, required | MemoryPropertyFlags.DeviceLocalBit) is { } localType &&
+                localType != systemType)
+            {
+                allocate.MemoryTypeIndex = localType;
+                try { result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory); }
+                catch (RenderContractException e) when (e.Code == "DEVICE_BUDGET_HEAP") { }
+            }
+            if (result == Result.ErrorOutOfDeviceMemory)
+            {
+                allocate.MemoryTypeIndex = systemType;
+                result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory);
+            }
+            CheckBuffer(result,"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckBuffer(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
         }
         catch
         {

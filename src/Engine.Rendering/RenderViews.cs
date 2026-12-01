@@ -95,6 +95,9 @@ public sealed class RenderViews
     public RenderCubeCapture? CubeCapture { get; }
     public IReadOnlyList<RenderCubeMaterialInput> CubeMaterialInputs { get; }
     public IReadOnlyList<RenderOutputView> OutputViews { get; }
+    /// <summary>Layer mask for the main camera. Null preserves the legacy selection of every instance.
+    /// Additional cameras and shadow maps use their own masks.</summary>
+    public uint? MainLayers { get; }
     private readonly Dictionary<uint, uint> layers;
     private readonly Dictionary<string, int> viewOrder;
     private readonly ILookup<string, RenderViewMaterialInput> readsByMaterial;
@@ -131,13 +134,21 @@ public sealed class RenderViews
     public RenderViews WithOutputViews(IEnumerable<RenderOutputView> outputViews)
     {
         ArgumentNullException.ThrowIfNull(outputViews);
-        return new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, outputViews);
+        return new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, outputViews, MainLayers);
     }
+
+    /// <summary>Select main-camera layers using the same object IDs as the additional views.</summary>
+    public RenderViews WithMainLayers(uint layers)
+        => new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, OutputViews, layers);
+
+    /// <summary>Select main-camera layers when no additional cameras are needed. Shadow casters are unaffected.</summary>
+    public static RenderViews ForMainLayers(uint layers, IEnumerable<RenderViewInstanceLayers> instanceLayers)
+        => new([], null, instanceLayers, null, null, null, null, layers);
 
     internal RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers, IEnumerable<RenderViewPostInput>? postInputs,
         RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs,
-        IEnumerable<RenderOutputView>? outputViews)
+        IEnumerable<RenderOutputView>? outputViews, uint? mainLayers = null)
     {
         ArgumentNullException.ThrowIfNull(views);
         Views = new ReadOnlyCollection<RenderView2D>(views.ToArray());
@@ -147,7 +158,11 @@ public sealed class RenderViews
         CubeCapture = cubeCapture;
         CubeMaterialInputs = new ReadOnlyCollection<RenderCubeMaterialInput>(cubeMaterialInputs?.ToArray() ?? []);
         OutputViews = new ReadOnlyCollection<RenderOutputView>(outputViews?.ToArray() ?? []);
-        if (Views.Count == 0 && CubeCapture is null && OutputViews.Count == 0)
+        if (mainLayers == 0)
+            throw new RenderContractException("RENDER_VIEW_MAIN_LAYERS",
+                "Use a nonzero main camera layer mask. Instances without a layer entry use bit 1.");
+        MainLayers = mainLayers;
+        if (Views.Count == 0 && CubeCapture is null && OutputViews.Count == 0 && MainLayers is null)
             throw new RenderContractException("RENDER_VIEW_COUNT");
         CubeCapture?.Validate();
 
@@ -298,6 +313,9 @@ public sealed class RenderViews
 
     internal bool IncludesOutput(RenderOutputView output, uint objectId)
         => (output.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0;
+
+    internal bool IncludesMain(uint objectId)
+        => MainLayers is not { } mask || (mask & layers.GetValueOrDefault(objectId, 1u)) != 0;
 
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
     {

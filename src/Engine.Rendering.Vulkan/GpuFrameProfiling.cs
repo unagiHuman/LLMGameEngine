@@ -24,9 +24,19 @@ public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, 
     /// <summary>Why a cascade with Update WhenChanged or Manual was drawn, or "reused" when the previous map was kept.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Update { get; init; }
+    /// <summary>CPU-recorded triangle list primitives before raster clipping, when work counting is enabled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SubmittedTriangles { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CutoutDrawCalls { get; init; }
 }
 public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
-public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int MeshInstances);
+public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int MeshInstances)
+{
+    /// <summary>Indexed mesh triangles before raster clipping. Excludes fullscreen, UI and indirect draws.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SubmittedMeshTriangles { get; init; }
+}
 public sealed record GpuProfileInstanceWork(long PackedRows, long ComparedBytes, long MainUploads,
     long MainUploadReuses, long ViewRowsCopied, long ViewUploadReuses, long RetainedCandidateRows);
 public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
@@ -112,6 +122,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<GpuProfileShadowWork> _gpuProfileShadows = [];
     private readonly List<GpuProfileRasterWork> _gpuProfileRasterPasses = [];
     private int? _gpuProfileRasterInstances;
+    private long _gpuProfileRasterTriangles;
+    private readonly bool _gpuProfileWorkRequested = Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_WORK") == "1";
     private GpuProfileInstanceWork? _gpuProfileInstanceStart;
     private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
 
@@ -145,14 +157,19 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BeginRasterWork()
     {
-        if (ProfileSceneWork) _gpuProfileRasterInstances = 0;
+        if (!ProfileSceneWork) return;
+        _gpuProfileRasterInstances = 0;
+        _gpuProfileRasterTriangles = 0;
     }
 
     private void EndRasterWork(string passId, int draws)
     {
         if (_gpuProfileRasterInstances is not { } instances) return;
         _gpuProfileRasterInstances = null;
-        _gpuProfileRasterPasses.Add(new(passId, draws, instances));
+        _gpuProfileRasterPasses.Add(new(passId, draws, instances)
+        {
+            SubmittedMeshTriangles = _gpuProfileWorkRequested ? _gpuProfileRasterTriangles : null
+        });
     }
     private void ProfileMark(string name)
     {

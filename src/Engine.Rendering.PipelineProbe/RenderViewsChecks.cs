@@ -160,6 +160,24 @@ internal static partial class Program
                 && both.ColorRgba.AsSpan().SequenceEqual(frame.ColorRgba), "Independent layer mask, empty second view and unchanged monitor.");
             Check("view-remove-targets", renderer.CapturePipeline(input).ColorRgba.AsSpan().SequenceEqual(baseline.ColorRgba)
                 && renderer.InspectRenderViews().Length == 0, Hash(baseline.ColorRgba));
+            var proxyViews = new RenderViews([monitor], [monitorInput], [new(2, 2), new(3, 2)]).WithMainLayers(1);
+            var proxyScene = candidate with { Views = proxyViews };
+            var proxyDocument = RenderSceneDocument.FromScene(proxyScene);
+            Check("view-main-layers-roundtrip", proxyDocument.JsonSchemaVersion == 21 &&
+                RenderSceneDocumentJson.Parse(proxyDocument.CanonicalJson).CanonicalJson == proxyDocument.CanonicalJson,
+                proxyDocument.Sha256);
+            var proxyFrame = renderer.CapturePipeline(input with { Scene = proxyScene });
+            Check("view-main-layers-preserve-secondary", renderer.InspectRenderViews() is [{ VisibleInstances: 2 }] &&
+                proxyFrame.ColorRgba.AsSpan().SequenceEqual(frame.ColorRgba), "Layers preserve the two offscreen proxies.");
+            var noMainObjects = scene with { Views = RenderViews.ForMainLayers(4, []) };
+            var noMainFrame = renderer.CapturePipeline(input with { Scene = noMainObjects });
+            var selection = new PreparedRenderWorld(8);
+            selection.Extract(noMainObjects);
+            Check("view-main-layers-filter", selection.VisibleCount == 0 &&
+                !noMainFrame.ColorRgba.AsSpan().SequenceEqual(baseline.ColorRgba), "The main mask excludes every object.");
+            try { _ = proxyViews.WithMainLayers(0); throw new InvalidOperationException("Accepted a zero main mask."); }
+            catch (RenderContractException error) when (error.Code == "RENDER_VIEW_MAIN_LAYERS")
+            { Check("view-main-layers-reject-zero", true, error.Code); }
             Console.WriteLine(renderer.DeviceInfo);
             Console.WriteLine(views[0]);
             Console.WriteLine("Forward timings (0, 1, 2 views): " + string.Join(", ", new[] {baseline, frame, both}

@@ -46,7 +46,9 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
             throw new RenderContractException("SCENE_BOUNDS",
                 $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
-        var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
+        var role = _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
+            ? BufferMemoryRole.LargeInstanceRows : BufferMemoryRole.CpuMapped;
+        var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit,role);
         try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_instanceBytes.Length);var old=_instances;_instances=candidate;_instanceBytes=staging;Free(old);}
         catch{Free(candidate);throw;}
     }

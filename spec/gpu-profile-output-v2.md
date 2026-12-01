@@ -22,4 +22,6 @@
 
 `sceneWork.rasterPasses` は主ビュー、追加のオフスクリーンビュー、独立した透過パスの draw 数と、発行したメッシュインスタンス数を記録する。背景の全画面描画は draw 数に含む。さらに `ENGINE_GPU_PROFILE_VIEWS=1` を指定すると、`detailTimestamps` の `shadow/<lightId>/<face>` が各影マップの描画区間を示す。カメラ互換マップでは `lightId` に `camera` を使う。影とビューの部分区間は、対応するパスの計測に含まれる。
 
+`ENGINE_GPU_PROFILE_WORK=1` を追加すると `rasterPasses[].submittedMeshTriangles` と通常のローカル影の `shadowPasses[].submittedTriangles`、`cutoutDrawCalls` を記録する。インデックス数を 3 で割った値に draw の instance 数を掛ける。クリップと深度判定より前の値。背景、UI、GPU indirect の三角形と再利用した影の map はこの値の対象外。
+
 `BeginPresent` で GPU1 の送信と完了が分かれるフレームでは、`draw-submit` と `draw-fence-and-commit` を個別に出す。両区間の間に実行したゲーム側の処理は producer の `totalMilliseconds` に含めない。呼び出し時に実際に残っていたフェンス待ちは `fenceWaits`、GPU のパス時間は `passes` に記録する。

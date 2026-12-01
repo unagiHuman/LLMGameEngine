@@ -23,7 +23,7 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.Views is { } views ? (views.OutputViews.Count != 0 ? 20 : views.CubeCapture is not null ? 19 : views.Views.Any(view => view.Reflection is not null) ? 18 : 17)
+    public int JsonSchemaVersion => scene.Views is { } views ? (views.MainLayers is not null ? 21 : views.OutputViews.Count != 0 ? 20 : views.CubeCapture is not null ? 19 : views.Views.Any(view => view.Reflection is not null) ? 18 : 17)
         : scene.DeviceBudget is not null ? 10 : HasShadowFields ? 16 : HasLightingFields ? 15 : HasRasterFields ? 14 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
     internal bool HasLightingFields => scene.Lighting is { Count: > 0 };
     internal bool HasShadowFields => scene.Lighting?.LocalShadows.Count > 0 || scene.Instances.Any(instance => !instance.ReceiveShadow);
