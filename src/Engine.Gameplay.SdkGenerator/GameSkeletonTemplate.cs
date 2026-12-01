@@ -32,6 +32,8 @@ internal static class GameSkeletonTemplate
             reference.SetAttributeValue("Include", AssetCache.SafePath(root, reference.Attribute("Include")!.Value.Replace("../", "src/", StringComparison.Ordinal)));
         if (binary is null) project.Save(Path.Combine(output, name + ".csproj")); else binary.WriteProject(output, name, project);
         File.Copy(AssetCache.SafePath(template, "README.md"), Path.Combine(output, "README.md"), false);
+        if (binary is not null)
+            File.WriteAllText(Path.Combine(output, "skeleton-shadow-depth.txt"), "CoverageProjectedMip\n", new UTF8Encoding(false));
         var files = (binary?.GameFiles(output) ?? Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)).Order(StringComparer.Ordinal)
             .Select(p => new GeneratedFile(Path.GetRelativePath(output, p).Replace('\\', '/'), GameFormat.Hash(File.ReadAllBytes(p)), new FileInfo(p).Length)).ToArray();
         const string scope = "Generic rules-free 64Hz game skeleton with owned state/input/physics checkpoint, HUD Fit advice, offscreen capture and Windows smoke/script host. GameRules is the authoring entry point.";

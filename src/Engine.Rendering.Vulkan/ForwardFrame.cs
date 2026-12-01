@@ -367,7 +367,10 @@ public sealed unsafe partial class ForwardRenderer
         bool boundNamedMirrored = false;
         var drawTimings = _gpuProfileShadowDrawsEnabled && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0
             ? new ShadowDrawTimings(this, lightId ?? "camera", face) : null;
-        List<(int First, int Count, bool Mirrored, string Program)>? sortedDraws = _profileSortShadowDraws ? [] : null;
+        bool groupDraws = input.GroupShadowDraws ?? (_profileSortShadowDraws ||
+            _materialProgramLibrary?.UsesCoverageShadowDepth == true ||
+            (_defaultMaterialPackage is { } package && package.Manifest.ShadowDepth != ShadowDepthMode.Legacy));
+        List<(int First, int Count, bool Mirrored, string Program)>? sortedDraws = groupDraws ? [] : null;
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained =
             input.Scene.HasRetainedInstances ? new(ReferenceEqualityComparer.Instance) : null;
         for (int i = 0; i < instances.Count; i++)
@@ -396,7 +399,7 @@ public sealed unsafe partial class ForwardRenderer
                 casterTriangles += (long)(_meshes[input.Scene.Meshes[instances[i].MeshIndex].Id].IndexCount / 3) * count;
                 var program = _materials[material.Id].Program;
                 if (material.AlphaCutoff is not null || !_profileOpaqueNamedShadow && program?.Package.Manifest.MaskedShadowVersion == 1 ||
-                    program is null && _defaultMaterialPackage is { } package && MaterialShaderAuthoring.IsGlslDiscard(package.Fragment))
+                    program is null && _defaultMaterialPackage is { } defaultPackage && MaterialShaderAuthoring.IsGlslDiscard(defaultPackage.Fragment))
                     cutoutDraws++;
             }
             i += count - 1;
@@ -408,6 +411,10 @@ public sealed unsafe partial class ForwardRenderer
                 int order = StringComparer.Ordinal.Compare(a.Program, b.Program);
                 if (order != 0) return order;
                 order = instances[a.First].MeshIndex.CompareTo(instances[b.First].MeshIndex);
+                if (order != 0) return order;
+                order = instances[a.First].MaterialIndex.CompareTo(instances[b.First].MaterialIndex);
+                if (order != 0) return order;
+                order = a.Mirrored.CompareTo(b.Mirrored);
                 return order != 0 ? order : a.First.CompareTo(b.First);
             });
             foreach (var draw in sortedDraws)

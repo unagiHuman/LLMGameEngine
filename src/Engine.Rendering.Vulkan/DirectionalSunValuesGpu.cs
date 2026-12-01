@@ -142,7 +142,7 @@ public sealed unsafe partial class ForwardRenderer
         var materials=_materials.Values.Where(t=>t.Binding?.Shadows.Values.Any(s=>s.Id==next.Id)==true).Select(t=>
         {
             var old=t.Binding!;var binding=CurrentMaterialShadowBinding(old,next);var program=t.Program??throw new RenderContractException("MATERIAL_PROGRAM_BINDING");
-            MaterialShaderAuthoring.ValidateBinding(program.Package.Fragment,program.Package.Vertex,binding);
+            program.Package.ValidateBinding(binding);
             return new SunMaterialWrite(t,binding,MaterialShaderAuthoring.ShadowData(program.Package.Fragment,program.Package.Vertex,binding),binding.Lighting?.ExportBuffer());
         }).ToArray();
         var writes=new List<SunBufferWrite>();

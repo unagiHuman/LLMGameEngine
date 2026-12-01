@@ -362,6 +362,9 @@ public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 Col
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
 public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui)
 {
+    /// <summary>Group depth-pass draws by program and mesh. An unset override uses the authored cutout Cook policy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GroupShadowDraws { get; init; }
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>

@@ -6,10 +6,11 @@ public static partial class MaterialShaderAuthoring
         => program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == name);
 
     /// <summary>Image samplers used by the implicit image operations in the material program.</summary>
-    internal static (string Name, int Binding)[] ImageSamplers(ShaderProgram program, ShaderProgram vertex)
+    internal static (string Name, int Binding)[] ImageSamplers(ShaderProgram program, ShaderProgram vertex, bool projectedMip = false)
     {
         var names = program.NodeData.ToArray().Where(node => node.Operation == ShaderOperation.SampleImageImplicit)
             .Select(node => node.Name!).ToHashSet(StringComparer.Ordinal);
+        if (projectedMip) names.UnionWith(ProjectedMipSamples(program).Select(node => node.Name!));
         if (names.Count == 0) return [];
         var textures = TextureResources(program);
         int start = UsesDeviceAbi(program) ? FieldBinding(program, FieldResources(program, vertex).Length) : 16;

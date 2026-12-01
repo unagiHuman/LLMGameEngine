@@ -17,3 +17,4 @@ Copy-Item "$example/AuthorShaders/*.txt" "$game/AuthorShaders" -Force
 `dev-game.ps1` で開発セッションを開き、`MaterialModule.cs.txt` を保存して shader tier で更新できます。CoreCLR の `build-game.ps1` と NativeAOT の `release-game.ps1` でも同じ材質宣言を Cook します。
 
 影の範囲・clip 座標・texel の設定は [Forward の場面光](../forward-scene-lights/README.md) を参照してください。
+The leaf uses the same named GLSL material for color and shadow. The generated binary skeleton cooks its coverage and vertex position for the depth pass. See [shadow proxy LOD](../shadow-proxy-lod/README.md) for sampling modes and cascade layers.

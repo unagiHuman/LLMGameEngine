@@ -108,7 +108,8 @@ public sealed partial class ShaderDevelopmentCooker
         });
     }
 
-    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights, bool localShadows)
+    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights, bool localShadows,
+        ShadowDepthMode shadowDepth)
     {
         MaterialShaderAuthoring.Validate(fragment, vertex);
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
@@ -118,11 +119,12 @@ public sealed partial class ShaderDevelopmentCooker
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
             + (facing ? "\nfacing-normals-v1" : "") + (sceneLights ? "\nscene-lights-v1" : "") + (localShadows ? "\nlocal-shadows-v1" : "")
-            + (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is null ? "" : "\nmasked-shadow-alpha-first-v1"), vertex);
+            + (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is null ? "" : "\nmasked-shadow-alpha-first-v1")
+            + (shadowDepth == ShadowDepthMode.Legacy ? "" : "\nshadow-depth-v1=" + shadowDepth), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
         {
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
-            string source = MaterialShaderPackage.CookedMaterialSource(fragment, vertex, raw, MaterialShaderAuthoring.CastsMaskedShadow(fragment));
+            string source = MaterialShaderPackage.CookedMaterialSource(fragment, vertex, raw, MaterialShaderAuthoring.CastsMaskedShadow(fragment), shadowDepth);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             string facingHash = facing ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.FacingSource(fragment, vertex, fixedSource, hdrSource))) : "";
             string lightingHash = sceneLights

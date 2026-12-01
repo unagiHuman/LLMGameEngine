@@ -391,3 +391,4 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-29：[B-2 フレーム費用 第6回](../engine-b2-frame-cost-progress.md#第6回)。骨組みの描画後の固定待機を削減。GPU1 Immediateの継続提示で退役確認を再利用時に移動。計測・互換性・統合と公開は専用報告を参照。
 
 2026-11-29：[B-2 フレーム費用 第8回](../engine-b2-frame-cost-progress.md#第8回)。GPU1 ImmediateのForward描画で、次フレームの入力検査・主ビューと2D追加ビューの可視判定を前フレームのGPU描画と重ねる。フレーム内訳、互換性、公開は専用報告を参照。
+2026-12-02：[影用の coverage Cook と光源投影 mip](../engine-shadow-depth-variant-progress.md)。切り抜き材質の深度版と Forward の描画順を選べるようにした。

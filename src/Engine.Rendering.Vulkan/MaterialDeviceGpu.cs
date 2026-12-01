@@ -29,7 +29,7 @@ public sealed unsafe partial class ForwardRenderer
             if(VertexReadsField(target.Package,name))stages|=ShaderStageFlags.VertexBit;
             values.Add(new((uint)MaterialShaderAuthoring.FieldBinding(program,i),DescriptorType.StorageBuffer,1,stages));
         }
-        foreach (var sampler in MaterialShaderAuthoring.ImageSamplers(program, target.Package.Vertex))
+        foreach (var sampler in target.Package.ImageSamplers())
             values.Add(new((uint)sampler.Binding, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit));
         var bindings=values.ToArray();
         fixed(DescriptorSetLayoutBinding* pointer=bindings)

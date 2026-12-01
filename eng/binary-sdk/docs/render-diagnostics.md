@@ -655,3 +655,12 @@ Fix: Use finite, increasing split depths with no gaps. Use a map within the supp
 API: `Engine.Rendering.RenderDirectionalShadow`, `Engine.Rendering.RenderShadowCascadeFitting`
 
 Example: [shadow-proxy-lod](../examples/shadow-proxy-lod/README.md)
+## MATERIAL_SHADOW_DEPTH_LEGACY
+
+The selected cutout package evaluates the complete Surface using the original shadow shader.
+
+Fix: Set `ShaderDevelopmentCooker.ShadowDepth` to `ShadowDepthMode.Coverage` when you cook it. A binary game skeleton reads `skeleton-shadow-depth.txt`. Select `CoverageProjectedMip` to also use light-projected mip sampling for eligible image reads. Rebuild the game or restart its development session.
+
+API: `Engine.Rendering.ShadowDepthMode`, `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
+
+Examples: [shadow proxy LOD](../examples/shadow-proxy-lod/README.md)
