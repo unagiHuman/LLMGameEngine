@@ -28,7 +28,7 @@ public sealed partial class ShaderGlslCompiler
     private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Bound> postViewBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null, Bound[]? Elements = null, ShaderGlslVolumeLayout? Volume = null);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null, Bound[]? Elements = null, ShaderGlslVolumeLayout? Volume = null, ShaderShadowMap2D? Shadow = null);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
@@ -51,6 +51,16 @@ public sealed partial class ShaderGlslCompiler
         if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
         if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+    }
+    /// <summary>Connect a directional map or cascade set to a sampler2DShadow read with shadowVisibility.</summary>
+    public void BindShadow(string name, ShaderShadowMap2D shadow)
+    {
+        if (!ShaderTypes.Identifier(name))
+            throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);
+        if (shadow is null || !ReferenceEquals(shadow.Owner, graph))
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "Shadow belongs to another graph.");
+        if (!bindings.TryAdd(name, new("sampler2DShadow", null, Shadow: shadow)))
+            throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
     }
     /// <summary>Connect an owned linear Cube to a fragment samplerCube symbol.</summary>
     public void BindCube(string name, ShaderSampledCube value)
@@ -441,6 +451,9 @@ public sealed partial class ShaderGlslCompiler
                         return new Data(b.Type, default, Resource: resource);
                     }
                     if (b.Cube is not null) return new Data(b.Type, default, Cube: b.Cube());
+                    if (b.Shadow is not null)
+                        throw Error("SHADER_GLSL_SHADOW_SAMPLER", new("<glsl>"),
+                            "Pass the bound shadow name directly to shadowVisibility(name, worldPosition).", pair.Key);
                     return BoundValues(b);
                 }, false));
             }
@@ -1636,6 +1649,21 @@ public sealed partial class ShaderGlslCompiler
                             if (results[i] is { } updated) WriteTarget(call.Arguments[i], updated, expressionMask, call.Arguments[i].Span);
                     return returned;
                 }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
+            }
+            if (name == "shadowVisibility")
+            {
+                if (vertexEntry)
+                    throw Error("SHADER_GLSL_SHADOW_STAGE", at, "Read the shadow in a GLSL material fragment or Color pass.", name);
+                if (call.Arguments.Length != 2 || call.Arguments[0] is not Name samplerName ||
+                    FindLocal(samplerName.Value.Text) is not null ||
+                    !bindings.TryGetValue(samplerName.Value.Text, out var shadowBinding) || shadowBinding.Shadow is not { } shadow)
+                    throw Error("SHADER_GLSL_SHADOW_SAMPLER", at,
+                        "Bind a directional map with BindShadow and pass its name and a world-space vec3 to shadowVisibility.", name);
+                if (functionBody) throw new FunctionResourceException();
+                var position = math.As<ShaderFloat3>(Numeric(Evaluate(call.Arguments[1]), at), at);
+                if (position.Semantic != ShaderSemantic.WorldPosition)
+                    position = graph.Add(position, graph.Constant(Vector3.Zero, ShaderSemantic.WorldPosition, at), at);
+                return new("float", ShaderGlslArithmetic.From(graph.ShadowVisibility(shadow, position, at)));
             }
             if (name is "dFdx" or "dFdy" or "fwidth")
             {

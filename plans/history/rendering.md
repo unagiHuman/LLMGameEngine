@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-01：[主ビューの TAA と GLSL の受光](../engine-taa-views-shadow-progress.md)。反射・cube・出力ビューと主レイヤーの併用、名前付き影を受ける半透明材質、太陽の影を読む Color pass を Windows Vulkan Forward に接続。
+
 2026-12-01：[インスタンスを描く GPU 費用 G1](../engine-gpu-instance-cost-progress.md)。主・追加ビューと影で別々の代理を選択する公開レイヤー、提出三角形数の計測と、大きいインスタンス行のメモリ配置を Windows Vulkan Forward に追加。
 
 2026-12-01：[静的インスタンス S1](../engine-static-instances-progress.md)。不変の集合宣言、保守的な集合境界と可視判定の再利用、追加ビューの行共有を Windows Vulkan Forward に追加。計測と互換性の結果は専用報告を参照。

@@ -434,7 +434,8 @@ public sealed class RenderCompositionDeclaration
         var taa = profile.HasForwardTaa ? ForwardTemporalAntialiasing.Implementation : null;
         if (taa is not null && profile.Target != "windows") throw new RenderContractException("TARGET_WEBGPU_TAA_UNSUPPORTED");
         if (taa is not null && (geometryKind != "forward" || msaa is not null || enabled.Contains("fxaa-v1", StringComparer.Ordinal)))
-            throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
+            throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT",
+                "WindowsForwardTaa requires Forward geometry and single sampling. Select TAA alone or choose a profile with FXAA or MSAA.");
         foreach(var implementation in enabled)if(implementation!=msaa && implementation!=taa && implementation is not("forward-v1" or "deferred-surface-v1" or "bloom-v1" or "fxaa-v1"))throw new RenderContractException("TARGET_IMPLEMENTATION_UNSUPPORTED: profile="+profile.Id+" implementation="+implementation);
         var result=new List<RenderSelection>();
         foreach(var r in requests)

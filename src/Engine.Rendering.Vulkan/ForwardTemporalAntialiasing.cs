@@ -2,7 +2,7 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
-/// <summary>Depth-checked HDR history resolve for a single Windows Forward view.</summary>
+/// <summary>Depth-checked HDR history resolve for the main Windows Forward view.</summary>
 public sealed record ForwardTemporalAntialiasingSettings(float HistoryWeight = .85f, float DeviceDepthThreshold = .001f);
 
 public static class ForwardTemporalAntialiasing
@@ -58,4 +58,31 @@ public sealed partial class RenderAuthoringComposer
     /// <summary>Append the Forward TAA resolve in scene-linear HDR before tone mapping.</summary>
     public RenderColor TemporalAntialiasing(string id, RenderColor input, ForwardTemporalAntialiasingSettings? settings = null)
         => ForwardTemporalAntialiasing.Add(Resources, cooker, id, input, settings, cancellation);
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private bool UsesForwardTaa => _pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true;
+    private RenderViews? _completedTaaViews;
+
+    private string? ForwardTaaViewDiscontinuity(RenderViews? next)
+    {
+        var previous = _completedTaaViews;
+        if (ReferenceEquals(previous, next)) return null;
+        if (previous?.MainLayers != next?.MainLayers ||
+            (next?.MainLayers is not null && !previous!.InstanceLayers.SequenceEqual(next.InstanceLayers)))
+            return "taa-main-layers-change";
+
+        // Compare output rectangles and producer identities, independent of camera motion and cube revisions.
+        if (!(previous?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Layers, view.Reflection))
+                .SequenceEqual((next?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Layers, view.Reflection))) ||
+            !(previous?.OutputViews ?? []).Select(view => (view.Id, view.Viewport, view.EffectiveScissor, view.Layers))
+                .SequenceEqual((next?.OutputViews ?? []).Select(view => (view.Id, view.Viewport, view.EffectiveScissor, view.Layers))) ||
+            (previous?.CubeCapture?.Id, previous?.CubeCapture?.FaceSize) != (next?.CubeCapture?.Id, next?.CubeCapture?.FaceSize) ||
+            !(previous?.MaterialInputs ?? []).SequenceEqual(next?.MaterialInputs ?? []) ||
+            !(previous?.PostInputs ?? []).SequenceEqual(next?.PostInputs ?? []) ||
+            !(previous?.CubeMaterialInputs ?? []).SequenceEqual(next?.CubeMaterialInputs ?? []))
+            return "taa-view-layout-change";
+        return null;
+    }
 }

@@ -1,3 +1,5 @@
+2026-12-01：[主ビューの TAA と追加ビュー、GLSL の受光](plans/engine-taa-views-shadow-progress.md)。反射・cube・出力ビューと主レイヤーを TAA に接続し、半透明と Color pass で影の可視率を読めるようにした。
+
 2026-12-01：[インスタンスを描く GPU 費用 G1](plans/engine-gpu-instance-cost-progress.md)。主カメラのレイヤー選択と提出三角形数の診断を追加。実測と検証は専用報告を参照。
 
 2026-12-01：[静的インスタンス S1](plans/engine-static-instances-progress.md)。不変の集合を再宣言し、主ビューと追加ビューで詰めた行を再利用する。計測と検証は専用報告を参照。

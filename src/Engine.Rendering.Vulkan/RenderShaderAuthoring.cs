@@ -187,6 +187,18 @@ public sealed class RenderShaderBuilder
         ArgumentNullException.ThrowIfNull(shadow);
         var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name,shadow.Filter):Graph.ShadowMap2D(name,shadow.Filter);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
     }
+    /// <summary>Read the named Forward sun's actual map and projection or cascade selection in a Color pass.</summary>
+    public ShaderShadowMap2D ForwardDirectionalShadow(string name, string lightId,
+        RenderShadowFilter filter = RenderShadowFilter.Interpolated)
+    {
+        if (Kind != RenderShaderKind.Color)
+            throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE",
+                "Read the Forward light in a Color shader. Use RenderShaderBuilder.Shadow for a separately declared shadow producer.");
+        var binding = ColorSampleBinding.ForwardDirectionalShadow(lightId, filter);
+        var resource = Graph.ShadowCascades2D(name, filter);
+        samples.Add(name, binding);
+        return resource;
+    }
     public ShaderSampled2D Color(string name, RenderColor color, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.Color(color, filter, address);

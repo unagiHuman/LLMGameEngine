@@ -151,15 +151,55 @@ API: `Engine.Rendering.ForwardLightShadow`
 
 Example: [Forward scene lights](../examples/forward-scene-lights/README.md), [skeleton scene lights](../examples/skeleton-scene-lights/README.md)
 
-## FORWARD_TAA_SINGLE_VIEW_REQUIRED
+## FORWARD_TAA_ADDITIONAL_VIEW_JITTER
 
-Windows Forward TAA keeps history for the main view. A RenderViews declaration, including one used only for a main layer mask, triggers this rejection.
+An additional camera has a nonzero JitterPixels value in a WindowsForwardTaa composition.
 
-Fix: Keep the additional views and choose FXAA or MSAA. To use TAA, remove the RenderViews declaration and select SkeletonPostSettings.TemporalAntialiasing in PostModule or RenderTargetProfile.WindowsForwardTaa in an explicit pipeline.
+Fix: Give RenderViews the original camera. WindowsForwardTaa jitters and resolves the main view only.
 
 API: `Engine.Rendering.Vulkan.SkeletonPostSettings`, `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.RenderViews`
 
-Example: [tonemap](../examples/tonemap/README.md), [render-views](../examples/render-views/README.md)
+Example: [TAA and render views](../examples/taa-render-views/README.md)
+
+## FORWARD_TAA_PROFILE_CONFLICT
+
+WindowsForwardTaa requires a single-sample Forward scene.
+
+Fix: Disable MSAA in the profile, skeleton module and renderer settings, or choose an MSAA profile without TAA.
+
+API: `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.Vulkan.SkeletonPostSettings`
+
+Example: [TAA and render views](../examples/taa-render-views/README.md)
+
+## SHADER_GLSL_SHADOW_SAMPLER
+
+The GLSL shadow call requires a bound sampler and a world-space vec3.
+
+Fix: Declare a `uniform sampler2DShadow`, connect it with `ShaderGlslCompiler.BindShadow` and pass the name directly to `shadowVisibility(name, worldPosition)`.
+
+API: `Engine.Rendering.ShaderGlslCompiler`, `Engine.Rendering.ShaderShadowMap2D`
+
+Example: [GLSL shadow visibility](../examples/glsl-shadow-visibility/README.md)
+
+## SHADER_GLSL_SHADOW_STAGE
+
+A GLSL vertex shader requests directional shadow visibility.
+
+Fix: Move the shadow visibility call into a GLSL fragment or Color post pass.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [GLSL shadow visibility](../examples/glsl-shadow-visibility/README.md)
+
+## COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE
+
+A stage other than Color requests the Forward sun's shadow.
+
+Fix: Use `RenderShaderBuilder.ForwardDirectionalShadow` in a Color pass. For a separately declared map, use `RenderShaderBuilder.Shadow`.
+
+API: `Engine.Rendering.Vulkan.RenderShaderBuilder`
+
+Example: [Shadowed light shafts](../examples/glsl-shadow-visibility/README.md#color-pass)
 
 ## MATERIAL_TEXTURE_BINDING
 

@@ -463,18 +463,22 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("pipeline-frame-isolation");
 
         if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
-        if (_pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true
+        var viewInput = input;
+        string? taaViewReset = UsesForwardTaa && _motionPrevious is not null
+            ? ForwardTaaViewDiscontinuity(input.Scene.Views)
+            : null;
+        if (UsesForwardTaa
 #if SHADER_DEVELOPMENT_WORKER
             && !_developmentReuseSubmittedCamera
 #endif
             )
         {
-            if (input.Scene.Views is not null) throw new RenderContractException("FORWARD_TAA_SINGLE_VIEW_REQUIRED",
-                "Windows Forward TAA requires a single view with no RenderViews declaration. Keep the additional views and select FXAA or MSAA, or remove RenderViews to use TAA.");
-            var index = _scheduledTemporalValid ? _scheduledHistoryFrames : _historyFrames;
+            var index = taaViewReset is not null ? 0 : _scheduledTemporalValid ? _scheduledHistoryFrames : _historyFrames;
             var camera = CameraJitter.ApplyPixels(input.Scene.Camera, CameraJitter.Halton8(index),
                 _pipelineSettings.RenderWidth, _pipelineSettings.RenderHeight);
-            input = input with { Scene = input.Scene with { Camera = camera } };
+            input = input with { Scene = input.Scene with { Camera = camera,
+                DirectionalShadowSelectionCamera = input.Scene.DirectionalShadowSelectionCamera ??
+                    (input.Scene.Views is null ? null : input.Scene.Camera) } };
         }
         RenderViewInputs? view;
         Dictionary<string, PreparedColorUniforms> frameUniforms;
@@ -504,10 +508,11 @@ public sealed unsafe partial class ForwardRenderer
         PrepareForwardRasterPipelines(input, sharedPreparation?.RasterRequests);
         ProfileMark("pipeline-raster-prepare");
         var preparedMotion = sharedPreparation?.Motion;
-        var motionFrame=preparedMotion?.Current??PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
+        var motionFrame=preparedMotion?.Current??PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);
+        string? resetReason=TemporalDiscontinuity(input,appearance,taaViewReset);
         var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input);
         var appearanceCauses=resetReason=="appearance-change"&&input.TemporalResetReason is null&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):null;
-        bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change");
+        bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");
         string? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset);
         if(resetReason is not null)PrepareGpuSkinning(input,motionFrame);
         if(resetReason is not null&&(_usesMotion||_colorHistories.Count!=0))ResetFrameTemporalHistory(resetReason,viewOnlyReset,resetReason=="appearance-change"&&input.TemporalResetReason is null);
@@ -524,6 +529,7 @@ public sealed unsafe partial class ForwardRenderer
             CommitMotionFrame(motionFrame,motionTable,input.Binding);
             CommitGpuSkinning();
             CommitTransparentCamera(input.Scene.Camera);
+            if (UsesForwardTaa) _completedTaaViews = viewInput.Scene.Views;
             _completedAppearance=appearance;
             if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory);
         }
@@ -559,10 +565,10 @@ public sealed unsafe partial class ForwardRenderer
         InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances) : null;
         if (_activeAttributeOffsets.Length != 0) viewRows = null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
-        PrepareRenderViews(input, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows);
+        PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows);
         sceneProfile = BeginSceneProfile();
-        PrepareForwardCube(input, shadow, shadowSize, displacementBounds);
-        PrepareOutputViewports(input, shadow, shadowSize, displacementBounds);
+        PrepareForwardCube(viewInput, shadow, shadowSize, displacementBounds);
+        PrepareOutputViewports(viewInput, shadow, shadowSize, displacementBounds);
         ProfileScenePhase(ref sceneProfile, "cube-and-output-views");
         int sharedCommandIndex = sharedPreparation?.CommandIndex ?? -1;
         if (sharedCommandIndex < 0) WriteUniform(input, shadowSize);
