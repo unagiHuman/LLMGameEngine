@@ -1,3 +1,4 @@
+2026-12-02：[Forward 影の draw 結合と頂点配置](plans/engine-shadow-draw-merge-progress.md)。段別 Vulkan 統計と Coverage の結合、影専用のデバイスローカル配置を追加。計測・回帰・候補 SDK は専用報告を参照。
 2026-12-02：[切り抜き材質の影用深度版](plans/engine-shadow-depth-variant-progress.md)。Windows Forward の coverage Cook と骨組みの光源投影 mip を追加。計測・互換性・候補 SDK は専用報告を参照。
 2026-12-02：[値を更新する場面の TAA 履歴](plans/engine-taa-history-progress.md)。主ビューの履歴と作者の History のリセット条件を分け、渓流の比較と検証を記録。
 

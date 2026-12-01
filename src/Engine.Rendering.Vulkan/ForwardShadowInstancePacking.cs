@@ -1,0 +1,110 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly record struct ShadowDrawRange(int First, int Count, bool Mirrored, string Program, int PackedFirst = -1);
+    private readonly bool _profileMergeShadowInstances = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_MERGE") == "1";
+
+    private byte[] _shadowInstanceScratch = [];
+    private readonly List<ShadowDrawRange> _packedShadowDraws = [];
+
+    private readonly record struct ShadowProgramBinding(Pipeline Pipeline, PipelineLayout Layout, uint SetCount,
+        DescriptorSet Frame, DescriptorSet BaseTexture, DescriptorSet Program);
+
+    private ShadowProgramBinding ResolveShadowProgramBinding(MaterialTarget material, DescriptorSet frame, ForwardRasterState raster, bool mirrored)
+    {
+        var program = material.Program;
+        if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
+        bool masked = program?.Package.Manifest.MaskedShadowVersion == 1 ||
+            program is null && _defaultMaterialPackage is { } package && MaterialShaderAuthoring.IsGlslDiscard(package.Fragment);
+        uint count = program?.Bound == true ? 3u : masked ? 2u : 1u;
+        return new(RasterPipeline(program?.Shadow ?? _shadowPipeline, raster, shadow: true, mirrored: mirrored),
+            program?.Layout ?? _pipelineLayout, count, frame, count >= 2 ? material.Set : default,
+            count == 3 ? material.ProgramSet : default);
+    }
+
+    private void BindShadowProgram(ShadowProgramBinding binding)
+    {
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, binding.Pipeline);
+        DescriptorSet* sets = stackalloc DescriptorSet[3] { binding.Frame, binding.BaseTexture, binding.Program };
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, binding.Layout, 0, binding.SetCount, sets, 0, null);
+    }
+
+    private List<ShadowDrawRange> CompactShadowDrawRanges(ShadowTarget target, List<ForwardInstance> instances, List<ShadowDrawRange> draws)
+    {
+        if (draws.Count < 2) return draws;
+        _packedShadowDraws.Clear();
+        try { return PackShadowDrawRanges(target, instances, draws) ? _packedShadowDraws : draws; }
+        catch (RenderContractException error) when (ShadowOptionalAllocationUnavailable(error)) { return draws; }
+    }
+
+    private static bool ShadowOptionalAllocationUnavailable(RenderContractException error) =>
+        error.Code is "DEVICE_BUDGET_MEMORY" or "DEVICE_BUDGET_HEAP" or "DEVICE_MEMORY_ALLOCATION_COUNT" or "DEVICE_BUDGET_HOST_STAGING" ||
+        error.Code.StartsWith("RELOAD_PIPELINE_CREATE:", StringComparison.Ordinal) &&
+        (error.Code.EndsWith(":ErrorOutOfDeviceMemory", StringComparison.Ordinal) ||
+         error.Code.EndsWith(":ErrorOutOfHostMemory", StringComparison.Ordinal) ||
+         error.Code.EndsWith(":ErrorTooManyObjects", StringComparison.Ordinal));
+
+    private bool PackShadowDrawRanges(ShadowTarget target, List<ForwardInstance> instances, List<ShadowDrawRange> draws)
+    {
+        const int stride = 160;
+        byte[] source = _uploadedInstancePayload ?? _instanceBytes;
+        int packedRows = 0;
+        for (int first = 0; first < draws.Count;)
+        {
+            ShadowDrawRange draw = draws[first];
+            var instance = instances[draw.First];
+            int end = first + 1, count = draw.Count;
+            while (end < draws.Count)
+            {
+                ShadowDrawRange next = draws[end];
+                var other = instances[next.First];
+                if (other.MeshIndex != instance.MeshIndex || other.MaterialIndex != instance.MaterialIndex ||
+                    next.Mirrored != draw.Mirrored) break;
+                count += next.Count;
+                end++;
+            }
+
+            // A single existing draw can continue to use the original vertex input.
+            if (end > first + 1)
+            {
+                int required = checked((packedRows + count) * stride);
+                if (required > _shadowInstanceScratch.Length)
+                {
+                    int bytes = checked(instances.Count * stride);
+                    var replacement = new byte[bytes];
+                    _shadowInstanceScratch.AsSpan(0, packedRows * stride).CopyTo(replacement);
+                    BudgetHostStagingDelta(bytes - _shadowInstanceScratch.Length);
+                    _shadowInstanceScratch = replacement;
+                }
+                draw = draw with { Count = count, PackedFirst = packedRows };
+                for (int i = first; i < end; i++)
+                {
+                    ShadowDrawRange range = draws[i];
+                    source.AsSpan(range.First * stride, range.Count * stride).CopyTo(_shadowInstanceScratch.AsSpan(packedRows * stride));
+                    packedRows += range.Count;
+                }
+            }
+            _packedShadowDraws.Add(draw);
+            first = end;
+        }
+        if (packedRows == 0) return false;
+
+        // Shadow maps in the same submission need distinct buffers. The Forward GPU1
+        // path has completed the previous fence before recording or replacing a buffer.
+        int uploadBytes = checked(packedRows * stride);
+        var buffer = target.MergedInstances;
+        if (buffer is null || buffer.Bytes < (ulong)uploadBytes)
+        {
+            var replacement = Buffer((ulong)uploadBytes, BufferUsageFlags.VertexBufferBit, BufferMemoryRole.LargeInstanceRows, recoverable: true);
+            if (buffer is not null) Free(buffer);
+            target.MergedInstances = buffer = replacement;
+        }
+        Write(buffer, _shadowInstanceScratch.AsSpan(0, uploadBytes));
+        return true;
+    }
+}

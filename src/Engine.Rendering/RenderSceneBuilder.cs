@@ -566,6 +566,14 @@ public sealed class RenderSceneFrame
         return copy with { Scene = copy.Scene with { HasRetainedInstances = false } };
     }
 
+    /// <summary>Choose whether Windows Vulkan Forward compacts eligible instance batches in each shadow map.</summary>
+    public RenderSceneFrame WithShadowInstanceMerging(bool enabled = true) => input.MergeShadowInstances == enabled
+        ? this : new(this, input with { MergeShadowInstances = enabled });
+
+    /// <summary>Choose whether static Windows Vulkan Forward shadow draws prefer device-local mesh inputs.</summary>
+    public RenderSceneFrame WithDeviceLocalShadowGeometry(bool enabled = true) => input.PreferDeviceLocalShadowGeometry == enabled
+        ? this : new(this, input with { PreferDeviceLocalShadowGeometry = enabled });
+
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
     {
