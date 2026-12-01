@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-01：[静的インスタンス S1](../engine-static-instances-progress.md)。不変の集合宣言、保守的な集合境界と可視判定の再利用、追加ビューの行共有を Windows Vulkan Forward に追加。計測と互換性の結果は専用報告を参照。
+
 2026-11-30：[GLSL の制御フローと後処理画像](../engine-threejs-post-water-2-progress.md)。作者 GLSL の分岐と早期終了、分岐前の微分、骨組み PostModule の画像を Windows Vulkan に接続。実機照合、計測とローカル候補 SDK は専用報告を参照。
 
 2026-11-30：[材質単位のカスケード影 PCF](../../artifacts/material-shadow/m1/report.md)。Windows Forward に `ForwardMaterial.ShadowPcfRadius` を追加。ビューと材質の両方に指定があれば小さい半径を用い、半径に対応するシャドウ値バッファを draw ごとに選ぶ。検証、候補 SDK、植生の計測は専用報告へ。

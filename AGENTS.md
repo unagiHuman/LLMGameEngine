@@ -1,3 +1,5 @@
+2026-12-01：[静的インスタンス S1](plans/engine-static-instances-progress.md)。不変の集合を再宣言し、主ビューと追加ビューで詰めた行を再利用する。計測と検証は専用報告を参照。
+
 2026-11-30：[GLSL の制御フローと後処理画像](plans/engine-threejs-post-water-2-progress.md)。分岐と早期終了を GPU に残し、骨組みで画像を保存・復元して読む。確認と計測は専用報告を参照。
 
 2026-11-30：[材質単位のカスケード影 PCF](artifacts/material-shadow/m1/report.md)。Windows Forward で材質とビューの指定のうち小さい半径を使う。検証と計測は専用報告へ。
