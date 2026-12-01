@@ -75,6 +75,14 @@ public sealed class CloudGroundShadowComposition
 /// and the existing immutable Light/Shadow bindings. It introduces no fixed renderer pass or sampled Buffer ABI.</summary>
 public static class CloudGroundShadowAuthoring
 {
+    /// <summary>Check whether the view can use the selected sun's cloud attenuated direct lighting.</summary>
+    public static RenderDeferredOutputs RequireDeferredReceiver(IRenderScreenOutputs source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source as RenderDeferredOutputs ?? throw new RenderContractException("SKELETON_CLOUD_GROUND_SHADOW_FORWARD",
+            "The Forward shadow map stores geometry depth. Use CloudGroundShadowAuthoring.Build in Deferred lighting, or retain the Forward cloud pass without ground shadow.");
+    }
+
     public static CloudGroundShadowComposition Build(RenderGBufferLightingBuilder builder, RenderLighting lighting,
         string sunLightId, VolumetricCloudParameters medium, int steps = 8,
         CloudGroundShadowDensityFactory? density = null, RenderDirectionalShadow? geometryShadow = null,

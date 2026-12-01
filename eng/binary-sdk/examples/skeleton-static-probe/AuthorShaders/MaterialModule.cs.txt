@@ -1,0 +1,28 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.LitMaterial(graph);
+        glsl.BindCube("canopyCube", graph.TextureCube("canopyCube"));
+        var surface = glsl.CompileLitMaterial("""
+            uniform samplerCube canopyCube;
+            uniform float probeIntensity;
+            void material(inout MaterialSurface s) {
+                float falloff = clamp(1.0 - distance(worldPosition, vec3(0.0, 0.65, 0.0)) / 5.0, 0.0, 1.0);
+                s.emission += texture(canopyCube, normalize(worldNormal)).rgb * s.baseColor.rgb
+                    * (falloff * falloff * probeIntensity);
+            }
+            """);
+        return [new("canopyReceiver", graph.BuildSurface("canopyMaterial", surface), MaterialIds: ["moss"],
+            InitialUniforms: new Dictionary<string, float[]> { ["probeIntensity"] = [1.7f] })];
+    }
+}

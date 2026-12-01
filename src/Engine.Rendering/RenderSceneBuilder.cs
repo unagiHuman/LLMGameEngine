@@ -597,6 +597,26 @@ public sealed class RenderSceneFrame
         scene.ValidateViewReferences();
         return new(this, next);
     }
+
+    /// <summary>Attach one owned GPU placement population with the frame's 64 Hz simulation tick.</summary>
+    public RenderSceneFrame WithGpuGrassPopulation(RenderGrassPopulation population, long tick)
+    {
+        ArgumentNullException.ThrowIfNull(population);
+        var scene = input.Scene with { GpuGrassPopulation = population, GpuGrassWindTick = tick };
+        RenderGrassWind.Validate(scene);
+        return new(this, input with { Scene = scene });
+    }
+
+    /// <summary>Replace one named material's program binding while preserving the rest of the scene frame.</summary>
+    public RenderSceneFrame WithMaterialProgramBinding(string materialId, MaterialProgramBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        int index = Array.FindIndex(input.Scene.Materials, material => material.Id == materialId);
+        if (index < 0) throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID", $"No scene material named '{materialId}'.");
+        var materials = input.Scene.Materials.ToArray();
+        materials[index] = materials[index] with { ProgramBinding = binding };
+        return WithMaterials(materials);
+    }
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.

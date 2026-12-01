@@ -24,6 +24,13 @@ public interface ISkeletonPostProcessing : IShaderDevelopmentModule
     SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker);
 }
 
+/// <summary>Opt into a cooked skeleton scene and post graph in PostModule.</summary>
+public interface ISkeletonSceneComposition : IShaderDevelopmentModule
+{
+    SkeletonPostSettings PostSettings => new();
+    SkeletonPostPass ConfigureScene(RenderAuthoringComposer composer);
+}
+
 /// <summary>Optional PostModule setting. Return false to omit the skeleton's default FXAA.</summary>
 public interface ISkeletonAntialiasing : IShaderDevelopmentModule
 {
@@ -402,12 +409,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
-            if (module is ISkeletonPostProcessing)
+            if (module is ISkeletonPostProcessing or ISkeletonSceneComposition)
             {
                 if (kind != ShaderDevelopmentKind.Color)
                     throw new RenderContractException("SKELETON_POST_MODULE", "Declare ISkeletonPostProcessing in PostModule.");
-                if (module is ISkeletonShaderTargets)
-                    throw new RenderContractException("SKELETON_POST_CONFIG_CONFLICT", "Move the target declarations into ConfigurePost.");
+                if (module is ISkeletonShaderTargets || module is ISkeletonPostProcessing and ISkeletonSceneComposition)
+                    throw new RenderContractException("SKELETON_POST_CONFIG_CONFLICT", "Select one post configuration interface.");
             }
             if (module is ISkeletonRenderBudget && kind != ShaderDevelopmentKind.Color)
                 throw new RenderContractException("SKELETON_RENDER_BUDGET_MODULE", "Declare ISkeletonRenderBudget in PostModule.");
@@ -494,7 +501,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var msaa = (module as ISkeletonMultisampling)?.Msaa ?? RenderMsaaSamples.Disabled;
             var hdrColor = (module as ISkeletonHdrColor)?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
             bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? (msaa==RenderMsaaSamples.Disabled);
-            if (module is ISkeletonPostProcessing postProcessing)
+            if (module is ISkeletonSceneComposition sceneComposition)
+                targets = AuthorShaderComposition.BuildScenePostPlan(color!, cooker, sceneComposition.PostSettings,
+                    sceneComposition.ConfigureScene, budget, enableFxaa, msaa, hdrColor);
+            else if (module is ISkeletonPostProcessing postProcessing)
                 targets = AuthorShaderComposition.BuildPostPlan(color!, cooker, postProcessing.PostSettings,
                     colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa, hdrColor);
             else if (module is ISkeletonShaderTargets skeleton)

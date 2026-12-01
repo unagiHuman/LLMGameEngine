@@ -97,9 +97,13 @@ public sealed class MaterialProgramBinding
     }
     public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
     internal MaterialProgramBinding WithSceneTextures(MaterialProgramBinding? sceneBinding)
-        => sceneBinding is null || sceneBinding.textures.Count == 0
-            ? this
-            : new(ProgramId, uniforms, sceneBinding.textures, Lighting, cubes, shadows, fields, DeviceBudget, fieldExtentBudget);
+    {
+        if (sceneBinding is null || sceneBinding.textures.Count == 0 && sceneBinding.cubes.Count == 0) return this;
+        var sceneCubes = new Dictionary<string, TextureCubeAsset>(cubes, StringComparer.Ordinal);
+        foreach (var (name, cube) in sceneBinding.cubes) sceneCubes[name] = cube;
+        return new(ProgramId, uniforms, sceneBinding.textures.Count == 0 ? textures : sceneBinding.textures,
+            Lighting, sceneCubes, shadows, fields, DeviceBudget, fieldExtentBudget);
+    }
     public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
     public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows,fields,DeviceBudget,fieldExtentBudget);
     public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values,fields,DeviceBudget,fieldExtentBudget);

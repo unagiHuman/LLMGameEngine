@@ -130,6 +130,13 @@ public sealed partial class AuthorShaderComposition
 
     private static void ValidateNamedMaterialFields(ColorPipelinePlan plan, MaterialProgramLibrary library)
     {
+        foreach (var (id, program) in library.Programs)
+        {
+            if (!RenderGrassPopulation.IsMaterial(program.Fragment)) continue;
+            if (plan.Deferred is not { } deferred || !deferred.GeometryPrograms.TryGetValue(id, out var geometry)
+                || geometry.Fragment.IrSha256 != program.Fragment.IrSha256)
+                throw new RenderContractException("SKELETON_GRASS_PROGRAM", $"Register the same GPU grass program '{id}' in MaterialModule and Deferred ConfigureScene.");
+        }
         if (plan.MaterialInputs.Count > 32)
             throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
         var defaults = library.Defaults;

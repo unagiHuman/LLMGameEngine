@@ -2,6 +2,78 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## SKELETON_GRASS_POPULATION_COUNT
+
+Declare one RenderGrassPopulation in SceneDraw.GpuGrass.
+
+## SKELETON_GRASS_PIPELINE
+
+Use Deferred StandardHalf and one directional shadow map, without Deferred layers. Use CPU-scattered instances for a Forward scene.
+
+## SKELETON_GRASS_VIEWS
+
+Remove RenderViews for GPU grass or use CPU-scattered instances in additional and layered views.
+
+## SKELETON_GRASS_PROGRAM
+
+Register the same indirect grass surface in MaterialModule and in the Deferred composer.
+
+## SKELETON_PROBE_COUNT
+
+Declare one startup diffuse probe in SceneDraw.
+
+## SKELETON_PROBE_RECEIVER
+
+Name an existing receiver material and its assigned named program. Declare the cube sampler in the program. Let the skeleton supply the baked cube.
+
+## SKELETON_PROBE_VIEWS
+
+Use one HDR Forward view or use an owned static probe in an explicit host.
+
+## SKELETON_PROBE_CAPTURE_SHADOW
+
+Use StaticDiffuseProbeBakeJob.Bake with an owned pipeline package for authored shadow maps.
+
+## SKELETON_PROBE_STATIC_RECIPE
+
+Keep the recipe fixed for the life of the game instance or restart with the new recipe.
+
+## SKELETON_PROBE_CAPTURE_SCENE
+
+Declare a separate opaque direct-light capture scene.
+
+## SKELETON_PROBE_CAPTURE_RETAINED
+
+The capture renderer still has live resources after disposal. Inspect the probe capture teardown.
+
+## SKELETON_SCENE_COMPOSITION_VIEW
+
+Declare one geometry producer with scene AuthorShaderComposition.SceneId and view main.
+
+## SKELETON_SCENE_COMPOSITION_MATERIAL
+
+Declare Forward programs in MaterialModule. Register Deferred G-buffer surfaces in ConfigureScene before declaring Deferred geometry.
+
+## SKELETON_DEFERRED_FORWARD_EFFECT
+
+Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog for Deferred.
+
+## SKELETON_CLOUD_GROUND_SHADOW_FORWARD
+
+The Forward depth map stores geometry depth. RequireDeferredReceiver reports this when a caller asks for a compatible cloud-ground-shadow view. Use CloudGroundShadowAuthoring.Build in Deferred lighting or keep the Forward sky and clouds without ground shadow.
+
+## WORLD_TERRAIN_HEIGHT_STAGE
+
+Use terrain sampling on a Color, Compute or Material fragment graph. Supply the source Data texture by its declared sampler name.
+
+## WORLD_TERRAIN_HEIGHT_MEANING
+
+Give the terrain lookup a typed WorldPosition from the same graph.
+
+## GPU_EMITTER_FRAME
+
+Supply a validated emitter timeline with finite clock, valid epoch, supported section count and origin within the declared bounds.
+
 ## MATERIAL_RENDER_VIEW_RECEIVE_SHADOW
 
 An instance with ReceiveShadow=false uses a material that reads the render view values (GLSL uniform vec4 uRenderView, or GlslInputs.RenderViewValues). Instances that do not receive shadows are drawn with a frame that does not carry those values. WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED reports the same input in a WebGPU product.

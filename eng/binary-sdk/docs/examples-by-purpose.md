@@ -5,6 +5,11 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Purpose | Example and principal types | Scope and quality |
 | --- | --- | --- |
 | Coastal FFT waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamComposition`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts for WindowsDeferred; the water and sky appearance and motion are still being adjusted. |
+| GPU terrain grass and wind | [skeleton-gpu-grass](../examples/skeleton-gpu-grass/README.md) | Deferred main view and one directional shadow map. |
+| Local diffuse light under vegetation | [skeleton-static-probe](../examples/skeleton-static-probe/README.md) | Startup cube bake and a named GLSL receiver in Forward. |
+| Sky, distance haze and cloud layer | [skeleton-atmosphere-clouds](../examples/skeleton-atmosphere-clouds/README.md) | Same-view depth and shared sun in HDR Forward. |
+| Terrain height in shader | [skeleton-terrain-height](../examples/skeleton-terrain-height/README.md) | Typed height sampled in material and post. |
+| GPU particles | [skeleton-gpu-particles](../examples/skeleton-gpu-particles/README.md) | Emitter history and generated geometry in Forward. |
 | Planar reflection, mirror | [Planar reflection](#planar-reflection) | `RenderPlanarReflector` and a separate view. Three.js lookup: `Reflector`. |
 | Flow-map water | [Flow map water](#flow-map-water) | Author-controlled direction data and translucent refraction. Three.js lookup: `Water2`. |
 | Foam advection, waves and other feedback simulation | [Numeric feedback](#numeric-feedback) | Read the previous frame. Three.js lookup: `GPUComputationRenderer` or `ping-pong`. |

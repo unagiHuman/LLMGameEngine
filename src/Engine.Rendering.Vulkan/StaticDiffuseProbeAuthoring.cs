@@ -18,7 +18,7 @@ public sealed record StaticDiffuseProbeCaptureOptions(string Id, Vector3 Positio
     public Vector3 BackgroundRadiance { get; init; } = Vector3.Zero;
     /// <summary>Explicitly capture the source's owned typed directional maps. Legacy unnamed ShadowEnabled is unsupported; fixed Cascade selection and outside-as-lit behavior are retained.</summary>
     public bool IncludeDeclaredShadows { get; init; }
-    internal void Validate()
+    public void Validate()
     {
         StaticDiffuseProbe.IdValue(Id); StaticDiffuseProbe.PositionRadius(Position, InfluenceRadius);
         if (Source != StaticDiffuseProbeSource.DirectAndEmissionOnly) throw new RenderContractException("PROBE_CAPTURE_SOURCE_INTENT");
@@ -72,6 +72,27 @@ public sealed record StaticDiffuseProbeBakeResult(StaticDiffuseProbe Probe, Text
 public sealed class StaticDiffuseProbeBakeJob
 {
     private readonly int owner = Environment.CurrentManagedThreadId;
+
+    /// <summary>Bake from the standard unbound HDR Forward material and a direct-light source scene.</summary>
+    public StaticDiffuseProbeBakeResult BakeForward(ForwardShaderPaths shaders, ForwardFrameInput source,
+        StaticDiffuseProbeCaptureOptions options, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(shaders);
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        if (options.IncludeDeclaredShadows)
+            throw new RenderContractException("SKELETON_PROBE_CAPTURE_SHADOW", "Use Bake with an owned pipeline package for authored shadow maps.");
+        var target = new RenderTargetCompositionBuilder();
+        var outputs = target.Forward("geometry", "scene", "main");
+        var capabilities = new RenderDeviceCapabilities("probe capture", "1.3", true, true, true, true, true, 8,
+            128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
+        var plan = target.Compile(outputs.Color, RenderTargetProfile.WindowsLight, capabilities);
+        int size = options.CaptureSize;
+        string effects = Path.Combine(Path.GetDirectoryName(shaders.Vertex)!, "effects.comp.spv");
+        var package = DevelopmentPipelinePackage.Create(shaders.MaterialPackage ?? throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED"),
+            null, new(size, size, size, size), shaders, effects, plan);
+        return Bake(DevelopmentPipelinePackage.Load(package), source, options, cancellation);
+    }
     internal static void ValidateCaptureInput(DevelopmentPipelinePackage capturePackage, ForwardFrameInput source, StaticDiffuseProbeCaptureOptions options)
     {
         ArgumentNullException.ThrowIfNull(capturePackage); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(options);

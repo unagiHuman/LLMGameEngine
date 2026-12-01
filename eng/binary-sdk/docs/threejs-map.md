@@ -50,7 +50,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Time and loop** | | | |
 | `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-37) |
 | **Background and fog** | | | |
-| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 大気 pass を構成 callback で接続。実行例 examples/outdoor-sky-fog。 | [C#](#example-38) |
+| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。 | [C#](#example-38) |
 | `Fog / FogExp2` | `ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog` | Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。 | [C#](#example-39) |
 | `Depth fog post effect` | `ForwardDepthFog.Add / SkeletonPostSettings.DepthFog` | Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。 | [C#](#example-40) |
 | `Volumetric fog` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-41) |
@@ -75,7 +75,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `TextureLoader (PNG / JPG / JPEG)` | `GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture` | Windows で PNG/JPEG を RGBA8 に展開。既定は1,024 px/辺、ImageAssetCooker の明示予算では最大4,096 px/辺。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用する。 | [C#](#example-54) |
 | `LOD` | `RenderSceneLodGroup / RenderSceneLodCrossfadeState.Apply` | 距離閾値と任意の hysteresis を指定。Forward は RenderSceneLod.Apply 等で離散切替。作者のマイクロ秒時計による 2 mesh の ordered coverage crossfade は opaque Deferred 専用。deformation motion、生成 Geometry、Deferred の透明レイヤーとの併用は不可。 | [C#](#example-55) |
 | `BufferGeometry.computeVertexNormals` | `RenderMeshNormals.Generate` | indexed triangle の面法線を頂点へ加算して正規化。硬い境界は頂点を分ける。 | [C#](#example-56) |
-| `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。effect の既定は emitter 1–3、合計容量 128。明示 DeviceBudget は emitter 8、合計容量 131072 まで。通常合成は 128 を超えると bitonic、加算合成は元のスロット順。 | [C#](#example-57) |
+| `Points / PointsMaterial` | `GpuParticleEmitterAuthoring.BuildEmitter / GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | 骨組みでは `ISkeletonSceneComposition` で単一 emitter の数値 History と描画頂点を接続する。`SceneDraw.SetShaderValue` で発生時計を渡す。複数 emitter のカメラ向き四角形と加算合成は明示コンポジションの effect API を使う。 | [C#](#example-57) |
 | `PointsMaterial AdditiveBlending` | `GpuParticleEffectOptions.Blend / GpuParticleEffectAuthoring.Material / ForwardMaterialBlend.Additive` | Windows Forward。共有効果の色に coverage を掛けて HDR に加算する。効果の Blend と描画材質の Blend を揃える。加算ではソートを省略する。 | [C#](#example-58) |
 | `Line / LineBasicMaterial (ribbon)` | `RenderLineDefinition.CreateMesh / Material` | CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。既定 1,024 点。大きな mesh には RenderLineOptions.DeviceBudget と DeviceBudget のシーンが必要。 | [C#](#example-59) |
 | **Environment and post** | | | |
@@ -230,11 +230,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OrthographicCamera` | `ForwardCamera.Orthographic / ForwardCamera.ViewProjection` | 正射影の `ViewProjection` と `Orthographic = true` を一緒に設定する。クリップ深度は 0〜1、Y は下向き。骨組みでは `SceneDraw.Camera` に渡す。 | [C#](#example-174) |
 | `Raycaster` | `RenderScenePicker / PointerInput.Ray` | `RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。 | [C#](#example-175) |
 | **Terrain and vegetation** | | | |
-| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances` | 骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`VegetationMeshBuilder.Cards` と `SceneDraw.InstancedMesh` で描く。任意三角形の面積に比例する sampler とは別の方式。GPU の `RenderGrassPopulation` と `RenderGrassWind` は骨組みの通常入口から未接続。`SceneDraw.InstancedMesh` に `gpuGrassWind` を渡すと CS1739。独立ホストの `ForwardScene.GpuGrassWindTick` と専用材質は別経路。 | [C#](#example-176) |
-| `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch` | ゲームが mm 単位の高さを用意し、`TerrainMeshBuilder.Patch` の mesh を `SceneDraw.Mesh` に渡す。CPU 高さ場の入口で、ImprovedNoise のアルゴリズムはゲームが選ぶ。`WorldTerrainHeightAuthoring.Bind` は `RenderShaderBuilder` を使う数値 shader 入力で、骨組みの `ConfigurePost` が受け取る `ColorPipelineBuilder` を直接渡すと CS1503。 | [C#](#example-177) |
-| **Unavailable in the skeleton** | | | |
-| `LightProbe / local diffuse probe / reflection probe` | `無し` | SH の probe 格子は未対応。局所の `StaticDiffuseProbeBakeJob`、`MaterialDiffuseProbe`、`MaterialSpecularProbe`、`StaticProbeParallaxBox`、`DynamicProbeUpdateJob` は骨組みの通常入口から未接続。`SceneDraw` に probe を設定する slot は無い（`draw.DiffuseProbe` は CS1061）。シーン全体の環境光と GPU cube は `CubeCamera` の行を参照。 計画 G7。 | [詳細](#example-178) |
-| `Volumetric clouds / aerial perspective / cloud shadows` | `無し` | `AtmosphereAuthoring`、`VolumetricCloudAuthoring`、`CloudGroundShadowAuthoring` は骨組みの通常入口から未接続。大気と雲の構成には `RenderAuthoringComposer`、雲の地面影には `RenderGBufferLightingBuilder` が必要。骨組みの `ConfigurePost` の `ColorPipelineBuilder` を渡すと CS1503。単純な背景と霧は Sky と fog の行を参照。 計画 G10。 | [詳細](#example-179) |
+| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances` | 骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`SceneDraw.InstancedMesh` で描く。GPU の配置・風は InstancedMesh の草の行を参照。 | [C#](#example-176) |
+| `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight` | mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。 | [C#](#example-177) |
+| `InstancedMesh / wind grass` | `SceneDraw.GpuGrass / RenderGrassPopulation / RenderGrassWind` | GPU が地形から根を配置し、同じ 64 Hz の風を色と影に使う。骨組みは Deferred StandardHalf の主ビューと単一の方向光影。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
+| **Local lighting and atmosphere** | | | |
+| `LightProbe / local diffuse probe / reflection probe` | `SceneDraw.DiffuseProbe / StaticDiffuseProbeBakeJob.BakeForward` | 骨組みの HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。 | [C#](#example-179) |
+| `Volumetric clouds / aerial perspective / cloud shadows` | `ISkeletonSceneComposition.ConfigureScene / AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build` | 骨組みの HDR Forward の Color と Depth を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。 | [C#](#example-180) |
 
 ## Example 1
 
@@ -675,6 +676,8 @@ var advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t
 
 `scene.background / Sky`
 
+[ゲーム側の作例](../examples/skeleton-atmosphere-clouds/README.md)
+
 ```csharp
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
@@ -916,7 +919,7 @@ RenderMeshNormals.Generate(mesh.Vertices, mesh.Indices);
 
 `Points / PointsMaterial`
 
-[ゲーム側の作例](../examples/threejs-discoverability/README.md#particles)
+[ゲーム側の作例](../examples/skeleton-gpu-particles/README.md)
 
 ```csharp
 using Engine.Rendering;
@@ -2440,6 +2443,8 @@ var blades = VegetationMeshBuilder.Cards("blades", 2, .22f);
 
 `ImprovedNoise / TerrainGenerator`
 
+[ゲーム側の作例](../examples/skeleton-terrain-height/README.md)
+
 ```csharp
 using Engine.Rendering;
 var terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);
@@ -2448,13 +2453,40 @@ var patch = TerrainMeshBuilder.Patch(terrain, "hills", 0, 0, 2);
 
 ## Example 178
 
-`LightProbe / local diffuse probe / reflection probe`
+`InstancedMesh / wind grass`
 
-無し。SH の probe 格子は未対応。局所の `StaticDiffuseProbeBakeJob`、`MaterialDiffuseProbe`、`MaterialSpecularProbe`、`StaticProbeParallaxBox`、`DynamicProbeUpdateJob` は骨組みの通常入口から未接続。`SceneDraw` に probe を設定する slot は無い（`draw.DiffuseProbe` は CS1061）。シーン全体の環境光と GPU cube は `CubeCamera` の行を参照。 計画 G7。
+[ゲーム側の作例](../examples/skeleton-gpu-grass/README.md)
+
+```csharp
+using Engine.Rendering;
+var ground = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);
+_ = new RenderGrassPopulation(ground, 48, 4, 800, 0, 0, 380, 320, new int[3], 0,
+    [new("nearA", "green"), new("nearB", "green"), new("nearA", "olive"), new("nearB", "olive")]);
+```
 
 ## Example 179
 
+`LightProbe / local diffuse probe / reflection probe`
+
+[ゲーム側の作例](../examples/skeleton-static-probe/README.md)
+
+```csharp
+using System.Numerics;
+using Engine.Rendering.Vulkan;
+var capture = new StaticDiffuseProbeCaptureOptions("canopy", new Vector3(0, 1, 0), 5, 24, StaticDiffuseProbeSource.DirectAndEmissionOnly);
+// Pass capture, the receiver material, program, sampler and capture scene to SceneDraw.DiffuseProbe.
+```
+
+## Example 180
+
 `Volumetric clouds / aerial perspective / cloud shadows`
 
-無し。`AtmosphereAuthoring`、`VolumetricCloudAuthoring`、`CloudGroundShadowAuthoring` は骨組みの通常入口から未接続。大気と雲の構成には `RenderAuthoringComposer`、雲の地面影には `RenderGBufferLightingBuilder` が必要。骨組みの `ConfigurePost` の `ColorPipelineBuilder` を渡すと CS1503。単純な背景と霧は Sky と fog の行を参照。 計画 G10。
+[ゲーム側の作例](../examples/skeleton-atmosphere-clouds/README.md)
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var air = (RenderAuthoringComposer c, IRenderScreenOutputs scene, AtmosphereModel model) =>
+    AtmosphereAuthoring.Build(c, scene, model, "air", new()).Output;
+```
 

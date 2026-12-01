@@ -1,0 +1,35 @@
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing
+{
+    public PostModule(string identity) { }
+    private static readonly WorldTerrainHeight Terrain = WorldTerrainHeight.Create(3, 3,
+        [0, .5f, 1.2f, .55f, 1.6f, .2f, .2f, .3f, .9f], new() { Origin = new(-4), Size = new(8) });
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        var height = WorldTerrainHeightAuthoring.Bind(graph, Terrain);
+        var position = graph.Constant(new Vector3(0, 0, 0), ShaderSemantic.WorldPosition);
+        post.Bind("terrainHeight", height.SampleHeightOnly(position));
+        var color = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            uniform float terrainHeight;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec3 rgb = texture(iChannel0, vUv).rgb;
+                color = vec4(rgb * (0.6 + terrainHeight * 0.25), 1.0);
+            }
+            """);
+        return graph.Build("terrainPost", GlslOutputs.Color(graph, color));
+    }
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker)
+        => new(colors.SceneColor, Samples: new Dictionary<string, ColorSampleBinding> {
+            ["worldTerrainHeight"] = colors.BindTerrainHeight(Terrain)
+        });
+}
