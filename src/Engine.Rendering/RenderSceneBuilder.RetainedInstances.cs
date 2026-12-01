@@ -1,0 +1,144 @@
+namespace Engine.Rendering;
+
+public sealed partial class RenderSceneBuilder
+{
+    private Dictionary<string, RetainedSetEntry> retainedSets = new(StringComparer.Ordinal);
+
+    private sealed class RetainedSetEntry(RetainedInstanceSet set)
+    {
+        internal RetainedInstanceSet Set { get; } = set;
+        private (int Mesh, int Material, string Motion, RetainedInstanceSet.GeometryReceipt Geometry,
+            ForwardInstance[] Rows)? bound;
+
+        internal ForwardInstance[] Bind(int mesh, int material, string motion, RetainedInstanceSet.GeometryReceipt geometry)
+        {
+            if (bound is { } previous && previous.Mesh == mesh && previous.Material == material &&
+                previous.Motion == motion && ReferenceEquals(previous.Geometry, geometry)) return previous.Rows;
+            var rows = Set.Bind(mesh, material, motion, geometry);
+            bound = (mesh, material, motion, geometry, rows);
+            return rows;
+        }
+    }
+
+    /// <summary>Register an immutable instance set. Repeat the same snapshot inside Declare to retain it;
+    /// declare a new snapshot under the same ID to replace it transactionally.</summary>
+    public RenderSceneBuilder AddRetainedInstances(RetainedInstanceSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (!staged) return EditRetained(draft => draft.AddRetainedInstances(set));
+
+        const RenderSceneElementKind kind = RenderSceneElementKind.RetainedInstances;
+        BeginEdit(kind, set.Id);
+        bool exists = retainedSets.TryGetValue(set.Id, out var previous);
+        if (declaring)
+        {
+            if (exists && !PreviouslyDeclared(kind, set.Id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
+            DeclareOnce(kind, set.Id);
+        }
+        if (ReferenceEquals(previous?.Set, set))
+        {
+            if (declaring) passReused++;
+            return this;
+        }
+        if (exists && !declaring) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
+        if (!exists) Register(kind, set.Id);
+        retainedSets[set.Id] = new(set);
+        Changed(exists ? RenderSceneChangeImpact.Topology | RenderSceneChangeImpact.Values : RenderSceneChangeImpact.Topology);
+        if (declaring)
+        {
+            if (exists) passReplaced++;
+            else passAdded++;
+        }
+        return this;
+    }
+
+    /// <summary>Remove a registered set. During Declare, omit it from the next declaration instead.</summary>
+    public RenderSceneBuilder RemoveRetainedInstances(string id)
+    {
+        if (!staged) return EditRetained(draft => draft.RemoveRetainedInstances(id));
+        BeginEdit(RenderSceneElementKind.RetainedInstances, id);
+        Id(id);
+        if (!retainedSets.Remove(id)) throw new RenderContractException("SCENE_BUILDER_REFERENCE");
+        Unregister(RenderSceneElementKind.RetainedInstances, id);
+        return this;
+    }
+
+    private RenderSceneBuilder EditRetained(Action<RenderSceneBuilder> edit)
+    {
+        var result = TryEdit(Revision, edit);
+        if (!result.Applied)
+        {
+            var error = result.Diagnostics[0];
+            throw new RenderContractException(error.Code, error.Message);
+        }
+        return this;
+    }
+
+    private void ValidateRetainedSets()
+    {
+        if (retainedSets.Count == 0) return;
+        var sets = retainedSets.Values.Select(entry => entry.Set).OrderBy(set => set.FirstObjectId).ToArray();
+        long count = instances.Count;
+        ulong end = 0;
+        foreach (var set in sets)
+        {
+            if (set.FirstObjectId < end)
+                throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"Retained set '{set.Id}' overlaps another retained object ID range.");
+            end = set.EndObjectId;
+            count += set.Count;
+            if (deviceBudget is null && count > 4096) Capacity(4096, 4096);
+            if (!meshes.TryGetValue(set.MeshId, out var mesh) || !materials.TryGetValue(set.MaterialId, out var material))
+                throw new RenderContractException("RETAINED_INSTANCE_REFERENCE",
+                    $"Retained set '{set.Id}' requires registered mesh '{set.MeshId}' and material '{set.MaterialId}'.");
+            if (material.Material.Blend == ForwardMaterialBlend.Premultiplied ||
+                set.CastShadow && material.Material.Blend != ForwardMaterialBlend.Opaque)
+                throw new RenderContractException("RETAINED_INSTANCE_MATERIAL",
+                    $"Retained set '{set.Id}' with material '{set.MaterialId}' requires Opaque when casting shadows and disallows Premultiplied.");
+            set.CheckGeometry(mesh);
+        }
+        foreach (var (id, instance) in instances)
+        {
+            // Retained row names are the set ID followed by '/' and a ten-digit index.
+            int separator = id.LastIndexOf('/');
+            if (separator >= 0 && id.Length - separator == 11 &&
+                retainedSets.TryGetValue(id[..separator], out var retained) &&
+                int.TryParse(id.AsSpan(separator + 1), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out int row) && row < retained.Set.Count)
+                throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID", $"Instance '{id}' overlaps a retained set row.");
+
+            int low = 0, high = sets.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (sets[middle].EndObjectId <= instance.ObjectId) low = middle + 1;
+                else high = middle;
+            }
+            if (low < sets.Length && sets[low].FirstObjectId <= instance.ObjectId)
+                throw new RenderContractException("SCENE_BUILDER_OBJECT_ID",
+                    $"Instance '{id}' objectId={instance.ObjectId} overlaps retained set '{sets[low].Id}'.");
+        }
+        ValidateRegistrationBudget(0);
+    }
+
+    private ForwardInstance[] BindRetainedSets(ForwardInstance[] ordinary, ForwardMesh[] meshArray,
+        Dictionary<string, int> meshIndices, Dictionary<string, int> materialIndices, bool authorOrder)
+    {
+        if (retainedSets.Count == 0) return ordinary;
+        ValidateRetainedSets();
+        var retainedKind = RenderSceneElementKind.RetainedInstances;
+        var groups = retainedSets.Select(pair =>
+        {
+            var entry = pair.Value;
+            var set = entry.Set;
+            var generation = Generation(retainedKind, pair.Key);
+            int mesh = meshIndices[set.MeshId];
+            string motion = owner.MotionId + ":" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return (Generation: generation,
+                Rows: entry.Bind(mesh, materialIndices[set.MaterialId], motion, set.CheckGeometry(meshArray[mesh])));
+        });
+        if (!authorOrder)
+            return ordinary.Concat(groups.SelectMany(group => group.Rows)).OrderBy(row => row.SourceEntityId, StringComparer.Ordinal).ToArray();
+        return ordinary.Select(row => (Generation: Generation(RenderSceneElementKind.Instance, row.SourceEntityId), Rows: new[] { row }))
+            .Concat(groups).OrderBy(group => group.Generation).SelectMany(group => group.Rows).ToArray();
+    }
+}

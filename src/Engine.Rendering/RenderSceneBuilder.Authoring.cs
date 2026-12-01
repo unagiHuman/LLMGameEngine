@@ -225,9 +225,9 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder Remove(RenderDirectionalLightHandle light) { ValidateHandle(light); return RemoveDirectionalLight(light.Id); }
     public RenderSceneBuilder Remove(RenderInstanceHandle instance) { ValidateHandle(instance); return RemoveInstance(instance.Id); }
     public RenderSceneBuilder RemoveGeometry(string id)
-    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key)); meshes.Remove(id); InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MeshId == id).Select(e => "RetainedInstances:" + e.Set.Id))); meshes.Remove(id); InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
     public RenderSceneBuilder RemoveMaterial(string id)
-    { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key)); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MaterialId == id).Select(e => "RetainedInstances:" + e.Set.Id))); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
     public RenderSceneBuilder RemoveTexture(string id)
     { BeginEdit(RenderSceneElementKind.Texture, id); Id(id); _ = Find(textures, id); Referenced(materials.Where(p => p.Value.TextureId == id).Select(p => "Material:" + p.Key)); textures.Remove(id); Unregister(RenderSceneElementKind.Texture, id); return this; }
     public RenderSceneBuilder RemoveCamera(string id)
@@ -256,6 +256,7 @@ public sealed partial class RenderSceneBuilder
         try
         {
             edit(candidate);
+            candidate.ValidateRetainedSets();
             if (candidate.editSubjects.Count == 0) return new(true, Revision, null, []);
             long previous = Revision; long nextRevision = checked(previous + 1);
             var publishedChange = new RenderSceneChange(previous, nextRevision, candidate.editImpact,
@@ -263,6 +264,7 @@ public sealed partial class RenderSceneBuilder
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
             meshes = candidate.meshes; materials = candidate.materials; textures = candidate.textures; cameras = candidate.cameras;
             lights = candidate.lights; instances = candidate.instances; objectIds = candidate.objectIds; ui = candidate.ui; generations = candidate.generations;
+            retainedSets = candidate.retainedSets;
             meshValidationReceipts=candidate.meshValidationReceipts;meshScans=candidate.meshScans;meshScanReuses=candidate.meshScanReuses;
             vertexValidationReceipts=candidate.vertexValidationReceipts;vertexScans=candidate.vertexScans;vertexScanReuses=candidate.vertexScanReuses;
             cameraHeadroomReuses=candidate.cameraHeadroomReuses;cameraHeadroomFallbacks=candidate.cameraHeadroomFallbacks;
@@ -290,6 +292,8 @@ public sealed partial class RenderSceneBuilder
             p.Key.Kind, p.Key.Id, p.Value, p.Key.Kind switch
             {
                 RenderSceneElementKind.Instance => ["Geometry:" + instances[p.Key.Id].MeshId, "Material:" + instances[p.Key.Id].MaterialId],
+                RenderSceneElementKind.RetainedInstances => ["Geometry:" + retainedSets[p.Key.Id].Set.MeshId,
+                    "Material:" + retainedSets[p.Key.Id].Set.MaterialId],
                 RenderSceneElementKind.Material when materials[p.Key.Id].TextureId is { } texture => ["Texture:" + texture],
                 _ => []
             })).ToArray());
@@ -299,6 +303,7 @@ public sealed partial class RenderSceneBuilder
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),
         textures = new(textures, StringComparer.Ordinal), cameras = new(cameras, StringComparer.Ordinal), lights = new(lights, StringComparer.Ordinal),
         instances = new(instances, StringComparer.Ordinal), objectIds = new(objectIds), ui = new(ui), generations = new(generations), Revision = Revision, staged = true,
+        retainedSets = new(retainedSets, StringComparer.Ordinal),
         meshValidationReceipts=new(meshValidationReceipts,ReferenceEqualityComparer.Instance),meshScans=meshScans,meshScanReuses=meshScanReuses,
         vertexValidationReceipts=new(vertexValidationReceipts,StringComparer.Ordinal),vertexScans=vertexScans,vertexScanReuses=vertexScanReuses,
         cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks,

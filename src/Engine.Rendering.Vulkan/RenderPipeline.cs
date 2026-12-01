@@ -544,10 +544,21 @@ public sealed unsafe partial class ForwardRenderer
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         ProfileScenePhase(ref sceneProfile, "main-instance-extraction");
-        PlanLocalShadowDraws(input,instances);var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
+        PlanLocalShadowDraws(input,instances);
+        ProfileScenePhase(ref sceneProfile, "local-shadow-plan");
+        var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
-        PrepareRenderViews(input, shadow, shadowSize, displacementBounds, sharedPreparation?.Views);
+        // Views use the main frame's descriptor-free rows. Expanded LOD, generated geometry
+        // and attribute streams can give the main draw list a different vertex input.
+        bool shareViewRows = !_legacyCpuPreparation && input.Scene.Views is { Views.Count: > 0 }
+            && !IsDeferred && !HasGeneratedGeometry && instances.Count == input.Scene.Instances.Length
+            && !Array.Exists(input.Scene.Instances, instance => instance.LodCrossfade is not null ||
+                instance.InstanceAttributes is not null || instance.InstanceColor is not null);
+        InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances) : null;
+        if (_activeAttributeOffsets.Length != 0) viewRows = null;
+        if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
+        PrepareRenderViews(input, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows);
         sceneProfile = BeginSceneProfile();
         PrepareForwardCube(input, shadow, shadowSize, displacementBounds);
         PrepareOutputViewports(input, shadow, shadowSize, displacementBounds);
@@ -556,8 +567,11 @@ public sealed unsafe partial class ForwardRenderer
         if (sharedCommandIndex < 0) WriteUniform(input, shadowSize);
         WriteLocalShadowUniforms(input,shadow);WriteDirectionalShadowUniforms();
         ProfileScenePhase(ref sceneProfile, "frame-and-shadow-uniforms");
-        WriteInstances(input.Scene,instances);
-        ProfileScenePhase(ref sceneProfile, "main-instance-upload");
+        if (!shareViewRows)
+        {
+            WriteInstances(input.Scene,instances);
+            ProfileScenePhase(ref sceneProfile, "main-instance-upload");
+        }
         var sharedSlot = sharedCommandIndex < 0 ? null : _sharedPreparationCommands[sharedCommandIndex]!;
         bool earlyOutput = sharedSlot is not null && CanUseSharedOutputPack(sharedSlot, frameGraph);
         // Development proof pipelines also use this completed-frame UI payload.

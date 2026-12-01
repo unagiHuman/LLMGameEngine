@@ -61,6 +61,7 @@ public sealed partial class RenderSceneBuilder
             candidate.FinishDeclaration();
             meshes = candidate.meshes; materials = candidate.materials; textures = candidate.textures; cameras = candidate.cameras;
             lights = candidate.lights; instances = candidate.instances; objectIds = candidate.objectIds; ui = candidate.ui; generations = candidate.generations;
+            retainedSets = candidate.retainedSets;
             meshValidationReceipts = candidate.meshValidationReceipts; meshScans = candidate.meshScans; meshScanReuses = candidate.meshScanReuses;
             vertexValidationReceipts = candidate.vertexValidationReceipts; vertexScans = candidate.vertexScans; vertexScanReuses = candidate.vertexScanReuses;
             cameraHeadroomReuses = candidate.cameraHeadroomReuses; cameraHeadroomFallbacks = candidate.cameraHeadroomFallbacks;
@@ -233,6 +234,7 @@ public sealed partial class RenderSceneBuilder
     private void FinishDeclaration()
     {
         // Instances first so that removed resources are no longer referenced.
+        foreach (var id in Undeclared(RenderSceneElementKind.RetainedInstances)) { RemoveRetainedInstances(id); passRemoved++; }
         foreach (var id in Undeclared(RenderSceneElementKind.Instance)) { RemoveInstance(id); passRemoved++; }
         if ((editImpact & RenderSceneChangeImpact.Topology) != 0)
             objectIds = new(instances.Values.Select(i => i.ObjectId));
@@ -250,6 +252,7 @@ public sealed partial class RenderSceneBuilder
         if (!uiOutsideDeclaration && (declaredUi!.Count != 0 || declarationOwnsUi) && !ui.SequenceEqual(declaredUi))
         { BeginEdit(null, "ui"); ui = declaredUi; Changed(RenderSceneChangeImpact.Topology); }
         if (!uiOutsideDeclaration) declarationOwnsUi = ui.Count != 0;
+        ValidateRetainedSets();
         declaring = false;
     }
 

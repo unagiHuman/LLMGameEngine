@@ -4,7 +4,7 @@ namespace Engine.Rendering;
 [Flags]
 public enum RenderSceneChangeImpact { None = 0, Values = 1, Resources = 2, Topology = 4 }
 
-public enum RenderSceneElementKind { Geometry, Material, Texture, Camera, DirectionalLight, Instance }
+public enum RenderSceneElementKind { Geometry, Material, Texture, Camera, DirectionalLight, Instance, RetainedInstances }
 
 /// <summary>
 /// An immutable reference to one registration in a single Scene builder. IDs are stable authoring names;

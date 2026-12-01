@@ -77,7 +77,7 @@ public sealed partial class RenderSceneBuilder
             if (result is null) continue; // Every triangle is outside: the instance draws nothing.
             if (ReferenceEquals(result, mesh)) { instances.Add(instance); continue; }
             meshes.Add(result);
-            instances.Add(instance with { MeshIndex = meshes.Count - 1 });
+            instances.Add(instance with { MeshIndex = meshes.Count - 1, RetainedGeometry = null });
         }
         if (deviceBudget is null && meshes.Count > 128)
             throw new RenderContractException("MATERIAL_CLIPPING_CAPACITY",

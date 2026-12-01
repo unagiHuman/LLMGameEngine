@@ -27,11 +27,14 @@ public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, 
 }
 public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
 public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int MeshInstances);
+public sealed record GpuProfileInstanceWork(long PackedRows, long ComparedBytes, long MainUploads,
+    long MainUploadReuses, long ViewRowsCopied, long ViewUploadReuses, long RetainedCandidateRows);
 public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
     int ColorDrawCalls, int BatchedColorDrawCalls, GpuProfilePhase[] PreparationPhases, GpuProfileShadowWork[] ShadowPasses)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileRasterWork[]? RasterPasses { get; init; }
+    public GpuProfileInstanceWork? InstanceWork { get; init; }
 }
 public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,string Pipeline,uint Width,uint Height,double TotalMilliseconds,GpuProfilePhase[] CpuPhases,GpuProfilePhase[] FenceWaits,ForwardPassTiming[] Passes,ForwardGpuTimestamp[] Timestamps,GpuProfileMemory[] Memory)
 {
@@ -109,6 +112,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<GpuProfileShadowWork> _gpuProfileShadows = [];
     private readonly List<GpuProfileRasterWork> _gpuProfileRasterPasses = [];
     private int? _gpuProfileRasterInstances;
+    private GpuProfileInstanceWork? _gpuProfileInstanceStart;
     private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
 
     private long BeginSceneProfile() => ProfileSceneWork ? Stopwatch.GetTimestamp() : 0;
@@ -129,7 +133,13 @@ public sealed unsafe partial class ForwardRenderer
         return new(scene.Instances.Length, main, views, _pipelineDraws, _pipelineInstanceDraws,
             _gpuProfileScenePhases.ToArray(), _gpuProfileShadows.ToArray())
         {
-            RasterPasses = _gpuProfileRasterPasses.Count == 0 ? null : _gpuProfileRasterPasses.ToArray()
+            RasterPasses = _gpuProfileRasterPasses.Count == 0 ? null : _gpuProfileRasterPasses.ToArray(),
+            InstanceWork = _gpuProfileInstanceStart is { } start ? new(
+                _cpuInstanceRowsPacked - start.PackedRows, _cpuInstancePackingComparedBytes - start.ComparedBytes,
+                _cpuInstanceUploads - start.MainUploads, _cpuInstanceUploadReuses - start.MainUploadReuses,
+                _cpuAdditionalViewInstanceRowsCopied - start.ViewRowsCopied,
+                _cpuAdditionalViewInstanceUploadReuses - start.ViewUploadReuses,
+                _cpuRetainedInstanceCandidateRows - start.RetainedCandidateRows) : null
         };
     }
 
@@ -248,6 +258,9 @@ public sealed unsafe partial class ForwardRenderer
         if (ProfileSceneWork)
         {
             _gpuProfileScenePhases.Clear();
+            _gpuProfileInstanceStart = new(_cpuInstanceRowsPacked, _cpuInstancePackingComparedBytes, _cpuInstanceUploads,
+                _cpuInstanceUploadReuses, _cpuAdditionalViewInstanceRowsCopied, _cpuAdditionalViewInstanceUploadReuses,
+                _cpuRetainedInstanceCandidateRows);
             _gpuProfileShadows.Clear();
             _gpuProfileRasterPasses.Clear();
         }

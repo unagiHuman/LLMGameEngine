@@ -25,6 +25,7 @@ public sealed partial record ForwardInstance
     internal IReadOnlyList<ForwardInstanceAttribute>? OwnedInstanceAttributes { init => instanceAttributes = value; }
     internal const int MaximumInstanceAttributes = 4;
     internal bool BatchInstance { get; init; }
+    internal RetainedInstanceSet.GeometryReceipt? RetainedGeometry { get; init; }
     internal bool HasInstanceValues => InstanceColor is not null || instanceAttributes is not null || BatchInstance;
     internal int InstanceAttributeBytes => (instanceAttributes?.Count ?? 0) * 16;
 

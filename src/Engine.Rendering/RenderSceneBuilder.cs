@@ -351,10 +351,12 @@ public sealed partial class RenderSceneBuilder
             RenderOrder = pair.Value.RenderOrder, ReceiveShadow = pair.Value.ReceiveShadow,
             DisableFrustumCulling = pair.Value.DisableFrustumCulling
         }).ToArray();
+        instanceArray = BindRetainedSets(instanceArray, meshArray, meshIndices, materialIndices, authorInstanceOrder);
         (meshArray, materialArray, instanceArray) = ApplyClipping(meshArray, materialArray, instanceArray);
         privateMeshes = meshArray;
         var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera)
-            {DeviceBudget=deviceBudget,DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,
+            {DeviceBudget=deviceBudget,DirectionalShadowSelectionCamera=directionalShadowSelectionCamera,
+             HasRetainedInstances=retainedSets.Count != 0}, profile,
             shadowEnabled, instanced, ui.ToArray());
         var nextReceipts=new Dictionary<string,VertexValidationReceipt>(StringComparer.Ordinal);
         bool ReuseVertices(ForwardInstance instance)
@@ -416,7 +418,7 @@ public sealed partial class RenderSceneBuilder
     private void ValidateRegistrationBudget(long extra)
     {
         if(deviceBudget is null)return;
-        long bytes=checked(extra+(long)instances.Count*256+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
+        long bytes=checked(extra+(long)instances.Count*256+retainedSets.Values.Sum(entry => entry.Set.LogicalBytes)+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
             +meshes.Values.Sum(m=>m.LogicalBytes)+textures.Values.Sum(t=>(long)t.LogicalBytes)
             +materials.Values.Sum(m=>checked(m.Material.StandardTextureBytes+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
         deviceBudget.ValidateInput(bytes);
@@ -552,7 +554,17 @@ public sealed class RenderSceneFrame
         ChangeImpact = previous.ChangeImpact;
     }
 
-    public ForwardFrameInput ToForwardFrameInput() => CopyInput();
+    public ForwardFrameInput ToForwardFrameInput()
+    {
+        var copy = CopyInput();
+        if (!copy.Scene.HasRetainedInstances) return copy;
+        // Public callers may replace the mesh or use a record with-expression to edit a world matrix.
+        var rows = copy.Scene.Instances;
+        for (int i = 0; i < rows.Length; i++)
+            if (rows[i].RetainedGeometry is not null)
+                rows[i] = rows[i] with { RetainedGeometry = null };
+        return copy with { Scene = copy.Scene with { HasRetainedInstances = false } };
+    }
 
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)

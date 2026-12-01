@@ -2392,6 +2392,16 @@
       "searchTerms": ["HalfFloatType main render target", "RGBA16F main HDR attachment", "half float MSAA", "FORWARD_HDR_COLOR_DEVICE_FORMAT"],
       "noEquivalent": false,
       "examplePath": "examples/forward-msaa/README.md"
+    },
+    {
+      "category": "Geometry",
+      "name": "InstancedMesh / instanceMatrix.needsUpdate / frustumCulled / LOD",
+      "engine": "RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds",
+      "difference": "静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = ForwardGeometry.Cube(\"rock\");\nvar cluster = new RetainedInstanceSet(\"west-lod0\", mesh.Id, \"stone\",\n    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);\nscene.Declare(next => next.AddMesh(mesh).AddOpaqueMaterial(\"stone\", Vector4.One).AddRetainedInstances(cluster));",
+      "refs": ["T:Engine.Rendering.RetainedInstanceSet", "T:Engine.Rendering.RetainedInstanceBounds", "M:Engine.Rendering.RenderSceneBuilder.AddRetainedInstances(Engine.Rendering.RetainedInstanceSet)"],
+      "searchTerms": ["InstancedMesh", "instanceMatrix.needsUpdate", "frustumCulled", "LOD", "static", "retained", "instances", "static retained instances", "chunk instance LOD"],
+      "examplePath": "examples/retained-instances/README.md"
     }
   ]
 }

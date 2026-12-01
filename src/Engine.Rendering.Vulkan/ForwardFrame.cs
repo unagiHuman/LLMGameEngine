@@ -208,43 +208,92 @@ public sealed unsafe partial class ForwardRenderer
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);Matrix(data,0,input.Scene.Camera.ViewProjection);Matrix(data,16,input.Scene.Camera.LightViewProjection);var c=input.Scene.Camera;
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
-    private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
+    private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
         PrepareAttributeUploads(scene, instances);
         bool partial = instances.Any(instance => instance.BatchInstance);
-        EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused, partial);return;}
+        EnsureSceneBufferCapacity(scene,instances.Count);
+        if (ReuseInstancePacking(scene, instances) is { } reused)
+        {
+            UploadInstances(reused.Bytes, partial);
+            return reused;
+        }
         _cpuInstancePacks++;
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
-        PackForwardInstances(scene, instances, bytes);
+        PackMainInstances(scene, instances, bytes, partial);
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
             var offsets = _activeAttributeOffsets[i];
             MemoryMarshal.Write(_instanceBytes.AsSpan(i * 160 + 148, 12), in offsets);
         }
-        if(_legacyCpuPreparation){Write(_instances,bytes);_cpuInstanceUploads++;_cpuInstanceUploadBytes+=bytes.Length;}
-        else UploadInstances(RememberInstancePacking(scene,instances,bytes), partial);
+        if (_legacyCpuPreparation)
+        {
+            Write(_instances, bytes); _cpuInstanceUploads++; _cpuInstanceUploadBytes += bytes.Length;
+            return null;
+        }
+        var snapshot = RememberInstancePacking(scene, instances, bytes);
+        UploadInstances(snapshot.Bytes, partial);
+        return snapshot;
     }
     private static void PackForwardInstances(ForwardScene scene, IReadOnlyList<ForwardInstance> instances, Span<byte> bytes)
     {
         bytes.Clear();
         for (int i = 0; i < instances.Count; i++)
+            PackForwardInstance(scene, instances[i], bytes.Slice(i * 160, 160));
+    }
+
+    private void PackMainInstances(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes, bool hasBatch)
+    {
+        if (_legacyCpuPreparation || _instancePackingSnapshots.Count == 0 ||
+            !hasBatch ||
+            !_instancePackingSnapshots[0].TryGetRows(out var previousRows))
         {
-            var instance = instances[i];
-            var row = bytes.Slice(i * 160, 160);
-            var data = MemoryMarshal.Cast<byte, float>(row);
-            Matrix(data, 0, instance.World);
-            Matrix4x4.Invert(instance.World, out var inverse);
-            var normal = Matrix4x4.Transpose(inverse);
-            var mask = instance.LodCrossfade?.DrawMask ?? Vector2.Zero;
-            Vector(data, 16, new(normal.M11, normal.M12, normal.M13, mask.X));
-            Vector(data, 20, new(normal.M21, normal.M22, normal.M23, mask.Y));
-            Vector(data, 24, new(normal.M31, normal.M32, normal.M33, instance.GpuGrassWind ? 1 : 0));
-            var material = scene.Materials[instance.MaterialIndex];
-            Vector(data, 28, InstanceFactor(material, instance));
-            Vector(data, 32, new(material.Metallic, material.Roughness, material.BaseTexture?.Sampler.FilterCode ?? 0, material.BaseTexture?.Sampler.AddressCode ?? 0));
-            BinaryPrimitives.WriteUInt32LittleEndian(row[144..], instance.ObjectId);
+            PackForwardInstances(scene, instances, bytes);
+            _cpuInstanceRowsPacked += instances.Count;
+            return;
         }
+
+        var previous = _instancePackingSnapshots[0];
+        bytes.Clear();
+        for (int i = 0; i < instances.Count; i++)
+        {
+            ForwardInstance instance = instances[i];
+            var row = bytes.Slice(i * 160, 160);
+            if (instance.BatchInstance && previousRows.TryGetValue(instance.ObjectId, out int index))
+            {
+                var key = InstanceKey(scene, instance);
+                if (SameInstanceKey(ref key, previous.Keys.AsSpan(index, 1)))
+                {
+                    // Attribute offsets follow the current frame layout and are written after this copy.
+                    previous.Bytes.AsSpan(index * 160, 148).CopyTo(row);
+                    continue;
+                }
+            }
+            PackForwardInstance(scene, instance, row);
+            _cpuInstanceRowsPacked++;
+        }
+    }
+
+    private static void PackForwardInstance(ForwardScene scene, ForwardInstance instance, Span<byte> row)
+    {
+        var data = MemoryMarshal.Cast<byte, float>(row);
+        Matrix(data, 0, instance.World);
+        Matrix4x4 normal;
+        if (instance.RetainedGeometry is { } retained) normal = retained.Normal(instance.ObjectId);
+        else
+        {
+            Matrix4x4.Invert(instance.World, out var inverse);
+            normal = Matrix4x4.Transpose(inverse);
+        }
+        var mask = instance.LodCrossfade?.DrawMask ?? Vector2.Zero;
+        Vector(data, 16, new(normal.M11, normal.M12, normal.M13, mask.X));
+        Vector(data, 20, new(normal.M21, normal.M22, normal.M23, mask.Y));
+        Vector(data, 24, new(normal.M31, normal.M32, normal.M33, instance.GpuGrassWind ? 1 : 0));
+        var material = scene.Materials[instance.MaterialIndex];
+        Vector(data, 28, InstanceFactor(material, instance));
+        Vector(data, 32, new(material.Metallic, material.Roughness, material.BaseTexture?.Sampler.FilterCode ?? 0, material.BaseTexture?.Sampler.AddressCode ?? 0));
+        BinaryPrimitives.WriteUInt32LittleEndian(row[144..], instance.ObjectId);
     }
     private static void Vector(Span<float> data,int index,Vector4 vector){data[index]=vector.X;data[index+1]=vector.Y;data[index+2]=vector.Z;data[index+3]=vector.W;}
     private static void Matrix(Span<float> data,int index,Matrix4x4 m){Vector(data,index,new(m.M11,m.M12,m.M13,m.M14));Vector(data,index+4,new(m.M21,m.M22,m.M23,m.M24));Vector(data,index+8,new(m.M31,m.M32,m.M33,m.M34));Vector(data,index+12,new(m.M41,m.M42,m.M43,m.M44));}
@@ -254,7 +303,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
-    private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection)
+    private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection,
+        Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained = null)
     {
         var mesh = scene.Meshes[instance.MeshIndex];
         var world = instance.World;
@@ -264,6 +314,9 @@ public sealed unsafe partial class ForwardRenderer
             || MeshClipBounds(mesh) is not { } bounds)
             return false;
 
+        var receipt = instance.RetainedGeometry;
+        if (receipt is not null && retained?.TryGetValue(receipt, out bool groupOutside) == true && groupOutside)
+            return true;
         var material = scene.Materials[instance.MaterialIndex];
         var package = _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
         if (package is null || !RenderGrassPopulation.IsIdentityVertex(package.Vertex)) return false;
@@ -271,6 +324,12 @@ public sealed unsafe partial class ForwardRenderer
         // Shadow shaders evaluate the world transform and light transform separately.
         // Keep the full light-depth range and reject only wholly outside a side of
         // the actual caster projection, which already includes cascade padding.
+        if (retained is not null && receipt is { Bounds: { } group } && !retained.ContainsKey(receipt))
+        {
+            bool excluded = group.TryProject(projection, out var groupClip) && groupClip.OutsideSides;
+            retained.Add(receipt, excluded);
+            if (excluded) return true;
+        }
         return bounds.TryProject(world, out var worldBounds)
             && worldBounds.TryProject(projection, out var clip) && clip.OutsideSides;
     }
@@ -298,11 +357,13 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorSet frame=target.Set;
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         bool boundMask = false;
+        Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained =
+            input.Scene.HasRetainedInstances ? new(ReferenceEqualityComparer.Instance) : null;
         for (int i = 0; i < instances.Count; i++)
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
             if (layered is not null && (layered.ShadowLayersOf(instances[i].ObjectId) & layerMask) == 0) { layerExcluded++; continue; }
-            if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view)) { culled++; continue; }
+            if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained)) { culled++; continue; }
             var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
             bool restoreBase = boundMask;
@@ -327,7 +388,7 @@ public sealed unsafe partial class ForwardRenderer
                     instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
                     UsesMirroredFaces(material, instances[i + count]) == mirrored &&
                     (layered is null || (layered.ShadowLayersOf(instances[i + count].ObjectId) & layerMask) != 0) &&
-                    (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView)))
+                    (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView, retained)))
                     count++;
             Draw(input.Scene, instances[i], i, count);
             if (profileScene) { casterDraws++; casterInstances += count; }
@@ -520,7 +581,14 @@ public sealed unsafe partial class ForwardRenderer
         var sourceMesh=scene.Meshes[instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
         GpuSkinTarget? skin=null;
         if(sourceMesh.UsesGpuDeformation)_gpuSkins.TryGetValue(meshId,out skin);
-        VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=skin?.Vertices?.Handle??(_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle);buffers[1]=(_recordingRenderView?.Instances??_instances).Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
+        var recordingView = _recordingRenderView;
+        var instanceBuffer = _instances;
+        if (recordingView is not null)
+        {
+            if (recordingView.MainInstanceStart >= 0) first += recordingView.MainInstanceStart;
+            else instanceBuffer = recordingView.Instances!;
+        }
+        VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=skin?.Vertices?.Handle??(_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle);buffers[1]=instanceBuffer.Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
         if(deformationMotion)buffers[2]=skin?.Previous?.Handle??(_geometryPreviousWorldVertices.TryGetValue(meshId,out var gpuPrevious)?gpuPrevious.Handle:scene.Meshes[instance.MeshIndex].FixedTopologyMotion
             ?(_cpuDeformationVertices.TryGetValue(meshId,out var previous)?previous.Handle:throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"))
             :(_cpuDeformationZero?.Handle??throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED")));
