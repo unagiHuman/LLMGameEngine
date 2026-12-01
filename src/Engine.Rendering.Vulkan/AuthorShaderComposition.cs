@@ -130,7 +130,8 @@ public sealed partial class AuthorShaderComposition
         var motionBlur = settings?.MotionBlur;
         if (temporal is not null)
         {
-            if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT");
+            if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT",
+                "Set MSAA to Disabled for TemporalAntialiasing, or omit TemporalAntialiasing to use MSAA.");
             enableFxaa = false;
         }
         if(msaa!=RenderMsaaSamples.Disabled&&enableFxaa)

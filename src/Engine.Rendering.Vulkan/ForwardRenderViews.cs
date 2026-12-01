@@ -72,9 +72,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (scene.Views is not { } views) return;
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
-            || UsesTransparentTemporal || _usesMotion
+            || UsesTransparentTemporal || (_usesMotion && !UsesForwardTaa)
             || _recordingGpuFrame is not null)
             throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the Windows HDR Forward pass with one GPU frame in flight.");
+        if (UsesForwardTaa && (views.Views.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero) ||
+            views.OutputViews.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero)))
+            throw new RenderContractException("FORWARD_TAA_ADDITIONAL_VIEW_JITTER",
+                "Supply unjittered cameras for additional views. WindowsForwardTaa jitters and resolves the main camera only.");
         if (Msaa != RenderMsaaSamples.Disabled && views.OutputViews.Count != 0)
             throw new RenderContractException("TARGET_RENDER_VIEWPORT_MSAA",
                 "Output viewports share the main attachments. Use a separate offscreen render view with main-view MSAA.");

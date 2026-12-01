@@ -48,7 +48,7 @@ internal static partial class ShaderGlslSyntax
     }
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube", "sampler2DArray", "sampler3D" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "sampler2DShadow", "samplerCube", "sampler2DArray", "sampler3D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "iFrame", "iMouse" };
     internal const int MaximumArrayLength = 16;

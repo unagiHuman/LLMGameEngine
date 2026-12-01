@@ -199,14 +199,15 @@
     {
       "category": "Light and shadow",
       "name": "receiveShadow",
-      "engine": "ForwardInstance.ReceiveShadow",
-      "difference": "Windows Forward で省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。骨組みでは SceneDraw.Mesh や Plane の receiveShadow を指定する。",
+      "engine": "ForwardInstance.ReceiveShadow / MaterialProgramBinding.Shadows / ShaderGlslCompiler.BindShadow",
+      "difference": "Windows Forward の標準材質では省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。GLSL の作者材質は BindShadow と shadowVisibility で明示的に影を評価する。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, true, \"panel\") { ReceiveShadow = false };",
       "refs": [
-        "P:Engine.Rendering.ForwardInstance.ReceiveShadow"
+        "P:Engine.Rendering.ForwardInstance.ReceiveShadow",
+        "M:Engine.Rendering.ShaderGlslCompiler.BindShadow(System.String,Engine.Rendering.ShaderShadowMap2D)"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/forward-scene-lights/README.md"
+      "examplePath": "examples/glsl-shadow-visibility/README.md"
     },
     {
       "category": "Light and shadow",
@@ -1755,12 +1756,12 @@
       "category": "Post-processing",
       "name": "TAARenderPass",
       "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing",
-      "difference": "Windows Forward は Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。骨組みでは PostModule の `SkeletonPostSettings.TemporalAntialiasing`。追加ビューを保つなら FXAA／MSAA、TAA を使うなら RenderViews 宣言を外す。[FORWARD_TAA_SINGLE_VIEW_REQUIRED](render-diagnostics.md#forward_taa_single_view_required)。",
+      "difference": "Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。骨組みでは PostModule の TemporalAntialiasing を指定する。",
       "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
       "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
       "noEquivalent": true,
       "searchTerms": ["TAA", "TemporalAA"],
-      "examplePath": "examples/tonemap/README.md#forward-taa"
+      "examplePath": "examples/taa-render-views/README.md"
     },
     {
       "category": "Unavailable: post and target",
@@ -1862,7 +1863,7 @@
       "category": "Render views",
       "name": "WebGLRenderTarget / setRenderTarget / layers",
       "engine": "RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews",
-      "difference": "Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
+      "difference": "Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。主カメラのマップを共有し、主ビューの TAA と独立した投影で描く。",
       "example": "using Engine.Rendering;\nvar monitor = new RenderView2D(\"monitor\", ForwardCamera.Game, RenderViewExtent.Fixed(512, 288), ExcludeReaders: true);\nvar views = new RenderViews([monitor], [new(\"screen\", null, monitor.Id)]);",
       "refs": [
         "T:Engine.Rendering.RenderView2D",
@@ -2073,13 +2074,13 @@
       "category": "Material",
       "name": "MeshStandardMaterial.alphaMap / alphaTest / transparent",
       "engine": "ForwardMaterial.AlphaCutoff / Blend",
-      "difference": "alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。",
+      "difference": "alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。作者の premultiplied GLSL でも BindShadow と shadowVisibility で受光できる。",
       "example": "using Engine.Rendering;\nvar material = new ForwardMaterial(\"mask\",System.Numerics.Vector4.One,0,.5f,[255,255,255,255],new string('0',64),\"Mask\") { PbrMaps = new(), AlphaCutoff = .5f };",
       "refs": [
         "T:Engine.Rendering.ForwardMaterial"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/standard-pbr-maps/README.md",
+      "examplePath": "examples/glsl-shadow-visibility/README.md",
       "searchTerms": [
         "alphaMap",
         "alphaTest",
@@ -2192,11 +2193,11 @@
     {
       "category": "Authored stream techniques",
       "name": "God rays / light shafts",
-      "engine": "ShaderGlslCompiler.CompilePost",
-      "difference": "深度と復元したワールド座標で光の筋を合成する。骨組みの post にはシーン光の shadow map が渡らない。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar post = GlslInputs.Post(g);\nvar color = post.CompilePost(\"\"\"\nuniform sampler2D iChannel0;\nvoid mainImage(out vec4 color, in vec2 pixel){\n  float beam = exp(-16.0 * abs(vWorldPosition.x + 0.6 * vWorldPosition.y));\n  vec3 scene = texture(iChannel0,vUv).rgb;\n  color = vec4(scene + (vSurfaceValid ? 1.0 : 0.0) * beam * smoothstep(0.5,4.0,vViewDepth) * vec3(0.2,0.15,0.1), 1.0);\n}\n\"\"\");\n_ = g.Build(\"lightShafts\", GlslOutputs.Color(g, color));",
+      "engine": "ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow",
+      "difference": "Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar shader = new RenderShaderBuilder();\nvar glsl = GlslInputs.Post(shader.Graph);\nglsl.BindShadow(\"sunDepth\", shader.ForwardDirectionalShadow(\"sunDepth\", \"sun\"));",
       "refs": [
-        "M:Engine.Rendering.ShaderGlslCompiler.CompilePost(System.String,System.String)"
+        "M:Engine.Rendering.Vulkan.RenderShaderBuilder.ForwardDirectionalShadow(System.String,System.String,Engine.Rendering.RenderShadowFilter)"
       ],
       "noEquivalent": false,
       "searchTerms": [
@@ -2205,7 +2206,7 @@
         "volumetric light",
         "godrays"
       ],
-      "examplePath": "examples/skeleton-stream-techniques/README.md"
+      "examplePath": "examples/glsl-shadow-visibility/README.md#color-pass"
     },
     {
       "category": "Authored stream techniques",

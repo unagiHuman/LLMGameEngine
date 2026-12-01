@@ -483,6 +483,7 @@ public sealed unsafe partial class ForwardRenderer
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
         if (!RecordingSingleSampleView) RecordMsaaGuideResolve();
         EndGpuProfileDetail(resolveTiming);
+        if (outputViewport is not null && UsesForwardTaa) ExcludeOutputViewportFromTaa(outputViewport);
         int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(finishTiming);

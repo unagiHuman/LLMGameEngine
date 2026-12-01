@@ -20,7 +20,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `PointLight` | `RenderLight.Point` | Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。ForwardLightShadow を指定すると6面で距離を比較する。 | [C#](#example-12) |
 | `SpotLight` | `RenderLight.Spot` | Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。ForwardLightShadow は透視の2Dマップ。 | [C#](#example-13) |
 | `castShadow` | `RenderSceneBuilder.SetCastShadow` | instance の影の投射を指定。点光源・spot のマップは光ごとに ForwardLightShadow を指定。 | [C#](#example-14) |
-| `receiveShadow` | `ForwardInstance.ReceiveShadow` | Windows Forward で省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。骨組みでは SceneDraw.Mesh や Plane の receiveShadow を指定する。 | [C#](#example-15) |
+| `receiveShadow` | `ForwardInstance.ReceiveShadow / MaterialProgramBinding.Shadows / ShaderGlslCompiler.BindShadow` | Windows Forward の標準材質では省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。GLSL の作者材質は BindShadow と shadowVisibility で明示的に影を評価する。 | [C#](#example-15) |
 | `shadow.mapSize` | `RenderDirectionalShadow.Size / ForwardLightShadow.MapSize` | 正方形。点光源・spot 合計4灯まで。光ごとに2のべき乗のサイズ、bias、normalBias、PCF の radius、near、far を指定。 | [C#](#example-16) |
 | **Camera** | | | |
 | `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | fov は rad。Vulkan 用に M22 を反転。 | [C#](#example-17) |
@@ -154,7 +154,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Renderer** | | | |
 | `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 | [C#](#example-121) |
 | **Post-processing** | | | |
-| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward は Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。骨組みでは PostModule の `SkeletonPostSettings.TemporalAntialiasing`。追加ビューを保つなら FXAA／MSAA、TAA を使うなら RenderViews 宣言を外す。[FORWARD_TAA_SINGLE_VIEW_REQUIRED](render-diagnostics.md#forward_taa_single_view_required)。 | [C#](#example-122) |
+| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。骨組みでは PostModule の TemporalAntialiasing を指定する。 | [C#](#example-122) |
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
@@ -168,7 +168,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MotionBlurPass` | `ForwardLensEffects.MotionBlur / RenderAuthoringComposer.MotionBlur` | Windows Forward の剛体・カメラの動きで HDR 色を採取する。TAA を使う場合はその後に合成する。 | [C#](#example-129) |
 | `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-130) |
 | **Render views** | | | |
-| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-131) |
+| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。主カメラのマップを共有し、主ビューの TAA と独立した投影で描く。 | [C#](#example-131) |
 | **Unavailable: post and target** | | | |
 | `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-132) |
 | **Post and target** | | | |
@@ -186,7 +186,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-142) |
 | `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-143) |
 | `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-144) |
-| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-145) |
+| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。作者の premultiplied GLSL でも BindShadow と shadowVisibility で受光できる。 | [C#](#example-145) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-146) |
 | **Renderer** | | | |
 | `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-147) |
@@ -197,7 +197,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-151) |
 | **Authored stream techniques** | | | |
 | `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-152) |
-| `God rays / light shafts` | `ShaderGlslCompiler.CompilePost` | 深度と復元したワールド座標で光の筋を合成する。骨組みの post にはシーン光の shadow map が渡らない。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-153) |
+| `God rays / light shafts` | `ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow` | Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。 | [C#](#example-153) |
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-154) |
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps / SunLight` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |
@@ -396,7 +396,7 @@ s.SetCastShadow(i, false);
 
 `receiveShadow`
 
-[ゲーム側の作例](../examples/forward-scene-lights/README.md)
+[ゲーム側の作例](../examples/glsl-shadow-visibility/README.md)
 
 ```csharp
 using Engine.Rendering;
@@ -1707,7 +1707,7 @@ _ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Msaa = RenderMsaaSample
 
 `TAARenderPass`
 
-[ゲーム側の作例](../examples/tonemap/README.md#forward-taa)
+[ゲーム側の作例](../examples/taa-render-views/README.md)
 
 ```csharp
 using Engine.Rendering.Vulkan;
@@ -1982,7 +1982,7 @@ var maps = new ForwardPbrMaps { BaseTransform = transform };
 
 `MeshStandardMaterial.alphaMap / alphaTest / transparent`
 
-[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+[ゲーム側の作例](../examples/glsl-shadow-visibility/README.md)
 
 ```csharp
 using Engine.Rendering;
@@ -2099,21 +2099,14 @@ _ = g.BuildSurface("projection", GlslOutputs.Material(g, rgba));
 
 `God rays / light shafts`
 
-[ゲーム側の作例](../examples/skeleton-stream-techniques/README.md)
+[ゲーム側の作例](../examples/glsl-shadow-visibility/README.md#color-pass)
 
 ```csharp
 using Engine.Rendering;
-var g = new ShaderGraphBuilder();
-var post = GlslInputs.Post(g);
-var color = post.CompilePost("""
-uniform sampler2D iChannel0;
-void mainImage(out vec4 color, in vec2 pixel){
-  float beam = exp(-16.0 * abs(vWorldPosition.x + 0.6 * vWorldPosition.y));
-  vec3 scene = texture(iChannel0,vUv).rgb;
-  color = vec4(scene + (vSurfaceValid ? 1.0 : 0.0) * beam * smoothstep(0.5,4.0,vViewDepth) * vec3(0.2,0.15,0.1), 1.0);
-}
-""");
-_ = g.Build("lightShafts", GlslOutputs.Color(g, color));
+using Engine.Rendering.Vulkan;
+var shader = new RenderShaderBuilder();
+var glsl = GlslInputs.Post(shader.Graph);
+glsl.BindShadow("sunDepth", shader.ForwardDirectionalShadow("sunDepth", "sun"));
 ```
 
 ## Example 154

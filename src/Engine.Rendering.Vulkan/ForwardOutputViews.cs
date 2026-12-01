@@ -28,7 +28,8 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("TARGET_RENDER_VIEWPORT_OUTPUT_EXTENT",
                 "Viewport coordinates apply to matching render and output extents.");
         if (_pipelinePaths?.ColorPipeline is { } plan && (plan.UsesViewHistory ||
-            plan.Passes.Any(pass => pass.Shader is { } shader && RenderViewShader.RequiresCoordinates(shader.Program))))
+            plan.Passes.Any(pass => pass.Shader is { } shader && RenderViewShader.RequiresCoordinates(shader.Program)
+                && (!UsesForwardTaa || shader.Program.EntryPoint != ForwardTemporalAntialiasing.ResolveEntry))))
             throw new RenderContractException("TARGET_RENDER_VIEWPORT_POST_CAMERA",
                 "Compose a camera-independent color pipeline for simultaneous output viewports.");
         foreach (var view in views.OutputViews)
@@ -101,6 +102,19 @@ public sealed unsafe partial class ForwardRenderer
 
     private static Rect2D VkRect(RenderViewportRect rectangle)
         => new(new(rectangle.X, rectangle.Y), new((uint)rectangle.Width, (uint)rectangle.Height));
+
+    private void ExcludeOutputViewportFromTaa(ForwardOutputTarget output)
+    {
+        // Invalid motion at the output pixel and invalid depth at any history donor inside the viewport.
+        // Preserve the output camera's color for the ordinary shared color pipeline.
+        ClearAttachment* guides = stackalloc ClearAttachment[2];
+        guides[0] = new() { AspectMask = ImageAspectFlags.ColorBit, ColorAttachment = 1,
+            ClearValue = new() { Color = new ClearColorValue(0u, 0u, 0u, 0u) } };
+        guides[1] = new() { AspectMask = ImageAspectFlags.DepthBit,
+            ClearValue = new() { DepthStencil = new(1f, 0) } };
+        var rectangle = new ClearRect { Rect = VkRect(output.Scissor), LayerCount = 1 };
+        _vk.CmdClearAttachments(_command, 2, guides, 1, &rectangle);
+    }
 
     private void ApplyOutputViewport(ForwardOutputTarget output)
     {

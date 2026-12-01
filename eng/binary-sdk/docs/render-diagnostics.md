@@ -151,15 +151,31 @@ API: `Engine.Rendering.ForwardLightShadow`
 
 Example: [Forward scene lights](../examples/forward-scene-lights/README.md), [skeleton scene lights](../examples/skeleton-scene-lights/README.md)
 
-## FORWARD_TAA_SINGLE_VIEW_REQUIRED
+## FORWARD_TAA_ADDITIONAL_VIEW_JITTER
 
-Windows Forward TAA keeps history for the main view. A RenderViews declaration, including one used only for a main layer mask, triggers this rejection.
+An additional camera has a nonzero JitterPixels value in a WindowsForwardTaa composition.
 
-Fix: Keep the additional views and choose FXAA or MSAA. To use TAA, remove the RenderViews declaration and select SkeletonPostSettings.TemporalAntialiasing in PostModule or RenderTargetProfile.WindowsForwardTaa in an explicit pipeline.
+Fix: Give RenderViews the original camera. WindowsForwardTaa jitters and resolves the main view only.
 
 API: `Engine.Rendering.Vulkan.SkeletonPostSettings`, `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.RenderViews`
 
-Example: [tonemap](../examples/tonemap/README.md), [render-views](../examples/render-views/README.md)
+Example: [TAA and render views](../examples/taa-render-views/README.md)
+
+## FORWARD_TAA_PROFILE_CONFLICT
+
+WindowsForwardTaa uses a single-sample Forward scene. Disable MSAA in the profile, skeleton module and renderer settings, or choose an MSAA profile without TAA.
+
+## SHADER_GLSL_SHADOW_SAMPLER
+
+Declare a `uniform sampler2DShadow`, connect it with `ShaderGlslCompiler.BindShadow` and pass the name directly to `shadowVisibility(name, worldPosition)`. Supply a world-space vec3.
+
+## SHADER_GLSL_SHADOW_STAGE
+
+Move the shadow visibility call into a GLSL fragment or Color post pass.
+
+## COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE
+
+Use `RenderShaderBuilder.ForwardDirectionalShadow` in a Color pass. For a separately declared map, use `RenderShaderBuilder.Shadow`.
 
 ## MATERIAL_TEXTURE_BINDING
 

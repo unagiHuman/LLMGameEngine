@@ -1,0 +1,27 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing
+{
+    public PostModule(string identity) { }
+
+    public SkeletonPostSettings PostSettings => new(ToneMapOperator.AcesFilmic)
+    {
+        TemporalAntialiasing = new()
+    };
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder target, ShaderDevelopmentCooker cooker)
+        => new(target.SceneColor);
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        var rgba = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) { color = texture(iChannel0, vUv); }
+            """);
+        return graph.Build("scenePost", GlslOutputs.Color(graph, rgba));
+    }
+}

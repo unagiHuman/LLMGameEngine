@@ -19,6 +19,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args is ["render-views", var viewShaders, var viewOutput]) return RenderViewsRun(viewShaders, viewOutput);
+        if (args is ["taa-views-shadow", var taaShaders, var taaOutput]) return TaaViewsShadowRun(taaShaders, taaOutput);
         if (args is ["render-view-samplers", var viewSampleShaders, var viewSampleOutput, var viewSampleCook])
             return RenderViewSamplersRun(viewSampleShaders, viewSampleOutput, viewSampleCook);
         if (args is ["render-view-room", var viewRoomShaders, var viewRoomOutput]) return RenderViewRoomRun(viewRoomShaders, viewRoomOutput);

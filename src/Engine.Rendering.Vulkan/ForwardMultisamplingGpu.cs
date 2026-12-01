@@ -51,6 +51,9 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FORWARD_MSAA_CONFIGURATION", "The render settings and target profile selected different sample counts.");
         var result = requested != RenderMsaaSamples.Disabled ? requested : profile;
         if (result == RenderMsaaSamples.Disabled) return result;
+        if (plan?.Composition?.Profile.HasForwardTaa == true)
+            throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT",
+                "Disable MSAA in the render settings to use WindowsForwardTaa, or select an MSAA profile.");
         if (!Enum.IsDefined(result)) throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT", "Select 2, 4, or 8 samples.");
         if (settings?.Fxaa == true || plan?.Passes.Any(pass => pass.Kind == "fxaa") == true)
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT", "Omit FXAA when selecting MSAA.");
