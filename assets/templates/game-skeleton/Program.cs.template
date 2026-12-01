@@ -104,6 +104,13 @@ static void LoadAuthorShaders(GameShell game)
         string shaderDirectory = Path.GetDirectoryName(paths.Vertex)!;
         var plan = root.TryGetProperty("targetPlanSha256", out var targetsHash)
             ? AuthorShaderTargetProduct.Load(author, targetsHash.GetString()!, post) : null;
+        if (plan?.Deferred is not null)
+        {
+            var defaultPackage = MaterialShaderPackage.Load(Path.Combine(author, "deferred-default", "package.json"));
+            if (defaultPackage.Manifest.CacheKey != root.GetProperty("deferredDefaultKey").GetString())
+                throw new InvalidOperationException("Deferred default material package key mismatch");
+            paths = paths with { MaterialPackage = defaultPackage };
+        }
         if (schema == 2)
         {
             var library = AuthorShaderMaterialProduct.Load(author, root.GetProperty("materialLibrarySha256").GetString()!, plan);

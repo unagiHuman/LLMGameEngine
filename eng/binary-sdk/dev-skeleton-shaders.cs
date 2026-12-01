@@ -84,16 +84,18 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
     {
+        var forward = nextPost.SkeletonDeferredDefault is { } deferredDefault
+            ? original with { MaterialPackage = deferredDefault } : original;
         if (nextMaterial.SkeletonMaterials is { } programs)
         {
             if (!supportsNamedMaterials)
                 throw new RenderContractException("SKELETON_MATERIAL_HOST_REQUIRED", "Regenerate the skeleton host for named material programs.");
             var postProgram = nextPost.Color!;
-            return AuthorShaderComposition.CreateCooked(shaders, original, null, postProgram,
+            return AuthorShaderComposition.CreateCooked(shaders, forward, null, postProgram,
                 nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null), programs);
         }
         return nextPost.SkeletonTargets is { } plan
-            ? AuthorShaderComposition.CreateCooked(shaders, original, nextMaterial.Material!, nextPost.Color!, plan)
+            ? AuthorShaderComposition.CreateCooked(shaders, forward, nextMaterial.Material!, nextPost.Color!, plan)
             : AuthorShaderComposition.Create(shaders, original, nextMaterial.Material!, nextPost.Color!);
     }
 

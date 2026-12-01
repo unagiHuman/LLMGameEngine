@@ -45,7 +45,7 @@ public sealed class GameRules
     {
         draw.Camera = draw.Camera with { Ambient = 0, LightColor = new(1f, .88f, .66f), LightIntensity = 2.3f };
         draw.Plane("forestFloor", 25, 25, color: new(.13f, .10f, .055f, 1));
-        draw.Cylinder("trunk", new(-1.4f, 1.3f, -.55f), .25f, .34f, 2.8f, new(.27f, .12f, .043f, 1));
+        draw.Cylinder("trunk", new(-1.4f, 1.3f, -.55f), .25f, .34f, 2.8f, new(.27f, .12f, .043f, 1), castShadow: false);
         draw.Sphere("canopy1", new(-.7f, 2.4f, -.5f), 1.2f, new(.077f, .30f, .071f, 1));
         draw.Sphere("canopy2", new(1.25f, 2.85f, -.8f), 1.3f, new(.11f, .36f, .068f, 1));
         draw.Box("warmBank", new(-2.2f, .65f, -.4f), new(.9f, 1.3f, 2.1f), new(.57f, .17f, .047f, 1));
