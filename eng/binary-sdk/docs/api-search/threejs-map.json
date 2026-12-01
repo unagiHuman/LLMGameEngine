@@ -2447,7 +2447,7 @@
       "name": "Raycaster",
       "engine": "RenderScenePicker / PointerInput.Ray",
       "difference": "`RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。",
-      "example": "using Engine.Rendering;\nvar ray = PointerInput.Ray(ForwardCamera.Game, new PointerSample(32768, 32768));",
+      "example": "using Engine.Rendering;\nvar ray = PointerInput.Ray(ForwardCamera.Game, new Engine.Rendering.PointerSample(32768, 32768));",
       "refs": [
         "T:Engine.Rendering.RenderScenePicker",
         "T:Engine.Rendering.PointerInput"

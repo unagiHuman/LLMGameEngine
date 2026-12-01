@@ -2429,7 +2429,7 @@ camera.Validate();
 
 ```csharp
 using Engine.Rendering;
-var ray = PointerInput.Ray(ForwardCamera.Game, new PointerSample(32768, 32768));
+var ray = PointerInput.Ray(ForwardCamera.Game, new Engine.Rendering.PointerSample(32768, 32768));
 ```
 
 ## Example 176
