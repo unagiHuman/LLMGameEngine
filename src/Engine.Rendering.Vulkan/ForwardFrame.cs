@@ -363,6 +363,11 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorSet frame=target.Set;
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         bool boundMask = false;
+        int boundNamedMaterial = -1;
+        bool boundNamedMirrored = false;
+        var drawTimings = _gpuProfileShadowDrawsEnabled && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0
+            ? new ShadowDrawTimings(this, lightId ?? "camera", face) : null;
+        List<(int First, int Count, bool Mirrored, string Program)>? sortedDraws = _profileSortShadowDraws ? [] : null;
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained =
             input.Scene.HasRetainedInstances ? new(ReferenceEqualityComparer.Instance) : null;
         for (int i = 0; i < instances.Count; i++)
@@ -372,22 +377,6 @@ public sealed unsafe partial class ForwardRenderer
             if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained)) { culled++; continue; }
             var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
-            bool restoreBase = boundMask;
-            boundMask = BindSceneEnvironmentMaskShadow(material, target.Set, mirrored);
-            if (!boundMask && _materialProgramLibrary is not null)
-            {
-                BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
-                _materialProgramsDrawnShadow.Add(material.Id);
-            }
-            else if (!boundMask && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment))
-                BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
-            else if (!boundMask && (restoreBase || material.RasterState != default))
-            {
-                var pipeline = RasterPipeline(_shadowPipeline, material.RasterState, shadow: true, mirrored: mirrored);
-                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
-                _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
-                boundMask = material.RasterState != default;
-            }
             int count = 1;
             if (input.Instanced && instances[i].BatchInstance)
                 while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
@@ -396,25 +385,81 @@ public sealed unsafe partial class ForwardRenderer
                     (layered is null || (layered.ShadowLayersOf(instances[i + count].ObjectId) & layerMask) != 0) &&
                     (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView, retained)))
                     count++;
-            Draw(input.Scene, instances[i], i, count);
+            if (sortedDraws is not null)
+                sortedDraws.Add((i, count, mirrored, _materials[material.Id].Program?.Id ?? ""));
+            else
+                RecordShadowDraw(input.Scene, instances[i], i, count, mirrored, frame, drawTimings,
+                    ref boundMask, ref boundNamedMaterial, ref boundNamedMirrored);
             if (profileScene) { casterDraws++; casterInstances += count; }
             if (profileWork)
             {
                 casterTriangles += (long)(_meshes[input.Scene.Meshes[instances[i].MeshIndex].Id].IndexCount / 3) * count;
                 var program = _materials[material.Id].Program;
-                if (material.AlphaCutoff is not null || program?.Package.Manifest.MaskedShadowVersion == 1 ||
+                if (material.AlphaCutoff is not null || !_profileOpaqueNamedShadow && program?.Package.Manifest.MaskedShadowVersion == 1 ||
                     program is null && _defaultMaterialPackage is { } package && MaterialShaderAuthoring.IsGlslDiscard(package.Fragment))
                     cutoutDraws++;
             }
             i += count - 1;
         }
+        if (sortedDraws is not null)
+        {
+            sortedDraws.Sort((a, b) =>
+            {
+                int order = StringComparer.Ordinal.Compare(a.Program, b.Program);
+                if (order != 0) return order;
+                order = instances[a.First].MeshIndex.CompareTo(instances[b.First].MeshIndex);
+                return order != 0 ? order : a.First.CompareTo(b.First);
+            });
+            foreach (var draw in sortedDraws)
+                RecordShadowDraw(input.Scene, instances[draw.First], draw.First, draw.Count, draw.Mirrored, frame, drawTimings,
+                    ref boundMask, ref boundNamedMaterial, ref boundNamedMirrored);
+        }
+        drawTimings?.End();
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(timing);
         if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances)
         {
             CulledInstances = culled, LayerExcludedInstances = layerExcluded, Update = update,
-            SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null
+            SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null,
+            OmittedDrawTimings = drawTimings?.Omitted ?? 0
         });
+    }
+
+    private readonly bool _profileSortShadowDraws = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_SORT") == "1";
+    private readonly bool _profileForceShadowRebind = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_REBIND") == "1";
+
+    private void RecordShadowDraw(ForwardScene scene, ForwardInstance instance, int first, int count, bool mirrored,
+        DescriptorSet frame, ShadowDrawTimings? timings, ref bool boundMask, ref int boundNamedMaterial, ref bool boundNamedMirrored)
+    {
+        timings?.Begin(scene, instance, mirrored);
+        var material = scene.Materials[instance.MaterialIndex];
+        bool restoreBase = boundMask;
+        boundMask = BindSceneEnvironmentMaskShadow(material, frame, mirrored);
+        if (!boundMask && (_materialProgramLibrary is not null ||
+            _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment)))
+        {
+            if (_profileForceShadowRebind || boundNamedMaterial != instance.MaterialIndex || boundNamedMirrored != mirrored)
+            {
+                BindMaterialProgram(_materials[material.Id], frame, true, raster: material.RasterState, mirrored: mirrored);
+                boundNamedMaterial = instance.MaterialIndex;
+                boundNamedMirrored = mirrored;
+            }
+            if (_materialProgramLibrary is not null) _materialProgramsDrawnShadow.Add(material.Id);
+        }
+        else
+        {
+            boundNamedMaterial = -1;
+            if (!boundMask && (restoreBase || material.RasterState != default))
+            {
+                var pipeline = RasterPipeline(_shadowPipeline, material.RasterState, shadow: true, mirrored: mirrored);
+                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
+                _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
+                boundMask = material.RasterState != default;
+            }
+        }
+        Draw(scene, instance, first, count);
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)

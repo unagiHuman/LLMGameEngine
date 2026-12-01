@@ -2409,10 +2409,10 @@
       "category": "Render views",
       "name": "Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD",
       "engine": "RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers",
-      "difference": "Windows HDR Forward (G1) は `WithMainLayers`／`ForMainLayers` と `RenderView2D.Layers` で主／追加／反射ビューの色を選ぶ。各 object ID の色用マスクは 0 で色の対象外、未指定はマスク 1（bit 0）。主カメラのマスク 0 は `RENDER_VIEW_MAIN_LAYERS`。影の代理は独立した caster とし、`WithInstanceLayers` と `RenderShadowCascade.Layers` で選ぶ。影の指定は object ID ごとに最大 1024 件。`customDepthMaterial` に相当する独立した影 shader は未接続。切り抜き影は材質の対応した頂点と discard を使う。",
+      "difference": "Windows HDR Forward (G1) は `WithMainLayers`／`ForMainLayers` と `RenderView2D.Layers` で主／追加／反射ビューの色を選ぶ。各 object ID の色用マスクは 0 で色の対象外、未指定はマスク 1（bit 0）。主カメラのマスク 0 は `RENDER_VIEW_MAIN_LAYERS`。影の代理は独立した caster とし、`WithInstanceLayers` と `RenderShadowCascade.Layers` で選ぶ。影の指定は object ID ごとに最大 1024 件。`customDepthMaterial` に相当する独立した影 shader は未接続。切り抜き影は材質の対応した頂点と coverage を使う。色から外した影専用の代理材質では、BuildAlphaToCoverageSurface と mip 付きの texture() で光源投影の footprint を使える。ENGINE_GPU_PROFILE_SHADOW_DRAWS は連続する材質・メッシュ別の区間を返す。",
       "example": "using Engine.Rendering;\nRenderViewInstanceLayers[] layers = [new(101, 2), new(102, 0)];\nvar reflection = new RenderView2D(\"reflection\", ForwardCamera.Patch, RenderViewExtent.Fixed(512, 288), Layers: 2);\n_ = new RenderViews([reflection], instanceLayers: layers).WithMainLayers(1);",
       "refs": ["M:Engine.Rendering.RenderViews.WithMainLayers(System.UInt32)", "P:Engine.Rendering.RenderView2D.Layers", "P:Engine.Rendering.RenderViews.MainLayers"],
-      "searchTerms": ["Camera.layers", "camera.layers.set", "customDepthMaterial", "shadow proxy LOD", "reflection proxy mesh", "hide mesh in main camera", "RENDER_VIEW_MAIN_LAYERS"],
+      "searchTerms": ["Camera.layers", "camera.layers.set", "customDepthMaterial", "shadow proxy LOD", "reflection proxy mesh", "hide mesh in main camera", "RENDER_VIEW_MAIN_LAYERS", "shadow map caster profiling", "shadow cutout mip"],
       "examplePath": "examples/shadow-proxy-lod/README.md"
     },
     {

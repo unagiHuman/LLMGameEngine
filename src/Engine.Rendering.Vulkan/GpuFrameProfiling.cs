@@ -29,6 +29,8 @@ public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, 
     public long? SubmittedTriangles { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? CutoutDrawCalls { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OmittedDrawTimings { get; init; }
 }
 public sealed record GpuProfileViewWork(string Id, int VisibleInstances, int CulledInstances, string? SkipReason);
 public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int MeshInstances)
@@ -365,7 +367,7 @@ public sealed unsafe partial class ForwardRenderer
         {DeferredStages=IsDeferred?_deferredGpuStageTimings:[],GpuStageMilliseconds=ProfileStageMilliseconds(),GpuFrameSpanMilliseconds=ProfileDeferredFrameSpan(),AllocationMode=DeferredAllocationMode,AllocationBytes=_allocation,
             HistoryInitialization=IsDeferred?_historyInitialization:null,DiagnosticStagingMode=IsDeferred?DeferredDiagnosticStagingMode:null,TransientBufferReuse=ProfileTransientReuse(),
             SharedCopySubmission=sharedCopySubmission,DeferredFrameSubmission=DeferredFrameSubmissionMode,
-            DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled?ReadGpuProfileDetails():null,
+            DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled||_gpuProfileShadowDrawsEnabled?ReadGpuProfileDetails():null,
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
             SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=earlyPreparationSkip,
             Clock=_gpuProfileTimeline ? ReadGpuProfileClock() : null};

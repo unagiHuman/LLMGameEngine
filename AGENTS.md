@@ -1,3 +1,5 @@
+2026-12-01：[カスケード影の GPU 費用 B1](plans/engine-shadow-gpu-cost-progress.md)。影の材質・メッシュ別の GPU 区間と、連続する同一材質の bind 省略を追加。切り分け、撮影、回帰は専用報告を参照。
+
 2026-12-01：[主ビューの TAA と追加ビュー、GLSL の受光](plans/engine-taa-views-shadow-progress.md)。反射・cube・出力ビューと主レイヤーを TAA に接続し、半透明と Color pass で影の可視率を読めるようにした。
 
 2026-12-01：[インスタンスを描く GPU 費用 G1](plans/engine-gpu-instance-cost-progress.md)。主カメラのレイヤー選択と提出三角形数の診断を追加。実測と検証は専用報告を参照。

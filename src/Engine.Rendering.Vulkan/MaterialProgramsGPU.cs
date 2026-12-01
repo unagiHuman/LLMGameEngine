@@ -387,9 +387,11 @@ public sealed unsafe partial class ForwardRenderer
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-named-forward-color-pipeline",forwardVertex,forwardFragment);
             else target.Forward=Pipeline(forwardVertex,forwardFragment,_forwardPass,target.Layout,false,false,attributeOffsets:attributes,
                 facingAsset: pair.Value.FacingAsset(forwardProduct), sceneLightShader: pair.Value);
-            target.Shadow=Pipeline(pair.Value.Asset("shadow"),pair.Value.Manifest.MaskedShadowVersion==1?pair.Value.Asset("shadow-fragment"):null,_shadowPass,target.Layout,true,false,attributeOffsets:attributes);
+            target.Shadow=Pipeline(pair.Value.Asset("shadow"),!_profileOpaqueNamedShadow && pair.Value.Manifest.MaskedShadowVersion==1?pair.Value.Asset("shadow-fragment"):null,_shadowPass,target.Layout,true,false,attributeOffsets:attributes);
         }
     }
+    private readonly bool _profileOpaqueNamedShadow = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_OPAQUE") == "1";
     private MaterialTarget CreateMaterialTarget(ForwardMaterial material)
     {
         var target=CreateTextureMaterial(material);

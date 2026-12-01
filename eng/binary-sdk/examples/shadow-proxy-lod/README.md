@@ -6,4 +6,8 @@ Color masks come from `RenderViews.WithMainLayers` and `RenderView2D.Layers`. En
 
 Each shadow map has its own mask. Set `castShadow` on the proxy and use `WithInstanceLayers` and `RenderShadowCascade.Layers` to select it. To reuse a far map, set `Update = Manual` and keep its projection stable, then advance its revision when the projection or casters need to change.
 
+For vegetation, give a color-hidden caster its own named material program and use the same vertex deformation as the visible tree when its shadow should move with it. An alpha-only program can derive atlas UVs and assign just `materialOpacity` and a constant `materialBaseColor`. With `BuildAlphaToCoverageSurface`, the map uses a binary 0.5 cutoff. Use `textureLod(mask, uv, 0.0).a` to hold the existing LOD or `texture(mask, uv).a` with a mipmapped image to have the light map choose its footprint. Verify atlas padding and coverage at the chosen mip levels. The main camera can keep its existing material, LOD and coverage.
+
+Set `ENGINE_GPU_PROFILE_DIRECTORY` and `ENGINE_GPU_PROFILE_SCENE=1` with `ENGINE_GPU_PROFILE_VIEWS=1` to time each map. Use `ENGINE_GPU_PROFILE_SHADOW_DRAWS=1` in a separate profiling run to break down the map by material and mesh. A reused map has no draw time for that frame.
+
 Find this example with `find-api.ps1 -ThreeJs 'camera.layers'` or `find-api.ps1 -Query 'shadow proxy LOD'`. Use the Windows HDR Forward GPU1 profile. A zero main-camera mask produces `RENDER_VIEW_MAIN_LAYERS`. A layer entry for an object absent from the scene produces `RENDER_VIEW_INSTANCE`.
