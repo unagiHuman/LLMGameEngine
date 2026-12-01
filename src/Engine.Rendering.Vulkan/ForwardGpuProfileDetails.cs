@@ -9,6 +9,10 @@ public sealed unsafe partial class ForwardRenderer
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_VIEWS") == "1";
     private readonly bool _gpuProfileDrawsEnabled =
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAWS") == "1";
+    private readonly bool _gpuProfileShadowDrawsEnabled = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_DRAWS") == "1";
+    private const int MaxShadowDrawTimings = 2048;
+    private int _remainingShadowDrawTimings;
     private readonly bool _gpuProfileCoverageRequested =
         GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAW_COVERAGE") == "1";
@@ -25,9 +29,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private void InitializeGpuProfileDetails()
     {
-        if (!_gpuProfileActive || !(_gpuProfileDetailsEnabled || _gpuProfileDrawsEnabled) || _timestampBits == 0) return;
+        if (!_gpuProfileActive || !(_gpuProfileDetailsEnabled || _gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled) || _timestampBits == 0) return;
         _gpuProfileDetailIds.Clear();
         _gpuProfileDrawQueries.Clear();
+        _remainingShadowDrawTimings = _gpuProfileShadowDrawsEnabled ? MaxShadowDrawTimings : 0;
         // The profiled shared path is synchronous. All uses of the old pool have completed.
         int capacity = checked(_renderViewTargets.Count + 3); // main, overlay, publication
         if (_gpuProfileDetailsEnabled && ProfileSceneWork)
@@ -36,6 +41,7 @@ public sealed unsafe partial class ForwardRenderer
         // queries cover the attachment boundaries, background, UI and MSAA resolve.
         if (_gpuProfileDrawsEnabled) capacity = checked(capacity + 2 * ForwardGeometryVisibleCount + 5);
         if (_gpuProfileDrawsEnabled) foreach (var view in _renderViewTargets) capacity = checked(capacity + 2 * view.VisibleCount);
+        capacity = checked(capacity + _remainingShadowDrawTimings);
         if (_gpuProfileDetailCapacity >= capacity) return;
         DestroyGpuProfileDetails();
         var create = new QueryPoolCreateInfo
@@ -59,7 +65,7 @@ public sealed unsafe partial class ForwardRenderer
     private void ResetGpuProfileDrawQueries()
     {
         // Vulkan query resets must be outside a render pass.
-        if (!_gpuProfileDrawsEnabled || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
+        if (!(_gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled) || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
         _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, 0, (uint)_gpuProfileDetailCapacity * 2);
         if (_gpuProfileCoverageQueries.Handle != 0)
             _vk.CmdResetQueryPool(_command, _gpuProfileCoverageQueries, 0, (uint)_gpuProfileDetailCapacity);
@@ -73,7 +79,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new InvalidOperationException("Forward GPU detail query capacity exceeded.");
         _gpuProfileDetailIds.Add(id);
         uint query = (uint)index * 2;
-        if (!_gpuProfileDrawsEnabled) _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
+        if (!(_gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled)) _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
         _vk.CmdWriteTimestamp(_command, afterExistingCommands ? PipelineStageFlags.BottomOfPipeBit :
             PipelineStageFlags.TopOfPipeBit, _gpuProfileDetailQueries, query);
         return index;
@@ -83,6 +89,34 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (index >= 0)
             _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, _gpuProfileDetailQueries, (uint)index * 2 + 1);
+    }
+
+    private sealed class ShadowDrawTimings(ForwardRenderer renderer, string lightId, int face)
+    {
+        private (int Material, int Mesh, bool Mirrored)? _key;
+        private int _query = -1;
+        public int Omitted { get; private set; }
+
+        public void Begin(ForwardScene scene, ForwardInstance instance, bool mirrored)
+        {
+            var key = (instance.MaterialIndex, instance.MeshIndex, mirrored);
+            if (_key == key) return;
+            renderer.EndGpuProfileDetail(_query);
+            _query = -1;
+            _key = key;
+            if (renderer._remainingShadowDrawTimings == 0)
+            {
+                Omitted++;
+                return;
+            }
+            renderer._remainingShadowDrawTimings--;
+            string material = scene.Materials[instance.MaterialIndex].Id;
+            string program = renderer._materials[material].Program?.Id ?? "default";
+            string mesh = scene.Meshes[instance.MeshIndex].Id;
+            _query = renderer.BeginGpuProfileDetail($"shadow-draw/{lightId}/{face}/{material}/{program}/{mesh}/{(mirrored ? 1 : 0)}");
+        }
+
+        public void End() => renderer.EndGpuProfileDetail(_query);
     }
 
     private int BeginGpuProfileMainDraw(string materialId, string programId, uint objectId, int instances, int face)

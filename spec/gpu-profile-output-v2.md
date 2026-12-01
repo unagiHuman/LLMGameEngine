@@ -24,4 +24,8 @@
 
 `ENGINE_GPU_PROFILE_WORK=1` を追加すると `rasterPasses[].submittedMeshTriangles` と通常のローカル影の `shadowPasses[].submittedTriangles`、`cutoutDrawCalls` を記録する。インデックス数を 3 で割った値に draw の instance 数を掛ける。クリップと深度判定より前の値。背景、UI、GPU indirect の三角形と再利用した影の map はこの値の対象外。
 
+`ENGINE_GPU_PROFILE_SHADOW_DRAWS=1` は互換シャドウと Forward シーンライトの影を、連続する材質・プログラム・メッシュ・面向きごとの GPU 区間に分ける。`detailTimestamps` の ID は `shadow-draw/<light>/<face>/<material>/<program>/<mesh>/<mirrored>`。同じ ID の区間は離れた描画を集計するときに合算する。1 フレーム当たり 2048 区間まで記録し、`ENGINE_GPU_PROFILE_SCENE=1` の `omittedDrawTimings` は各マップで上限を超えた区間数を示す。マップ全体の時間と画質・性能の比較には描画別計測を外す。
+
+切り分け用に `ENGINE_GPU_PROFILE_SHADOW_REBIND=1` は連続する同一材質の再 bind を強制する。`ENGINE_GPU_PROFILE_SHADOW_SORT=1` は提出済みのバッチをプログラム・メッシュ順に並べる。`ENGINE_GPU_PROFILE_SHADOW_OPAQUE=1` は名前付き材質の影から切り抜きフラグメントを外す。後二者は深度結果や画質が変わり得る比較専用の設定。いずれも `ENGINE_GPU_PROFILE_DIRECTORY` を指定した場合だけ有効。
+
 `BeginPresent` で GPU1 の送信と完了が分かれるフレームでは、`draw-submit` と `draw-fence-and-commit` を個別に出す。両区間の間に実行したゲーム側の処理は producer の `totalMilliseconds` に含めない。呼び出し時に実際に残っていたフェンス待ちは `fenceWaits`、GPU のパス時間は `passes` に記録する。
