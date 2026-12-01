@@ -4,75 +4,183 @@ Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and
 
 ## SKELETON_GRASS_POPULATION_COUNT
 
-Declare one RenderGrassPopulation in SceneDraw.GpuGrass.
+The frame declares multiple GPU grass populations.
+
+Fix: Declare one `RenderGrassPopulation` in `SceneDraw.GpuGrass`.
+
+API: `Engine.Rendering.RenderGrassPopulation`
+
+Example: [Skeleton gpu-grass](../examples/skeleton-gpu-grass/README.md)
 
 ## SKELETON_GRASS_PIPELINE
 
-Use Deferred StandardHalf and one directional shadow map, without Deferred layers. Use CPU-scattered instances for a Forward scene.
+The scene does not have the Deferred geometry and directional shadow map used by indirect grass.
+
+Fix: Use Deferred StandardHalf and one directional shadow map, with no Deferred layers. For Forward, use CPU-scattered instances.
+
+API: `Engine.Rendering.RenderGrassPopulation`
+
+Example: [Skeleton gpu-grass](../examples/skeleton-gpu-grass/README.md)
 
 ## SKELETON_GRASS_VIEWS
 
-Remove RenderViews for GPU grass or use CPU-scattered instances in additional and layered views.
+The scene combines indirect grass and a RenderViews declaration.
+
+Fix: Use the main view for GPU grass. For additional views or view layers, submit CPU-scattered instances.
+
+API: `Engine.Rendering.RenderGrassPopulation`
+
+Example: [Skeleton gpu-grass](../examples/skeleton-gpu-grass/README.md)
 
 ## SKELETON_GRASS_PROGRAM
 
-Register the same indirect grass surface in MaterialModule and in the Deferred composer.
+The Deferred renderer and named material supplied different GPU grass programs.
+
+Fix: Register the same indirect grass surface in MaterialModule and in the Deferred composer.
+
+API: `Engine.Rendering.RenderGrassWind`
+
+Example: [Skeleton gpu-grass](../examples/skeleton-gpu-grass/README.md)
 
 ## SKELETON_PROBE_COUNT
 
-Declare one startup diffuse probe in SceneDraw.
+The frame declares multiple startup diffuse probes.
+
+Fix: Declare a single static diffuse probe in SceneDraw.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_RECEIVER
 
-Name an existing receiver material and its assigned named program. Declare the cube sampler in the program. Let the skeleton supply the baked cube.
+The receiver or its cube sampler is missing from the named material declaration.
+
+Fix: Use an existing scene material, its assigned named program and the program's declared cube sampler.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_VIEWS
 
-Use one HDR Forward view or use an owned static probe in an explicit host.
+The startup probe was submitted with additional views, Deferred geometry or GPU grass.
+
+Fix: Use one HDR Forward view or use an owned static probe in an explicit host.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_CAPTURE_SHADOW
 
-Use StaticDiffuseProbeBakeJob.Bake with an owned pipeline package for authored shadow maps.
+The standard startup capture requested an authored shadow map.
+
+Fix: Use StaticDiffuseProbeBakeJob.Bake with an owned pipeline package for authored shadow maps.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_STATIC_RECIPE
 
-Keep the recipe fixed for the life of the game instance or restart with the new recipe.
+The startup bake options or receiver changed during the session.
+
+Fix: Keep the recipe fixed for the life of the game instance or restart with the new recipe.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_CAPTURE_SCENE
 
-Declare a separate opaque direct-light capture scene.
+The capture includes unsupported resources or lighting.
+
+Fix: Use a separate opaque capture scene with standard materials and the camera's directional light.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_PROBE_CAPTURE_RETAINED
 
-The capture renderer still has live resources after disposal. Inspect the probe capture teardown.
+The temporary capture renderer still has live resources after disposal.
+
+Fix: Inspect the probe capture teardown.
+
+API: `Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob`
+
+Example: [Skeleton static-probe](../examples/skeleton-static-probe/README.md)
 
 ## SKELETON_SCENE_COMPOSITION_VIEW
 
-Declare one geometry producer with scene AuthorShaderComposition.SceneId and view main.
+The geometry producer uses a different scene or view ID than the skeleton host supplies.
+
+Fix: Declare one geometry producer with AuthorShaderComposition.SceneId and view main.
+
+API: `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [Skeleton atmosphere-clouds](../examples/skeleton-atmosphere-clouds/README.md)
 
 ## SKELETON_SCENE_COMPOSITION_MATERIAL
 
-Declare Forward programs in MaterialModule. Register Deferred G-buffer surfaces in ConfigureScene before declaring Deferred geometry.
+A Forward skeleton composer registered materials directly.
+
+Fix: Declare Forward programs in MaterialModule. Register Deferred G-buffer surfaces in ConfigureScene before declaring Deferred geometry.
+
+API: `Engine.Rendering.Vulkan.RenderAuthoringComposer`
+
+Example: [Skeleton atmosphere-clouds](../examples/skeleton-atmosphere-clouds/README.md)
 
 ## SKELETON_DEFERRED_FORWARD_EFFECT
 
-Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog for Deferred.
+The skeleton selected a Forward-only output format or effect for Deferred.
+
+Fix: Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog.
+
+API: `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [Skeleton gpu-grass](../examples/skeleton-gpu-grass/README.md)
 
 ## SKELETON_CLOUD_GROUND_SHADOW_FORWARD
 
-The Forward depth map stores geometry depth. RequireDeferredReceiver reports this when a caller asks for a compatible cloud-ground-shadow view. Use CloudGroundShadowAuthoring.Build in Deferred lighting or keep the Forward sky and clouds without ground shadow.
+The Forward shadow map stores geometry depth. RequireDeferredReceiver checks for a view that can apply cloud transmittance to the selected sun's direct lighting.
+
+Fix: Use CloudGroundShadowAuthoring.Build in Deferred lighting, or submit the Forward sky and cloud passes without the ground shadow.
+
+API: `Engine.Rendering.Vulkan.CloudGroundShadowAuthoring`
+
+Example: [Skeleton atmosphere-clouds](../examples/skeleton-atmosphere-clouds/README.md)
 
 ## WORLD_TERRAIN_HEIGHT_STAGE
 
-Use terrain sampling on a Color, Compute or Material fragment graph. Supply the source Data texture by its declared sampler name.
+The shader stage cannot read the terrain height resource.
+
+Fix: Sample terrain on a Color, Compute or Material fragment graph. Supply the source Data texture by its declared sampler name.
+
+API: `Engine.Rendering.Vulkan.WorldTerrainHeightAuthoring`
+
+Example: [Skeleton terrain-height](../examples/skeleton-terrain-height/README.md)
 
 ## WORLD_TERRAIN_HEIGHT_MEANING
 
-Give the terrain lookup a typed WorldPosition from the same graph.
+The terrain position lacks the WorldPosition shader semantic.
+
+Fix: Use a typed WorldPosition expression from the same graph.
+
+API: `Engine.Rendering.Vulkan.WorldTerrainHeightAuthoring`
+
+Example: [Skeleton terrain-height](../examples/skeleton-terrain-height/README.md)
 
 ## GPU_EMITTER_FRAME
 
-Supply a validated emitter timeline with finite clock, valid epoch, supported section count and origin within the declared bounds.
+An emitter's accepted clock, epoch, origin or section list violates its declared options.
+
+Fix: Supply a validated timeline from the emitter controller.
+
+API: `Engine.Rendering.Vulkan.GpuParticleEmitterAuthoring`
+
+Example: [Skeleton gpu-particles](../examples/skeleton-gpu-particles/README.md)
 
 ## MATERIAL_RENDER_VIEW_RECEIVE_SHADOW
 
