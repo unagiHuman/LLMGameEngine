@@ -4,11 +4,11 @@ using Engine.Rendering;
 
 public sealed class GameRules
 {
-    public sealed class StateData { }
+    public sealed class StateData { public long Tick { get; set; } }
     public StateData State { get; set; } = new();
     public PrimitiveScene? Physics { get; internal set; }
     public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
-    public void Step(in Input input) { }
+    public void Step(in Input input) => State.Tick++;
     public void Hud(HudLines hud) { }
     public void Inspect(JsonFields fields) { }
 
@@ -30,5 +30,8 @@ public sealed class GameRules
             RenderViewExtent.Fixed(480, 270)) with { Layers = 2 };
         draw.Views = new RenderViews([reflection], [new("floor", null, reflection.Id)], [new(2, 3), new(3, 2)])
             .WithMainLayers(1);
+        float seconds = State.Tick / 64f;
+        draw.SetMaterialShaderValue("orange", "uTime", seconds);
+        draw.SetPostShaderValue("uTimePost", seconds);
     }
 }

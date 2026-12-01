@@ -154,7 +154,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Renderer** | | | |
 | `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 | [C#](#example-121) |
 | **Post-processing** | | | |
-| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。骨組みでは PostModule の TemporalAntialiasing を指定する。 | [C#](#example-122) |
+| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。 | [C#](#example-122) |
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
@@ -236,6 +236,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Local lighting and atmosphere** | | | |
 | `LightProbe / local diffuse probe / reflection probe` | `StaticDiffuseProbeBakeJob.BakeForward` | 骨組みの `SceneDraw.DiffuseProbe` は HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。 | [C#](#example-179) |
 | `Volumetric clouds / aerial perspective / cloud shadows` | `AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で HDR Forward の色と深度を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。 | [C#](#example-180) |
+| **Post-processing** | | | |
+| `TRAANode` | `ForwardTemporalAntialiasingSettings.AppearancePolicy / ForwardTaaAppearancePolicy.PreserveOnValueChange` | 主ビューの再投影、深度検査、3×3 RGB clamp を使う。値の変更は履歴を保持し、描画の同一性の変更やカメラカットで履歴を初期化する。 | [C#](#example-181) |
 
 ## Example 1
 
@@ -2488,5 +2490,16 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 var air = (RenderAuthoringComposer c, IRenderScreenOutputs scene, AtmosphereModel model) =>
     AtmosphereAuthoring.Build(c, scene, model, "air", new()).Output;
+```
+
+## Example 181
+
+`TRAANode`
+
+[ゲーム側の作例](../examples/taa-render-views/README.md)
+
+```csharp
+using Engine.Rendering.Vulkan;
+var taa = new ForwardTemporalAntialiasingSettings { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange };
 ```
 

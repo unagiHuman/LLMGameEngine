@@ -1,3 +1,5 @@
+2026-12-02：[値を更新する場面の TAA 履歴](plans/engine-taa-history-progress.md)。主ビューの履歴と作者の History のリセット条件を分け、渓流の比較と検証を記録。
+
 2026-12-02：[骨組みの草・probe・空と雲](plans/engine-skeleton-connect-progress.md)。地形の shader 入力と GPU 粒子を含む作例、接続条件、検証記録への入口。
 
 2026-12-01：[カスケード影の GPU 費用 B1](plans/engine-shadow-gpu-cost-progress.md)。影の材質・メッシュ別の GPU 区間と、連続する同一材質の bind 省略を追加。切り分け、撮影、回帰は専用報告を参照。

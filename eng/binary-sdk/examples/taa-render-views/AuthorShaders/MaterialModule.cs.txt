@@ -10,8 +10,10 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
     {
         var graph = new ShaderGraphBuilder();
         var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        glsl.Bind("uTime", graph.Uniform<ShaderFloat>("uTime"));
         var rgba = glsl.CompileMaterial("""
-            void main() { gl_FragColor = vec4(0.9, 0.22, 0.04, 1.0); }
+            uniform float uTime;
+            void main() { gl_FragColor = vec4(0.85 + 0.12 * sin(2.0 * uTime), 0.22, 0.04, 1.0); }
             """);
         return [new("orange", graph.BuildSurface("orange", GlslOutputs.Material(graph, rgba)))];
     }

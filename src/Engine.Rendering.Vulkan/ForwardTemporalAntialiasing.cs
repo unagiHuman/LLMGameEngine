@@ -2,8 +2,20 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>How the main Forward TAA cache responds to changing appearance values.</summary>
+public enum ForwardTaaAppearancePolicy
+{
+    /// <summary>Reset in explicit pipelines, preserve when selected through SkeletonPostSettings.</summary>
+    Default,
+    ResetOnValueChange,
+    PreserveOnValueChange
+}
+
 /// <summary>Depth-checked HDR history resolve for the main Windows Forward view.</summary>
-public sealed record ForwardTemporalAntialiasingSettings(float HistoryWeight = .85f, float DeviceDepthThreshold = .001f);
+public sealed record ForwardTemporalAntialiasingSettings(float HistoryWeight = .85f, float DeviceDepthThreshold = .001f)
+{
+    public ForwardTaaAppearancePolicy AppearancePolicy { get; init; }
+}
 
 public static class ForwardTemporalAntialiasing
 {
@@ -18,7 +30,8 @@ public static class ForwardTemporalAntialiasing
         ArgumentNullException.ThrowIfNull(cooker);
         ArgumentNullException.ThrowIfNull(input);
         settings ??= new();
-        if (!float.IsFinite(settings.HistoryWeight) || settings.HistoryWeight is < 0 or > TemporalAntiAliasing.MaximumHistoryWeight ||
+        if (!Enum.IsDefined(settings.AppearancePolicy) ||
+            !float.IsFinite(settings.HistoryWeight) || settings.HistoryWeight is < 0 or > TemporalAntiAliasing.MaximumHistoryWeight ||
             !float.IsFinite(settings.DeviceDepthThreshold) || settings.DeviceDepthThreshold is <= 0 or >= 1)
             throw new RenderContractException("FORWARD_TAA_SETTINGS");
         if (input.Owner != colors || input.ColorSpace != ShaderSemantic.LinearColor ||
@@ -37,6 +50,11 @@ public static class ForwardTemporalAntialiasing
 
         var previousColor = colors.History(id + "-color");
         var previousDepth = colors.NumericHistory(depthId, new(1, 0, 0, 0));
+        if (settings.AppearancePolicy == ForwardTaaAppearancePolicy.PreserveOnValueChange)
+        {
+            previousColor.PreserveTaaOnValueChange = true;
+            previousDepth.PreserveTaaOnValueChange = true;
+        }
         var resolve = new RenderShaderBuilder();
         g = resolve.Graph;
         var result = TemporalAntiAliasing.Resolve(g, g.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor),
@@ -51,6 +69,27 @@ public static class ForwardTemporalAntialiasing
         colors.StoreHistory(previousDepth, currentDepth);
         return output;
     }
+
+    // The engine alone owns this pair. A custom consumer must still see the
+    // regular History initialization contract, even in a legacy TAA plan.
+    internal static ColorHistoryDefinition[] PrivateHistories(ColorPipelinePlan plan)
+    {
+        var taa = plan.Passes.Where(p => p.Shader?.Program.EntryPoint == ResolveEntry).ToArray();
+        if (taa is not [var resolve] || !resolve.ReadsMotion ||
+            !resolve.Samples.TryGetValue("previousColor", out var color) || color.HistoryHandle is null ||
+            !resolve.Samples.TryGetValue("previousDepth", out var depth) || depth.HistoryHandle is null)
+            return [];
+        var colorHistory = plan.Histories.SingleOrDefault(h => h.Resource == color.Resource);
+        var depthHistory = plan.Histories.SingleOrDefault(h => h.Resource == depth.Resource);
+        if (colorHistory is null || depthHistory is null ||
+            colorHistory.Space != ShaderSemantic.LinearColor || colorHistory.Source != resolve.Output ||
+            depthHistory.Space != ShaderSemantic.None ||
+            !plan.Passes.Any(p => p.Output == depthHistory.Source && p.Shader?.Program.EntryPoint == "forwardTaaDepth") ||
+            plan.Passes.Any(p => p != resolve && p.Samples.Values.Any(s => s.HistoryHandle is not null &&
+                (s.Resource == color.Resource || s.Resource == depth.Resource))))
+            return [];
+        return [colorHistory, depthHistory];
+    }
 }
 
 public sealed partial class RenderAuthoringComposer
@@ -63,6 +102,9 @@ public sealed partial class RenderAuthoringComposer
 public sealed unsafe partial class ForwardRenderer
 {
     private bool UsesForwardTaa => _pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true;
+    private ColorHistoryDefinition[] _privateTaaHistories = [];
+    private bool PreservesTaaAppearance => _privateTaaHistories is [{ PreserveTaaOnValueChange: true }, _];
+    private byte[]? _completedTaaAppearanceIdentity;
     private RenderViews? _completedTaaViews;
 
     private string? ForwardTaaViewDiscontinuity(RenderViews? next)

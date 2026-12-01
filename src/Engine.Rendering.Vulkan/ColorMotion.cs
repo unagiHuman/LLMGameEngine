@@ -81,6 +81,103 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}
         return hash.GetHashAndReset();
     }
+
+    // Hash topology and accepted producers. Projection and lighting parameters
+    // may animate without replacing their producers.
+    private byte[] PrepareTaaAppearanceIdentity(ForwardFrameInput input)
+    {
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Integer(int number)
+        {
+            Span<int> data=stackalloc int[1];
+            data[0]=number;
+            hash.AppendData(MemoryMarshal.AsBytes(data));
+        }
+        void Text(string value)
+        {
+            Integer(value.Length);
+            hash.AppendData(MemoryMarshal.AsBytes(value.AsSpan()));
+        }
+        void Shadow(RenderDirectionalShadow shadow)
+        {
+            Text(shadow.Id);
+            Text(shadow.SceneId);
+            Text(shadow.LightId);
+            Integer((int)shadow.Filter);
+            Integer(shadow.ComparisonSampler?1:0);
+            Text(shadow.InstanceLayersKey);
+            Integer(shadow.CascadeCount);
+            foreach(var map in shadow.Cascades)
+            {
+                Text(map.Id);
+                Integer(map.Size);
+                Integer(unchecked((int)map.Layers));
+            }
+        }
+        void Lights(RenderLighting? lighting)
+        {
+            Integer(lighting?.Count??0);
+            if(lighting is null)return;
+            foreach(var light in lighting.Lights)
+            {
+                Text(light.Id);
+                Integer((int)light.Type);
+                Integer(light.CastShadow?1:0);
+            }
+        }
+
+        Integer(input.ShadowEnabled?1:0);
+        Integer(input.Scene.Materials.Length);
+        foreach(var material in input.Scene.Materials)
+        {
+            Text(material.Id);
+            Text(_materials[material.Id].Hash);
+            Lights(material.ProgramBinding?.Lighting);
+        }
+        Integer(input.Scene.Instances.Length);
+        Span<int> assignment=stackalloc int[4];
+        foreach(var instance in input.Scene.Instances)
+        {
+            assignment[0]=unchecked((int)instance.ObjectId);
+            assignment[1]=instance.MaterialIndex;
+            assignment[2]=instance.CastShadow?1:0;
+            assignment[3]=instance.ReceiveShadow?1:0;
+            hash.AppendData(MemoryMarshal.AsBytes(assignment));
+        }
+        Integer(_directionalShadowValues.Count);
+        foreach(var item in _directionalShadowValues)
+        {
+            Text(item.Key);
+            Shadow(item.Value);
+        }
+        var lights=input.Scene.Lighting;
+        Lights(lights?.DirectLights);
+        Integer(lights?.Hemisphere is null?0:1);
+        Integer(lights?.RectAreaLights.Count??0);
+        if(lights is not null)
+            foreach(var light in lights.RectAreaLights)Text(light.Id);
+        Integer(lights?.LocalShadows.Count??0);
+        if(lights is not null)
+            foreach(var (id,shadow) in lights.LocalShadows)
+            {
+                Text(id);
+                Integer(shadow.MapSize);
+                Integer((int)shadow.Filter);
+                Integer(shadow.CascadeCount);
+                Integer(shadow.DirectionalProjection.HasValue?1:0);
+                Integer(shadow.ExplicitCascades is null?0:1);
+                if(shadow.ExplicitCascades is {} cascades)Shadow(cascades);
+            }
+        Integer(lights?.SpotCookies.Count??0);
+        if(lights is not null)
+            foreach(var (id,cookie) in lights.SpotCookies.OrderBy(p=>p.Key,StringComparer.Ordinal))
+            {
+                Text(id);
+                Text(cookie.ContentSha256);
+            }
+        foreach(var cube in input.Scene.EnvironmentCubes())Text(cube.ContentSha256);
+        return hash.GetHashAndReset();
+    }
     private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance,string? taaViewReset)
     {
         bool scoped=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true;
