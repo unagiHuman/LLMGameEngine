@@ -27,9 +27,10 @@ internal static partial class Program
             var scene = new RenderSceneBuilder();
             var mesh = new RetainedForwardMesh(ForwardGeometry.Quad("tile", .25f));
             var binding = Input(Hash("retained-instance-probe"u8)).Binding;
+            Matrix4x4 center = Matrix4x4.Identity;
             void Describe(RenderSceneBuilder builder) => builder.AddRetainedMesh(mesh)
                 .AddOpaqueMaterial("orange", new(.6f, .3f, .12f, 1))
-                .AddInstance("center", "tile", "orange", Matrix4x4.Identity, 1)
+                .AddInstance("center", "tile", "orange", center, 1)
                 .AddCamera("view", ForwardCamera.Patch);
             void Draw(bool capture = false) => presenter.Present(scene.BuildFrame(binding, "view"), "world", captureDiagnostic: capture);
             Matrix4x4[] worlds = [Matrix4x4.CreateTranslation(-.45f, 0, 0), Matrix4x4.CreateTranslation(.45f, 0, 0)];
@@ -38,6 +39,16 @@ internal static partial class Program
                 scene.Declare(builder => { Describe(builder); builder.AddInstances("row", "tile", "orange", worlds, 10); });
                 Draw(capture: true);
                 var ordinaryImage = presenter.CaptureDiagnosticRgba();
+                var initialCpu = renderer.InspectCpuPreparation();
+                center = Matrix4x4.CreateTranslation(0, .15f, 0);
+                scene.Declare(builder => { Describe(builder); builder.AddInstances("row", "tile", "orange", worlds, 10); });
+                Draw();
+                var changedCpu = renderer.InspectCpuPreparation();
+                Check("retained-instance-vulkan-ordinary-batch-reuse",
+                    changedCpu.InstanceRowsPacked == initialCpu.InstanceRowsPacked + 1 &&
+                    changedCpu.InstanceUploadBytes == initialCpu.InstanceUploadBytes + 160,
+                    "Moving the ordinary draw repacks and writes only its row while the two AddInstances rows are kept.");
+                center = Matrix4x4.Identity;
                 var retained = new RetainedInstanceSet("row", "tile", "orange", worlds, 10);
                 scene.Declare(builder => { Describe(builder); builder.AddRetainedInstances(retained); });
                 Draw(capture: true);

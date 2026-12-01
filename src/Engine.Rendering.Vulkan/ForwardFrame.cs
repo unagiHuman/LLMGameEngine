@@ -216,13 +216,12 @@ public sealed unsafe partial class ForwardRenderer
         EnsureSceneBufferCapacity(scene,instances.Count);
         if (ReuseInstancePacking(scene, instances) is { } reused)
         {
-            if (partial && instances.Count >= 1024) _cpuRetainedInstanceCandidateRows += instances.Count;
             UploadInstances(reused.Bytes, partial);
             return reused;
         }
         _cpuInstancePacks++;
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
-        PackMainInstances(scene, instances, bytes);
+        PackMainInstances(scene, instances, bytes, partial);
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
             var offsets = _activeAttributeOffsets[i];
@@ -244,10 +243,10 @@ public sealed unsafe partial class ForwardRenderer
             PackForwardInstance(scene, instances[i], bytes.Slice(i * 160, 160));
     }
 
-    private void PackMainInstances(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes)
+    private void PackMainInstances(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes, bool hasBatch)
     {
         if (_legacyCpuPreparation || _instancePackingSnapshots.Count == 0 ||
-            !scene.HasRetainedInstances ||
+            !hasBatch ||
             !_instancePackingSnapshots[0].TryGetRows(out var previousRows))
         {
             PackForwardInstances(scene, instances, bytes);
@@ -261,7 +260,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             ForwardInstance instance = instances[i];
             var row = bytes.Slice(i * 160, 160);
-            if (instance.RetainedGeometry is not null && previousRows.TryGetValue(instance.ObjectId, out int index))
+            if (instance.BatchInstance && previousRows.TryGetValue(instance.ObjectId, out int index))
             {
                 var key = InstanceKey(scene, instance);
                 if (SameInstanceKey(ref key, previous.Keys.AsSpan(index, 1)))

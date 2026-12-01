@@ -123,12 +123,18 @@ public sealed unsafe partial class ForwardRenderer
         {
             var snapshot=_instancePackingSnapshots[slot];if(snapshot.Keys.Length!=instances.Count)continue;
             bool equal=true;
+            bool watchRetainedCandidates = instances.Count >= 1024;
+            int retainedCandidates = 0;
             for(int i=0;i<instances.Count;i++)
             {
-                var key=InstanceKey(scene,instances[i]);
+                var instance = instances[i];
+                var key=InstanceKey(scene,instance);
                 if(!SameInstanceKey(ref key, snapshot.Keys.AsSpan(i, 1))){equal=false;break;}
+                if (watchRetainedCandidates && instance.BatchInstance && instance.RetainedGeometry is null)
+                    retainedCandidates++;
             }
             if(!equal)continue;
+            if (retainedCandidates >= 1024) _cpuRetainedInstanceCandidateRows += retainedCandidates;
             if(slot!=0){_instancePackingSnapshots.RemoveAt(slot);_instancePackingSnapshots.Insert(0,snapshot);}
             _cpuInstancePackReuses++;return snapshot;
         }
