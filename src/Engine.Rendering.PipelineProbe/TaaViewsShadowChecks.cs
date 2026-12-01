@@ -161,9 +161,10 @@ internal static partial class Program
                         uniform sampler2D iChannel0;
                         void mainImage(out vec4 color, in vec2 pixel) {
                             vec3 p = vWorldPosition;
-                            float beam = exp(-12.0 * abs(p.x + 0.4 * p.y));
-                            vec3 nearSurface = mix(p, cameraPosition, 0.025);
-                            float light = shadowVisibility(sunDepth, nearSurface);
+                            float beam = exp(-5.0 * abs(p.x - 0.2 + 0.4 * p.y));
+                            vec3 nearSurface = mix(p, cameraPosition, 0.01);
+                            float light = mix(shadowVisibility(sunDepth, p),
+                                shadowVisibility(sunDepth, nearSurface), 0.35);
                             if (!vSurfaceValid) light = 0.0;
                             color = vec4(texture(iChannel0, vUv).rgb + vec3(beam * light * 0.8), 1.0);
                         }
@@ -213,18 +214,25 @@ internal static partial class Program
             {
                 var shaded = renderer.CapturePipeline(sceneInput);
                 var casters = renderer.InspectDirectionalShadows();
+                float[]? shadedRays = id == "rays" ? renderer.ReadPipelineTensor("user-color-rays") : null;
                 if (id != "rays") renderer.ResetTemporalHistory("shadow-comparison");
                 var unshaded = renderer.CapturePipeline(sceneInput with { Scene = sceneInput.Scene with
                     { Instances = sceneInput.Scene.Instances.Select(instance => instance with { CastShadow = false }).ToArray() } });
                 int changed = shaded.ColorRgba.Where((value, index) => index % 4 == 0 &&
                     unshaded.ColorRgba[index] > value + 5).Count();
+                PngCapture.Write(Path.Combine(output, id + "-shadow.png"), shaded.ColorRgba, settings.RenderWidth, settings.RenderHeight);
+                PngCapture.Write(Path.Combine(output, id + "-no-shadow.png"), unshaded.ColorRgba, settings.RenderWidth, settings.RenderHeight);
+                if (shadedRays is not null)
+                {
+                    var unshadedRays = renderer.ReadPipelineTensor("user-color-rays");
+                    int changedRays = shadedRays.Where((value, index) => index % 4 == 0 && unshadedRays[index] > value + .02f).Count();
+                    Console.WriteLine($"Rays linear change: {changedRays} pixels. Encoded change: {changed} pixels.");
+                }
                 Check("taa-shadow-" + id, changed > 20, $"{changed} red-channel pixels brighten when the caster is disabled.");
                 if (map is not null)
                     Check("taa-shadow-casters-" + id, casters.Length == map.CascadeCount && casters.All(shadow => shadow.CasterDraws <= 1)
                         && casters.Any(shadow => shadow.CasterDraws == 1),
                         "Only the opaque caster enters the named maps: " + string.Join(", ", casters.Select(shadow => shadow.CasterDraws)));
-                PngCapture.Write(Path.Combine(output, id + "-shadow.png"), shaded.ColorRgba, settings.RenderWidth, settings.RenderHeight);
-                PngCapture.Write(Path.Combine(output, id + "-no-shadow.png"), unshaded.ColorRgba, settings.RenderWidth, settings.RenderHeight);
             }
             Check("taa-shadow-resources-" + id, renderer.Resources() is { Live: 0, AllocationBytes: 0 }, renderer.Resources().ToString());
         }
