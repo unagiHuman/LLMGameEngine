@@ -116,6 +116,29 @@ internal static partial class Program
         var camera = ForwardCamera.Patch;
         var sun = RenderLight.Directional("sun", Vector3.UnitZ, Vector3.One, 2, true);
         var input = CascadeScene(new string('0', 64)).ToForwardFrameInput();
+        var receiver = input.Scene.Instances.Single(instance => instance.ObjectId == 1);
+        var original = input.Scene.Meshes[receiver.MeshIndex];
+        Matrix4x4.Invert(receiver.World, out var inverse);
+        var normalMatrix = Matrix4x4.Transpose(inverse);
+        // The generic premultiplied path uses an identity instance. Bake the
+        // original plane into a shared mesh so each blend shades the same geometry.
+        var plane = original with
+        {
+            Id = "receiver-plane",
+            AssetSha256 = Hash("taa-receiver-plane"u8),
+            Vertices = original.Vertices.Select(vertex => vertex with
+            {
+                Position = Vector3.Transform(vertex.Position, receiver.World),
+                Normal = Vector3.Normalize(Vector3.TransformNormal(vertex.Normal, normalMatrix))
+            }).ToArray()
+        };
+        input = input with { Scene = input.Scene with
+        {
+            Meshes = [..input.Scene.Meshes, plane],
+            Instances = input.Scene.Instances.Select(instance => instance.ObjectId == receiver.ObjectId
+                ? instance with { MeshIndex = input.Scene.Meshes.Length, World = Matrix4x4.Identity }
+                : instance).ToArray()
+        } };
         var cases = new[] { ("opaque", ForwardMaterialBlend.Opaque), ("glass", ForwardMaterialBlend.Premultiplied),
             ("pbr", ForwardMaterialBlend.AlphaBlend), ("rays", ForwardMaterialBlend.Opaque) };
         foreach (var (id, blend) in cases)

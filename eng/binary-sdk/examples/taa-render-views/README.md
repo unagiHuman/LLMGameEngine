@@ -1,6 +1,6 @@
 # 平面反射と主ビューの TAA
 
-Windows の `game-skeleton` を生成し、同梱の `GameRules.cs` と `AuthorShaders/PostModule.cs.txt` をゲームの同じ相対位置に置きます。`build-game.ps1 -Project <game>` でビルドし、製品を起動します。PostModule が HDR Forward を選び、`SkeletonPostSettings.TemporalAntialiasing` を有効にします。
+Windows の `game-skeleton` を生成し、同梱の `GameRules.cs` と `AuthorShaders` の 2 本のモジュールをゲームの同じ相対位置に置きます。`build-game.ps1 -Project <game>` でビルドし、製品を起動します。PostModule が HDR Forward を選び、`SkeletonPostSettings.TemporalAntialiasing` を有効にします。
 
 主ビューの層マスクは 1、反射のマスクは 2 です。オレンジの箱を両方で描き、青い箱は反射だけに描きます。反射の色を床の標準の色マップにつなぎます。主カメラと鏡の投影には元のカメラを渡します。
 

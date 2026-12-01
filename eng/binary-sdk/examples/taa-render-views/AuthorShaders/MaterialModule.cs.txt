@@ -1,0 +1,18 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var rgba = glsl.CompileMaterial("""
+            void main() { gl_FragColor = vec4(0.9, 0.22, 0.04, 1.0); }
+            """);
+        return [new("orange", graph.BuildSurface("orange", GlslOutputs.Material(graph, rgba)))];
+    }
+}
