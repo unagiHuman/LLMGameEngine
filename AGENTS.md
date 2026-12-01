@@ -1,3 +1,5 @@
+2026-12-01：[インスタンスを描く GPU 費用 G1](plans/engine-gpu-instance-cost-progress.md)。主カメラのレイヤー選択と提出三角形数の診断を追加。実測と検証は専用報告を参照。
+
 2026-12-01：[静的インスタンス S1](plans/engine-static-instances-progress.md)。不変の集合を再宣言し、主ビューと追加ビューで詰めた行を再利用する。計測と検証は専用報告を参照。
 
 2026-11-30：[GLSL の制御フローと後処理画像](plans/engine-threejs-post-water-2-progress.md)。分岐と早期終了を GPU に残し、骨組みで画像を保存・復元して読む。確認と計測は専用報告を参照。

@@ -86,8 +86,14 @@ public sealed class PreparedRenderWorld
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
         RetainedInstanceSet.GeometryReceipt? previousGeometry = null;
         VisibilityProjection? previousProjection = null;
+        var mainLayers = scene.Views is { MainLayers: not null } views ? views : null;
         foreach(var instance in scene.Instances)
         {
+            if (mainLayers is not null && !mainLayers.IncludesMain(instance.ObjectId))
+            {
+                CulledCount++;
+                continue;
+            }
             float displacement=displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex];
             bool isVisible;
             if (meshBounds is not null && instance.LodCrossfade is null && !instance.GpuGrassWind &&

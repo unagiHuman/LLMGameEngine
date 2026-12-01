@@ -31,7 +31,7 @@ public static partial class RenderSceneDocumentJson
         writer.WriteEndArray();
     }
 
-    private static RenderOutputView[] ReadOutputViewports(JsonElement root, int maximum) => Array(root, "outputViews", 1, maximum)
+    private static RenderOutputView[] ReadOutputViewports(JsonElement root, int maximum, bool allowEmpty) => Array(root, "outputViews", allowEmpty ? 0 : 1, maximum)
         .Select(view =>
         {
             Fields(view, "id", "camera", "viewport", "scissor", "layers");

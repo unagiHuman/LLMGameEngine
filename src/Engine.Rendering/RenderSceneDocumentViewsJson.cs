@@ -81,7 +81,8 @@ public static partial class RenderSceneDocumentJson
             if (views.CubeCapture is not null) WriteCubeView(writer, views, document.OwnedScene.Environment);
             else writer.WriteNull("cube");
         }
-        if (schema == 20) WriteOutputViewports(writer, views.OutputViews);
+        if (schema >= 20) WriteOutputViewports(writer, views.OutputViews);
+        if (views.MainLayers is { } mainLayers) writer.WriteNumber("mainLayers", mainLayers);
         writer.WriteEndObject();
     });
 
@@ -93,6 +94,7 @@ public static partial class RenderSceneDocumentJson
             string[] fields = ["schemaVersion", "capability", "scene", "views", "materialInputs", "instanceLayers", "postInputs"];
             Fields(root, schema switch
             {
+                21 => [..fields, "cube", "outputViews", "mainLayers"],
                 20 => [..fields, "cube", "outputViews"],
                 19 => [..fields, "cube"],
                 _ => fields
@@ -101,7 +103,7 @@ public static partial class RenderSceneDocumentJson
                 throw new RenderContractException("SCENE_DOCUMENT_CAPABILITY");
             var embedded = root.GetProperty("scene");
             int embeddedSchema = embedded.GetProperty("schemaVersion").GetInt32();
-            if (embeddedSchema is 17 or 18 or 19 or 20 || embeddedSchema == 10 && readerBudget is null)
+            if (embeddedSchema is 17 or 18 or 19 or 20 or 21 || embeddedSchema == 10 && readerBudget is null)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             var sceneDocument = embeddedSchema == 10
                 ? ParseBudget(embedded.GetRawText(), readerBudget!)
@@ -167,8 +169,9 @@ public static partial class RenderSceneDocumentJson
             ForwardEnvironment? lighting = null;
             if (schema >= 19 && root.GetProperty("cube").ValueKind != JsonValueKind.Null)
                 (cube, cubeInputs, lighting) = ReadCubeView(root, inputBytes);
-            var outputs = schema == 20 ? ReadOutputViewports(root, maxViews) : [];
-            restoredScene = restoredScene with { Views = new RenderViews(views, inputs, layers, postInputs, cube, cubeInputs, outputs),
+            var outputs = schema >= 20 ? ReadOutputViewports(root, maxViews, allowEmpty: schema == 21) : [];
+            uint? mainLayers = schema == 21 ? root.GetProperty("mainLayers").GetUInt32() : null;
+            restoredScene = restoredScene with { Views = new RenderViews(views, inputs, layers, postInputs, cube, cubeInputs, outputs, mainLayers),
                 Environment = lighting ?? restoredScene.Environment };
             var document = RenderSceneDocument.FromScene(restoredScene,
                 sceneDocument.ClearColor, sceneDocument.ShadowEnabled, sceneDocument.ShadowSceneId);

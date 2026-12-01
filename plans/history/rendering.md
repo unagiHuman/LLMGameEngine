@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-01：[インスタンスを描く GPU 費用 G1](../engine-gpu-instance-cost-progress.md)。主・追加ビューと影で別々の代理を選択する公開レイヤー、提出三角形数の計測と、大きいインスタンス行のメモリ配置を Windows Vulkan Forward に追加。
+
 2026-12-01：[静的インスタンス S1](../engine-static-instances-progress.md)。不変の集合宣言、保守的な集合境界と可視判定の再利用、追加ビューの行共有を Windows Vulkan Forward に追加。計測と互換性の結果は専用報告を参照。
 
 2026-11-30：[GLSL の制御フローと後処理画像](../engine-threejs-post-water-2-progress.md)。作者 GLSL の分岐と早期終了、分岐前の微分、骨組み PostModule の画像を Windows Vulkan に接続。実機照合、計測とローカル候補 SDK は専用報告を参照。

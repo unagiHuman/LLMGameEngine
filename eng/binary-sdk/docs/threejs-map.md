@@ -220,7 +220,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Render targets** | | | |
 | `HalfFloatType main render target` | `RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor` | Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。 | [C#](#example-170) |
 | **Geometry** | | | |
-| `InstancedMesh / instanceMatrix.needsUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
+| `InstancedMesh / InstancedMesh.count / instanceMatrix.needsUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
+| **Render views** | | | |
+| `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward の主カメラと追加カメラで異なる色用レイヤーを使い、影の代理を独立した caster として宣言する。主マスク 0 は RENDER_VIEW_MAIN_LAYERS。未指定の物は bit 1。 | [C#](#example-172) |
 
 ## Example 1
 
@@ -2352,7 +2354,7 @@ settings.Validate();
 
 ## Example 171
 
-`InstancedMesh / instanceMatrix.needsUpdate / frustumCulled / LOD`
+`InstancedMesh / InstancedMesh.count / instanceMatrix.needsUpdate / frustumCulled / LOD`
 
 [ゲーム側の作例](../examples/retained-instances/README.md)
 
@@ -2364,5 +2366,18 @@ var mesh = ForwardGeometry.Cube("rock");
 var cluster = new RetainedInstanceSet("west-lod0", mesh.Id, "stone",
     [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);
 scene.Declare(next => next.AddMesh(mesh).AddOpaqueMaterial("stone", Vector4.One).AddRetainedInstances(cluster));
+```
+
+## Example 172
+
+`Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD`
+
+[ゲーム側の作例](../examples/shadow-proxy-lod/README.md)
+
+```csharp
+using Engine.Rendering;
+RenderViewInstanceLayers[] layers = [new(101, 2), new(102, 0)];
+var reflection = new RenderView2D("reflection", ForwardCamera.Patch, RenderViewExtent.Fixed(512, 288), Layers: 2);
+_ = new RenderViews([reflection], instanceLayers: layers).WithMainLayers(1);
 ```
 
