@@ -351,6 +351,20 @@ API: `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.Vulkan.Ske
 
 Example: [TAA and render views](../examples/taa-render-views/README.md)
 
+## FORWARD_TAA_APPEARANCE_HISTORY
+
+A plan with `PreserveOnValueChange` must use the engine-owned TAA color and depth pair with the Windows Forward TAA resolve.
+
+Build the pair with `RenderAuthoringComposer.TemporalAntialiasing` or the skeleton's `TemporalAntialiasing` option. Keep the pair private to the resolve. Give other passes their own History declarations.
+
+## appearance-change
+
+`ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. `TaaHistoryPreserved` is true when the appearance change retains TAA color, depth and motion. The renderer logs the reset and retained histories after 30 consecutive frames with the same cause.
+
+If a material or post time uniform resets TAA every frame, set `ForwardTemporalAntialiasingSettings.AppearancePolicy` to `ForwardTaaAppearancePolicy.PreserveOnValueChange`. The skeleton selects that policy when `TemporalAntialiasing = new()`. Author History still follows its own reset scope and input declarations.
+
+[TAA and render views](../examples/taa-render-views/README.md)
+
 ## SHADER_GLSL_SHADOW_SAMPLER
 
 The GLSL shadow call requires a bound sampler and a world-space vec3.

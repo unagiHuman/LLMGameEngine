@@ -30,6 +30,7 @@ public sealed class RenderHistory
     }
     public RenderHistoryResetScope ResetScope { get; internal set; }
     public RenderHistoryAppearanceScope AppearanceScope { get; internal set; }
+    internal bool PreserveTaaOnValueChange { get; set; }
     internal RenderHistory(ColorPipelineBuilder owner,string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
     { Owner=owner;Id=id;ColorSpace=space;InitialColor=initial;Extent=extent; }
 }
@@ -48,7 +49,7 @@ internal sealed record ComputePairBindingDefinition(string FirstName,string Seco
     internal IEnumerable<string> OtherResources() => Extras.Select(extra => extra.Resource).Prepend(SecondResource);
 }
 internal sealed record ColorHistoryDefinition(string Id,string Resource,string NextResource,string Source,ShaderSemantic Space,Vector4 Initial)
-{public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;public RenderHistoryResetScope ResetScope {get;init;}public RenderHistoryAppearanceScope AppearanceScope {get;init;}public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;}
+{public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;public RenderHistoryResetScope ResetScope {get;init;}public RenderHistoryAppearanceScope AppearanceScope {get;init;}public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;internal bool PreserveTaaOnValueChange {get;init;}}
 public sealed record ColorPassInspection(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
     ShaderSemantic OutputSpace, string? ShaderCacheKey, bool ReadsDepth, Dictionary<string, float[]> Uniforms)
 { public ColorSampleInspection[] Samples { get; init; } = []; public uint[]? PremultipliedObjectIds {get;init;} public string[] ViewInputs {get;init;}=[]; public bool ReadsSurface {get;init;} public string[] ViewOperations {get;init;}=[]; public int ViewUniformFloats {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public bool ReadsMotion {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderComputeUpdateMode UpdateMode {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public RenderComputeOutputInspection[]? ComputeOutputs {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? HistoryClockUniforms {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? NumericHistoryInputUniforms {get;init;} }
@@ -200,6 +201,7 @@ public sealed partial class ColorPipelinePlan
     public bool UsesTransparentTemporalInputs=>passes.SelectMany(p=>p.Samples.Values).Any(s=>s.ImageProducer?.ForwardTemporalAttachment is not null);
     public bool UsesViewHistory=>histories.Any(h=>h.ResetScope==RenderHistoryResetScope.View);
     public bool UsesAppearancePreservedHistory=>histories.Any(h=>h.ResetScope==RenderHistoryResetScope.PreserveAppearance);
+    internal bool PreservesTaaOnValueChange=>histories.Any(h=>h.PreserveTaaOnValueChange);
     public bool UsesDeferredAttachments=>passes.Any(p=>p.Samples.Values.Any(s=>s.ImageProducer?.DeferredAttachment is not null));
     private readonly RenderImageDefinition[] images;
     internal IReadOnlyList<RenderImageDefinition> Images=>images;
@@ -520,6 +522,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope,Format=h.Format}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture,MipFilter=b.MipFilter}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope,Format=h.Format,PreserveTaaOnValueChange=h.PreserveTaaOnValueChange}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture,MipFilter=b.MipFilter}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

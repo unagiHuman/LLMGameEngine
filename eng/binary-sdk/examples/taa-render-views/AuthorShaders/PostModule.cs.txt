@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Engine.Rendering;
 using Engine.Rendering.Live;
 using Engine.Rendering.Vulkan;
@@ -12,15 +13,20 @@ public sealed class PostModule : ISkeletonPostProcessing
     };
 
     public SkeletonPostPass ConfigurePost(ColorPipelineBuilder target, ShaderDevelopmentCooker cooker)
-        => new(target.SceneColor);
+        => new(target.SceneColor, new Dictionary<string, float[]> { ["uTimePost"] = [0] });
 
     public ShaderProgram BuildShader()
     {
         var graph = new ShaderGraphBuilder();
         var glsl = GlslInputs.Post(graph);
+        glsl.Bind("uTimePost", graph.Uniform<ShaderFloat>("uTimePost"));
         var rgba = glsl.CompilePost("""
             uniform sampler2D iChannel0;
-            void mainImage(out vec4 color, in vec2 pixel) { color = texture(iChannel0, vUv); }
+            uniform float uTimePost;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec4 source = texture(iChannel0, vUv);
+                color = vec4(source.rgb * (0.96 + 0.04 * cos(uTimePost)), source.a);
+            }
             """);
         return graph.Build("scenePost", GlslOutputs.Color(graph, rgba));
     }

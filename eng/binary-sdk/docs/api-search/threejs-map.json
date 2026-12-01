@@ -1758,11 +1758,11 @@
       "category": "Post-processing",
       "name": "TAARenderPass",
       "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing",
-      "difference": "Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。骨組みでは PostModule の TemporalAntialiasing を指定する。",
+      "difference": "Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。",
       "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
       "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
       "noEquivalent": true,
-      "searchTerms": ["TAA", "TemporalAA"],
+      "searchTerms": ["TAA", "TemporalAA", "TAA history", "material uniform animation", "PreserveOnValueChange"],
       "examplePath": "examples/taa-render-views/README.md"
     },
     {
@@ -2548,6 +2548,17 @@
       ],
       "examplePath": "examples/skeleton-atmosphere-clouds/README.md",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar air = (RenderAuthoringComposer c, IRenderScreenOutputs scene, AtmosphereModel model) =>\n    AtmosphereAuthoring.Build(c, scene, model, \"air\", new()).Output;"
+    },
+    {
+      "category": "Post-processing",
+      "name": "TRAANode",
+      "engine": "ForwardTemporalAntialiasingSettings.AppearancePolicy / ForwardTaaAppearancePolicy.PreserveOnValueChange",
+      "difference": "主ビューの再投影、深度検査、3×3 RGB clamp を使う。値の変更は履歴を保持し、描画の同一性の変更やカメラカットで履歴を初期化する。",
+      "example": "using Engine.Rendering.Vulkan;\nvar taa = new ForwardTemporalAntialiasingSettings { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange };",
+      "refs": ["P:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings.AppearancePolicy", "T:Engine.Rendering.Vulkan.ForwardTaaAppearancePolicy"],
+      "noEquivalent": true,
+      "searchTerms": ["temporal reprojection", "TAA history reset", "animated post uniform"],
+      "examplePath": "examples/taa-render-views/README.md"
     }
   ]
 }

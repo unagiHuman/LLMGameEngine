@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[値を更新する場面の TAA 履歴](../engine-taa-history-progress.md)。材質・post・照明の値を毎フレーム更新する場面で、主ビューの TAA の色・深度・モーション履歴を継続できる。
+
 2026-12-02：[骨組みの描画接続](../engine-skeleton-connect-progress.md)。GPU 草、静的 diffuse probe、HDR Forward の空・大気・雲、地形の高さ、GPU 粒子への入口を追加。
 
 2026-12-01：[Forward カスケード影の GPU 費用 B1](../engine-shadow-gpu-cost-progress.md)。マップ内の GPU 計測と同一材質の連続 bind 省略を追加し、代理 caster の coverage を独立させる作り方を記録。

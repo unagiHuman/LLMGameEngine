@@ -9,7 +9,7 @@ public sealed record SkeletonPostPass(RenderColor Input, IReadOnlyDictionary<str
 /// <summary>Explicit skeleton output settings. Null ToneMap keeps the legacy tone settings.</summary>
 public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float Exposure = 1f, bool AfterToneMap = false)
 {
-    /// <summary>Select Forward TAA in place of FXAA with a single-sampled render target.</summary>
+    /// <summary>Select Forward TAA instead of FXAA. Its default policy preserves TAA across appearance value changes.</summary>
     public ForwardTemporalAntialiasingSettings? TemporalAntialiasing { get; init; }
     /// <summary>Apply motion blur in HDR after the optional TAA resolve and before tone mapping.</summary>
     public ForwardMotionBlurSettings? MotionBlur { get; init; }
@@ -140,6 +140,8 @@ public sealed partial class AuthorShaderComposition
         Func<RenderAuthoringComposer, SkeletonPostPass>? configureScene = null)
     {
         var temporal = settings?.TemporalAntialiasing;
+        if (temporal?.AppearancePolicy == ForwardTaaAppearancePolicy.Default)
+            temporal = temporal with { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange };
         var motionBlur = settings?.MotionBlur;
         if (temporal is not null)
         {
