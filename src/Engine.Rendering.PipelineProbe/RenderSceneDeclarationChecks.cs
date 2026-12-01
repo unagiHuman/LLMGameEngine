@@ -111,6 +111,53 @@ internal static class RenderSceneDeclarationChecks
             "A changed snapshot installs the new geometry through ordinary replacement.");
         big.Vertices[9].Position.Y = savedY;
 
+        var clusterMesh = new RetainedForwardMesh(ForwardGeometry.Quad("cluster"));
+        Matrix4x4[] clusterWorlds = [Matrix4x4.Identity, Matrix4x4.CreateTranslation(.25f, 0, 0)];
+        var cluster = new RetainedInstanceSet("cluster", "cluster", "sand", clusterWorlds, 200,
+            [Vector3.One, new Vector3(.6f)], [new ForwardAttribute("wind", [.1f, .2f])],
+            bounds: new RetainedInstanceBounds(new(-2), new(2)));
+        var grouped = new RenderSceneBuilder();
+        void DeclareCluster(RenderSceneBuilder builder, RetainedInstanceSet set, bool badMaterial = false)
+        {
+            var color = badMaterial ? new Vector4(float.NaN) : Vector4.One;
+            builder.AddRetainedMesh(clusterMesh).AddOpaqueMaterial("sand", color).AddCamera("main", camera)
+                .AddRetainedInstances(set);
+        }
+        grouped.Declare(builder => DeclareCluster(builder, cluster));
+        var originalRows = grouped.BuildFrame(binding, "main").ToForwardFrameInput().Scene.Instances;
+        clusterWorlds[0] = Matrix4x4.CreateTranslation(10, 1, 0);
+        var unchanged = grouped.Declare(builder => DeclareCluster(builder, cluster));
+        var retainedRows = grouped.BuildFrame(binding, "main").ToForwardFrameInput().Scene.Instances;
+        Check("retained-instances-owned", unchanged.Unchanged && unchanged.Reused == 4 &&
+            retainedRows[0].World == Matrix4x4.Identity && retainedRows[1].InstanceAttributes?[0].Value.X == .2f,
+            "The unchanged group keeps the private worlds, tints and streams after caller mutation.");
+        long groupedRevision = grouped.Revision;
+        var tooSmall = new RetainedInstanceSet("cluster", "cluster", "sand", clusterWorlds, 200,
+            bounds: new RetainedInstanceBounds(new(-1), new(1)));
+        var badBounds = Code(() => grouped.Declare(builder => DeclareCluster(builder, tooSmall)));
+        var badPaint = Code(() => grouped.Declare(builder => DeclareCluster(builder, cluster, badMaterial: true)));
+        var collision = Code(() => grouped.Declare(builder =>
+        {
+            DeclareCluster(builder, cluster);
+            builder.AddInstance("overlap", "cluster", "sand", Matrix4x4.Identity, 200);
+        }));
+        var overflow = new RetainedInstanceSet("cluster", "cluster", "sand", Enumerable.Repeat(Matrix4x4.Identity, 4097).ToArray(), 200);
+        var tooMany = Code(() => grouped.Declare(builder => DeclareCluster(builder, overflow)));
+        Check("retained-instances-rejected-atomically", badBounds == "RETAINED_INSTANCE_BOUNDS" &&
+            badPaint != "accepted" && collision == "SCENE_BUILDER_OBJECT_ID" && tooMany == "SCENE_BUILDER_CAPACITY" &&
+            grouped.Revision == groupedRevision &&
+            originalRows.SequenceEqual(grouped.BuildFrame(binding, "main").ToForwardFrameInput().Scene.Instances),
+            $"Rejected bounds, material, ID conflict and capacity preserve the previous version ({badBounds}/{badPaint}/{collision}/{tooMany}).");
+        var replacement = new RetainedInstanceSet("cluster", "cluster", "sand", [Matrix4x4.CreateTranslation(.5f, 0, 0)], 200);
+        var accepted = grouped.Declare(builder => DeclareCluster(builder, replacement));
+        Check("retained-instances-replaced", accepted.Replaced == 1 &&
+            grouped.BuildFrame(binding, "main").ToForwardFrameInput().Scene.Instances.Single().World.M41 == .5f,
+            "A new snapshot under the same ID atomically replaces its old group.");
+        grouped.Declare(builder => builder.AddRetainedMesh(clusterMesh).AddOpaqueMaterial("sand", Vector4.One)
+            .AddCamera("main", camera).AddInstance("only", "cluster", "sand", Matrix4x4.Identity, 200));
+        Check("retained-instances-omitted", grouped.BuildFrame(binding, "main").ToForwardFrameInput().Scene.Instances.Single().SourceEntityId == "only",
+            "Omission removes the set and releases its object ID range.");
+
         // Omitting elements removes them; a uniform change replaces only the binding.
         withQuad = false; gain = 2;
         var omitted = scene.Declare(b => Describe(b, moved));
