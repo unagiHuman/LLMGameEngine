@@ -9,7 +9,7 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Flow-map water | [Flow map water](#flow-map-water) | Author-controlled direction data and translucent refraction. Three.js lookup: `Water2`. |
 | Foam advection, waves and other feedback simulation | [Numeric feedback](#numeric-feedback) | Read the previous frame. Three.js lookup: `GPUComputationRenderer` or `ping-pong`. |
 | Caustics | [Caustics](#caustics) | Author a repeating GPU texture and sample it on submerged geometry. Three.js lookup: `WebGLRenderTarget`. |
-| Light shafts, god rays | [Light shafts](#light-shafts) | Depth input for authored post; see limits for shadow maps. Three.js lookup: `depthTexture / post-processing`. |
+| Light shafts, god rays | [Light shafts](#light-shafts) | Depth input and the Forward sun's cascade visibility for authored GLSL post. |
 | Biplanar, triplanar | [Surface projection](#surface-projection) | Author world-space or object-space projections. Three.js lookup: `Texture tiling`. |
 | Wet sand, wet rocks | [Wet surfaces](#wet-surfaces) | Drive base color and roughness from wetness. |
 | Leaf cutouts and alpha to coverage | [Cutout coverage](#cutout-coverage) | Lit GLSL cutouts share their predicate with shadows. |
@@ -102,7 +102,7 @@ A periodic compute target supplies terrain emission in the stream. [Skeleton str
 
 Search terms: god rays; godrays; light shafts; volumetric; volumetric light; crepuscular rays
 
-Start with `find-api.ps1 -ThreeJs 'depthTexture / post-processing'` for `CompilePost`, view depth and world position. [GLSL targets coast](../examples/glsl-targets-coast/README.md) reads depth in post for haze. A shadow-map ray march needs an explicit shadow input; the standard skeleton post inputs do not expose its scene-light shadow maps.
+Use `find-api.ps1 -ThreeJs 'God rays'` to find the Forward sun binding. A Windows Forward Color pass binds `RenderShaderBuilder.ForwardDirectionalShadow` and evaluates `shadowVisibility` at positions along the view ray. [Shadowed light shafts](../examples/glsl-shadow-visibility/README.md#color-pass)
 
 The stream uses reconstructed position and opaque depth to composite artistic shafts. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
 
