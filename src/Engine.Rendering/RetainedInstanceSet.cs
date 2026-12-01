@@ -79,6 +79,8 @@ public sealed class RetainedInstanceSet
     internal sealed class GeometryReceipt(RetainedInstanceSet set, ForwardClipBounds? bounds)
     {
         internal ForwardClipBounds? Bounds { get; } = bounds;
+        internal int Count => set.Count;
+        internal int IndexOf(uint objectId) => checked((int)(objectId - set.FirstObjectId));
         internal Matrix4x4 Normal(uint objectId) => set.normals[objectId - set.FirstObjectId];
     }
 

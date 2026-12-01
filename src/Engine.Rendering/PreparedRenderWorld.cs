@@ -1,10 +1,12 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Engine.Rendering;
 
 public sealed class PreparedRenderWorld
 {
     private ForwardInstance?[] visible;
+    private readonly ConditionalWeakTable<RetainedInstanceSet.GeometryReceipt, RetainedVisibility> retainedVisibility = new();
     private static readonly IComparer<ForwardInstance?> DrawOrder = Comparer<ForwardInstance?>.Create((left, right) => Compare(left!, right!));
     public int VisibleCount{get;private set;}public int CulledCount{get;private set;}
     public PreparedRenderWorld(int capacity){if(capacity is <1 or >4096)throw new RenderContractException("EXTRACTION_CAPACITY");visible=new ForwardInstance[capacity];}
@@ -82,25 +84,34 @@ public sealed class PreparedRenderWorld
         Func<ForwardMesh,ForwardClipBounds?>? meshBounds = null)
     {
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
-        Dictionary<RetainedInstanceSet.GeometryReceipt, (bool Inside, bool Outside)>? retained = null;
+        RetainedInstanceSet.GeometryReceipt? previousGeometry = null;
+        VisibilityProjection? previousProjection = null;
         foreach(var instance in scene.Instances)
         {
             float displacement=displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex];
-            bool inside = false;
-            if (displacement == 0 && instance.LodCrossfade is null && !instance.GpuGrassWind &&
-                instance.RetainedGeometry is { Bounds: { } bounds } receipt)
+            bool isVisible;
+            if (meshBounds is not null && instance.LodCrossfade is null && !instance.GpuGrassWind &&
+                instance.RetainedGeometry is { Bounds: not null } receipt)
             {
-                retained ??= new(ReferenceEqualityComparer.Instance);
-                if (!retained.TryGetValue(receipt, out var visibility))
+                if (!ReferenceEquals(receipt, previousGeometry) || previousProjection!.Displacement != displacement)
                 {
-                    if (bounds.TryProject(scene.Camera.ViewProjection, out var clip))
-                        visibility = (clip.Inside, clip.Outside);
-                    retained.Add(receipt, visibility);
+                    previousGeometry = receipt;
+                    previousProjection = retainedVisibility.GetValue(receipt, static key => new(key))
+                        .For(scene.Camera.ViewProjection, displacement, validatedFrame);
                 }
-                if (visibility.Outside && !instance.DisableFrustumCulling) { CulledCount++; continue; }
-                inside = visibility.Inside;
+                var projection = previousProjection!;
+                if (projection.Inside || instance.DisableFrustumCulling) isVisible = true;
+                else if (projection.Outside) isVisible = false;
+                else
+                {
+                    int row = receipt.IndexOf(instance.ObjectId);
+                    byte saved = projection.Rows[row];
+                    isVisible = saved != 0 ? saved == 1 : IsVisible(scene, instance, 0, displacement, validatedFrame, meshBounds);
+                    if (saved == 0) projection.Rows[row] = isVisible ? (byte)1 : (byte)2;
+                }
             }
-            if(!inside && !IsVisible(scene,instance,0,displacement,validatedFrame,meshBounds)){CulledCount++;continue;}
+            else isVisible = IsVisible(scene,instance,0,displacement,validatedFrame,meshBounds);
+            if(!isVisible){CulledCount++;continue;}
             int insert=VisibleCount++;
             if (meshBounds is null)
                 while(insert>0&&Compare(visible[insert-1]!,instance)>0){visible[insert]=visible[insert-1];insert--;}
@@ -109,6 +120,38 @@ public sealed class PreparedRenderWorld
         // Renderer inputs have unique ObjectIds. Retain stable ordering for the
         // public extraction entry point, which also accepts unvalidated scenes.
         if (meshBounds is not null) Array.Sort(visible, 0, VisibleCount, DrawOrder);
+    }
+
+    private sealed record VisibilityProjection(Matrix4x4 Projection, float Displacement, bool ValidatedFrame,
+        bool Inside, bool Outside, byte[] Rows);
+
+    private sealed class RetainedVisibility(RetainedInstanceSet.GeometryReceipt geometry)
+    {
+        // The primary and reflection extractors can revisit the same two projections in turn.
+        private readonly VisibilityProjection?[] projections = new VisibilityProjection?[2];
+        private int next;
+
+        internal VisibilityProjection For(Matrix4x4 projection, float displacement, bool validatedFrame)
+        {
+            foreach (var candidate in projections)
+                if (candidate is not null && candidate.Projection == projection &&
+                    candidate.Displacement == displacement && candidate.ValidatedFrame == validatedFrame) return candidate;
+
+            bool inside = false, outside = false;
+            if (displacement == 0 && geometry.Bounds!.Value.TryProject(projection, out var clip))
+            {
+                inside = clip.Inside;
+                outside = clip.Outside;
+            }
+            // Reuse the bounded scratch storage when a moving camera visits a third projection.
+            byte[] rows = inside || outside ? [] : projections[next]?.Rows ?? [];
+            if (!inside && !outside && rows.Length != geometry.Count) rows = new byte[geometry.Count];
+            else Array.Clear(rows);
+            var result = new VisibilityProjection(projection, displacement, validatedFrame, inside, outside, rows);
+            projections[next] = result;
+            next = (next + 1) % projections.Length;
+            return result;
+        }
     }
     private static int Compare(ForwardInstance left,ForwardInstance right)
     {int c=left.MaterialIndex.CompareTo(right.MaterialIndex);if(c==0)c=left.MeshIndex.CompareTo(right.MeshIndex);return c==0?left.ObjectId.CompareTo(right.ObjectId):c;}
