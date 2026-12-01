@@ -52,8 +52,9 @@ public sealed partial class AuthorShaderComposition
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
     }
 
-    private static RenderDeviceCapabilities SkeletonCapabilities()
-        => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
+    private static RenderDeviceCapabilities SkeletonCapabilities(bool cubeSampling = false)
+        => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024,
+            1024, 256, "D32_SFLOAT", false, cubeSamplingSupported: cubeSampling);
 
     private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution, bool postPerNode)
         => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
@@ -230,7 +231,7 @@ public sealed partial class AuthorShaderComposition
         RenderRequirement geometry = new("geometry", true, [deferred ? "deferred-surface-v1" : "forward-v1"]);
         string? antialiasing=temporal is not null?ForwardTemporalAntialiasing.Implementation:enableFxaa?"fxaa-v1":profile.MsaaImplementation;
         RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
-        var plan = target.Compile(output, profile.WithHdrColor(hdrColor), SkeletonCapabilities(), requirements);
+        var plan = target.Compile(output, profile.WithHdrColor(hdrColor), SkeletonCapabilities(cubeSampling: composer is not null), requirements);
         if (composer is not null)
         {
             if (plan.Composition is not { SceneId: SceneId, ViewId: "main" })

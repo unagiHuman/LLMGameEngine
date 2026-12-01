@@ -255,15 +255,10 @@ public sealed class GameShell : IDisposable
         developmentMaterialSnapshot = null;
 #endif
         if (owner is null || authorComposition is null) return frame;
-        if (ProbeBinding() is { } probe && probeRecipe is { } receiver)
-        {
-            var materials = frame.Scene.Materials.ToArray();
-            int index = Array.FindIndex(materials, material => material.Id == receiver.Material);
-            materials[index] = materials[index] with { ProgramBinding = probe };
-            frame = frame with { Scene = frame.Scene with { Materials = materials } };
-        }
         authorComposition.ApplyPendingFrameValues(owner);
-        return authorComposition.BindFrame(owner, Tick, frame);
+        var bound = authorComposition.BindFrame(owner, Tick, frame);
+        return AcquireProbe() is { } probe && probeRecipe is { } receiver
+            ? AuthorShaderComposition.BindStaticDiffuseProbe(bound, receiver.Material, receiver.Sampler, probe) : bound;
     }
 
     public RenderSceneFrame ApplyAuthorScene(ForwardRenderer? owner, RenderSceneFrame frame)
@@ -273,10 +268,10 @@ public sealed class GameShell : IDisposable
         developmentMaterialSnapshot = frame;
 #endif
         if (owner is null || authorComposition is null) return frame;
-        if (ProbeBinding() is { } probe && probeRecipe is { } receiver)
-            frame = frame.WithMaterialProgramBinding(receiver.Material, probe);
         authorComposition.ApplyPendingFrameValues(owner);
-        return authorComposition.BindFrame(owner, Tick, frame);
+        var bound = authorComposition.BindFrame(owner, Tick, frame);
+        return AcquireProbe() is { } probe && probeRecipe is { } receiver
+            ? AuthorShaderComposition.BindStaticDiffuseProbe(bound, receiver.Material, receiver.Sampler, probe) : bound;
     }
 
     private void ReportShaderRejection(RenderContractException error)
@@ -396,18 +391,18 @@ public sealed class GameShell : IDisposable
     private RenderSceneBuilder? sceneBuilder;
     private (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler)? probeRecipe;
     private ForwardFrameInput? probeSource;
-    private MaterialProgramBinding? bakedProbeBinding;
+    private StaticDiffuseProbe? bakedProbe;
     private bool probeActive;
 
-    private MaterialProgramBinding? ProbeBinding()
+    private StaticDiffuseProbe? AcquireProbe()
     {
         if (!probeActive || probeRecipe is not { } recipe) return null;
-        if (bakedProbeBinding is not null) return bakedProbeBinding;
+        if (bakedProbe is not null) return bakedProbe;
         var result = new StaticDiffuseProbeBakeJob().BakeForward(ShaderPaths(), probeSource!, recipe.Options);
         if (result.Teardown.Live != 0 || result.Teardown.AllocationBytes != 0)
             throw new RenderContractException("SKELETON_PROBE_CAPTURE_RETAINED");
         probeSource = null;
-        return bakedProbeBinding = new(recipe.Program, cubes: new Dictionary<string, TextureCubeAsset> { [recipe.Sampler] = result.Probe.DiffuseCube });
+        return bakedProbe = result.Probe;
     }
 
     private void PrepareProbe(SceneDraw draw, RenderSceneFrame frame, AuthorShaderComposition? composition, ForwardBinding binding)
@@ -416,14 +411,9 @@ public sealed class GameShell : IDisposable
         if (draw.Probe is not { } declaration) return;
         if (draw.Views is not null || draw.GrassPopulation is not null || composition?.Pipeline.ColorPipeline?.Deferred is not null)
             throw new RenderContractException("SKELETON_PROBE_VIEWS", "Use one HDR Forward view with the startup probe. For additional views or Deferred, bind an owned baked probe in an explicit host.");
-        var matches = composition?.Forward.MaterialPrograms?.Defaults.GetValueOrDefault(declaration.Material);
-        var program = composition?.Forward.MaterialPrograms?.Programs.GetValueOrDefault(declaration.Program);
-        if (matches?.ProgramId != declaration.Program || program?.Fragment.Resources.Any(resource =>
-            resource.Name == declaration.Sampler && resource.Kind == "textureCube") != true)
-            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "In MaterialModule, assign the named program to the receiver and declare its cube sampler. In Describe, declare the receiver material without a separate program binding.");
-        var receiver = frame.ToForwardFrameInput().Scene.Materials.FirstOrDefault(material => material.Id == declaration.Material);
-        if (receiver is null || receiver.ProgramBinding is not null)
-            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Declare the receiver material in Describe without a separate program binding.");
+        if (composition is null)
+            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Enable the HDR Forward author modules and assign a named probe receiver in MaterialModule.");
+        composition.ValidateStaticDiffuseProbeReceiver(frame, declaration.Material, declaration.Program, declaration.Sampler);
         if (declaration.Options.IncludeDeclaredShadows)
             throw new RenderContractException("SKELETON_PROBE_CAPTURE_SHADOW", "Use StaticDiffuseProbeBakeJob.Bake with an owned pipeline package for shadow maps.");
         var recipe = (declaration.Options, declaration.Material, declaration.Program, declaration.Sampler);
@@ -439,8 +429,11 @@ public sealed class GameShell : IDisposable
                 throw new RenderContractException("SKELETON_PROBE_CAPTURE_SCENE", "Describe an independent opaque capture scene with direct light and no other probe, views, grass or environment.");
             capture.Builder.AddCamera("main", capture.Camera with { Ambient = 0, Exposure = 1 });
             var source = BuildScene(capture.Builder, binding, authorOrder: false, shadows: false);
-            if (capture.BuildLighting() is { } lighting) source = source.WithLighting(lighting);
-            probeSource = source.ToForwardFrameInput();
+            var input = source.ToForwardFrameInput();
+            if (input.Scene.Materials.Any(material => material.Blend != ForwardMaterialBlend.Opaque || material.ProgramBinding is not null)
+                || capture.BuildLighting() is not null || capture.ShadowsEnabled)
+                throw new RenderContractException("SKELETON_PROBE_CAPTURE_SCENE", "Use opaque standard materials and the capture camera's directional light. Use an owned pipeline for authored materials, lights or shadows.");
+            probeSource = input;
             probeRecipe = recipe;
         }
         probeActive = true;

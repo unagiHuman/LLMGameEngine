@@ -607,16 +607,6 @@ public sealed class RenderSceneFrame
         return new(this, input with { Scene = scene });
     }
 
-    /// <summary>Replace one named material's program binding while preserving the rest of the scene frame.</summary>
-    public RenderSceneFrame WithMaterialProgramBinding(string materialId, MaterialProgramBinding binding)
-    {
-        ArgumentNullException.ThrowIfNull(binding);
-        int index = Array.FindIndex(input.Scene.Materials, material => material.Id == materialId);
-        if (index < 0) throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID", $"No scene material named '{materialId}'.");
-        var materials = input.Scene.Materials.ToArray();
-        materials[index] = materials[index] with { ProgramBinding = binding };
-        return WithMaterials(materials);
-    }
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.

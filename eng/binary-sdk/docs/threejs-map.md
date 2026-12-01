@@ -232,10 +232,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Terrain and vegetation** | | | |
 | `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances` | 骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`SceneDraw.InstancedMesh` で描く。GPU の配置・風は InstancedMesh の草の行を参照。 | [C#](#example-176) |
 | `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight` | mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。 | [C#](#example-177) |
-| `InstancedMesh / wind grass` | `SceneDraw.GpuGrass / RenderGrassPopulation / RenderGrassWind` | GPU が地形から根を配置し、同じ 64 Hz の風を色と影に使う。骨組みは Deferred StandardHalf の主ビューと単一の方向光影。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
+| `InstancedMesh / wind grass` | `RenderGrassPopulation / RenderGrassWind` | 骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
 | **Local lighting and atmosphere** | | | |
-| `LightProbe / local diffuse probe / reflection probe` | `SceneDraw.DiffuseProbe / StaticDiffuseProbeBakeJob.BakeForward` | 骨組みの HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。 | [C#](#example-179) |
-| `Volumetric clouds / aerial perspective / cloud shadows` | `ISkeletonSceneComposition.ConfigureScene / AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build` | 骨組みの HDR Forward の Color と Depth を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。 | [C#](#example-180) |
+| `LightProbe / local diffuse probe / reflection probe` | `StaticDiffuseProbeBakeJob.BakeForward` | 骨組みの `SceneDraw.DiffuseProbe` は HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。 | [C#](#example-179) |
+| `Volumetric clouds / aerial perspective / cloud shadows` | `AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で HDR Forward の色と深度を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。 | [C#](#example-180) |
 
 ## Example 1
 

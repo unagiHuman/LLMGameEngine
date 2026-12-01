@@ -29,9 +29,11 @@ public sealed class GameRules
     }
 
     private static readonly Vector3 Sun = Vector3.Normalize(new(-.08f, .24f, -.97f));
+    private static readonly AtmosphereModel Atmosphere = new(new() { SunDirection = Sun, ObserverAltitudeMetres = 25 });
     public void Describe(SceneDraw draw)
     {
-        SetCamera(draw, new(2, 2, 7), new(7, 5, 20), new(0, 6, -70), Sun, new(1f, .79f, .59f));
+        SetCamera(draw, new(2, 2, 7), new(7, 5, 20), new(0, 6, -70), Sun, Atmosphere.DirectSunIrradiance);
+        draw.Camera = draw.Camera with { LightIntensity = 1f };
         draw.Plane("heath", 220, 1250, new(0, -.2f, -575), new(.16f, .22f, .10f, 1));
         for (int i = 0; i < 7; i++)
         {

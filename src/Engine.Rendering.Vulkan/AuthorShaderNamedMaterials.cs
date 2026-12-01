@@ -208,4 +208,34 @@ public sealed partial class AuthorShaderComposition
             => new("AUTHOR_MATERIAL_SCENE_BINDING",
                 $"Material '{material.Id}' has a manual binding. Use the named declaration to assign it to {program ?? "a program"}.");
     }
+
+    /// <summary>Check the named receiver and cube declaration before creating a static probe.</summary>
+    public void ValidateStaticDiffuseProbeReceiver(RenderSceneFrame frame, string material, string program, string sampler)
+    {
+        var receiver = Array.Find(frame.PrivateMaterials, candidate => candidate.Id == material);
+        if (receiver is null || receiver.ProgramBinding is not null || !namedAssignments.TryGetValue(material, out var assignment)
+            || assignment.Binding.ProgramId != program || SceneEnvironmentCubes.Contains(sampler)
+            || Forward.MaterialPrograms!.Package(program).Fragment.Resources.All(resource => resource.Name != sampler || resource.Kind != "textureCube"))
+            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Assign the receiver material to a named author program with the requested cube sampler. Declare the scene material without a separate program binding.");
+    }
+
+    /// <summary>Bind the baked diffuse cube to a named material after the frame's normal material binding.</summary>
+    public static RenderSceneFrame BindStaticDiffuseProbe(RenderSceneFrame frame, string material, string sampler, StaticDiffuseProbe probe)
+        => frame.WithMaterials(WithStaticDiffuseProbe(frame.PrivateMaterials, material, sampler, probe));
+
+    /// <summary>Bind the baked diffuse cube to a named material after the frame's normal material binding.</summary>
+    public static ForwardFrameInput BindStaticDiffuseProbe(ForwardFrameInput frame, string material, string sampler, StaticDiffuseProbe probe)
+        => frame with { Scene = frame.Scene with { Materials = WithStaticDiffuseProbe(frame.Scene.Materials, material, sampler, probe) } };
+
+    private static ForwardMaterial[] WithStaticDiffuseProbe(ForwardMaterial[] source, string material, string sampler, StaticDiffuseProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        int index = Array.FindIndex(source, candidate => candidate.Id == material);
+        if (index < 0 || source[index].ProgramBinding is not { } binding)
+            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Bind the frame's named materials before attaching the static probe.");
+        var cubes = new Dictionary<string, TextureCubeAsset>(binding.Cubes, StringComparer.Ordinal) { [sampler] = probe.DiffuseCube };
+        var materials = source.ToArray();
+        materials[index] = materials[index] with { ProgramBinding = binding.WithCubes(cubes) };
+        return materials;
+    }
 }

@@ -2495,8 +2495,8 @@
     {
       "category": "Terrain and vegetation",
       "name": "InstancedMesh / wind grass",
-      "engine": "SceneDraw.GpuGrass / RenderGrassPopulation / RenderGrassWind",
-      "difference": "GPU が地形から根を配置し、同じ 64 Hz の風を色と影に使う。骨組みは Deferred StandardHalf の主ビューと単一の方向光影。Forward、TAA、追加ビューでは CPU 散布を使う。",
+      "engine": "RenderGrassPopulation / RenderGrassWind",
+      "difference": "骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。",
       "example": "using Engine.Rendering;\nvar ground = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\n_ = new RenderGrassPopulation(ground, 48, 4, 800, 0, 0, 380, 320, new int[3], 0,\n    [new(\"nearA\", \"green\"), new(\"nearB\", \"green\"), new(\"nearA\", \"olive\"), new(\"nearB\", \"olive\")]);",
       "refs": [
         "T:Engine.Rendering.RenderGrassPopulation",
@@ -2514,8 +2514,8 @@
     {
       "category": "Local lighting and atmosphere",
       "name": "LightProbe / local diffuse probe / reflection probe",
-      "engine": "SceneDraw.DiffuseProbe / StaticDiffuseProbeBakeJob.BakeForward",
-      "difference": "骨組みの HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。",
+      "engine": "StaticDiffuseProbeBakeJob.BakeForward",
+      "difference": "骨組みの `SceneDraw.DiffuseProbe` は HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。",
       "refs": [
         "T:Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob"
       ],
@@ -2531,8 +2531,8 @@
     {
       "category": "Local lighting and atmosphere",
       "name": "Volumetric clouds / aerial perspective / cloud shadows",
-      "engine": "ISkeletonSceneComposition.ConfigureScene / AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build",
-      "difference": "骨組みの HDR Forward の Color と Depth を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。",
+      "engine": "AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build",
+      "difference": "骨組みの `ISkeletonSceneComposition.ConfigureScene` で HDR Forward の色と深度を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。",
       "refs": [
         "T:Engine.Rendering.Vulkan.AtmosphereAuthoring",
         "T:Engine.Rendering.Vulkan.VolumetricCloudAuthoring",
