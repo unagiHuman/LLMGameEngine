@@ -284,7 +284,9 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]); LoadAuthorShaders(game); game.ReleaseCaptureView = releaseCaptureView ?? ""; window.InspectState = game.Inspect;
-if (!useGpu1 && game.UsesHdrForward) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: HDR Forward requires GPU1");
+if (!useGpu1 && game.UsesHdrForward) throw new InvalidOperationException(
+    "GAME_SHADER_AUTHOR_PACKAGE: HDR Forward requires GPU1. Its HDR, author shader and post resources use the single-submission Forward path. " +
+    "Remove --gpu2 to keep HDR and use GPU1's deferred fence wait, or choose the standard Forward profile before enabling GPU2.");
 #if DEBUG
 DevelopmentTiming(devControl, "shell-create", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif

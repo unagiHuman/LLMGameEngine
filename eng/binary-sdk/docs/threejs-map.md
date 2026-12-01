@@ -219,6 +219,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Material.alphaToCoverage` | `ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface` | Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。 | [C#](#example-169) |
 | **Render targets** | | | |
 | `HalfFloatType main render target` | `RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor` | Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。 | [C#](#example-170) |
+| **Geometry** | | | |
+| `InstancedMesh / instanceMatrix.needsUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
 
 ## Example 1
 
@@ -2346,5 +2348,21 @@ _ = new ForwardRasterState { AlphaToCoverage = true };
 using Engine.Rendering;
 var settings = new RenderPipelineSettings { HdrColor = RenderHdrColorFormat.Rgba16Float };
 settings.Validate();
+```
+
+## Example 171
+
+`InstancedMesh / instanceMatrix.needsUpdate / frustumCulled / LOD`
+
+[ゲーム側の作例](../examples/retained-instances/README.md)
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = ForwardGeometry.Cube("rock");
+var cluster = new RetainedInstanceSet("west-lod0", mesh.Id, "stone",
+    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);
+scene.Declare(next => next.AddMesh(mesh).AddOpaqueMaterial("stone", Vector4.One).AddRetainedInstances(cluster));
 ```
 
