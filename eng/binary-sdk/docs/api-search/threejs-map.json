@@ -47,8 +47,8 @@
     {
       "category": "Material",
       "name": "MeshStandardMaterial.map",
-      "engine": "RenderSceneBuilder.CreateTexture / SetMaterialTexture",
-      "difference": "base texture は sRGB と所有 handle を明示する。",
+      "engine": "RenderSceneBuilder.SetMaterialTexture / MaterialProgramBinding",
+      "difference": "標準の色 map は sRGB の所有画像を SetMaterialTexture に渡す。GLSL の数値画像は `ShaderSemantic.None` の名前付き sampler2D として結ぶ。[画像の結び付け](render-diagnostics.md#material_texture_binding)。",
       "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar tex = scene.CreateTexture(\"white\", new(1,1,[255,255,255,255],TextureColorSpace.Srgb));\nscene.SetMaterialTexture(scene.CreateOpaqueMaterial(\"mat\", System.Numerics.Vector4.One), tex);",
       "refs": [
         "F:Engine.Rendering.TextureColorSpace.Srgb",
@@ -497,9 +497,10 @@
     },
     {
       "category": "Shader",
-      "name": "renderer size",
+      "name": "renderer size / renderer.setSize / setPixelRatio",
+      "searchTerms": ["renderer.setSize","setSize","setPixelRatio","devicePixelRatio","AuthorRenderScale"],
       "engine": "RenderPipelineSettings.OutputWidth / OutputHeight",
-      "difference": "render 解像度と output 解像度は別々。既定は各 256。",
+      "difference": "明示の offscreen `RenderPipelineSettings` では render と output を個別指定でき、各軸の既定は 256。Windows の骨組みの通常表示は 1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[開発時の解像度](fast-edit-and-delivery.md#development-render-resolution)。",
       "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings();\nint width = settings.OutputWidth, height = settings.OutputHeight;",
       "refs": [
         "T:Engine.Rendering.RenderPipelineSettings",
@@ -630,7 +631,7 @@
         "textureLod"
       ],
       "engine": "ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture",
-      "difference": "RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。Windows Vulkan の ShaderPass で RGBA8 画像をサンプラーで読む場合は `ShaderGraphBuilder.PostTexture2D` と `ColorSampleBinding.Texture(asset)` を使う。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
+      "difference": "RGBA32F／RGBA16F の保持数値 field は `ColorPipelineBuilder.DataTexture`。mip 付き field は材質フラグメントで暗黙 LOD を使い、頂点・Compute・Post では明示 LOD を選ぶ。固定 RGBA8 画像は `Texture2DAsset` を Data とし、`glsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None))` と同名の `MaterialProgramBinding` の `textures` に渡す。post 画像には `PostTexture2D` と `ColorSampleBinding.Texture(asset)` を使う。[画像の結び付け](render-diagnostics.md#material_texture_binding)。",
       "example": "using Engine.Rendering.Vulkan;\nvar b = new ColorPipelineBuilder();\nvar waves = b.DataTexture(\"waves\", 1, 1, [0f, .5f, 1f, 0f]);",
       "refs": [
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.DataTexture(System.String,System.Int32,System.Int32,System.Single[],Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
@@ -1753,8 +1754,8 @@
     {
       "category": "Post-processing",
       "name": "TAARenderPass",
-      "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing",
-      "difference": "Windows Forward の Halton 8 jitter、剛体とカメラの再投影、深度と近傍範囲で制限した HDR 履歴。Three.js の静止時の多重描画による蓄積とは異なる。",
+      "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing",
+      "difference": "Windows Forward は Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。骨組みでは PostModule の `SkeletonPostSettings.TemporalAntialiasing`。追加ビューを保つなら FXAA／MSAA、TAA を使うなら RenderViews 宣言を外す。[FORWARD_TAA_SINGLE_VIEW_REQUIRED](render-diagnostics.md#forward_taa_single_view_required)。",
       "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
       "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
       "noEquivalent": true,
@@ -1858,7 +1859,7 @@
       "examplePath": "examples/tonemap/README.md#glsl-display"
     },
     {
-      "category": "Unavailable: post and target",
+      "category": "Render views",
       "name": "WebGLRenderTarget / setRenderTarget / layers",
       "engine": "RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews",
       "difference": "Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
@@ -2225,7 +2226,7 @@
     },
     {
       "category": "Light and shadow",
-      "name": "CSM / Cascaded Shadow Maps",
+      "name": "CSM / Cascaded Shadow Maps / SunLight",
       "engine": "ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting",
       "difference": "Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。",
       "example": "using Engine.Rendering;\n_ = ForwardLightShadow.DirectionalCascades([6f, 18f, 42f]);",
@@ -2241,7 +2242,7 @@
       "category": "GLSL inputs",
       "name": "ShaderMaterial.uniforms / ShaderPass.uniforms",
       "engine": "SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue",
-      "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。Windows Vulkan では `PostTexture2D` に結び付けた `uniform sampler2D` を SkeletonPostPass.Samples に渡せる。画像の Data は None、Srgb は LinearColor を選ぶ。post の `texture()` は LOD 0 を使い、mip は `textureLod` で選ぶ。",
+      "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph);\nglsl.BindResource(\"noise\", graph.PostTexture2D(\"noise\", ShaderSemantic.None));\n_ = glsl.CompilePost(\"uniform sampler2D noise; void mainImage(out vec4 c, in vec2 p) { c = textureLod(noise, vUv, 0.0); }\");\nvar noise = new Texture2DAsset(1, 1, [128, 64, 32, 255], TextureColorSpace.Data);\nSystem.Func<ColorPipelineBuilder, SkeletonPostPass> configure = targets => new(targets.SceneColor,\n    Samples: new Dictionary<string, ColorSampleBinding> { [\"noise\"] = ColorSampleBinding.Texture(noise) });\nSystem.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue(\"gain\", ShaderValueType.Float, new(0.8f, 0, 0, 0));\n_ = (configure, setGain);",
       "refs": ["P:Engine.Rendering.Vulkan.SkeletonPostPass.Uniforms", "P:Engine.Rendering.Vulkan.SkeletonPostPass.Samples", "M:Engine.Rendering.ShaderGraphBuilder.PostTexture2D(System.String,Engine.Rendering.ShaderSemantic)", "M:Engine.Rendering.Vulkan.ColorSampleBinding.Texture(Engine.Rendering.Texture2DAsset)", "M:Engine.Rendering.Vulkan.AuthorShaderComposition.QueuePostShaderValue(System.String,Engine.Rendering.ShaderValueType,System.Numerics.Vector4)"],
       "searchTerms": ["ShaderMaterial.uniforms postprocessing pass", "ShaderPass.uniforms", "final post uniform", "SetPostShaderValue", "per-frame post uniform"],
@@ -2407,11 +2408,115 @@
       "category": "Render views",
       "name": "Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD",
       "engine": "RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers",
-      "difference": "Windows HDR Forward の主カメラと追加カメラで異なる色用レイヤーを使い、影の代理を独立した caster として宣言する。主マスク 0 は RENDER_VIEW_MAIN_LAYERS。未指定の物は bit 1。",
+      "difference": "Windows HDR Forward (G1) は `WithMainLayers`／`ForMainLayers` と `RenderView2D.Layers` で主／追加／反射ビューの色を選ぶ。各 object ID の色用マスクは 0 で色の対象外、未指定はマスク 1（bit 0）。主カメラのマスク 0 は `RENDER_VIEW_MAIN_LAYERS`。影の代理は独立した caster とし、`WithInstanceLayers` と `RenderShadowCascade.Layers` で選ぶ。影の指定は object ID ごとに最大 1024 件。`customDepthMaterial` に相当する独立した影 shader は未接続。切り抜き影は材質の対応した頂点と discard を使う。",
       "example": "using Engine.Rendering;\nRenderViewInstanceLayers[] layers = [new(101, 2), new(102, 0)];\nvar reflection = new RenderView2D(\"reflection\", ForwardCamera.Patch, RenderViewExtent.Fixed(512, 288), Layers: 2);\n_ = new RenderViews([reflection], instanceLayers: layers).WithMainLayers(1);",
       "refs": ["M:Engine.Rendering.RenderViews.WithMainLayers(System.UInt32)", "P:Engine.Rendering.RenderView2D.Layers", "P:Engine.Rendering.RenderViews.MainLayers"],
       "searchTerms": ["Camera.layers", "camera.layers.set", "customDepthMaterial", "shadow proxy LOD", "reflection proxy mesh", "hide mesh in main camera", "RENDER_VIEW_MAIN_LAYERS"],
       "examplePath": "examples/shadow-proxy-lod/README.md"
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "CanvasTexture / ShaderMaterial.uniforms sampler2D",
+      "engine": "ShaderGraphBuilder.Texture2D / ShaderGlslCompiler.BindResource / MaterialProgramBinding",
+      "difference": "Canvas の draw 結果に相当する RGBA8 をゲームが供給する。色には Srgb と LinearColor、数値には Data と None を選び、GLSL と結び付けに同じ名前を使う。標準の色 map は BaseTexture。[画像の結び付け](render-diagnostics.md#material_texture_binding)。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(graph, graph.Constant(0f));\nconst string name = \"noise\";\nglsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None));\nvar data = new Texture2DAsset(1, 1, [128, 0, 0, 255], TextureColorSpace.Data);\n_ = new MaterialProgramBinding(\"terrain\", textures: new Dictionary<string, Texture2DAsset> { [name] = data });",
+      "refs": [
+        "T:Engine.Rendering.MaterialProgramBinding",
+        "M:Engine.Rendering.ShaderGraphBuilder.Texture2D(System.String,Engine.Rendering.ShaderSemantic)"
+      ],
+      "searchTerms": [
+        "CanvasTexture",
+        "ShaderMaterial.uniforms",
+        "sampler2D",
+        "named image"
+      ],
+      "examplePath": "examples/glsl-lit-material/README.md"
+    },
+    {
+      "category": "Camera and input",
+      "name": "OrthographicCamera",
+      "engine": "ForwardCamera.Orthographic / ForwardCamera.ViewProjection",
+      "difference": "正射影の `ViewProjection` と `Orthographic = true` を一緒に設定する。クリップ深度は 0〜1、Y は下向き。骨組みでは `SceneDraw.Camera` に渡す。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar camera = ForwardCamera.Game;\nvar lens = Matrix4x4.CreateOrthographic(12, 7, .1f, 100);\nlens.M22 = -lens.M22;\ncamera = camera with { Orthographic = true, ViewProjection = Matrix4x4.CreateLookAt(camera.Eye, camera.Eye - camera.ViewDirection, Vector3.UnitY) * lens };\ncamera.Validate();",
+      "refs": [
+        "T:Engine.Rendering.ForwardCamera"
+      ]
+    },
+    {
+      "category": "Camera and input",
+      "name": "Raycaster",
+      "engine": "RenderScenePicker / PointerInput.Ray",
+      "difference": "`RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。",
+      "example": "using Engine.Rendering;\nvar ray = PointerInput.Ray(ForwardCamera.Game, new PointerSample(32768, 32768));",
+      "refs": [
+        "T:Engine.Rendering.RenderScenePicker",
+        "T:Engine.Rendering.PointerInput"
+      ]
+    },
+    {
+      "category": "Terrain and vegetation",
+      "name": "MeshSurfaceSampler / scatter / grass",
+      "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances",
+      "difference": "骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`VegetationMeshBuilder.Cards` と `SceneDraw.InstancedMesh` で描く。任意三角形の面積に比例する sampler とは別の方式。GPU の `RenderGrassPopulation` と `RenderGrassWind` は骨組みの通常入口から未接続。`SceneDraw.InstancedMesh` に `gpuGrassWind` を渡すと CS1739。独立ホストの `ForwardScene.GpuGrassWindTick` と専用材質は別経路。",
+      "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);\nvar blades = VegetationMeshBuilder.Cards(\"blades\", 2, .22f);",
+      "refs": [
+        "T:Engine.Rendering.VegetationPlacement",
+        "T:Engine.Rendering.VegetationMeshBuilder",
+        "T:Engine.Rendering.RenderSceneBuilder"
+      ],
+      "searchTerms": [
+        "MeshSurfaceSampler",
+        "grass",
+        "scatter"
+      ]
+    },
+    {
+      "category": "Terrain and vegetation",
+      "name": "ImprovedNoise / TerrainGenerator",
+      "engine": "TerrainHeightfield / TerrainMeshBuilder.Patch",
+      "difference": "ゲームが mm 単位の高さを用意し、`TerrainMeshBuilder.Patch` の mesh を `SceneDraw.Mesh` に渡す。CPU 高さ場の入口で、ImprovedNoise のアルゴリズムはゲームが選ぶ。`WorldTerrainHeightAuthoring.Bind` は `RenderShaderBuilder` を使う数値 shader 入力で、骨組みの `ConfigurePost` が受け取る `ColorPipelineBuilder` を直接渡すと CS1503。",
+      "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar patch = TerrainMeshBuilder.Patch(terrain, \"hills\", 0, 0, 2);",
+      "refs": [
+        "T:Engine.Rendering.TerrainHeightfield",
+        "T:Engine.Rendering.TerrainMeshBuilder"
+      ],
+      "searchTerms": [
+        "heightfield",
+        "ImprovedNoise",
+        "TerrainGenerator"
+      ]
+    },
+    {
+      "category": "Unavailable in the skeleton",
+      "name": "LightProbe / local diffuse probe / reflection probe",
+      "engine": "無し",
+      "difference": "SH の probe 格子は未対応。局所の `StaticDiffuseProbeBakeJob`、`MaterialDiffuseProbe`、`MaterialSpecularProbe`、`StaticProbeParallaxBox`、`DynamicProbeUpdateJob` は骨組みの通常入口から未接続。`SceneDraw` に probe を設定する slot は無い（`draw.DiffuseProbe` は CS1061）。シーン全体の環境光と GPU cube は `CubeCamera` の行を参照。",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G7",
+      "searchTerms": [
+        "LightProbe",
+        "reflection probe",
+        "LightProbeGenerator",
+        "SphericalHarmonics3"
+      ]
+    },
+    {
+      "category": "Unavailable in the skeleton",
+      "name": "Volumetric clouds / aerial perspective / cloud shadows",
+      "engine": "無し",
+      "difference": "`AtmosphereAuthoring`、`VolumetricCloudAuthoring`、`CloudGroundShadowAuthoring` は骨組みの通常入口から未接続。大気と雲の構成には `RenderAuthoringComposer`、雲の地面影には `RenderGBufferLightingBuilder` が必要。骨組みの `ConfigurePost` の `ColorPipelineBuilder` を渡すと CS1503。単純な背景と霧は Sky と fog の行を参照。",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G10",
+      "searchTerms": [
+        "volumetric cloud",
+        "aerial perspective",
+        "cloud shadow",
+        "Atmosphere",
+        "空気遠近",
+        "体積の雲"
+      ]
     }
   ]
 }

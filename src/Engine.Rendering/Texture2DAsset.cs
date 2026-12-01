@@ -111,7 +111,10 @@ public static class ForwardTexturePayload
             4 => payload[..4].SequenceEqual("FTX4"u8),
             _ => false
         })) throw new RenderContractException("TEXTURE_PAYLOAD");
-        var texture=Decode(payload);if(texture.ColorSpace!=TextureColorSpace.Srgb||!texture.Opaque)throw new RenderContractException("MATERIAL_TEXTURE_COLOR");
+        var texture=Decode(payload);if(texture.ColorSpace!=TextureColorSpace.Srgb||!texture.Opaque)
+            throw new RenderContractException("MATERIAL_TEXTURE_COLOR",
+                $"Material '{material.Id}' requires an opaque sRGB base image for texture reload. Received {texture.ColorSpace} (opaque: {texture.Opaque}). " +
+                MaterialProgramBinding.NamedDataTextureHint);
         return material with{BaseTexture=texture,BaseColorSrgbRgba=[255,255,255,255],AssetSha256=assetSha256,ImportTextureSha256=assetSha256};
     }
     public static byte[] Encode(Texture2DAsset texture)
@@ -119,7 +122,8 @@ public static class ForwardTexturePayload
         ArgumentNullException.ThrowIfNull(texture);
         if (texture.IsBlockCompressed) throw new RenderContractException("TEXTURE_BLOCK_RELOAD_UNSUPPORTED", "Use a Scene document to replace a block-compressed texture.");
         if(!texture.HasLegacySampler)return EncodeDescriptor(texture);
-        if(24L+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");
+        if(24L+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)
+            throw new RenderContractException("RELOAD_SIZE", ReloadImageSizeDetail(texture, 24));
         var pixels=texture.CopyMip(0);var result=new byte[24+pixels.Length];"FTX2"u8.CopyTo(result);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(4),texture.Width);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(8),texture.Height);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(12),(int)texture.ColorSpace);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(16),(int)texture.Filter);
@@ -138,7 +142,8 @@ public static class ForwardTexturePayload
     {
         bool anisotropic = texture.Sampler.Anisotropy != 1;
         int headerBytes = anisotropic ? 40 : 36;
-        if(headerBytes+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");
+        if(headerBytes+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)
+            throw new RenderContractException("RELOAD_SIZE", ReloadImageSizeDetail(texture, headerBytes));
         var pixels=texture.Rgba;var bytes=new byte[headerBytes+pixels.Length];
         (anisotropic ? "FTX4"u8 : "FTX3"u8).CopyTo(bytes);
         int[] values=[texture.Width,texture.Height,(int)texture.ColorSpace,(int)texture.Sampler.MinFilter,(int)texture.Sampler.MagFilter,
@@ -147,6 +152,10 @@ public static class ForwardTexturePayload
         if (anisotropic) BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(36), texture.Sampler.Anisotropy);
         pixels.CopyTo(bytes,headerBytes);return bytes;
     }
+    private static string ReloadImageSizeDetail(Texture2DAsset texture, int headerBytes)
+        => $"A {texture.Width}x{texture.Height} RGBA8 image plus its header uses {headerBytes + texture.Width * texture.Height * 4L} bytes. " +
+           $"Reload permits {ForwardReloadPayload.MaximumPayloadBytes} bytes. Reduce the image size or replace it through the owning declaration.";
+
     private static Texture2DAsset DecodeDescriptor(ReadOnlySpan<byte> bytes, bool anisotropic)
     {
         int headerBytes = anisotropic ? 40 : 36;

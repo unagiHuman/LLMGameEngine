@@ -66,7 +66,9 @@ public sealed partial class RenderDirectionalShadow
         {
             var map=copy[i];
             _=new RenderDirectionalShadow(map.Id,sceneId,lightId,direction,map.ViewProjection,map.Size,map.DepthBias,map.PcfRadius,filter,MaximumCascadePcfRadius);
-            if(!float.IsFinite(map.NearDepth)||!float.IsFinite(map.FarDepth)||map.NearDepth<0||map.FarDepth<=map.NearDepth||i>0&&map.NearDepth!=copy[i-1].FarDepth)throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS");
+            if(!float.IsFinite(map.NearDepth)||!float.IsFinite(map.FarDepth)||map.NearDepth<0||map.FarDepth<=map.NearDepth||i>0&&map.NearDepth!=copy[i-1].FarDepth)
+                throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS",
+                    $"Cascade '{map.Id}' has near {map.NearDepth} and far {map.FarDepth}. Use finite ascending depths starting at or above zero, with each next near equal to the previous far.");
             if(!Enum.IsDefined(map.Update))throw new RenderContractException("RENDER_SHADOW_CASCADE_UPDATE",$"Cascade '{map.Id}' has an unknown update mode.");
             if(map.Revision<0||map.Revision!=0&&map.Update!=RenderShadowMapUpdate.Manual)
                 throw new RenderContractException("RENDER_SHADOW_CASCADE_UPDATE",$"Cascade '{map.Id}' sets Revision {map.Revision}. Revision is a nonnegative counter for Update = Manual; leave it 0 for the other modes.");

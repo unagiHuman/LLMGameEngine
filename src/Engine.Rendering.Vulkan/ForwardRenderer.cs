@@ -214,7 +214,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 if(Math.Abs((long)settings.RenderWidth*1080-(long)settings.RenderHeight*1920)>1920)
                     throw new RenderContractException("GPU_PRESENT_RENDER_ASPECT", "render must match 16:9 within one pixel");
             }
-            else if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))throw new RenderContractException("GPU_PRESENT_EXTENT");
+            else if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))
+                throw new RenderContractException("GPU_PRESENT_EXTENT",
+                    $"Present requires 1920x1080 render and output extents on this route; received {settings.RenderWidth}x{settings.RenderHeight} render and {settings.OutputWidth}x{settings.OutputHeight} output. " +
+                    "Keep those extents for the regular skeleton window. For lower internal resolution with an authored DisplaySrgb post, use GameShell.AuthorRenderScale.");
         }
         else { if(pipelinePaths?.PresentationUpscale is not null)throw new RenderContractException("GPU_PRESENT_UPSCALE_ONLY");settings?.Validate(); }
         var plan = pipelinePaths?.ColorPipeline;

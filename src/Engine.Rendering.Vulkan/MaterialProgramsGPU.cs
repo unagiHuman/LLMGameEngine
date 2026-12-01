@@ -259,7 +259,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(TryMaterialValidationProof(material.Id,program,binding,out var proof)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
                 else
                 {
-                    _materialBindingValidationRuns++;MaterialShaderAuthoring.ValidateBinding(program,package.Vertex,binding);
+                    _materialBindingValidationRuns++;MaterialShaderAuthoring.ValidateBindingForMaterial(program,package.Vertex,binding,material.Id);
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }

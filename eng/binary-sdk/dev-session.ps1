@@ -105,7 +105,7 @@ if($Action -ceq 'serve') {
 }
 $state=Read-State
 if($Action -ceq 'status') {if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'};$state|ConvertTo-Json -Compress;exit}
-if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED'}
+if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
 $clientLock=[IO.File]::Open((Join-Path $control 'client.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try {

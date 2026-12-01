@@ -165,7 +165,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
         if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
         if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||(alpha?BaseColorLinear.W is <0 or >1:BaseColorLinear.W!=1)||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||!alpha&&BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
-        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR", $"Material '{Id}' requires an sRGB base image and explicit mask or blend for image alpha.");
+        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))
+            throw new RenderContractException("MATERIAL_TEXTURE_COLOR", $"Material '{Id}' requires an sRGB base image and explicit mask or blend for image alpha. " +
+                MaterialProgramBinding.NamedDataTextureHint);
     }
 }
 public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
@@ -347,7 +349,9 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
             if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
         }
-        if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
+        if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",
+            $"Instance '{instance.SourceEntityId}' has a premultiplied material. Set castShadow: false for this draw. For a silhouette, use a separate opaque or alpha-cutout caster. " +
+            MaterialShaderAuthoring.GlslTranslucentSupport);
         if(blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED","Premultiplied draws require an identity instance transform. "+MaterialShaderAuthoring.GlslTranslucentSupport);
         if(blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
             &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))

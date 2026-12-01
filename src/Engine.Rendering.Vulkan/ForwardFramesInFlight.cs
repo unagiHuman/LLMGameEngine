@@ -60,7 +60,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
-        if (!IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED");
+        if (!IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
+            "Forward material fields require one GPU frame in flight. Use GPU1 for materials that sample a DataTexture or GlslTarget field.");
         if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
         if (!_gpuPresentation || (_pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");

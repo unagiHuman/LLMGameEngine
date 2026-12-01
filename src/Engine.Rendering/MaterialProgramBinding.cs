@@ -7,6 +7,8 @@ public sealed class MaterialProgramBinding
 {
     public const int MaximumUniforms=16,MaximumTextures=4,UniformBytes=320;
     public const int MaximumFields=4,FieldUniformBytes=384;
+    internal const string NamedDataTextureHint =
+        "For a Data sampler2D, use glsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None)) and pass a Data image with the same name in MaterialProgramBinding textures.";
     private readonly Dictionary<string,float[]> uniforms;
     private readonly Dictionary<string,Texture2DAsset> textures;
     private readonly Dictionary<string,TextureCubeAsset> cubes;
@@ -45,9 +47,17 @@ public sealed class MaterialProgramBinding
         foreach(var p in uniforms??new Dictionary<string,float[]>())
         {if(!ShaderTypes.Identifier(p.Key)||p.Value is not {Length:>=1 and <=4}||p.Value.Any(v=>!float.IsFinite(v)))throw new RenderContractException("MATERIAL_UNIFORM_VALUE");this.uniforms.Add(p.Key,p.Value.ToArray());}
         foreach(var p in textures??new Dictionary<string,Texture2DAsset>())
-        {if(!ShaderTypes.Identifier(p.Key)||p.Value is null)throw new RenderContractException("MATERIAL_TEXTURE_BINDING");this.textures.Add(p.Key,p.Value);}
+        {
+            if(!ShaderTypes.Identifier(p.Key)||p.Value is null)
+                throw InvalidTextureInput(p.Key, "2D", p.Value is null);
+            this.textures.Add(p.Key,p.Value);
+        }
         foreach(var p in cubes??new Dictionary<string,TextureCubeAsset>())
-        {if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");this.cubes.Add(p.Key,p.Value);}
+        {
+            if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key))
+                throw InvalidTextureInput(p.Key, "cube", p.Value is null);
+            this.cubes.Add(p.Key,p.Value);
+        }
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>())
         {if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key)||this.cubes.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_SHADOW_BINDING");this.shadows.Add(p.Key,p.Value);}
         foreach(var p in fields??new Dictionary<string,RenderMaterialFieldBinding>())
@@ -76,6 +86,14 @@ public sealed class MaterialProgramBinding
         }
         if(deviceBudget is not null){staticIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;contentIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;}
         StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);
+    }
+    private RenderContractException InvalidTextureInput(string name, string kind, bool isNull)
+    {
+        var reason = !ShaderTypes.Identifier(name)
+            ? "Invalid sampler name. Use a nonreserved ASCII shader identifier of at most 64 characters."
+            : isNull ? "The image is null." : "The name is already bound as 2D. Bind each sampler once with its declared kind.";
+        return new RenderContractException("MATERIAL_TEXTURE_BINDING",
+            $"Material program '{ProgramId}'. Declared samplers are unavailable until shader validation. Supplied '{name}' ({kind}). {reason} {NamedDataTextureHint}");
     }
     public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
     internal MaterialProgramBinding WithSceneTextures(MaterialProgramBinding? sceneBinding)
