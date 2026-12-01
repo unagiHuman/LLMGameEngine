@@ -163,19 +163,43 @@ Example: [TAA and render views](../examples/taa-render-views/README.md)
 
 ## FORWARD_TAA_PROFILE_CONFLICT
 
-WindowsForwardTaa uses a single-sample Forward scene. Disable MSAA in the profile, skeleton module and renderer settings, or choose an MSAA profile without TAA.
+WindowsForwardTaa requires a single-sample Forward scene.
+
+Fix: Disable MSAA in the profile, skeleton module and renderer settings, or choose an MSAA profile without TAA.
+
+API: `Engine.Rendering.Vulkan.RenderTargetProfile`, `Engine.Rendering.Vulkan.SkeletonPostSettings`
+
+Example: [TAA and render views](../examples/taa-render-views/README.md)
 
 ## SHADER_GLSL_SHADOW_SAMPLER
 
-Declare a `uniform sampler2DShadow`, connect it with `ShaderGlslCompiler.BindShadow` and pass the name directly to `shadowVisibility(name, worldPosition)`. Supply a world-space vec3.
+The GLSL shadow call requires a bound sampler and a world-space vec3.
+
+Fix: Declare a `uniform sampler2DShadow`, connect it with `ShaderGlslCompiler.BindShadow` and pass the name directly to `shadowVisibility(name, worldPosition)`.
+
+API: `Engine.Rendering.ShaderGlslCompiler`, `Engine.Rendering.ShaderShadowMap2D`
+
+Example: [GLSL shadow visibility](../examples/glsl-shadow-visibility/README.md)
 
 ## SHADER_GLSL_SHADOW_STAGE
 
-Move the shadow visibility call into a GLSL fragment or Color post pass.
+A GLSL vertex shader requests directional shadow visibility.
+
+Fix: Move the shadow visibility call into a GLSL fragment or Color post pass.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [GLSL shadow visibility](../examples/glsl-shadow-visibility/README.md)
 
 ## COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE
 
-Use `RenderShaderBuilder.ForwardDirectionalShadow` in a Color pass. For a separately declared map, use `RenderShaderBuilder.Shadow`.
+A stage other than Color requests the Forward sun's shadow.
+
+Fix: Use `RenderShaderBuilder.ForwardDirectionalShadow` in a Color pass. For a separately declared map, use `RenderShaderBuilder.Shadow`.
+
+API: `Engine.Rendering.Vulkan.RenderShaderBuilder`
+
+Example: [Shadowed light shafts](../examples/glsl-shadow-visibility/README.md#color-pass)
 
 ## MATERIAL_TEXTURE_BINDING
 
