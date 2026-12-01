@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 
@@ -20,6 +21,11 @@ public sealed record RenderCpuPreparationObservation(string Mode,long FrameIsola
     public long MeshVertexOnlyUploadBytes {get;init;}
     /// <summary>Unchanged exact index payloads whose native upload was omitted during a vertex-only update.</summary>
     public long MeshIndexUploadReuses {get;init;}
+    public long InstanceRowsPacked { get; init; }
+    public long InstancePackingComparedBytes { get; init; }
+    public long AdditionalViewInstanceRowsCopied { get; init; }
+    public long AdditionalViewInstanceUploadReuses { get; init; }
+    public long RetainedInstanceCandidateRows { get; init; }
 }
 
 public sealed unsafe partial class ForwardRenderer
@@ -29,6 +35,9 @@ public sealed unsafe partial class ForwardRenderer
     private long _cpuValidatedFrameReuses;
     private long _cpuMeshVertexOnlyUpdates,_cpuMeshVertexOnlyUploadBytes,_cpuMeshIndexUploadReuses;
     private long _cpuInstanceUploadBytes, _cpuAttributeUploads, _cpuAttributeUploadBytes;
+    private long _cpuInstanceRowsPacked, _cpuInstancePackingComparedBytes;
+    private long _cpuAdditionalViewInstanceRowsCopied, _cpuAdditionalViewInstanceUploadReuses;
+    private long _cpuRetainedInstanceCandidateRows;
     private long _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
         _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
         _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses;
@@ -41,7 +50,11 @@ public sealed unsafe partial class ForwardRenderer
         {InstanceUploadBytes=_cpuInstanceUploadBytes,AttributeUploads=_cpuAttributeUploads,AttributeUploadBytes=_cpuAttributeUploadBytes,
             MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses,
             MeshVertexOnlyUpdates=_cpuMeshVertexOnlyUpdates,MeshVertexOnlyUploadBytes=_cpuMeshVertexOnlyUploadBytes,
-            MeshIndexUploadReuses=_cpuMeshIndexUploadReuses};
+            MeshIndexUploadReuses=_cpuMeshIndexUploadReuses, InstanceRowsPacked=_cpuInstanceRowsPacked,
+            InstancePackingComparedBytes=_cpuInstancePackingComparedBytes,
+            AdditionalViewInstanceRowsCopied=_cpuAdditionalViewInstanceRowsCopied,
+            AdditionalViewInstanceUploadReuses=_cpuAdditionalViewInstanceUploadReuses,
+            RetainedInstanceCandidateRows=_cpuRetainedInstanceCandidateRows};
     }
     // This proof is constructed only after the private snapshot passed all public frame/material checks and
     // native asset preparation. It is valid for this exact input in the current synchronous Draw only.
@@ -75,7 +88,20 @@ public sealed unsafe partial class ForwardRenderer
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct InstancePackingKey(Matrix4x4 World,Vector4 BaseColor,float Metallic,float Roughness,
         float Filter,float Address,uint ObjectId,Vector2 LodMask,uint Grass);
-    private sealed record InstancePackingSnapshot(InstancePackingKey[] Keys,byte[] Bytes);
+    private sealed record InstancePackingSnapshot(InstancePackingKey[] Keys, byte[] Bytes)
+    {
+        private Dictionary<uint, int>? rows;
+
+        internal bool TryGetRows(out Dictionary<uint, int> result)
+        {
+            if (rows is not null) { result = rows; return true; }
+            result = new(Keys.Length);
+            for (int i = 0; i < Keys.Length; i++)
+                if (!result.TryAdd(Keys[i].ObjectId, i)) return false;
+            rows = result;
+            return true;
+        }
+    }
     private readonly List<InstancePackingSnapshot> _instancePackingSnapshots=[];
     private byte[]? _uploadedInstancePayload;
     private static InstancePackingKey InstanceKey(ForwardScene scene,ForwardInstance instance)
@@ -84,7 +110,13 @@ public sealed unsafe partial class ForwardRenderer
         return new(instance.World,InstanceFactor(material, instance),material.Metallic,material.Roughness,
             material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0,instance.ObjectId,instance.LodCrossfade?.DrawMask??Vector2.Zero,instance.GpuGrassWind?1u:0u);
     }
-    private byte[]? ReuseInstancePacking(ForwardScene scene,List<ForwardInstance> instances)
+    private bool SameInstanceKey(ref InstancePackingKey key, ReadOnlySpan<InstancePackingKey> previous)
+    {
+        _cpuInstancePackingComparedBytes += Unsafe.SizeOf<InstancePackingKey>();
+        return MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref key, 1))
+            .SequenceEqual(MemoryMarshal.AsBytes(previous));
+    }
+    private InstancePackingSnapshot? ReuseInstancePacking(ForwardScene scene,List<ForwardInstance> instances)
     {
         if(_legacyCpuPreparation)return null;
         for(int slot=0;slot<_instancePackingSnapshots.Count;slot++)
@@ -94,23 +126,22 @@ public sealed unsafe partial class ForwardRenderer
             for(int i=0;i<instances.Count;i++)
             {
                 var key=InstanceKey(scene,instances[i]);
-                if(!MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref key,1)).SequenceEqual(
-                    MemoryMarshal.AsBytes(snapshot.Keys.AsSpan(i,1)))){equal=false;break;}
+                if(!SameInstanceKey(ref key, snapshot.Keys.AsSpan(i, 1))){equal=false;break;}
             }
             if(!equal)continue;
             if(slot!=0){_instancePackingSnapshots.RemoveAt(slot);_instancePackingSnapshots.Insert(0,snapshot);}
-            _cpuInstancePackReuses++;return snapshot.Bytes;
+            _cpuInstancePackReuses++;return snapshot;
         }
         return null;
     }
-    private byte[] RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes)
+    private InstancePackingSnapshot RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes)
     {
         var keys=new InstancePackingKey[instances.Count];for(int i=0;i<keys.Length;i++)keys[i]=InstanceKey(scene,instances[i]);
         var snapshot=new InstancePackingSnapshot(keys,bytes.ToArray());
         // Source original order and Post extraction order can differ. Keep at most those two private payloads;
         // arbitrary motion does not create an accumulating scene or frame cache.
         if(_instancePackingSnapshots.Count==2)_instancePackingSnapshots.RemoveAt(1);
-        _instancePackingSnapshots.Insert(0,snapshot);return snapshot.Bytes;
+        _instancePackingSnapshots.Insert(0,snapshot);return snapshot;
     }
     private static Vector4 InstanceFactor(ForwardMaterial material, ForwardInstance instance)
         => instance.InstanceColor is { } color ? material.BaseColorLinear * new Vector4(color, 1) : material.BaseColorLinear;
@@ -137,7 +168,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private void UploadInstances(byte[] bytes, bool partial = false)
     {
-        if(!_legacyCpuPreparation&&_uploadedInstancePayload is {} previous&&bytes.AsSpan().SequenceEqual(previous))
+        if(!_legacyCpuPreparation&&_uploadedInstancePayload is {} previous&&
+            (ReferenceEquals(bytes, previous) || bytes.AsSpan().SequenceEqual(previous)))
         {_cpuInstanceUploadReuses++;return;}
         if (partial && !_legacyCpuPreparation && _uploadedInstancePayload is { } current && current.Length == bytes.Length)
         {

@@ -27,6 +27,10 @@ public sealed unsafe partial class ForwardRenderer
         public NativeImage? ObjectIds;
         public NativeBuffer? Uniform;
         public NativeBuffer? Instances;
+        public byte[]? InstanceSource;
+        public uint[] InstanceSelection = [];
+        public byte[]? UploadedInstanceRows;
+        public int MainInstanceStart = -1;
         public NativeImage Color => Conversion ?? Raster!;
         public ShadowTarget Frame = new();
         public DirectionalShadowMapTarget? ShadowlessFrame;
@@ -270,7 +274,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
-        PreparedOffscreenView[]? prepared = null)
+        PreparedOffscreenView[]? prepared = null, InstancePackingSnapshot? packed = null)
     {
         if (input.Scene.Views is not { } views)
         {
@@ -301,8 +305,8 @@ public sealed unsafe partial class ForwardRenderer
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
             for (int i = 0; i < next.Count; i++)
             {
-                if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds);
-                else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize);
+                if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds, packed: packed);
+                else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
             }
         }
         catch
@@ -425,7 +429,8 @@ public sealed unsafe partial class ForwardRenderer
         return new(input, skipReason, reverseWinding, visible, _renderViewCulling.CulledCount);
     }
 
-    private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize)
+    private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize,
+        InstancePackingSnapshot? packed)
     {
         target.Input = prepared.Input;
         target.SkipReason = prepared.SkipReason;
@@ -434,7 +439,7 @@ public sealed unsafe partial class ForwardRenderer
         target.Visible.AddRange(prepared.Visible);
         target.VisibleCount = prepared.Visible.Length;
         target.CulledCount = prepared.CulledCount;
-        UploadOffscreenView(target, shadowSize);
+        UploadOffscreenView(target, shadowSize, packed);
     }
 
     private static (ForwardFrameInput Input, string? SkipReason, bool ReverseWinding) RenderViewInput(
@@ -467,7 +472,8 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
-        RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null)
+        RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null,
+        InstancePackingSnapshot? packed = null)
     {
         long sceneProfile = BeginSceneProfile();
         (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds, selectedInstances);
@@ -477,11 +483,11 @@ public sealed unsafe partial class ForwardRenderer
         ProfileScenePhase(ref sceneProfile, "additional-view-visibility");
         target.VisibleCount = target.Visible.Count;
         target.CulledCount = _renderViewCulling.CulledCount;
-        UploadOffscreenView(target, shadowSize);
+        UploadOffscreenView(target, shadowSize, packed);
         ProfileScenePhase(ref sceneProfile, "additional-view-instance-upload");
     }
 
-    private void UploadOffscreenView(RenderViewTarget target, uint shadowSize)
+    private void UploadOffscreenView(RenderViewTarget target, uint shadowSize, InstancePackingSnapshot? packed)
     {
         Span<byte> uniform = stackalloc byte[ForwardLayout.ViewFrameBytes];
         PackFrameUniform(target.Input!, shadowSize, uniform);
@@ -491,14 +497,68 @@ public sealed unsafe partial class ForwardRenderer
             MemoryMarshal.Cast<byte, float>(uniform)[48] = 0;
             Write(shadowless, uniform[..ForwardLayout.FrameBytes]);
         }
+        if (target.VisibleCount == 0) return;
+        if (packed is not null && packed.TryGetRows(out var rows) && TryUsePackedViewRows(target, packed, rows))
+            return;
+        target.MainInstanceStart = -1;
+        target.InstanceSource = null;
+        target.UploadedInstanceRows = null;
         int size = checked(target.VisibleCount * 160);
-        if (size > 0)
+        if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
+        var bytes = _instanceBytes.AsSpan(0, size);
+        PackForwardInstances(target.Input!.Scene, target.Visible, bytes);
+        _cpuInstanceRowsPacked += target.VisibleCount;
+        Write(target.Instances!, bytes);
+    }
+
+    private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
+    {
+        var selection = target.InstanceSelection;
+        if (ReferenceEquals(target.InstanceSource, packed.Bytes) && selection.Length == target.VisibleCount)
         {
+            int index = 0;
+            while (index < selection.Length && target.Visible[index].ObjectId == selection[index]) index++;
+            if (index == selection.Length)
+            {
+                _cpuAdditionalViewInstanceUploadReuses++;
+                return true;
+            }
+        }
+
+        bool contiguous = true;
+        int first = -1;
+        for (int i = 0; i < target.VisibleCount; i++)
+        {
+            if (!rows.TryGetValue(target.Visible[i].ObjectId, out int row)) return false;
+            if (i == 0) first = row;
+            contiguous &= row == first + i;
+        }
+        target.MainInstanceStart = contiguous ? first : -1;
+        if (!contiguous)
+        {
+            int size = checked(target.VisibleCount * 160);
             if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
             var bytes = _instanceBytes.AsSpan(0, size);
-            PackForwardInstances(target.Input!.Scene, target.Visible, bytes);
-            Write(target.Instances!, bytes);
+            for (int i = 0; i < target.VisibleCount; i++)
+            {
+                int row = rows[target.Visible[i].ObjectId];
+                packed.Bytes.AsSpan(row * 160, 160).CopyTo(bytes.Slice(i * 160, 160));
+            }
+            _cpuAdditionalViewInstanceRowsCopied += target.VisibleCount;
+            if (target.UploadedInstanceRows is { } previous && bytes.SequenceEqual(previous))
+                _cpuAdditionalViewInstanceUploadReuses++;
+            else
+            {
+                Write(target.Instances!, bytes);
+                if (target.UploadedInstanceRows?.Length != size) target.UploadedInstanceRows = new byte[size];
+                bytes.CopyTo(target.UploadedInstanceRows);
+            }
         }
+        if (selection.Length != target.VisibleCount) selection = new uint[target.VisibleCount];
+        for (int i = 0; i < selection.Length; i++) selection[i] = target.Visible[i].ObjectId;
+        target.InstanceSelection = selection;
+        target.InstanceSource = packed.Bytes;
+        return true;
     }
 
     private Dictionary<string, DescriptorSet> CreateRenderViewBaseSets(IReadOnlyList<RenderViewMaterialInput> inputs,

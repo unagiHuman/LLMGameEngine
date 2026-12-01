@@ -82,10 +82,25 @@ public sealed class PreparedRenderWorld
         Func<ForwardMesh,ForwardClipBounds?>? meshBounds = null)
     {
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
+        Dictionary<RetainedInstanceSet.GeometryReceipt, (bool Inside, bool Outside)>? retained = null;
         foreach(var instance in scene.Instances)
         {
             float displacement=displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex];
-            if(!IsVisible(scene,instance,0,displacement,validatedFrame,meshBounds)){CulledCount++;continue;}
+            bool inside = false;
+            if (displacement == 0 && instance.LodCrossfade is null && !instance.GpuGrassWind &&
+                instance.RetainedGeometry is { Bounds: { } bounds } receipt)
+            {
+                retained ??= new(ReferenceEqualityComparer.Instance);
+                if (!retained.TryGetValue(receipt, out var visibility))
+                {
+                    if (bounds.TryProject(scene.Camera.ViewProjection, out var clip))
+                        visibility = (clip.Inside, clip.Outside);
+                    retained.Add(receipt, visibility);
+                }
+                if (visibility.Outside && !instance.DisableFrustumCulling) { CulledCount++; continue; }
+                inside = visibility.Inside;
+            }
+            if(!inside && !IsVisible(scene,instance,0,displacement,validatedFrame,meshBounds)){CulledCount++;continue;}
             int insert=VisibleCount++;
             if (meshBounds is null)
                 while(insert>0&&Compare(visible[insert-1]!,instance)>0){visible[insert]=visible[insert-1];insert--;}
