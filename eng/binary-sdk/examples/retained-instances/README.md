@@ -7,7 +7,7 @@ $example = Join-Path $sdk 'examples/retained-instances'
 & "$sdk/new-game.ps1" -Template game-skeleton -Name RetainedClusters -OutputDirectory $game
 Copy-Item -LiteralPath "$example/GameRules.cs","$example/skeleton-render-profile.txt" -Destination $game
 & "$sdk/build-game.ps1" -Project $game
-& "$sdk/release-game.ps1" -Project $game
+& "$sdk/release-game.ps1" -Project $game -OutputDirectory "$game-release"
 ```
 
 `RetainedInstanceSet` snapshots matrices, optional linear RGB tints and optional named streams. Supply disjoint object ID ranges for sets that may appear together. Keep the same object in successive `Describe` calls. To change the payload, build a new set and declare it under the same ID. Omit an inactive set from `Declare`, or call `RemoveRetainedInstances` for a registration outside `Declare`.
