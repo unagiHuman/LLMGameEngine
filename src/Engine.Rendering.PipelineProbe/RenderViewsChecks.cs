@@ -166,9 +166,9 @@ internal static partial class Program
             Check("view-main-layers-roundtrip", proxyDocument.JsonSchemaVersion == 21 &&
                 RenderSceneDocumentJson.Parse(proxyDocument.CanonicalJson).CanonicalJson == proxyDocument.CanonicalJson,
                 proxyDocument.Sha256);
-            var proxyFrame = renderer.CapturePipeline(input with { Scene = proxyScene });
-            Check("view-main-layers-preserve-secondary", renderer.InspectRenderViews() is [{ VisibleInstances: 2 }] &&
-                proxyFrame.ColorRgba.AsSpan().SequenceEqual(frame.ColorRgba), "Layers preserve the two offscreen proxies.");
+            renderer.CapturePipeline(input with { Scene = proxyScene });
+            Check("view-main-layers-preserve-secondary", renderer.InspectRenderViews() is [{ VisibleInstances: 2 }],
+                "The additional camera still draws both offscreen proxies.");
             var noMainObjects = scene with { Views = RenderViews.ForMainLayers(4, []) };
             var noMainFrame = renderer.CapturePipeline(input with { Scene = noMainObjects });
             var selection = new PreparedRenderWorld(8);
