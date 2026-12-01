@@ -61,8 +61,8 @@ public sealed unsafe partial class ForwardRenderer
         if (_pendingSharedFrame is not { Completed: false }) return "no-pending-frame";
         if (_legacyOwnedMeshCopies) return "legacy-owned-mesh-copies";
         if (_gpuFrames.Count != 0) return "gpu-frames-in-flight";
-        if (_pipelinePaths?.ColorPipeline is not { } plan) return "no-color-pipeline";
-        if (plan.Composition?.Profile.HasForwardTaa == true) return "forward-taa";
+        if (_pipelinePaths?.ColorPipeline is null) return "no-color-pipeline";
+        if (UsesForwardTaa && !PreservesTaaAppearance) return "forward-taa";
         var views = scene?.PrivateViews;
         if (views?.OutputViews.Count > 0) return "output-views";
         if (views?.Views.Count > RenderViews.DefaultViewCount) return "view-count";
@@ -134,7 +134,10 @@ public sealed unsafe partial class ForwardRenderer
                 return bounds;
             }
 
-            (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
+            // Forward TAA selects jitter from the completed receipt. Only the
+            // unjittered offscreen cameras can be culled before that receipt.
+            if (!UsesForwardTaa)
+                (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
             var offscreen = views is null ? [] : views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
             var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
             var materialValues = new PreparedMaterialValues?[hashes.Length];
@@ -146,7 +149,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             var raster = PrepareSharedRasterRequests(input.Scene);
             PreparedSharedMotion? motion = null;
-            if (_usesMotion && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
+            if (_usesMotion && !UsesForwardTaa && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
                 input.Scene.Meshes.All(mesh => _meshes.TryGetValue(mesh.Id, out var target) && ReferenceEquals(target.OwnedSource, mesh)))
             {
                 var previous = _pendingSharedFrame!.Motion;
@@ -157,7 +160,9 @@ public sealed unsafe partial class ForwardRenderer
             }
             int commandIndex = -1;
             bool upload = false;
-            if (input.Overlay is { Quads.Count: > 0 })
+            if (UsesForwardTaa)
+                _sharedPreparationSkip = "forward-taa-recording";
+            else if (input.Overlay is { Quads.Count: > 0 })
                 _sharedPreparationSkip = "image-overlay-recording";
             else if (ActiveDeviceBudget is not null || input.Scene.DeviceBudget is not null)
                 _sharedPreparationSkip = "explicit-device-budget-recording";

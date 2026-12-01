@@ -4,4 +4,6 @@ Windows HDR Forward の主ビューで `ForwardTemporalAntialiasingSettings.Appe
 
 明示合成の既定は従来のリセット。骨組みでは TAA を有効にしたときだけ保持が既定になる。値変更の履歴は `InspectAppearanceReset`、連続フレームは `InspectColorHistory` と `InspectRenderMotion` で確認できる。
 
+GPU1 Immediate の保持モードでは、ジッターに依存しない追加ビューの CPU 準備を先行させる。主ビューのジッターとモーションは直前の完了フレームから求める。
+
 検証、撮影、速度比較は共通ルートの `artifacts/taa-history/h1/report.md` に記録する。

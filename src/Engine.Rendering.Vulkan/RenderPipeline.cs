@@ -495,7 +495,7 @@ public sealed unsafe partial class ForwardRenderer
         else
         {
             _renderViewProgramBindings = sharedPreparation.ViewBindings;
-            view = sharedPreparation.ColorView;
+            view = UsesForwardTaa ? ValidateColorView(input.Scene.Camera) : sharedPreparation.ColorView;
             frameUniforms = sharedPreparation.Uniforms;
         }
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
@@ -563,7 +563,7 @@ public sealed unsafe partial class ForwardRenderer
         long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
         var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
-        if (sharedPreparation is null) _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
+        if (sharedPreparation is null || UsesForwardTaa) _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
         else (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
         var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));

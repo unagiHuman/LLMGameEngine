@@ -137,6 +137,7 @@ internal static partial class Program
             Check("taa-history-resources-" + label, renderer.Resources() is { Live: 0, AllocationBytes: 0 },
                 renderer.Resources().ToString());
         }
+        TaaHistorySharedPreparation(job, setup, paths, effects);
         foreach (var check in Checks) Console.WriteLine(check);
         return 0;
 
@@ -160,5 +161,63 @@ internal static partial class Program
                 m.ResetReason == reason && renderer.InspectColorHistory().Where(h => h.Id.StartsWith("taa-", StringComparison.Ordinal))
                     .All(h => h.Frames == 1 && h.ResetReason == reason), reason);
         }
+    }
+
+    private static void TaaHistorySharedPreparation(RenderAuthoringJob job, PipelineDevelopmentSession setup,
+        ForwardShaderPaths paths, RenderPipelineShaderPaths effects)
+    {
+        var plan = job.Build(c => c.TemporalAntialiasing("taa", c.Forward("geometry", "world", "view").Color,
+            new() { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange }),
+            RenderTargetProfile.WindowsForwardTaa, setup.Capabilities).RequirePlan();
+        var camera = SfxCamera(true);
+        var view = RenderPlanarReflector.View("mirror", new(1, Vector3.Zero, Vector3.UnitZ),
+            RenderViewExtent.Fixed(160, 96));
+        var scene = new RenderSceneBuilder().AddMesh(ForwardGeometry.Cube("block"))
+            .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1))
+            .AddInstance("block", "block", "paint", Matrix4x4.CreateTranslation(0, 0, .4f), 1, false)
+            .AddCamera("view", camera).BuildFrame(Input(Hash("taa-shared-preparation"u8)).Binding, "view", shadowEnabled: false)
+            .WithViews(new RenderViews([view]));
+        var frames = Enumerable.Range(0, 6).Select(i => scene.WithCamera(camera with
+        {
+            Ambient = .05f + .02f * i,
+            ViewProjection = Matrix4x4.CreateTranslation(i * .005f, 0, 0) * camera.ViewProjection
+        })).ToArray();
+        var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080);
+        nint window = NativeDemo.Create(0, "STATIC", "TAA shared preparation verification",
+            0x10cf0000, 0, 0, 1280, 720, 0, 0, NativeDemo.Module(null), 0);
+        if (window == 0) throw new InvalidOperationException("GPU1_PREPARATION_WINDOW_CREATE");
+        try
+        {
+            NativeDemo.Show(window, 5);
+            NativeDemo.Update(window);
+            byte[] Render(bool prepare)
+            {
+                var renderer = ForwardRenderer.CreatePipeline(paths, settings, effects with { ColorPipeline = plan }, gpuPresentation: true);
+                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+                byte[] image;
+                try
+                {
+                    foreach (var frame in frames)
+                    {
+                        if (prepare) presenter.BeginPresent(frame, "world");
+                        else presenter.Present(frame, "world", captureDiagnostic: ReferenceEquals(frame, frames[^1]));
+                    }
+                    if (prepare) presenter.EndPresent(captureDiagnostic: true);
+                    image = presenter.CaptureDiagnosticRgba();
+                    Check("taa-history-shared-motion-" + prepare,
+                        renderer.InspectRenderMotion() is { Frames: 6, ReprojectionValid: true }, "Six completed jittered frames.");
+                    if (prepare)
+                        Check("taa-history-shared-prepared", renderer.InspectSharedFramePreparation().EarlyPreparationSkip == "forward-taa-recording",
+                            "Uses early CPU preparation while leaving jittered recording after the preceding receipt.");
+                }
+                finally { presenter.Dispose(); renderer.Dispose(); }
+                Check("taa-history-shared-resources-" + prepare, renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
+                    presenter.Resources() is { Live: 0, AllocationBytes: 0 }, "Both owners reclaimed all tracked resources.");
+                return image;
+            }
+            Check("taa-history-shared-image", Render(false).AsSpan().SequenceEqual(Render(true)),
+                "Early and synchronous preparation produce exactly the same captured pixels.");
+        }
+        finally { NativeDemo.Destroy(window); }
     }
 }
