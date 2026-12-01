@@ -24,6 +24,13 @@ public interface ISkeletonPostProcessing : IShaderDevelopmentModule
     SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker);
 }
 
+/// <summary>Opt into a cooked skeleton scene and post graph in PostModule.</summary>
+public interface ISkeletonSceneComposition : IShaderDevelopmentModule
+{
+    SkeletonPostSettings PostSettings => new();
+    SkeletonPostPass ConfigureScene(RenderAuthoringComposer composer);
+}
+
 /// <summary>Optional PostModule setting. Return false to omit the skeleton's default FXAA.</summary>
 public interface ISkeletonAntialiasing : IShaderDevelopmentModule
 {
@@ -85,6 +92,8 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
 {
     public ColorPipelinePlan? SkeletonTargets { get; init; }
+    /// <summary>Raster package paired with the skeleton's Deferred default G-buffer surface.</summary>
+    public MaterialShaderPackage? SkeletonDeferredDefault { get; init; }
     /// <summary>Whether the prepared Forward graph samples world-normal or roughness attachments.</summary>
     public RenderBudgetPolicy? SkeletonDeviceBudget => SkeletonTargets is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public bool RequiresSkeletonScreenData => SkeletonTargets?.Inspect().Any(pass => pass.ReadsSurface) == true;
@@ -402,12 +411,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
-            if (module is ISkeletonPostProcessing)
+            if (module is ISkeletonPostProcessing or ISkeletonSceneComposition)
             {
                 if (kind != ShaderDevelopmentKind.Color)
                     throw new RenderContractException("SKELETON_POST_MODULE", "Declare ISkeletonPostProcessing in PostModule.");
-                if (module is ISkeletonShaderTargets)
-                    throw new RenderContractException("SKELETON_POST_CONFIG_CONFLICT", "Move the target declarations into ConfigurePost.");
+                if (module is ISkeletonShaderTargets || module is ISkeletonPostProcessing and ISkeletonSceneComposition)
+                    throw new RenderContractException("SKELETON_POST_CONFIG_CONFLICT", "Select one post configuration interface.");
             }
             if (module is ISkeletonRenderBudget && kind != ShaderDevelopmentKind.Color)
                 throw new RenderContractException("SKELETON_RENDER_BUDGET_MODULE", "Declare ISkeletonRenderBudget in PostModule.");
@@ -494,7 +503,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var msaa = (module as ISkeletonMultisampling)?.Msaa ?? RenderMsaaSamples.Disabled;
             var hdrColor = (module as ISkeletonHdrColor)?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
             bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? (msaa==RenderMsaaSamples.Disabled);
-            if (module is ISkeletonPostProcessing postProcessing)
+            if (module is ISkeletonSceneComposition sceneComposition)
+                targets = AuthorShaderComposition.BuildScenePostPlan(color!, cooker, sceneComposition.PostSettings,
+                    sceneComposition.ConfigureScene, budget, enableFxaa, msaa, hdrColor);
+            else if (module is ISkeletonPostProcessing postProcessing)
                 targets = AuthorShaderComposition.BuildPostPlan(color!, cooker, postProcessing.PostSettings,
                     colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa, hdrColor);
             else if (module is ISkeletonShaderTargets skeleton)
@@ -505,10 +517,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
             }
             else if (budget is not null || !enableFxaa || msaa!=RenderMsaaSamples.Disabled || hdrColor!=RenderHdrColorFormat.Rgba32Float)
                 targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget, enableFxaa, msaa, hdrColor);
+            var deferredDefault = targets?.Deferred?.DefaultGeometry is { } geometry
+                ? cooker.CookMaterial(geometry.Fragment, geometry.Vertex, cancellation).Package : null;
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
-                { SkeletonTargets = targets, GlslControl = shaderControl,
+                { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl,
 #if SHADER_DEVELOPMENT_WORKER
                     AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
                     MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0

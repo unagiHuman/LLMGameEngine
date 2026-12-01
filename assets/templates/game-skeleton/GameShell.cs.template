@@ -256,7 +256,9 @@ public sealed class GameShell : IDisposable
 #endif
         if (owner is null || authorComposition is null) return frame;
         authorComposition.ApplyPendingFrameValues(owner);
-        return authorComposition.BindFrame(owner, Tick, frame);
+        var bound = authorComposition.BindFrame(owner, Tick, frame);
+        return AcquireProbe() is { } probe && probeRecipe is { } receiver
+            ? AuthorShaderComposition.BindStaticDiffuseProbe(bound, receiver.Material, receiver.Sampler, probe) : bound;
     }
 
     public RenderSceneFrame ApplyAuthorScene(ForwardRenderer? owner, RenderSceneFrame frame)
@@ -267,7 +269,9 @@ public sealed class GameShell : IDisposable
 #endif
         if (owner is null || authorComposition is null) return frame;
         authorComposition.ApplyPendingFrameValues(owner);
-        return authorComposition.BindFrame(owner, Tick, frame);
+        var bound = authorComposition.BindFrame(owner, Tick, frame);
+        return AcquireProbe() is { } probe && probeRecipe is { } receiver
+            ? AuthorShaderComposition.BindStaticDiffuseProbe(bound, receiver.Material, receiver.Sampler, probe) : bound;
     }
 
     private void ReportShaderRejection(RenderContractException error)
@@ -385,6 +389,55 @@ public sealed class GameShell : IDisposable
     // changed ones are validated again, and elements no longer declared are removed. A new builder is made when the
     // budget, the author composition, the rules owner or the physics scene changes.
     private RenderSceneBuilder? sceneBuilder;
+    private (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler)? probeRecipe;
+    private ForwardFrameInput? probeSource;
+    private StaticDiffuseProbe? bakedProbe;
+    private bool probeActive;
+
+    private StaticDiffuseProbe? AcquireProbe()
+    {
+        if (!probeActive || probeRecipe is not { } recipe) return null;
+        if (bakedProbe is not null) return bakedProbe;
+        var result = new StaticDiffuseProbeBakeJob().BakeForward(ShaderPaths(), probeSource!, recipe.Options);
+        if (result.Teardown.Live != 0 || result.Teardown.AllocationBytes != 0)
+            throw new RenderContractException("SKELETON_PROBE_CAPTURE_RETAINED");
+        probeSource = null;
+        return bakedProbe = result.Probe;
+    }
+
+    private void PrepareProbe(SceneDraw draw, RenderSceneFrame frame, AuthorShaderComposition? composition, ForwardBinding binding)
+    {
+        probeActive = false;
+        if (draw.Probe is not { } declaration) return;
+        if (draw.Views is not null || draw.GrassPopulation is not null || composition?.Pipeline.ColorPipeline?.Deferred is not null)
+            throw new RenderContractException("SKELETON_PROBE_VIEWS", "Use one HDR Forward view with the startup probe. For additional views or Deferred, bind an owned baked probe in an explicit host.");
+        if (composition is null)
+            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Enable the HDR Forward author modules and assign a named probe receiver in MaterialModule.");
+        composition.ValidateStaticDiffuseProbeReceiver(frame, declaration.Material, declaration.Program, declaration.Sampler);
+        if (declaration.Options.IncludeDeclaredShadows)
+            throw new RenderContractException("SKELETON_PROBE_CAPTURE_SHADOW", "Use StaticDiffuseProbeBakeJob.Bake with an owned pipeline package for shadow maps.");
+        var recipe = (declaration.Options, declaration.Material, declaration.Program, declaration.Sampler);
+        if (probeRecipe is not null && probeRecipe != recipe)
+            throw new RenderContractException("SKELETON_PROBE_STATIC_RECIPE", "Keep the startup probe recipe fixed for this game instance or restart with the new recipe.");
+        if (probeRecipe is null)
+        {
+            int size = recipe.Options.CaptureSize;
+            var capture = new SceneDraw(size, size) { Assets = draw.Assets };
+            declaration.Describe(capture);
+            if (capture.Probe is not null || capture.GrassPopulation is not null || capture.Views is not null ||
+                capture.Environment is not null || capture.EnvironmentBackground is not null)
+                throw new RenderContractException("SKELETON_PROBE_CAPTURE_SCENE", "Describe an independent opaque capture scene with direct light and no other probe, views, grass or environment.");
+            capture.Builder.AddCamera("main", capture.Camera with { Ambient = 0, Exposure = 1 });
+            var source = BuildScene(capture.Builder, binding, authorOrder: false, shadows: false);
+            var input = source.ToForwardFrameInput();
+            if (input.Scene.Materials.Any(material => material.Blend != ForwardMaterialBlend.Opaque || material.ProgramBinding is not null)
+                || capture.BuildLighting() is not null || capture.ShadowsEnabled)
+                throw new RenderContractException("SKELETON_PROBE_CAPTURE_SCENE", "Use opaque standard materials and the capture camera's directional light. Use an owned pipeline for authored materials, lights or shadows.");
+            probeSource = input;
+            probeRecipe = recipe;
+        }
+        probeActive = true;
+    }
     private RenderBudgetPolicy? sceneBudget;
     private AuthorShaderComposition? sceneComposition;
     private object? sceneRules;
@@ -420,6 +473,13 @@ public sealed class GameShell : IDisposable
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
         var frame = BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled);
+        if (draw.GrassPopulation is { } population)
+        {
+            if (draw.Views is not null)
+                throw new RenderContractException("SKELETON_GRASS_VIEWS", "Remove additional views and their layer masks for GPU grass. Use CPU-scattered instances for those views.");
+            shaderOwner.RequireGrassPipeline();
+            frame = frame.WithGpuGrassPopulation(population, Tick);
+        }
         if (draw.Views is { } views) frame = frame.WithViews(views);
         if (draw.BuildLighting() is { } lighting) frame = frame.WithLighting(lighting);
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
@@ -428,6 +488,7 @@ public sealed class GameShell : IDisposable
                 "Select hdr-forward in skeleton-render-profile.txt before starting the game.");
             frame = frame.WithEnvironment(draw.Environment, draw.EnvironmentBackground);
         }
+        if (draw.Probe is not null || probeActive) PrepareProbe(draw, frame, shaderOwner.authorComposition, binding);
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;
@@ -445,6 +506,13 @@ public sealed class GameShell : IDisposable
     private static RenderSceneFrame BuildScene(RenderSceneBuilder builder, ForwardBinding binding, bool authorOrder, bool shadows)
         => authorOrder ? builder.BuildFrameInAuthorOrder(binding, "main", shadowEnabled: shadows)
             : builder.BuildFrame(binding, "main", shadowEnabled: shadows);
+    private void RequireGrassPipeline()
+    {
+        var plan = authorComposition?.Pipeline.ColorPipeline;
+        if (plan?.Deferred is not { } deferred || deferred.Layout.ContentSha256 != RenderGBufferLayout.StandardHalf.ContentSha256
+            || deferred.Layers.Count != 0 || deferred.Binding.Shadows.Count != 1 || deferred.Binding.Shadows.Values.Single().CascadeCount != 1)
+            throw new RenderContractException("SKELETON_GRASS_PIPELINE", "Configure Deferred StandardHalf with one single-map directional shadow and no Deferred layers or TAA. Use CPU-scattered instances for Forward or additional layers.");
+    }
 #if SKELETON_DEV
     private RenderSceneBuilder? developmentLastBuilder;
     private bool developmentLastAuthorOrder;

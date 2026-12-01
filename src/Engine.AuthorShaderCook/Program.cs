@@ -60,6 +60,8 @@ try
     }
     else Save(Path.Combine(output, "material"), material.Material!.ExportFiles());
     Save(Path.Combine(output, "post"), post.Color.ExportFiles());
+    if (post.SkeletonDeferredDefault is { } deferredDefault)
+        Save(Path.Combine(output, "deferred-default"), deferredDefault.ExportFiles());
     string? targetsHash = post.SkeletonTargets is { } targets ? AuthorShaderTargetProduct.Save(output, targets, post.Color) : null;
     string sdkHash = Hash(Path.Combine(sdk, "binary-sdk.json"));
     File.WriteAllText(Path.Combine(work, "AuthorShaderIdentity.g.cs"),
@@ -73,6 +75,8 @@ try
     json.WriteString("postKey", post.Color.Manifest.CacheKey);
     json.WriteString("sdkSha256", sdkHash);
     if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
+    if (post.SkeletonDeferredDefault is { } defaultPackage)
+        json.WriteString("deferredDefaultKey", defaultPackage.Manifest.CacheKey);
     json.WriteEndObject();
 }
 catch (Exception error)

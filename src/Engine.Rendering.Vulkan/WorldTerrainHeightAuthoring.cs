@@ -26,6 +26,16 @@ public sealed record WorldTerrainHeightDomain
     }
 }
 
+public sealed partial class ColorPipelineBuilder
+{
+    /// <summary>Bind the immutable numerical terrain texture to a declared skeleton post sampler.</summary>
+    public ColorSampleBinding BindTerrainHeight(WorldTerrainHeight source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return ColorSampleBinding.Texture(source.Texture);
+    }
+}
+
 /// <summary>Immutable owned signed terrain, 2..129 row-major knots per axis. Each exact f32 height is
 /// packed as four Data bytes, nearest/clamp with no mip generation. The reader decodes four knots before
 /// triangle interpolation, choosing the h00/h10/h01 triangle when tx+tz&lt;=1 and h11/h10/h01 otherwise.
@@ -132,12 +142,12 @@ public sealed class WorldTerrainHeightBinding
     /// must explicitly select their own validated tile and LOD-zero texel centres; this getter does not
     /// decode data, enforce a different tile contract, or permit use on another Shader builder.</summary>
     public ShaderSampled2D SampledTexture => Texture;
-    internal RenderShaderBuilder Shader { get; }
+    internal ShaderGraphBuilder Graph { get; }
     internal ShaderSampled2D Texture { get; }
-    internal WorldTerrainHeightBinding(WorldTerrainHeight source, RenderShaderBuilder shader, ShaderSampled2D texture,
+    internal WorldTerrainHeightBinding(WorldTerrainHeight source, ShaderGraphBuilder graph, ShaderSampled2D texture,
         Texture2DAsset? atlas = null, int x = 0, int y = 0)
     {
-        Source = source; Shader = shader; Texture = texture; Atlas = atlas;
+        Source = source; Graph = graph; Texture = texture; Atlas = atlas;
         AtlasSize = new(atlas?.Width ?? source.Width, atlas?.Height ?? source.Height); TexelOrigin = new(x, y);
     }
     public ShaderWorldTerrainHeightSample SampleWithGradient(ShaderExpr<ShaderFloat3> worldPosition)
@@ -165,7 +175,15 @@ public static class WorldTerrainHeightAuthoring
         ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(source);
         if (shader.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute or RenderShaderKind.Material))
             throw new RenderContractException("WORLD_TERRAIN_HEIGHT_STAGE");
-        return new(source, shader, shader.Texture(bindingName, source.Texture));
+        return new(source, shader.Graph, shader.Texture(bindingName, source.Texture));
+    }
+
+    /// <summary>Declare the terrain sampler on a skeleton material or post graph. Supply the same source texture at binding time.</summary>
+    public static WorldTerrainHeightBinding Bind(ShaderGraphBuilder graph, WorldTerrainHeight source, string bindingName = "worldTerrainHeight")
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(source);
+        return new(source, graph, graph.Texture2D(bindingName, ShaderSemantic.None));
     }
     /// <summary>Read an exact copy of the source's RGBA float-byte knots inside a shared immutable Data atlas.
     /// The complete tile must match before any Shader resource is declared. Explicit LOD zero texel centres
@@ -188,7 +206,7 @@ public static class WorldTerrainHeightAuthoring
             if (!sourceBytes.AsSpan(row * source.Width * 4, source.Width * 4)
                 .SequenceEqual(atlasBytes.AsSpan(((y + row) * atlas.Width + x) * 4, source.Width * 4)))
                 throw new RenderContractException("WORLD_TERRAIN_HEIGHT_ATLAS_BYTES");
-        return new(source, shader, shader.Texture(bindingName, atlas), atlas, x, y);
+        return new(source, shader.Graph, shader.Texture(bindingName, atlas), atlas, x, y);
     }
     public static ShaderExpr<ShaderFloat> Sample(RenderShaderBuilder shader, WorldTerrainHeight source,
         ShaderExpr<ShaderFloat3> worldPosition, string bindingName = "worldTerrainHeight")
@@ -212,7 +230,7 @@ public static class WorldTerrainHeightAuthoring
     private static (ShaderExpr<ShaderFloat> Height, ShaderExpr<ShaderFloat3>? Gradient) SampleExpressions(
         WorldTerrainHeightBinding binding, ShaderExpr<ShaderFloat3> worldPosition, bool includeGradient)
     {
-        ArgumentNullException.ThrowIfNull(binding); var g = binding.Shader.Graph; var terrain = binding.Source; var domain = terrain.Domain;
+        ArgumentNullException.ThrowIfNull(binding); var g = binding.Graph; var terrain = binding.Source; var domain = terrain.Domain;
         if (!ReferenceEquals(worldPosition.Builder, g)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Terrain positions must belong to the bound Shader graph.");
         var node = g.Node(worldPosition.NodeId);
         if (node.Type != ShaderValueType.Float3 || node.Semantic != ShaderSemantic.WorldPosition)

@@ -527,14 +527,15 @@
       "category": "Background and fog",
       "name": "scene.background / Sky",
       "engine": "AtmosphereSkyAuthoring.Build",
-      "difference": "大気 pass を構成 callback で接続。実行例 examples/outdoor-sky-fog。",
+      "difference": "骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar sky = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input, AtmosphereSky a) =>\n    AtmosphereSkyAuthoring.Build(c, v, input, \"sky\", a).Output;",
       "refs": [
         "T:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring",
         "M:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,Engine.Rendering.Vulkan.RenderColor,System.String,Engine.Rendering.AtmosphereSky,Engine.Rendering.AtmosphereSolarDiscSettings)",
         "T:Engine.Rendering.AtmosphereSky"
       ],
-      "noEquivalent": true
+      "noEquivalent": true,
+      "examplePath": "examples/skeleton-atmosphere-clouds/README.md"
     },
     {
       "category": "Background and fog",
@@ -855,17 +856,18 @@
     {
       "category": "Texture and geometry",
       "name": "Points / PointsMaterial",
-      "engine": "GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
-      "difference": "GPU 生成のカメラ向き四角形。effect の既定は emitter 1–3、合計容量 128。明示 DeviceBudget は emitter 8、合計容量 131072 まで。通常合成は 128 を超えると bitonic、加算合成は元のスロット順。",
+      "engine": "GpuParticleEmitterAuthoring.BuildEmitter / GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring",
+      "difference": "骨組みでは `ISkeletonSceneComposition` で単一 emitter の数値 History と描画頂点を接続する。`SceneDraw.SetShaderValue` で発生時計を渡す。複数 emitter のカメラ向き四角形と加算合成は明示コンポジションの effect API を使う。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar budget = new RenderBudgetPolicy();\nvar defaults = new GpuBillboardParticleOptions();\nvar billboard = defaults with { DeviceBudget = budget, Emitter = defaults.Emitter with { Capacity = 256 } };\nvar mesh = GpuBillboardParticleAuthoring.CreateMesh(\"smoke\", billboard);\n// In Compose, call composer.Resources.UseDeviceBudget(budget) before declaring any passes.",
       "refs": [
         "T:Engine.Rendering.Vulkan.GpuParticleEffectAuthoring",
         "T:Engine.Rendering.Vulkan.GpuBillboardParticleAuthoring",
         "T:Engine.Rendering.Vulkan.GpuParticleEffectOptions",
-        "P:Engine.Rendering.Vulkan.GpuBillboardParticleOptions.DeviceBudget"
+        "P:Engine.Rendering.Vulkan.GpuBillboardParticleOptions.DeviceBudget",
+        "T:Engine.Rendering.Vulkan.GpuParticleEmitterAuthoring"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/threejs-discoverability/README.md#particles"
+      "examplePath": "examples/skeleton-gpu-particles/README.md"
     },
     {
       "category": "Texture and geometry",
@@ -2458,7 +2460,7 @@
       "category": "Terrain and vegetation",
       "name": "MeshSurfaceSampler / scatter / grass",
       "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances",
-      "difference": "骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`VegetationMeshBuilder.Cards` と `SceneDraw.InstancedMesh` で描く。任意三角形の面積に比例する sampler とは別の方式。GPU の `RenderGrassPopulation` と `RenderGrassWind` は骨組みの通常入口から未接続。`SceneDraw.InstancedMesh` に `gpuGrassWind` を渡すと CS1739。独立ホストの `ForwardScene.GpuGrassWindTick` と専用材質は別経路。",
+      "difference": "骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`SceneDraw.InstancedMesh` で描く。GPU の配置・風は InstancedMesh の草の行を参照。",
       "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);\nvar blades = VegetationMeshBuilder.Cards(\"blades\", 2, .22f);",
       "refs": [
         "T:Engine.Rendering.VegetationPlacement",
@@ -2474,42 +2476,68 @@
     {
       "category": "Terrain and vegetation",
       "name": "ImprovedNoise / TerrainGenerator",
-      "engine": "TerrainHeightfield / TerrainMeshBuilder.Patch",
-      "difference": "ゲームが mm 単位の高さを用意し、`TerrainMeshBuilder.Patch` の mesh を `SceneDraw.Mesh` に渡す。CPU 高さ場の入口で、ImprovedNoise のアルゴリズムはゲームが選ぶ。`WorldTerrainHeightAuthoring.Bind` は `RenderShaderBuilder` を使う数値 shader 入力で、骨組みの `ConfigurePost` が受け取る `ColorPipelineBuilder` を直接渡すと CS1503。",
+      "engine": "TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight",
+      "difference": "mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。",
       "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar patch = TerrainMeshBuilder.Patch(terrain, \"hills\", 0, 0, 2);",
       "refs": [
         "T:Engine.Rendering.TerrainHeightfield",
-        "T:Engine.Rendering.TerrainMeshBuilder"
+        "T:Engine.Rendering.TerrainMeshBuilder",
+        "T:Engine.Rendering.Vulkan.WorldTerrainHeightAuthoring",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.BindTerrainHeight(Engine.Rendering.Vulkan.WorldTerrainHeight)"
       ],
       "searchTerms": [
         "heightfield",
         "ImprovedNoise",
         "TerrainGenerator"
-      ]
+      ],
+      "examplePath": "examples/skeleton-terrain-height/README.md"
     },
     {
-      "category": "Unavailable in the skeleton",
+      "category": "Terrain and vegetation",
+      "name": "InstancedMesh / wind grass",
+      "engine": "RenderGrassPopulation / RenderGrassWind",
+      "difference": "骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。",
+      "example": "using Engine.Rendering;\nvar ground = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\n_ = new RenderGrassPopulation(ground, 48, 4, 800, 0, 0, 380, 320, new int[3], 0,\n    [new(\"nearA\", \"green\"), new(\"nearB\", \"green\"), new(\"nearA\", \"olive\"), new(\"nearB\", \"olive\")]);",
+      "refs": [
+        "T:Engine.Rendering.RenderGrassPopulation",
+        "T:Engine.Rendering.RenderGrassWind"
+      ],
+      "searchTerms": [
+        "InstancedMesh grass",
+        "GPU grass",
+        "terrain grass",
+        "wind grass",
+        "SKELETON_GRASS_PIPELINE"
+      ],
+      "examplePath": "examples/skeleton-gpu-grass/README.md"
+    },
+    {
+      "category": "Local lighting and atmosphere",
       "name": "LightProbe / local diffuse probe / reflection probe",
-      "engine": "無し",
-      "difference": "SH の probe 格子は未対応。局所の `StaticDiffuseProbeBakeJob`、`MaterialDiffuseProbe`、`MaterialSpecularProbe`、`StaticProbeParallaxBox`、`DynamicProbeUpdateJob` は骨組みの通常入口から未接続。`SceneDraw` に probe を設定する slot は無い（`draw.DiffuseProbe` は CS1061）。シーン全体の環境光と GPU cube は `CubeCamera` の行を参照。",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G7",
+      "engine": "StaticDiffuseProbeBakeJob.BakeForward",
+      "difference": "骨組みの `SceneDraw.DiffuseProbe` は HDR Forward で静的な局所 diffuse を最初の GPU frame 前に bake し、選んだ名前付き材質の GLSL Cube に結ぶ。反射 probe、SH 格子、動的再 bake は明示ホストか別の契約を使う。",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.StaticDiffuseProbeBakeJob"
+      ],
       "searchTerms": [
         "LightProbe",
         "reflection probe",
         "LightProbeGenerator",
         "SphericalHarmonics3"
-      ]
+      ],
+      "examplePath": "examples/skeleton-static-probe/README.md",
+      "example": "using System.Numerics;\nusing Engine.Rendering.Vulkan;\nvar capture = new StaticDiffuseProbeCaptureOptions(\"canopy\", new Vector3(0, 1, 0), 5, 24, StaticDiffuseProbeSource.DirectAndEmissionOnly);\n// Pass capture, the receiver material, program, sampler and capture scene to SceneDraw.DiffuseProbe."
     },
     {
-      "category": "Unavailable in the skeleton",
+      "category": "Local lighting and atmosphere",
       "name": "Volumetric clouds / aerial perspective / cloud shadows",
-      "engine": "無し",
-      "difference": "`AtmosphereAuthoring`、`VolumetricCloudAuthoring`、`CloudGroundShadowAuthoring` は骨組みの通常入口から未接続。大気と雲の構成には `RenderAuthoringComposer`、雲の地面影には `RenderGBufferLightingBuilder` が必要。骨組みの `ConfigurePost` の `ColorPipelineBuilder` を渡すと CS1503。単純な背景と霧は Sky と fog の行を参照。",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G10",
+      "engine": "AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build",
+      "difference": "骨組みの `ISkeletonSceneComposition.ConfigureScene` で HDR Forward の色と深度を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.AtmosphereAuthoring",
+        "T:Engine.Rendering.Vulkan.VolumetricCloudAuthoring",
+        "T:Engine.Rendering.Vulkan.CloudGroundShadowAuthoring"
+      ],
       "searchTerms": [
         "volumetric cloud",
         "aerial perspective",
@@ -2517,7 +2545,9 @@
         "Atmosphere",
         "空気遠近",
         "体積の雲"
-      ]
+      ],
+      "examplePath": "examples/skeleton-atmosphere-clouds/README.md",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar air = (RenderAuthoringComposer c, IRenderScreenOutputs scene, AtmosphereModel model) =>\n    AtmosphereAuthoring.Build(c, scene, model, \"air\", new()).Output;"
     }
   ]
 }

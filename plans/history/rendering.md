@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[骨組みの描画接続](../engine-skeleton-connect-progress.md)。GPU 草、静的 diffuse probe、HDR Forward の空・大気・雲、地形の高さ、GPU 粒子への入口を追加。
+
 2026-12-01：[Forward カスケード影の GPU 費用 B1](../engine-shadow-gpu-cost-progress.md)。マップ内の GPU 計測と同一材質の連続 bind 省略を追加し、代理 caster の coverage を独立させる作り方を記録。
 
 2026-12-01：[主ビューの TAA と GLSL の受光](../engine-taa-views-shadow-progress.md)。反射・cube・出力ビューと主レイヤーの併用、名前付き影を受ける半透明材質、太陽の影を読む Color pass を Windows Vulkan Forward に接続。

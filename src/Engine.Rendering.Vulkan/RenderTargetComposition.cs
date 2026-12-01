@@ -572,6 +572,7 @@ public sealed class RenderTargetCompositionBuilder
     }
     private string? forward,scene,view;
     private RenderDeferredPipelineDefinition? deferred;
+    internal bool IsDeferred => deferred is not null;
     public RenderForwardOutputs Forward(string id,string sceneId,string viewId)
     {
         if(forward is not null)throw new RenderContractException("TARGET_MULTIPLE_GEOMETRY_UNSUPPORTED");RenderCompositionDeclaration.Id(id);RenderCompositionDeclaration.Id(sceneId);RenderCompositionDeclaration.Id(viewId);

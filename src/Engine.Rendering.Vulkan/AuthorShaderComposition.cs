@@ -52,8 +52,9 @@ public sealed partial class AuthorShaderComposition
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
     }
 
-    private static RenderDeviceCapabilities SkeletonCapabilities()
-        => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
+    private static RenderDeviceCapabilities SkeletonCapabilities(bool cubeSampling = false)
+        => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024,
+            1024, 256, "D32_SFLOAT", false, cubeSamplingSupported: cubeSampling);
 
     private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution, bool postPerNode)
         => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
@@ -121,10 +122,22 @@ public sealed partial class AuthorShaderComposition
         return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, hdrColor, cooker, settings, configurePost);
     }
 
+    /// <summary>Cook an explicitly authored skeleton geometry producer and post chain.</summary>
+    public static ColorPipelinePlan BuildScenePostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
+        SkeletonPostSettings settings, Func<RenderAuthoringComposer, SkeletonPostPass> configureScene,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor)
+    {
+        ArgumentNullException.ThrowIfNull(cooker);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(configureScene);
+        return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, hdrColor, cooker, settings, null, configureScene);
+    }
+
     private static ColorPipelinePlan BuildPlanCore(PostShaderPackage post,
         IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
         RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor,
-        ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost)
+        ShaderDevelopmentCooker? cooker, SkeletonPostSettings? settings, Func<ColorPipelineBuilder, SkeletonPostPass>? configurePost,
+        Func<RenderAuthoringComposer, SkeletonPostPass>? configureScene = null)
     {
         var temporal = settings?.TemporalAntialiasing;
         var motionBlur = settings?.MotionBlur;
@@ -136,12 +149,17 @@ public sealed partial class AuthorShaderComposition
         }
         if(msaa!=RenderMsaaSamples.Disabled&&enableFxaa)
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit FXAA when selecting MSAA.");
-        var target = new RenderTargetCompositionBuilder();
+        var composer = configureScene is null ? null : new RenderAuthoringComposer(cooker!, default);
+        var target = composer?.Graph ?? new RenderTargetCompositionBuilder();
         if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
-        target.Forward("geometry", SceneId, "main");
+        if (composer is null) target.Forward("geometry", SceneId, "main");
         configureTargets?.Invoke(target.Colors);
-        var author = configurePost?.Invoke(target.Colors);
-        if (configurePost is not null && author is null) throw new RenderContractException("SKELETON_POST_PASS_REQUIRED");
+        var author = composer is null ? configurePost?.Invoke(target.Colors) : configureScene!(composer);
+        if ((configurePost is not null || composer is not null) && author is null) throw new RenderContractException("SKELETON_POST_PASS_REQUIRED");
+        bool deferred = target.IsDeferred;
+        if (deferred && (temporal is not null || msaa != RenderMsaaSamples.Disabled || motionBlur is not null
+            || settings?.ScreenSpaceReflection is not null || settings?.DepthFog is not null || hdrColor != RenderHdrColorFormat.Rgba32Float))
+            throw new RenderContractException("SKELETON_DEFERRED_FORWARD_EFFECT", "Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog for this Deferred scene. Use FXAA or author compatible passes on the composer.");
         var input = author?.Input ?? target.Colors.SceneColor;
         if (settings?.ScreenSpaceReflection is { } reflection)
             input = ForwardScreenSpaceReflection.Add(target.Colors, cooker!, "post-ssr", input, reflection);
@@ -204,16 +222,25 @@ public sealed partial class AuthorShaderComposition
             output = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", output, temporal);
         if (motionBlur is not null && settings?.AfterToneMap != true)
             output = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", output, motionBlur);
-        var profile = temporal is not null ? RenderTargetProfile.WindowsForwardTaa
+        var profile = deferred ? RenderTargetProfile.WindowsDeferred : temporal is not null ? RenderTargetProfile.WindowsForwardTaa
             : enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
         if(msaa!=RenderMsaaSamples.Disabled) profile=profile.WithMsaa(msaa);
         if (target.Colors.HasMaterialFieldDeclarations)
             profile = new(profile.Id, profile.Version, profile.Target, profile.Implementations,
                 profile.Backend, [ColorPipelinePlan.ForwardMaterialFieldCapability]);
-        RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
+        RenderRequirement geometry = new("geometry", true, [deferred ? "deferred-surface-v1" : "forward-v1"]);
         string? antialiasing=temporal is not null?ForwardTemporalAntialiasing.Implementation:enableFxaa?"fxaa-v1":profile.MsaaImplementation;
         RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
-        return target.Compile(output, profile.WithHdrColor(hdrColor), SkeletonCapabilities(), requirements);
+        var plan = target.Compile(output, profile.WithHdrColor(hdrColor), SkeletonCapabilities(cubeSampling: composer is not null), requirements);
+        if (composer is not null)
+        {
+            if (plan.Composition is not { SceneId: SceneId, ViewId: "main" })
+                throw new RenderContractException("SKELETON_SCENE_COMPOSITION_VIEW", "Declare geometry for AuthorShaderComposition.SceneId and view main.");
+            composer.ValidateShadows(plan);
+            if (!deferred && composer.Programs is not null)
+                throw new RenderContractException("SKELETON_SCENE_COMPOSITION_MATERIAL", "Declare Forward material programs in MaterialModule. Composer material declarations are used to compile Deferred G-buffer programs.");
+        }
+        return plan;
     }
 
     /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>

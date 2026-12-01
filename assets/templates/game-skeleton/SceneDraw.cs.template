@@ -196,6 +196,34 @@ public sealed class SceneDraw
         nextId = end;
         ShadowsEnabled |= castShadow;
     }
+    internal RenderGrassPopulation? GrassPopulation { get; private set; }
+    internal (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler, Action<SceneDraw> Describe)? Probe { get; private set; }
+
+    /// <summary>Bind a single startup diffuse bake to a cube sampler on a named receiver material.</summary>
+    public void DiffuseProbe(StaticDiffuseProbeCaptureOptions options, string material, string program, string sampler,
+        Action<SceneDraw> describeCapture)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(describeCapture);
+        options.Validate();
+        if (Probe is not null) throw new RenderContractException("SKELETON_PROBE_COUNT", "Declare one static diffuse probe in Describe.");
+        if (string.IsNullOrWhiteSpace(material) || string.IsNullOrWhiteSpace(program) || string.IsNullOrWhiteSpace(sampler))
+            throw new RenderContractException("SKELETON_PROBE_RECEIVER", "Name the receiver material, its named author program and its cube sampler.");
+        Probe = (options, material, program, sampler, describeCapture);
+    }
+
+    /// <summary>Declare the GPU placement grid and its four mesh/material batches for the main view.</summary>
+    public void GpuGrass(RenderGrassPopulation population, IReadOnlyList<ForwardMesh> meshes, IReadOnlyList<ForwardMaterial> materials)
+    {
+        ArgumentNullException.ThrowIfNull(population);
+        ArgumentNullException.ThrowIfNull(meshes);
+        ArgumentNullException.ThrowIfNull(materials);
+        if (GrassPopulation is not null)
+            throw new RenderContractException("SKELETON_GRASS_POPULATION_COUNT", "Declare one GPU grass population per skeleton scene.");
+        foreach (var mesh in meshes) Builder.AddMesh(mesh);
+        foreach (var material in materials) Builder.AddMaterial(material);
+        GrassPopulation = population;
+    }
     public void Cylinder(string id, Vector3 position, float radiusTop = 1, float radiusBottom = 1, float height = 1,
         Vector4? color = null, bool castShadow = true)
         => Add(id, PrimitiveFactory.Cylinder(id, radiusTop, radiusBottom, height), position, color, castShadow);

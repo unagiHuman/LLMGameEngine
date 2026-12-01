@@ -1,0 +1,15 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        return [new("sparks", GpuParticleAuthoring.EmissiveMaterial(new(4f, .55f, .09f)).Program)];
+    }
+}

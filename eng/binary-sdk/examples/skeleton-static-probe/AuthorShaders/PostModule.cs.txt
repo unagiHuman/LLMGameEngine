@@ -1,0 +1,21 @@
+using System;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonSceneComposition
+{
+    public PostModule(string identity) { }
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        return graph.Build("copyScene", graph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor));
+    }
+
+    public SkeletonPostPass ConfigureScene(RenderAuthoringComposer composer)
+    {
+        var scene = composer.Forward("geometry", AuthorShaderComposition.SceneId, "main");
+        return new(scene.Color);
+    }
+}

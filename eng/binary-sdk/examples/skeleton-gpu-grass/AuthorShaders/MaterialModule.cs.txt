@@ -1,0 +1,18 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+        var surface = shader.MaterialSurface();
+        var definition = shader.BuildSurface(RenderGrassWind.MaterialEntryPoint("indirect_grass"), surface);
+        return [new("meadowGrass", definition.Program, MaterialIds: ["grassA", "grassB"])];
+    }
+}

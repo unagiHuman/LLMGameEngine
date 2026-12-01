@@ -1,0 +1,38 @@
+using System;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonSceneComposition
+{
+    public PostModule(string identity) { }
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        return graph.Build("copyScene", graph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor));
+    }
+
+    public SkeletonPostPass ConfigureScene(RenderAuthoringComposer composer)
+    {
+        var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+        var surface = shader.MaterialSurface();
+        var definition = shader.BuildSurface(RenderGrassWind.MaterialEntryPoint("indirect_grass"), surface);
+        composer.Material("meadowGrass", definition);
+        var sun = RenderLight.Directional("sun", Vector3.Normalize(new(-4, 7, 3)), new(1, .91f, .78f), 3f, castShadow: true);
+        var shadowView = Matrix4x4.CreateLookAt(sun.Direction * 45, Vector3.Zero, Vector3.UnitY);
+        var shadowLens = Matrix4x4.CreateOrthographic(45, 45, .1f, 120);
+        shadowLens.M22 = -shadowLens.M22;
+        var shadow = composer.DirectionalShadow("meadowShadow", AuthorShaderComposition.SceneId, sun,
+            shadowView * shadowLens, 1024);
+        var lights = new RenderGBufferLightingBuilder(RenderGBufferLayout.StandardHalf);
+        lights.SetLighting(new([sun]));
+        var depth = lights.Shadow("sunDepth", shadow);
+        var direct = MaterialLighting.Direct(lights.Graph, lights.Surface, depth);
+        var fill = lights.Graph.Scale(lights.Graph.Rgb(lights.Surface.BaseColor), lights.Graph.Constant(.38f));
+        var scene = composer.Deferred("geometry", AuthorShaderComposition.SceneId, "main",
+            lights.BuildRadiance("meadowLighting", lights.Graph.Add(direct, fill)), 256L * 1024 * 1024,
+            guideStorage: RenderDeferredGuideStorage.GBufferImage);
+        return new(scene.Color);
+    }
+}

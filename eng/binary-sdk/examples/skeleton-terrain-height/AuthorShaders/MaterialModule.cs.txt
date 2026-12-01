@@ -1,0 +1,22 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var b = new RenderShaderBuilder(RenderShaderKind.Material);
+        var g = b.Graph;
+        var pos = g.Input<ShaderFloat3>("worldPosition", ShaderSemantic.WorldPosition);
+        var height = WorldTerrainHeightAuthoring.Bind(g, WorldTerrainHeight.Create(3, 3,
+            [0, .5f, 1.2f, .55f, 1.6f, .2f, .2f, .3f, .9f], new() { Origin = new(-4), Size = new(8) }));
+        var surface = b.MaterialSurface();
+        var bands = g.Scale(g.Constant(new Vector3(.23f, .46f, .12f), ShaderSemantic.LinearColor), height.SampleHeightOnly(pos));
+        return [new("terrainReceiver", g.BuildSurface("terrainBands", surface with { Emission = bands }))];
+    }
+}
