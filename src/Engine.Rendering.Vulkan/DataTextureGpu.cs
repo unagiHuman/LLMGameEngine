@@ -30,7 +30,8 @@ public sealed unsafe partial class ForwardRenderer
     public void ReplaceDataTexture(string id, ReadOnlySpan<float> values, int? width = null, int? height = null,
         RenderBufferFormat? format = null, TextureFilter? filter = null, TextureAddress? address = null)
     {
-        Own();
+        if (HasLocalSlots) CheckOwner();
+        else Own();
         if (!_dataTexturesById.TryGetValue(id, out var texture))
             throw new RenderContractException("DATA_TEXTURE_ID", "No CPU data texture named " + id + ".");
         var declaration = texture.Declaration;
@@ -68,9 +69,19 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (_dataTextures.Length == 0) return [];
         var buffers = new NativeBuffer[_dataTextures.Length];
-        for (int i = 0; i < buffers.Length; i++)
-            buffers[i] = Buffer(_dataTextures[i].Destination.Bytes, BufferUsageFlags.TransferSrcBit);
-        return buffers;
+        try
+        {
+            for (int i = 0; i < buffers.Length; i++)
+                buffers[i] = Buffer(_dataTextures[i].Destination.Bytes, BufferUsageFlags.TransferSrcBit);
+            return buffers;
+        }
+        catch
+        {
+            if (!_poisoned)
+                foreach (var buffer in buffers)
+                    if (buffer is not null) Free(buffer);
+            throw;
+        }
     }
 
     private void RecordDataTextureCopies(QueryPool queries)
@@ -90,7 +101,9 @@ public sealed unsafe partial class ForwardRenderer
             }
             // The synchronous renderer has waited above. An overlapped frame owns its staging slot
             // until its fence completes. The GPU destination is shared and ordered on the same queue.
-            var staging = _recordingGpuFrame is {} frame ? frame.DataTextureStaging[i] : texture.Staging;
+            var staging = _recordingGpuFrame is { } frame
+                ? frame.DataTextureStaging[i] ??= Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit, recoverable: true)
+                : texture.Staging;
             WriteImmediate(staging, texture.Encoded is { } encoded ? encoded : MemoryMarshal.AsBytes(texture.Values.AsSpan()));
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
                 AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, AccessFlags.TransferWriteBit);

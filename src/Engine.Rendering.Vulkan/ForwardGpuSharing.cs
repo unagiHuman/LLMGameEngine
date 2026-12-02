@@ -56,7 +56,11 @@ public sealed unsafe partial class ForwardRenderer
     {if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");return new(_sharedConnection?.Id,_sharedSlots.Count,_sharedConnection?.Width??0,_sharedConnection?.Height??0,_sharedSequence,_sharedSlots.Count(s=>s.Outstanding),_sharedImported,_sharedExportOpened,_sharedExportClosed,_sharedProcessOpened,_sharedProcessClosed,_sharedRemoteDuplicated,_sharedRemoteAdopted,_sharedRemoteRevoked);}
     public void AcknowledgeSharedGpuRelease(SharedGpuRelease acknowledgement)
     {
-        Own();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");if(acknowledgement.ConnectionId!=connection.Id||acknowledgement.ConsumerProcessId!=connection.ConsumerProcessId||acknowledgement.Slot<0||acknowledgement.Slot>=_sharedSlots.Count)throw new RenderContractException("GPU_SHARED_RELEASE_CONNECTION");var slot=_sharedSlots[acknowledgement.Slot];if(!slot.Outstanding||slot.ReleaseAcknowledged||slot.Sequence!=acknowledgement.Sequence)throw new RenderContractException("GPU_SHARED_RELEASE_SEQUENCE");slot.ReleaseAcknowledged=true;slot.Outstanding=false;
+        Own(); AcknowledgeLocalFrameRelease(acknowledgement);
+    }
+    internal void AcknowledgeLocalFrameRelease(SharedGpuRelease acknowledgement)
+    {
+        CheckOwner();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");if(acknowledgement.ConnectionId!=connection.Id||acknowledgement.ConsumerProcessId!=connection.ConsumerProcessId||acknowledgement.Slot<0||acknowledgement.Slot>=_sharedSlots.Count)throw new RenderContractException("GPU_SHARED_RELEASE_CONNECTION");var slot=_sharedSlots[acknowledgement.Slot];if(!slot.Outstanding||slot.ReleaseAcknowledged||slot.Sequence!=acknowledgement.Sequence)throw new RenderContractException("GPU_SHARED_RELEASE_SEQUENCE");slot.ReleaseAcknowledged=true;slot.Outstanding=false;
     }
     internal SharedGpuFrame PublishSharedGpuImage(Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout,long sequence)
     {
@@ -124,6 +128,7 @@ public sealed unsafe partial class ForwardRenderer
         var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,
             WaitSemaphoreCount=slot.Initialized?1u:0u,PWaitSemaphores=slot.Initialized?&released:null,PWaitDstStageMask=slot.Initialized?&stage:null};
         ProfileMark("shared-submit-prepare");
+        if (_recordingGpuFrame is { } recording) recording.SubmitStarted = FrameTimingClock();
         long latencySubmit=LatencySubmitStart();var sharedResult=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
         ProfileMark("shared-queue-submit");
         _submitted++;_sharedCopySubmitted=_submitted;CommitLocalShadowDraws();

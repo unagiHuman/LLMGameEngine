@@ -64,9 +64,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private string? SharedPreparationSkip(RenderSceneFrame? scene)
     {
-        if (_pendingSharedFrame is not { Completed: false }) return "no-pending-frame";
+        if (_pendingSharedFrame is not { Completed: false } && !(_preparingLocalFrame && HasPendingGpuFrames)) return "no-pending-frame";
         if (_legacyOwnedMeshCopies) return "legacy-owned-mesh-copies";
-        if (_gpuFrames.Count != 0) return "gpu-frames-in-flight";
+        if (_gpuFrames.Count != 0 && !_preparingLocalFrame) return "gpu-frames-in-flight";
         if (_pipelinePaths?.ColorPipeline is null) return "no-color-pipeline";
         if (UsesForwardTaa && !PreservesTaaAppearance) return "forward-taa";
         var views = scene?.PrivateViews;
@@ -210,7 +210,7 @@ public sealed unsafe partial class ForwardRenderer
             if (_usesMotion && !UsesForwardTaa && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
                 input.Scene.Meshes.All(mesh => _meshes.TryGetValue(mesh.Id, out var target) && ReferenceEquals(target.OwnedSource, mesh)))
             {
-                var previousMotion = _pendingSharedFrame!.Motion;
+                var previousMotion = _pendingSharedFrame?.Motion ?? TemporalMotionPrevious;
                 var current = PrepareMotionFrame(input)!;
                 var table = RenderMotionTable.Create(current, previousMotion, (int)_renderWidth, (int)_renderHeight,
                     allowPrevious: true, includePreviousViewRay: _usesPreviousViewRay);
@@ -219,7 +219,11 @@ public sealed unsafe partial class ForwardRenderer
             profile?.Mark("motion");
             int commandIndex = -1;
             bool upload = false;
-            if (UsesForwardTaa)
+            if (_preparingLocalFrame)
+            {
+                // The slot records the full graph and its ordered uploads.
+            }
+            else if (UsesForwardTaa)
                 _sharedPreparationSkip = "forward-taa-recording";
             else if (input.Overlay is { Quads.Count: > 0 })
                 _sharedPreparationSkip = "image-overlay-recording";
@@ -268,17 +272,15 @@ public sealed unsafe partial class ForwardRenderer
         Own();
         if (_pendingSharedFrame is not null)
             throw new RenderContractException("GPU_SHARED_SPLIT_PENDING", "End the submitted frame before drawing the next one.");
-        _sharedPreparationSkip ??= skip ?? (prepared is null ? "no-pending-frame" : null);
+        if (skip?.StartsWith("frames-in-flight-", StringComparison.Ordinal) == true) _sharedPreparationSkip = skip;
+        else _sharedPreparationSkip ??= skip ?? (prepared is null ? "no-pending-frame" : null);
         _splitSharedRequested = true;
         try
         {
             var frame = prepared is null
                 ? DrawSharedGpuFrame(scene, sceneId, sequence)
                 : ProfiledDrawSharedGpuFrame(prepared.Snapshot.Input, sequence, prepared.Snapshot, sharedPreparation: prepared);
-            _acceptedSharedPreparation = prepared is { Dependencies: not null } && _pendingSharedFrame is { Completed: false }
-                ? prepared : null;
-            if (_gpuProfileFramePreparation)
-                _profilePreviousPreparationScene = prepared?.Snapshot.Input.Scene;
+            AcceptSharedPreparation(_pendingSharedFrame is { Completed: false } ? prepared : null);
             if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }
@@ -288,6 +290,12 @@ public sealed unsafe partial class ForwardRenderer
             _splitSharedRequested = false;
             _sharedPreparationSkip = null;
         }
+    }
+
+    private void AcceptSharedPreparation(PreparedSharedViewFrame? prepared)
+    {
+        _acceptedSharedPreparation = prepared is { Dependencies: not null } ? prepared : null;
+        if (_gpuProfileFramePreparation) _profilePreviousPreparationScene = prepared?.Snapshot.Input.Scene;
     }
 
     internal SharedGpuFrame EndDrawSharedGpuFrame()
@@ -389,8 +397,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         CheckOwner();
         return (_sharedEarlyRecordings, _lastSharedPreparationSkip,
-            _sharedPreparationCommands.Sum(slot =>
+            _gpuFrames.Where(slot => slot.Local).Sum(AllocationBytes) + _sharedPreparationCommands.Sum(slot =>
                 (long)((slot?.SharedFrameUniform?.Allocation ?? 0) + (slot?.SharedOutputUi?.Allocation ?? 0))));
+
+        static long AllocationBytes(GpuFrameSlot slot) =>
+            (long)((slot.Upload?.Allocation ?? 0) + (slot.OverlayVertices?.Allocation ?? 0)) +
+            slot.DataTextureStaging.Sum(buffer => (long)(buffer?.Allocation ?? 0)) +
+            slot.RetainedUploads.Sum(buffer => (long)buffer.Allocation);
     }
 
     internal long InspectSharedOutputPacks() { CheckOwner(); return _sharedEarlyOutputPacks; }

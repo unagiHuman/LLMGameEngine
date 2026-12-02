@@ -73,7 +73,7 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.Views is not { } views) return;
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
             || UsesTransparentTemporal || (_usesMotion && !UsesForwardTaa)
-            || _recordingGpuFrame is not null)
+            || _recordingGpuFrame is not null && !RecordingLocalFrame)
             throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the Windows HDR Forward pass with one GPU frame in flight.");
         if (UsesForwardTaa && (views.Views.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero) ||
             views.OutputViews.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero)))
@@ -282,6 +282,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (input.Scene.Views is not { } views)
         {
+            if (RecordingLocalFrame && _renderViewTargets.Count > 0) RestoreLocalRenderViewBindings();
             if (_renderViewTargets.Count > 0) DestroyRenderViews();
             return;
         }
@@ -300,13 +301,17 @@ public sealed unsafe partial class ForwardRenderer
                     input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame);
                 if (!old.Remove(key, out var target))
                 {
+                    if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
                     target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true);
                     created.Add(target);
                 }
                 next.Add(target);
             }
             if (created.Count != 0 || old.Count != 0 || !_renderViewBaseInputs.SequenceEqual(views.MaterialInputs))
+            {
+                if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
+            }
             for (int i = 0; i < next.Count; i++)
             {
                 if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds, packed: packed);
@@ -333,6 +338,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BindRenderViewProgramImages(RenderViews views, List<RenderViewTarget> targets)
     {
+        var bindings = RecordingLocalFrame ? new List<RenderViewImageBinding>() : _renderViewImageBindings;
         foreach (var input in views.MaterialInputs)
         {
             if (input.SampleName is not { } name) continue;
@@ -342,7 +348,7 @@ public sealed unsafe partial class ForwardRenderer
             int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == name);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
-            _renderViewImageBindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
+            bindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
         }
         foreach (var input in views.PostInputs)
         {
@@ -350,10 +356,24 @@ public sealed unsafe partial class ForwardRenderer
             var producer = targets.Single(target => target.Key.Id == input.ViewId);
             int index = Array.FindIndex(step.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
-            _renderViewImageBindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
+            bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
                 _colorSampleImages[step.Samples[input.SampleName].Resource], image));
         }
-        foreach (var binding in _renderViewImageBindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+        if (RecordingLocalFrame)
+        {
+            // Vulkan sets may only be rebound once their last reader has completed.
+            // Unchanged bindings are immutable and shared by both commands.
+            if (_renderViewImageBindings.SequenceEqual(bindings)) return;
+            RestoreLocalRenderViewBindings();
+            _renderViewImageBindings.AddRange(bindings);
+        }
+        foreach (var binding in bindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+    }
+
+    private void RestoreLocalRenderViewBindings()
+    {
+        DrainBeforeSceneSnapshotChange();
+        RestoreRenderViewProgramImages();
     }
 
     private void RestoreRenderViewProgramImages()

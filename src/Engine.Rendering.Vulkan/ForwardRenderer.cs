@@ -94,7 +94,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         public LocalShadowMesh? LocalShadowGeometry;
         public (string Hash, Vector3 Min, Vector3 Max)? LocalShadowBounds;
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
-        public ForwardMesh? OwnedSource;}
+        public ForwardMesh? OwnedSource;
+        public MeshTarget CopyReceipt() => (MeshTarget)MemberwiseClone();
+    }
     private sealed class MaterialTarget{public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     /// <summary>Create the default renderer without a pipeline settings/paths pair.
@@ -337,7 +339,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void CheckOwner(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
     private void Own(){CheckOwner();
         // A split synchronous frame completes before any owner call can observe or change renderer state.
-        if(_pendingSharedFrame is{Completed:false}&&!_splitSharedRecording)Wait();}
+        if(_pendingSharedFrame is{Completed:false}&&!_splitSharedRecording)Wait();
+        DrainLocalFramesForOwner();}
     /// <summary>Complete submitted GPU frames without reading any image. A failed fence throws before client temporal metadata is committed.</summary>
     public void CompletePendingFrames(){Own();Wait();}
     public ForwardNativeResources Resources()=>new(_created,_destroyed,_created-_destroyed,_allocation,_peakAllocation,_submitted,_completed,_poisoned,_poisonReason);

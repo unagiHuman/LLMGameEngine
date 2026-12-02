@@ -421,7 +421,7 @@ public sealed unsafe partial class ForwardRenderer
         finally
         {
             _command = command;
-            RestoreRenderViewProgramImages();
+            if (!RecordingLocalFrame) RestoreRenderViewProgramImages();
             _renderViewProgramBindings = null;
             _deferredFramePendingSubmission=0;
         }
@@ -667,7 +667,7 @@ public sealed unsafe partial class ForwardRenderer
         // The shared slot has the same RGBA8 UNORM texel layout. No local output image is
         // needed by this GPU1 path when the frame has no image overlay or retained metadata.
         bool directSharedOutput = !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
-            _recordingGpuFrame is null && input.Overlay is not { Quads.Count: > 0 } &&
+            (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
             publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineOutput!.Width &&
             sharedOutput.Connection.Height == _pipelineOutput.Height;
         for(int i=0;i<graph.Passes.Length;i++)
@@ -738,6 +738,7 @@ public sealed unsafe partial class ForwardRenderer
             var completedSource=deferredFrame;
             var computeReceipt=CaptureComputeReuse();ScheduleComputeReuse(computeReceipt);
             var histories=ScheduleTemporalFrame(motionFrame,input.Binding,appearance,appearanceDetails,taaIdentity);long historyFrames=_scheduledHistoryFrames;
+            if (RecordingLocalFrame) CommitViewInspections();
             pending.Finish=()=>
             {
                 ValidateGeometryResult(pending);

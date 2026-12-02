@@ -3,6 +3,13 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>Bound the number of submitted local Forward frames. Set 1 for synchronous frame ordering.</summary>
+public sealed record RenderFramePacing(int MaxFramesInFlight = 2)
+{
+    internal static RenderFramePacing Default() =>
+        Environment.GetEnvironmentVariable("ENGINE_MAX_FRAMES_IN_FLIGHT") == "1" ? new(1) : new();
+}
+
 public sealed unsafe partial class ForwardRenderer
 {
     /// <summary>Attaches one caller-owned Win32 window to this owner-thread renderer. Dispose the presenter before the renderer/window.
@@ -17,8 +24,15 @@ public sealed unsafe partial class ForwardRenderer
         => CreateWindowPresenter(window, presentMode, enableDynamicPresentModes, false);
     /// <summary>Optionally collect initialization timings while enabling live mode selection.</summary>
     public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, bool enableDynamicPresentModes, bool profileInitialization)
+        => CreateWindowPresenter(window, presentMode, RenderFramePacing.Default(), enableDynamicPresentModes, profileInitialization);
+
+    /// <summary>Attaches a window with an explicit limit on local Forward submissions.</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, RenderFramePacing pacing,
+        bool enableDynamicPresentModes = false, bool profileInitialization = false)
     {
         Own(); if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
+        ArgumentNullException.ThrowIfNull(pacing);
+        if (pacing.MaxFramesInFlight is not (1 or 2)) throw new RenderContractException("GPU_FRAMES_CAPACITY");
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
         uint thread = LocalWindowNative.WindowThread(window, out uint process);
         if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
@@ -27,7 +41,7 @@ public sealed unsafe partial class ForwardRenderer
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
         ConnectionImported(connection.Id);
-        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode, false, enableDynamicPresentModes, profileInitialization)); }
+        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode, false, enableDynamicPresentModes, profileInitialization), pacing); }
         catch { DisconnectGpuSharing(); throw; }
     }
 }
@@ -39,16 +53,18 @@ internal static partial class LocalWindowNative
     [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] internal static partial uint CurrentThread();
 }
 
-/// <summary>Synchronous local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
+/// <summary>Local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
 public sealed class ForwardWindowPresenter : IDisposable
 {
     private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
+    private readonly RenderFramePacing pacing;
+    private readonly Queue<Task<RenderFrameCompletion>> localFrames = new(2);
     private long sequence;
     private bool disposed, pendingPresent;
     private readonly bool distributionAuditRegistered;
-    internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter)
-    { this.renderer = renderer; this.presenter = presenter; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
+    internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing)
+    { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
     /// <summary>Submit a validated authoring frame and return before the GPU finishes it, so the caller can prepare the
     /// next frame meanwhile. EndPresent waits for it, shows it and acknowledges its release; the next BeginPresent,
     /// Present, Resize or capture does that first. Any renderer call made in between first completes the frame, so it
@@ -56,6 +72,38 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void BeginPresent(RenderSceneFrame frame, string sceneId)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        long started = renderer.LocalFrameTimingClock();
+        string? fallback = null;
+        if (pacing.MaxFramesInFlight == 2)
+        {
+            fallback = renderer.LocalFrameFallback(frame);
+            if (fallback is null && renderer.TryCreateLocalFrameSlots())
+            {
+                if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
+                if (localFrames.Count == 2)
+                {
+                    var previous = TakeLocalFrame();
+                    if (presenter.IsImmediate)
+                    {
+                        bool submitted = false;
+                        presenter.PresentBeforeNextLocalFrame(previous, release =>
+                        {
+                            renderer.AcknowledgeLocalFrameRelease(release);
+                            submitted = SubmitLocalFrame(frame, sceneId, started);
+                        });
+                        if (submitted) return;
+                    }
+                    else
+                    {
+                        renderer.AcknowledgeLocalFrameRelease(presenter.PresentBeforeNextLocalFrame(previous));
+                        if (SubmitLocalFrame(frame, sceneId, started)) return;
+                    }
+                }
+                else if (SubmitLocalFrame(frame, sceneId, started)) return;
+            }
+            fallback ??= "frames-in-flight-budget";
+        }
+        CompleteLocalFrames(captureDiagnostic: false);
         var prepared = pendingPresent && presenter.IsImmediate
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
             : null;
@@ -68,18 +116,45 @@ public sealed class ForwardWindowPresenter : IDisposable
             presenter.PresentBeforeNextLocalFrame(previous, release =>
             {
                 renderer.AcknowledgeSharedGpuRelease(release);
-                renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared, skip: null);
+                renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared, skip: fallback);
                 pendingPresent = true;
             });
             return;
         }
         CompletePresent(captureDiagnostic: false, nextFrame: true);
         renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared,
-            presenter.IsImmediate ? null : "present-mode"); pendingPresent = true;
+            fallback ?? (presenter.IsImmediate ? null : "present-mode")); pendingPresent = true;
+    }
+
+    private bool SubmitLocalFrame(RenderSceneFrame frame, string sceneId, long started)
+    {
+        var completion = renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started);
+        if (completion is null) return false;
+        sequence++;
+        localFrames.Enqueue(completion);
+        return true;
+    }
+
+    private SharedGpuFrame TakeLocalFrame() => renderer.CompleteLocalFrame(localFrames.Dequeue());
+
+    private SharedGpuPresentObservation? CompleteLocalFrames(bool captureDiagnostic)
+    {
+        if (localFrames.Count == 0) return null;
+        while (localFrames.Count != 0)
+        {
+            var publication = TakeLocalFrame();
+            var release = presenter.Present(publication, captureDiagnostic && localFrames.Count == 0);
+            renderer.AcknowledgeLocalFrameRelease(release);
+        }
+        renderer.PauseLocalFrames();
+        return presenter.Observation();
     }
     /// <summary>Wait for the frame submitted by BeginPresent and show it. Returns null when no frame is pending.</summary>
     public SharedGpuPresentObservation? EndPresent(bool captureDiagnostic = false)
-        => CompletePresent(captureDiagnostic, nextFrame: false);
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return CompleteLocalFrames(captureDiagnostic) ?? CompletePresent(captureDiagnostic, nextFrame: false);
+    }
 
     private SharedGpuPresentObservation? CompletePresent(bool captureDiagnostic, bool nextFrame)
     {
@@ -92,7 +167,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         renderer.AcknowledgeSharedGpuRelease(release);
         return nextFrame ? null : presenter.Observation();
     }
-    public bool PresentPending => pendingPresent;
+    public bool PresentPending => pendingPresent || localFrames.Count != 0;
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
