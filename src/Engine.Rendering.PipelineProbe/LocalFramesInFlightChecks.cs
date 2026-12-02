@@ -25,9 +25,12 @@ internal static partial class Program
         var initial = Frame();
         scene.SetInstanceTransforms("panels", 0, [Matrix4x4.CreateTranslation(.2f, 0, 0)]);
         var moved = Frame();
-        scene.SetGeometry(scene.GetGeometry("panel"), ForwardGeometry.Quad("panel", .4f));
+        var narrower = ForwardGeometry.Quad("panel", .7f);
+        for (int index = 0; index < narrower.Vertices.Length; index++)
+            narrower.Vertices[index].Position.X *= .6f;
+        scene.SetGeometry(scene.GetGeometry("panel"), narrower);
         var meshEdited = Frame();
-        scene.SetMaterialRoughness(scene.GetMaterial("paint"), .95f);
+        scene.SetMaterialColor(scene.GetMaterial("paint"), new(.15f, .7f, .3f, 1));
         var materialEdited = Frame();
         var expected = new List<byte[]>();
         nint window = NativeDemo.Create(0, "STATIC", "Local Forward frames in flight",
@@ -41,13 +44,14 @@ internal static partial class Program
             using (var renderer = Renderer())
             using (var single = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(1)))
             {
-                foreach (var frame in new[] { moved, meshEdited, materialEdited })
+                foreach (var frame in new[] { initial, moved, meshEdited, materialEdited })
                 {
                     single.Present(frame, "world", captureDiagnostic: true);
                     expected.Add(single.CaptureDiagnosticRgba());
                 }
-                Check("local-two-edits-affect-image", !expected[0].AsSpan().SequenceEqual(expected[1]) &&
-                    !expected[1].AsSpan().SequenceEqual(expected[2]), "The one-frame reference contains visible mesh and material edits.");
+                for (int index = 1; index < expected.Count; index++)
+                    Check("local-two-edit-visible-" + index, !expected[index - 1].AsSpan().SequenceEqual(expected[index]),
+                        "The edits change visible coverage or color in the one-frame reference.");
             }
 
             var candidate = Renderer();
@@ -65,13 +69,13 @@ internal static partial class Program
                 catch (RenderContractException error) when (error.Code.StartsWith("TARGET_SCENE_VIEW_BINDING", StringComparison.Ordinal))
                 { rejected = true; }
                 Check("local-two-invalid-candidate", rejected && local.PresentPending, "Rejected frame kept the accepted presentation pending.");
-                CheckImage(0);
+                CheckImage(1);
                 local.BeginPresent(moved, "world");
                 local.BeginPresent(meshEdited, "world");
-                CheckImage(1);
+                CheckImage(2);
                 local.BeginPresent(meshEdited, "world");
                 local.BeginPresent(materialEdited, "world");
-                CheckImage(2);
+                CheckImage(3);
 
                 void CheckImage(int index)
                 {
