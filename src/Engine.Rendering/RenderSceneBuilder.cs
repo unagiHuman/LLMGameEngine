@@ -570,7 +570,7 @@ public sealed class RenderSceneFrame
     public RenderSceneFrame WithShadowInstanceMerging(bool enabled = true) => input.MergeShadowInstances == enabled
         ? this : new(this, input with { MergeShadowInstances = enabled });
 
-    /// <summary>Choose whether static Windows Vulkan Forward shadow draws prefer device-local mesh inputs.</summary>
+    /// <summary>Allow an optional device-local copy for eligible Windows Vulkan Forward shadow draws whose static mesh buffers remain host-side.</summary>
     public RenderSceneFrame WithDeviceLocalShadowGeometry(bool enabled = true) => input.PreferDeviceLocalShadowGeometry == enabled
         ? this : new(this, input with { PreferDeviceLocalShadowGeometry = enabled });
 

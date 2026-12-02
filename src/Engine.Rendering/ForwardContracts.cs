@@ -367,7 +367,7 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
     public bool? GroupShadowDraws { get; init; }
     /// <summary>Compact compatible instances into one draw per group and map in Windows Vulkan Forward. Null follows the Coverage default.</summary>
     public bool? MergeShadowInstances { get; init; }
-    /// <summary>Prefer device-local mesh inputs for eligible static Windows Vulkan Forward shadow draws.</summary>
+    /// <summary>Allow an optional device-local copy for eligible Windows Vulkan Forward shadow draws whose static mesh buffers remain host-side.</summary>
     public bool PreferDeviceLocalShadowGeometry { get; init; }
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}

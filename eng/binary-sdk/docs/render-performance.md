@@ -19,7 +19,15 @@ Windows Vulkan Forward GPU1 compacts surviving instances for each compatibility 
 
 `RenderSceneFrame.WithShadowInstanceMerging(bool)` and `ForwardFrameInput.MergeShadowInstances` override that selection. `ForwardFrameInput.GroupShadowDraws` controls sorting of existing ranges. Setting it to false also opts out of automatic compaction. Explicitly enabling instance merging enables sorting.
 
-`RenderSceneFrame.WithDeviceLocalShadowGeometry()` or `ForwardFrameInput.PreferDeviceLocalShadowGeometry = true` places copies of static vertex and index buffers in CPU-writable device-local memory for shadow draws. It uses the original buffers when the device, mesh or memory budget prevents the placement. Meshes with generated vertices or GPU or fixed-topology deformation use their original geometry path. Measure the memory cost with `ForwardRenderer.PipelineMemoryObservation()`, where the extra buffers appear as `shadow-mesh/<mesh-id>/vertices` or `indices`. Keep shadow map extents, camera and caster layers fixed when comparing GPU times.
+### Static mesh memory
+
+Vulkan places static mesh vertices, indices and any tangents in device-local memory by default. The same buffers serve the main view, additional views, depth and shadow draws. The renderer first tries a host-visible, coherent device-local type, then tries a staging transfer into device-local memory. The transfer's staging buffer is released after its fence. If placement is unavailable within the device or application budget, the mesh uses the ordinary host-mapped upload path.
+
+Generated geometry and meshes with GPU deformation or fixed-topology CPU motion keep their existing upload paths. If an ordinary mesh ID is reused with different vertex, index or tangent bytes during frame updates, the renderer keeps that mesh on the host-mapped update path. CPU comparisons, hashes and bounds use CPU data.
+
+`ForwardRenderer.PipelineMemoryObservation()` lists `mesh/<mesh-id>/vertices`, `indices` and `tangents` with their allocation bytes, memory type, heap and Vulkan memory properties. Look for `DeviceLocalBit` in `Properties`. On unified-memory devices a type can be both host-visible and device-local.
+
+`RenderSceneFrame.WithDeviceLocalShadowGeometry()` and `ForwardFrameInput.PreferDeviceLocalShadowGeometry` allow an optional copy only for eligible Windows Vulkan Forward shadows whose main mesh buffers remain host-side. If the copy is available within budget, it appears under `shadow-mesh/<mesh-id>/` in the memory observation. Keep shadow map extents, camera and caster layers fixed when comparing GPU times.
 
 ### Shadow pipeline statistics
 

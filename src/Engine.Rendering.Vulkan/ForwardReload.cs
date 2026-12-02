@@ -96,7 +96,7 @@ public sealed unsafe partial class ForwardRenderer
             if(_assetRegistry.RetirementCount>=512)throw new RenderContractException("RELOAD_HISTORY_CAPACITY");Wait();var retired=_assetRegistry.Get(candidate.Kind,candidate.StableId)??throw new RenderContractException("RELOAD_UNKNOWN_ASSET");
             if(candidate.Kind=="mesh")
             {
-                oldMesh=_meshes[candidate.StableId];var mesh=prepared.Scene.Meshes.Single(m=>m.Id==candidate.StableId);candidateMesh=CreateReloadMesh(mesh);_meshes[candidate.StableId]=candidateMesh;
+                oldMesh=_meshes[candidate.StableId];var mesh=prepared.Scene.Meshes.Single(m=>m.Id==candidate.StableId);candidateMesh=CreateReloadMesh(mesh, oldMesh.MutableGeometry);_meshes[candidate.StableId]=candidateMesh;
             }
             else if(candidate.Kind=="texture")
             {
@@ -164,9 +164,12 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<old.Scene.Materials.Length;i++){var a=old.Scene.Materials[i];var b=prepared.Scene.Materials[i];if(a.Id!=b.Id||a.BaseColorLinear!=b.BaseColorLinear||a.Metallic!=b.Metallic||a.Roughness!=b.Roughness||a.Blend!=b.Blend||a.RasterState!=b.RasterState||MaterialValueHash(a)!=MaterialValueHash(b))throw new RenderContractException("RELOAD_MATERIAL_UNSUPPORTED");if(candidate.Kind=="texture"&&a.Id==candidate.StableId){if (a.PbrMaps is not null || b.PbrMaps is not null) throw new RenderContractException("RELOAD_TEXTURE_PBR_MAPS", "Use a RenderSceneDocument candidate to replace standard PBR images.");if(TextureHash(ForwardTexturePayload.Apply(a,candidate.Payload,candidate.EncodingVersion,candidate.CookedSha256))!=TextureHash(b)||b.AssetSha256!=candidate.CookedSha256)throw new RenderContractException("RELOAD_TEXTURE_BINDING");found=true;}else if(a.PbrMaps?.NativeHash("") != b.PbrMaps?.NativeHash("")||TextureHash(a)!=TextureHash(b)||a.AssetSha256!=b.AssetSha256)throw new RenderContractException("RELOAD_UNRELATED_ASSET");}
         if(candidate.Kind=="forward-fragment")found=candidate.StableId=="forward-fragment";if(!found)throw new RenderContractException("RELOAD_UNKNOWN_ASSET");
     }
-    private MeshTarget CreateReloadMesh(ForwardMesh mesh)
+    private MeshTarget CreateReloadMesh(ForwardMesh mesh, bool mutable)
     {
-        byte[] vertices=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(),indices=MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();var target=new MeshTarget{Hash=ForwardReloadPayload.Hash(vertices.Concat(indices).ToArray()),IndexCount=(uint)mesh.Indices.Length};target.Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit);target.Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit);Write(target.Vertices,vertices);Write(target.Indices,indices);return target;
+        byte[] vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray();
+        byte[] indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();
+        string hash = ForwardReloadPayload.Hash(vertices.Concat(indices).ToArray());
+        return CreateMeshTarget(mesh, hash, vertices, indices, mutable || RequiresMutableMesh(mesh), reload: true);
     }
     private MaterialTarget CreateReloadMaterial(ForwardMaterial material) => CreateMaterialTarget(material);
     private void FreePipeline(Pipeline pipeline){if(pipeline.Handle!=0){FreeRasterVariants(pipeline);_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}}

@@ -12,7 +12,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private LocalShadowMesh? GetLocalShadowGeometry(ForwardMesh source, MeshTarget mesh)
     {
-        if (source.FixedTopologyMotion || source.UsesGpuDeformation || _geometryStreams.ContainsKey(source.Id) ||
+        if (mesh.Placement != MeshMemoryPlacement.HostMapped || mesh.MutableGeometry || RequiresMutableMesh(source) ||
             mesh.VertexBytes.Length == 0) return null;
         var previous = mesh.LocalShadowGeometry;
         if (previous?.MeshHash == mesh.Hash) return previous;
@@ -21,6 +21,8 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             _vk.GetPhysicalDeviceMemoryProperties(_physical, out var properties);
+            if (IsDeviceLocal(mesh.Vertices, properties) && IsDeviceLocal(mesh.Indices, properties))
+                return null;
             vertices = TryLocalShadowBuffer(mesh.Vertices, mesh.VertexBytes, BufferUsageFlags.VertexBufferBit, properties);
             indices = TryLocalShadowBuffer(mesh.Indices, mesh.IndexBytes, BufferUsageFlags.IndexBufferBit, properties);
             if (previous is not null) FreeLocalShadowGeometry(previous);
@@ -37,9 +39,12 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+    private static bool IsDeviceLocal(NativeBuffer buffer, PhysicalDeviceMemoryProperties properties) =>
+        (properties.MemoryTypes[(int)buffer.MemoryTypeIndex].PropertyFlags & MemoryPropertyFlags.DeviceLocalBit) != 0;
+
     private NativeBuffer? TryLocalShadowBuffer(NativeBuffer original, byte[] bytes, BufferUsageFlags usage, PhysicalDeviceMemoryProperties properties)
     {
-        if ((properties.MemoryTypes[(int)original.MemoryTypeIndex].PropertyFlags & MemoryPropertyFlags.DeviceLocalBit) != 0)
+        if (IsDeviceLocal(original, properties))
             return null;
         if (FindMemoryType(uint.MaxValue, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit | MemoryPropertyFlags.DeviceLocalBit) is null)
             return null;
@@ -48,7 +53,7 @@ public sealed unsafe partial class ForwardRenderer
         catch (RenderContractException error) when (ShadowOptionalAllocationUnavailable(error)) { return null; }
         try
         {
-            if ((properties.MemoryTypes[(int)candidate.MemoryTypeIndex].PropertyFlags & MemoryPropertyFlags.DeviceLocalBit) == 0)
+            if (!IsDeviceLocal(candidate, properties))
             {
                 Free(candidate);
                 return null;

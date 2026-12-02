@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[静的メッシュのデバイスローカル配置](../engine-device-local-geometry-progress.md)。Vulkan の静的頂点・index・接線を直接書き込みか staging 転送で配置し、色・深度・影で同じバッファを使う。従来の影用コピーはホスト側に残ったメッシュの互換オプション。
+
 2026-12-02：[Forward 影の draw 結合と頂点配置](../engine-shadow-draw-merge-progress.md)。Vulkan の段別統計で近段の頂点側費用を切り分け、Coverage のインスタンス結合と、静的頂点・index の明示デバイスローカル配置を追加。
 
 2026-12-02：[値を更新する場面の TAA 履歴](../engine-taa-history-progress.md)。材質・post・照明の値を毎フレーム更新する場面で、主ビューの TAA の色・深度・モーション履歴を継続できる。
