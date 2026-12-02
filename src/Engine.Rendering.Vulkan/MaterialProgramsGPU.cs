@@ -221,8 +221,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         ValidatePremultipliedLayerScene(scene);
         ValidateDirectionalShadows(scene,pendingShadow);
+        // The checks below depend on this frame's immutable mesh, material and flags.
+        // Keep the first occurrence in traversal order so the same invalid row wins.
+        var checkedInstanceMaterials = _preparingSharedMaterials is null ? null :
+            new HashSet<(int Mesh, int Material, bool Grass, bool Casts)>();
         foreach(var instance in scene.Instances)
         {
+            if (checkedInstanceMaterials?.Add((instance.MeshIndex, instance.MaterialIndex,
+                    instance.GpuGrassWind, instance.CastShadow)) == false) continue;
             var binding=ResolveMaterialProgram(scene.Materials[instance.MaterialIndex],pendingShadow);
             var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
             var program=package?.Fragment;
@@ -314,6 +320,19 @@ public sealed unsafe partial class ForwardRenderer
     }
     private MaterialProgramBinding? ResolveMaterialProgram(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
+        var preparation = pendingShadow is null ? _preparingSharedMaterials : null;
+        if (preparation is null) return ResolveMaterialProgramCore(material, pendingShadow);
+        if (preparation.Resolved.TryGetValue(material, out var binding)) return binding;
+        if (preparation.PreviousResolved?.TryGetValue(material, out binding) == true &&
+            preparation.SameViewBinding(material.Id) && SharedMaterialPreparation.CanKeep(binding))
+            preparation.ResolvedReuses++;
+        else
+            binding = ResolveMaterialProgramCore(material, pendingShadow);
+        preparation.Resolved.Add(material, binding);
+        return binding;
+    }
+    private MaterialProgramBinding? ResolveMaterialProgramCore(ForwardMaterial material,RenderDirectionalShadow? pendingShadow)
+    {
         if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend))
         {
             string id=_pipelinePaths!.ColorPipeline!.SortedAlphaLayer!.ProgramId;
@@ -330,6 +349,20 @@ public sealed unsafe partial class ForwardRenderer
         return binding is null?null:CurrentMaterialShadowBinding(binding,pendingShadow);
     }
     private string MaterialNativeHash(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
+    {
+        var preparation = pendingShadow is null ? _preparingSharedMaterials : null;
+        if (preparation is null) return MaterialNativeHashCore(material, pendingShadow);
+        if (preparation.Hashes.TryGetValue(material, out var hash)) return hash;
+        if (preparation.PreviousHashes?.TryGetValue(material, out hash) == true &&
+            preparation.PreviousResolved?.TryGetValue(material, out var resolved) == true &&
+            preparation.SameViewBinding(material.Id) && SharedMaterialPreparation.CanKeep(resolved))
+            preparation.HashReuses++;
+        else
+            hash = MaterialNativeHashCore(material, pendingShadow);
+        preparation.Hashes.Add(material, hash);
+        return hash;
+    }
+    private string MaterialNativeHashCore(ForwardMaterial material,RenderDirectionalShadow? pendingShadow)
     {
         // Resolution still validates original/current/pending Shadow authorization on every call.
         // Key the immutable source, since normalization can produce a fresh value-only binding.

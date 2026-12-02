@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[フレーム準備の再利用](../engine-frame-prep-cache-progress.md)。GPU1 のフェンス前準備を計測し、選別と binding の再利用、影の詰め直しの省略を接続。
+
 2026-12-02：[静的メッシュのデバイスローカル配置](../engine-device-local-geometry-progress.md)。Vulkan の静的頂点・index・接線を直接書き込みか staging 転送で配置し、色・深度・影で同じバッファを使う。従来の影用コピーはホスト側に残ったメッシュの互換オプション。
 
 2026-12-02：[Forward 影の draw 結合と頂点配置](../engine-shadow-draw-merge-progress.md)。Vulkan の段別統計で近段の頂点側費用を切り分け、Coverage のインスタンス結合と、静的頂点・index の明示デバイスローカル配置を追加。

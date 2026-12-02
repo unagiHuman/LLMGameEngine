@@ -44,6 +44,11 @@ public sealed unsafe partial class ForwardRenderer
         internal string[] MaterialHashes { get; init; } = [];
         internal PreparedMaterialValues?[] MaterialValues { get; init; } = [];
         internal ForwardRasterRequest[] RasterRequests { get; init; } = [];
+        internal GpuProfileFramePreparation? Profile { get; init; }
+        internal SharedPreparationDependencies? Dependencies { get; init; }
+        internal SharedMaterialPreparation? Materials { get; init; }
+        internal bool ReuseMainSelection { get; init; }
+        internal System.Numerics.Matrix4x4? EarlyTaaProjection { get; init; }
     }
     private PreparedRenderWorld? _nextSharedCull;
     private const int SharedViewCullCapacity = 4096;
@@ -76,15 +81,19 @@ public sealed unsafe partial class ForwardRenderer
     internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
     {
         CheckOwner();
+        _nextSharedCull?.ClearSelection();
         _sharedPreparationSkip = SharedPreparationSkip(scene);
         if (_sharedPreparationSkip is not null) return null;
         var plan = _pipelinePaths!.ColorPipeline!;
         var views = scene.PrivateViews;
 
+        var profile = _gpuProfileFramePreparation ? new FramePreparationProfile() : null;
         long started = _gpuProfileEnabled ? Stopwatch.GetTimestamp() : 0;
         ValidateCompositionFrame(plan, scene, sceneId);
+        profile?.Mark("composition");
         var snapshot = scene.BorrowForRendering();
         var input = snapshot.Input;
+        long? inputBytes = null;
         if (input.Scene.Instances.Length > SharedViewCullCapacity)
         {
             // A retained snapshot can move the extra CPU selection ahead of the fence
@@ -95,7 +104,8 @@ public sealed unsafe partial class ForwardRenderer
 
             int viewCount = views?.Views.Count ?? 0;
             long scratchBytes = (long)input.Scene.Instances.Length * IntPtr.Size * (2 + 2 * viewCount);
-            if (RenderSceneBudget.InputBytes(input.Scene) > budget.InputBytes - scratchBytes)
+            inputBytes = RenderSceneBudget.InputBytes(input.Scene);
+            if (inputBytes > budget.InputBytes - scratchBytes)
             { _sharedPreparationSkip = "retained-instance-scratch-budget"; return null; }
         }
         if (input.Scene.Instances.Length == 0 && views is null && !_usesMotion)
@@ -105,18 +115,37 @@ public sealed unsafe partial class ForwardRenderer
         }
 
         snapshot.Require(input);
+        profile?.Mark("borrow-and-require");
         if (_gpuSkins.Count != 0 || Array.Exists(input.Scene.Meshes, mesh => mesh.UsesGpuDeformation))
         {
             _sharedPreparationSkip = "gpu-deformation";
             return null;
         }
-        ValidateRenderViews(input.Scene);
-        var bindings = RenderViewProgramBindings(input.Scene);
+        var dependencies = _fullFrameValidation ? null : new SharedPreparationDependencies(_pipelinePaths!,
+            _materialProgramLibrary, _defaultMaterialPackage, _skeletonMaterialBinding, ActiveDeviceBudget);
+        var prior = dependencies is not null && !HasGeneratedGeometry &&
+            _acceptedSharedPreparation is { } accepted && dependencies.Matches(accepted.Dependencies) ? accepted : null;
+        var previous = prior?.Snapshot.Input.Scene;
+        bool sameRows = previous is not null && SameOwnedRows(previous, input.Scene);
+        bool sameViewLayout = sameRows && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
+        bool reuseViewValidation = sameViewLayout && views is { CubeCapture: null } &&
+            !views.MaterialInputs.Any(binding => binding.SampleName is null);
+        if (!reuseViewValidation) ValidateRenderViews(input.Scene);
+        profile?.Mark("view-validation");
+        bool reuseViewBindings = reuseViewValidation && views!.MaterialInputs.All(binding =>
+            ReferenceEquals(Array.Find(previous!.Materials, material => material.Id == binding.MaterialId),
+                Array.Find(input.Scene.Materials, material => material.Id == binding.MaterialId)));
+        var bindings = reuseViewBindings ? prior!.ViewBindings : RenderViewProgramBindings(input.Scene);
+        profile?.Mark("view-bindings");
         _renderViewProgramBindings = bindings;
+        var materialPreparation = dependencies is null ? null : new SharedMaterialPreparation(prior?.Materials, bindings);
+        _preparingSharedMaterials = materialPreparation;
         try
         {
-            var (view, uniforms) = ValidatePipelineFrameValues(input);
+            var (view, uniforms) = ValidatePipelineFrameValues(input, _fullFrameValidation ? null : inputBytes);
+            profile?.Mark("frame-values");
             var displacement = ForwardDisplacementBounds(input.Scene, resolveIncoming: true);
+            profile?.Mark("displacement");
 
             // The retiring draw still owns its inspection data and Vulkan state. This scratch
             // contains only author-frame data and is consumed after that draw is presented.
@@ -134,12 +163,27 @@ public sealed unsafe partial class ForwardRenderer
                 return bounds;
             }
 
-            // Forward TAA selects jitter from the completed receipt. Only the
-            // unjittered offscreen cameras can be culled before that receipt.
-            if (!UsesForwardTaa)
+            bool sameBounds = sameRows && displacement.AsSpan().SequenceEqual(prior!.Displacement);
+            bool reuseMainSelection = !UsesForwardTaa && sameBounds && SameViewLayers(previous!.Views, views) &&
+                PreparedRenderWorld.ReusesSelection(previous, input.Scene, displacement, true, IncomingBounds);
+            var earlyTaaCamera = PredictTaaSelectionCamera(input.Scene.Camera);
+            if (!UsesForwardTaa && !reuseMainSelection)
                 (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
-            var offscreen = views is null ? [] : views.Views.Select(v => PrepareOffscreenView(input, views, v, displacement, IncomingBounds)).ToArray();
+            if (earlyTaaCamera is not null)
+            {
+                try
+                {
+                    (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(
+                        input.Scene with { Camera = earlyTaaCamera }, displacement, true, IncomingBounds);
+                }
+                catch (RenderContractException) { earlyTaaCamera = null; }
+            }
+            profile?.Mark("main-selection");
+            var offscreen = views is null ? [] : views.Views.Select((v, i) => PrepareOffscreenView(input, views, v,
+                displacement, IncomingBounds, sameBounds && sameViewLayout ? prior!.Views[i] : null)).ToArray();
+            profile?.Mark("offscreen-selection");
             var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
+            profile?.Mark("material-hashes");
             var materialValues = new PreparedMaterialValues?[hashes.Length];
             for (int index = 0; index < hashes.Length; index++)
             {
@@ -147,17 +191,23 @@ public sealed unsafe partial class ForwardRenderer
                 if (_materials.TryGetValue(material.Id, out var target) && target.Hash == hashes[index])
                     materialValues[index] = PrepareMaterialValues(target, material);
             }
-            var raster = PrepareSharedRasterRequests(input.Scene);
+            profile?.Mark("material-values");
+            bool reuseRaster = sameViewLayout && SameViewMaterials(previous!, input.Scene, raster: true) &&
+                SameTangentInputs(previous!, input.Scene) &&
+                (previous!.Lighting is { Count: > 0 }) == (input.Scene.Lighting is { Count: > 0 });
+            var raster = reuseRaster ? prior!.RasterRequests : PrepareSharedRasterRequests(input.Scene);
+            profile?.Mark("raster-requests");
             PreparedSharedMotion? motion = null;
             if (_usesMotion && !UsesForwardTaa && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
                 input.Scene.Meshes.All(mesh => _meshes.TryGetValue(mesh.Id, out var target) && ReferenceEquals(target.OwnedSource, mesh)))
             {
-                var previous = _pendingSharedFrame!.Motion;
+                var previousMotion = _pendingSharedFrame!.Motion;
                 var current = PrepareMotionFrame(input)!;
-                var table = RenderMotionTable.Create(current, previous, (int)_renderWidth, (int)_renderHeight,
+                var table = RenderMotionTable.Create(current, previousMotion, (int)_renderWidth, (int)_renderHeight,
                     allowPrevious: true, includePreviousViewRay: _usesPreviousViewRay);
-                motion = new(current, previous, table);
+                motion = new(current, previousMotion, table);
             }
+            profile?.Mark("motion");
             int commandIndex = -1;
             bool upload = false;
             if (UsesForwardTaa)
@@ -171,16 +221,35 @@ public sealed unsafe partial class ForwardRenderer
                 commandIndex = RecordSharedPreparationCommands(input, out upload);
                 if (commandIndex >= 0) RecordSharedOutputPack(_sharedPreparationCommands[commandIndex]!, input);
             }
+            profile?.Mark("early-commands");
             long ended = started == 0 ? 0 : Stopwatch.GetTimestamp();
             double milliseconds = started == 0 ? 0 : GpuProfileOutput.Milliseconds(started, ended);
+            materialPreparation?.ReleasePrevious();
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
             {
                 CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes,
                 MaterialValues = materialValues, RasterRequests = raster,
-                PreparationEndQpc = _gpuProfileTimeline ? ended : 0
+                PreparationEndQpc = _gpuProfileTimeline ? ended : 0,
+                Dependencies = dependencies, Materials = materialPreparation, ReuseMainSelection = reuseMainSelection,
+                EarlyTaaProjection = earlyTaaCamera?.ViewProjection,
+                Profile = profile is null ? null : profile.Complete(input.Scene, _profilePreviousPreparationScene) with
+                {
+                    ReusedMainSelection = reuseMainSelection,
+                    ReusedOffscreenSelections = offscreen.Count(selection => selection.Reused),
+                    ReusedRasterRequests = reuseRaster,
+                    ReusedViewValidation = reuseViewValidation,
+                    ReusedViewBindings = reuseViewBindings,
+                    ReusedMaterialResolutions = materialPreparation?.ResolvedReuses ?? 0,
+                    ReusedMaterialHashes = materialPreparation?.HashReuses ?? 0
+                }
             };
         }
-        finally { _renderViewProgramBindings = null; }
+        catch
+        {
+            _nextSharedCull?.ClearSelection();
+            throw;
+        }
+        finally { _preparingSharedMaterials = null; _renderViewProgramBindings = null; }
     }
 
     internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence,
@@ -196,6 +265,10 @@ public sealed unsafe partial class ForwardRenderer
             var frame = prepared is null
                 ? DrawSharedGpuFrame(scene, sceneId, sequence)
                 : ProfiledDrawSharedGpuFrame(prepared.Snapshot.Input, sequence, prepared.Snapshot, sharedPreparation: prepared);
+            _acceptedSharedPreparation = prepared is { Dependencies: not null } && _pendingSharedFrame is { Completed: false }
+                ? prepared : null;
+            if (_gpuProfileFramePreparation)
+                _profilePreviousPreparationScene = prepared?.Snapshot.Input.Scene;
             if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }

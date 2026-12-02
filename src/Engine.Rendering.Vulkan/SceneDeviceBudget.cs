@@ -13,7 +13,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var slot in _gpuFrames)if(slot.EffectSets.TryGetValue(step.Id,out var frameSet))WriteEffectDescriptors(step,frameSet);
         }
     }
-    private void ValidateSceneCapacity(ForwardScene scene)
+    private void ValidateSceneCapacity(ForwardScene scene, long? checkedInputBytes = null)
     {
         if(scene.DeviceBudget is null)
         {
@@ -21,10 +21,11 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
         var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED",RenderBudgetPipelineDiagnostics.DescribeScene(scene));
-        policy.ValidateInput(RenderSceneBudget.InputBytes(scene));
+        long inputBytes = checkedInputBytes ?? RenderSceneBudget.InputBytes(scene);
+        policy.ValidateInput(inputBytes);
         // 失敗候補がcacheやHistoryを変更する前に、保持中のpayloadと候補を保守的に検査する。
         long retained=checked(_meshes.Values.Sum(m=>(long)m.VertexBytes.Length+m.IndexBytes.Length+m.TangentBytes.Length)+_materials.Values.Sum(m=>(long)m.LogicalBytes));
-        long needed=checked(retained+RenderSceneBudget.InputBytes(scene));
+        long needed=checked(retained+inputBytes);
         if(needed>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",$"Scene/cache必要量={needed} byte、予算={policy.NativeBytes} byte");
         foreach(var material in scene.Materials)
         {

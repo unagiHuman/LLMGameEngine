@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Engine.Rendering;
 
@@ -11,6 +12,11 @@ public sealed class PreparedRenderWorld
     public int VisibleCount{get;private set;}public int CulledCount{get;private set;}
     public PreparedRenderWorld(int capacity){if(capacity is <1 or >4096)throw new RenderContractException("EXTRACTION_CAPACITY");visible=new ForwardInstance[capacity];}
     public ForwardInstance At(int index)=>visible[index]??throw new RenderContractException("EXTRACTION_INDEX");
+    internal void ClearSelection()
+    {
+        Array.Clear(visible, 0, VisibleCount);
+        VisibleCount = CulledCount = 0;
+    }
     /// <summary>Conservative clip-plane test for identity-position vertex programs. A margin retains boundary geometry.</summary>
     public static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin=0)
         =>IsVisible(scene,instance,margin,0);
@@ -83,6 +89,7 @@ public sealed class PreparedRenderWorld
     internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds,bool validatedFrame,
         Func<ForwardMesh,ForwardClipBounds?>? meshBounds = null)
     {
+        int previousCount = VisibleCount;
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
         RetainedInstanceSet.GeometryReceipt? previousGeometry = null;
         VisibilityProjection? previousProjection = null;
@@ -126,7 +133,40 @@ public sealed class PreparedRenderWorld
         // Renderer inputs have unique ObjectIds. Retain stable ordering for the
         // public extraction entry point, which also accepts unvalidated scenes.
         if (meshBounds is not null) Array.Sort(visible, 0, VisibleCount, DrawOrder);
+        if (VisibleCount < previousCount) Array.Clear(visible, VisibleCount, previousCount - VisibleCount);
     }
+
+    // The caller has already proved ordered row identity, layer selection and displacement.
+    // Unchanged meshes keep the original decision. Recheck changed ordinary geometry in the
+    // exact classifier and keep the order only if it gives the same answer.
+    internal static bool ReusesSelection(ForwardScene previous, ForwardScene next, ReadOnlySpan<float> displacement,
+        bool validatedFrame, Func<ForwardMesh, ForwardClipBounds?> bounds)
+    {
+        if (!SameProjection(previous.Camera.ViewProjection, next.Camera.ViewProjection) ||
+            previous.Meshes.Length != next.Meshes.Length) return false;
+        if (SameMeshSources()) return true;
+        foreach (var instance in next.Instances)
+        {
+            if (ReferenceEquals(previous.Meshes[instance.MeshIndex], next.Meshes[instance.MeshIndex]) ||
+                next.Views?.IncludesMain(instance.ObjectId) == false) continue;
+            if (instance.RetainedGeometry is not null) return false;
+            float radius = displacement.IsEmpty ? 0 : displacement[instance.MaterialIndex];
+            if (IsVisible(previous, instance, 0, radius, validatedFrame, bounds) !=
+                IsVisible(next, instance, 0, radius, validatedFrame, bounds)) return false;
+        }
+        return true;
+
+        bool SameMeshSources()
+        {
+            for (int i = 0; i < previous.Meshes.Length; i++)
+                if (!ReferenceEquals(previous.Meshes[i], next.Meshes[i])) return false;
+            return true;
+        }
+    }
+
+    internal static bool SameProjection(Matrix4x4 previous, Matrix4x4 next) =>
+        MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref previous, 1))
+            .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref next, 1)));
 
     private sealed record VisibilityProjection(Matrix4x4 Projection, float Displacement, bool ValidatedFrame,
         bool Inside, bool Outside, byte[] Rows);

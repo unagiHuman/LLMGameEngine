@@ -26,6 +26,7 @@ public sealed class MaterialProgramBinding
     public IReadOnlyDictionary<string,TextureCubeAsset> Cubes=>new Dictionary<string,TextureCubeAsset>(cubes,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> Shadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderMaterialFieldBinding> Fields=>new Dictionary<string,RenderMaterialFieldBinding>(fields,StringComparer.Ordinal);
+    internal bool HasShadowOrFieldBindings => shadows.Count != 0 || fields.Count != 0;
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,Texture2DAsset>? textures=null,RenderLighting? lighting=null,IReadOnlyDictionary<string,TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows=null)
         :this(programId,uniforms,textures,lighting,cubes,shadows,null){}
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,Texture2DAsset>? textures,RenderLighting? lighting,IReadOnlyDictionary<string,TextureCubeAsset>? cubes,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields)

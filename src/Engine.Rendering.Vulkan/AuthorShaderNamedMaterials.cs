@@ -177,11 +177,19 @@ public sealed partial class AuthorShaderComposition
     }
 
     private ForwardFrameInput BindNamedMaterials(ForwardFrameInput frame)
-        => BindNamedMaterials(frame.Scene.Materials, frame.Scene.Environment) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
+        => BindNamedMaterials(frame.Scene.Materials, frame.Scene.Environment, owned: false) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
     private RenderSceneFrame BindNamedMaterials(RenderSceneFrame frame)
-        => BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment) is { } bound ? frame.WithMaterials(bound) : frame;
+        => BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment, owned: true) is { } bound ? frame.WithMaterials(bound) : frame;
+
+    private sealed class BoundFrameMaterial
+    {
+        internal MaterialProgramBinding? SourceBinding;
+        internal ForwardMaterial? Material;
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ForwardMaterial, BoundFrameMaterial> boundFrameMaterials = new();
+
     // Returns a new array when any material is bound, or null when the frame's materials are unchanged.
-    private ForwardMaterial[]? BindNamedMaterials(ForwardMaterial[] source, ForwardEnvironment? environment)
+    private ForwardMaterial[]? BindNamedMaterials(ForwardMaterial[] source, ForwardEnvironment? environment, bool owned)
     {
         ForwardMaterial[]? bound = null;
         for (int i = 0; i < source.Length; i++)
@@ -199,8 +207,21 @@ public sealed partial class AuthorShaderComposition
                 throw new RenderContractException("AUTHOR_MATERIAL_BLEND_CONFLICT",
                     $"Material '{material.Id}' uses {material.Blend}, but program '{state.Binding.ProgramId}' requires {blend}.");
             bound ??= source.ToArray();
-            var binding = state.ForEnvironment(environment).WithSceneTextures(material.ProgramBinding);
-            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = binding };
+            var sourceBinding = state.ForEnvironment(environment);
+            var memo = owned ? boundFrameMaterials.GetValue(material, static _ => new()) : null;
+            if (memo?.Material is { } previous && ReferenceEquals(memo.SourceBinding, sourceBinding))
+            {
+                bound[i] = previous;
+                continue;
+            }
+            var binding = sourceBinding.WithSceneTextures(material.ProgramBinding);
+            var resolved = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = binding };
+            if (memo is not null)
+            {
+                memo.SourceBinding = sourceBinding;
+                memo.Material = resolved;
+            }
+            bound[i] = resolved;
         }
         return bound;
 

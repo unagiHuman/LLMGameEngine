@@ -81,6 +81,9 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public string? EarlyPreparationSkip { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileClock? Clock { get; init; }
+    /// <summary>Opt-in CPU sections and unchanged input counts for GPU1 early preparation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileFramePreparation? FramePreparation { get; init; }
 }
 public sealed record GpuConsumerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,double TotalMilliseconds,GpuProfilePhase[] CpuPhases)
 {
@@ -113,6 +116,10 @@ public sealed unsafe partial class ForwardRenderer
     public bool IsGpuProfilingEnabled{get{Own();return _gpuProfileEnabled;}}
     private readonly bool _gpuProfileEnabled=GpuProfileOutput.DirectoryPath is not null;
     private readonly bool _gpuProfileTimeline = GpuProfileOutput.TimelineEnabled;
+    private readonly bool _gpuProfileFramePreparation = GpuProfileOutput.DirectoryPath is not null &&
+        Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_FRAME_PREPARATION") == "1";
+    private ForwardScene? _profilePreviousPreparationScene;
+    private GpuProfileFramePreparation? _profileFramePreparation;
     private bool _measureWindowDraw;
     private readonly GpuProfileOutputWriter? _gpuProfileOutput=GpuProfileOutput.DirectoryPath is null?null:new("producer-"+Environment.ProcessId+".ndjson");
     private void DisposeGpuProfileOutput()=>_gpuProfileOutput?.Dispose();
@@ -284,6 +291,8 @@ public sealed unsafe partial class ForwardRenderer
         if (_splitSharedRequested && !split)
             _sharedPreparationSkip = SplitSharedEligible ? "gpu-deformation" : "synchronous-renderer";
         _gpuProfileActive=_gpuProfileEnabled || _measureWindowDraw;
+        _profileFramePreparation = sharedPreparation?.Profile;
+        _profileShadowPackReuses = 0;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         if (_gpuProfileActive && sharedPreparation is not null)
             _gpuProfilePhases.Add(new("prepare-before-previous-fence", sharedPreparation.PreparationMilliseconds)
@@ -385,7 +394,8 @@ public sealed unsafe partial class ForwardRenderer
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
             ShadowStatistics=_shadowStatisticsRequested?ReadShadowStatistics():null,
             SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=earlyPreparationSkip,
-            Clock=_gpuProfileTimeline ? ReadGpuProfileClock() : null};
+            Clock=_gpuProfileTimeline ? ReadGpuProfileClock() : null,
+            FramePreparation=_profileFramePreparation is { } preparation ? preparation with { ReusedShadowPacks = _profileShadowPackReuses } : null};
         _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);
     }
 }
