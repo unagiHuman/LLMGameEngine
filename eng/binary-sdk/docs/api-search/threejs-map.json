@@ -1622,10 +1622,11 @@
       "category": "Draw state",
       "name": "renderOrder",
       "engine": "ForwardInstance.RenderOrder",
-      "difference": "Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。",
+      "difference": "Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。不透明バッチを手前から描く比較には ENGINE_GPU_PROFILE_COLOR_EXPERIMENT=front-to-back を使う。 [GPU 計測](render-performance.md#color-view-pipeline-statistics)。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, \"marker\") { RenderOrder = 10 };",
       "refs": ["P:Engine.Rendering.ForwardInstance.RenderOrder"],
       "noEquivalent": false,
+      "searchTerms": ["WebGLRenderer.sortObjects", "sortObjects", "opaque front-to-back"],
       "examplePath": "examples/forward-raster-state/README.md"
     },
     {
@@ -2116,15 +2117,16 @@
     {
       "category": "Renderer",
       "name": "Reflector",
-      "engine": "RenderPlanarReflector.View / TextureProjection",
-      "difference": "同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
+      "engine": "RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput",
+      "difference": "同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar plane = new RenderPlanarReflection(1, Vector3.Zero, Vector3.UnitY, .001f);\nvar view = RenderPlanarReflector.View(\"floor\", plane, RenderViewExtent.Fixed(960, 540));\nvar projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);",
       "refs": [
         "T:Engine.Rendering.RenderPlanarReflector",
-        "T:Engine.Rendering.RenderPlanarReflection"
+        "T:Engine.Rendering.RenderPlanarReflection",
+        "T:Engine.Rendering.RenderViewExtent"
       ],
       "noEquivalent": false,
-      "searchTerms": ["planar reflection", "clipBias"],
+      "searchTerms": ["planar reflection", "clipBias", "Reflector.textureWidth", "Reflector.textureHeight", "reflection resolution"],
       "examplePath": "examples/render-views/README.md#平面の鏡"
     },
     {
@@ -2299,10 +2301,10 @@
     {
       "category": "Light and shadow",
       "name": "PCFSoftShadowMap / LightShadow.radius with cascades",
-      "engine": "ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius",
-      "difference": "Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。受信点ごとの深度読み込みは (2r+2)² 回。Three.js の radius は決まった tap 数の間隔を広げるが、この engine では tap の範囲そのものを広げる。pcfRadius 引数で指定する。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。",
+      "engine": "ForwardLightShadow.DirectionalCascades / RenderShadowCascade.PcfRadius / RenderSceneFrame.WithColorShadowPcfRadiusLimit",
+      "difference": "Windows Forward のカスケード影で、PCF 半径を 0〜4 texel から選ぶ。半径 r は (2r+1)×(2r+1) texel の箱で、Interpolated は端の texel を双線形で重み付けする。r=1 が従来の 3×3。比較サンプラーが有効なマップ内部では (2r+1)² 回の比較サンプリングを使う。主ビューと反射の色描画にだけ上限を設けるには WithColorShadowPcfRadiusLimit を使う。単一マップの RenderDirectionalShadow と WebGPU は 0 か 1（WebGPU は WEBGPU_SHADOW_ABI で拒否）。",
       "example": "using Engine.Rendering;\n_ = ForwardLightShadow.DirectionalCascades([6f, 16f, 42f], mapSize: 2048, pcfRadius: 2);",
-      "refs": ["M:Engine.Rendering.ForwardLightShadow.DirectionalCascades(System.Collections.Generic.IReadOnlyList{System.Single},System.Int32,System.Single,System.Single,System.Single,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)", "F:Engine.Rendering.RenderDirectionalShadow.MaximumCascadePcfRadius"],
+      "refs": ["M:Engine.Rendering.ForwardLightShadow.DirectionalCascades(System.Collections.Generic.IReadOnlyList{System.Single},System.Int32,System.Single,System.Single,System.Single,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)", "F:Engine.Rendering.RenderDirectionalShadow.MaximumCascadePcfRadius", "T:Engine.Rendering.RenderSceneFrame"],
       "searchTerms": ["PCFSoftShadowMap", "LightShadow.radius", "shadow.radius", "soft cascaded shadow", "pcfRadius", "FORWARD_DIRECTIONAL_CASCADE_SETTINGS"],
       "noEquivalent": false
     },

@@ -369,6 +369,20 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
     public bool? MergeShadowInstances { get; init; }
     /// <summary>Allow an optional device-local copy for eligible Windows Vulkan Forward shadow draws whose static mesh buffers remain host-side.</summary>
     public bool PreferDeviceLocalShadowGeometry { get; init; }
+    /// <summary>Limit the PCF radius for cascaded scene shadows in Windows Vulkan Forward color views.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? ColorShadowPcfRadiusLimit
+    {
+        get => _colorShadowPcfRadiusLimit;
+        init
+        {
+            if (value is < 0 or > RenderDirectionalShadow.MaximumCascadePcfRadius)
+                throw new RenderContractException("RENDER_COLOR_SHADOW_PCF_LIMIT",
+                    $"Color shadow PCF radius limit {value} must be 0 to {RenderDirectionalShadow.MaximumCascadePcfRadius} or null.");
+            _colorShadowPcfRadiusLimit = value;
+        }
+    }
+    private readonly int? _colorShadowPcfRadiusLimit;
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>

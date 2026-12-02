@@ -18,6 +18,9 @@ public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples)
 public sealed record GpuProfileShadowStatistics(string? LightId, int Face, uint Size, int Result,
     ulong? InputPrimitives, ulong? VertexInvocations, ulong? FragmentInvocations);
 public sealed record GpuProfileShadowStatisticsReport(bool Supported, GpuProfileShadowStatistics[] Maps);
+public sealed record GpuProfileColorStatistics(string PassId, uint Width, uint Height, int Result,
+    ulong? InputPrimitives, ulong? VertexInvocations, ulong? ClippingPrimitives, ulong? FragmentInvocations);
+public sealed record GpuProfileColorStatisticsReport(bool Supported, GpuProfileColorStatistics[] Views);
 public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances)
 {
     public int CulledInstances { get; init; }
@@ -74,6 +77,8 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileShadowStatisticsReport? ShadowStatistics { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileColorStatisticsReport? ColorStatistics { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileSceneWork? SceneWork { get; init; }
     /// <summary>Why this window frame could not record ahead of the previous frame's fence, when the split path was requested.</summary>
@@ -393,6 +398,7 @@ public sealed unsafe partial class ForwardRenderer
             DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled||_gpuProfileShadowDrawsEnabled?ReadGpuProfileDetails():null,
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
             ShadowStatistics=_shadowStatisticsRequested?ReadShadowStatistics():null,
+            ColorStatistics=_colorStatisticsRequested?ReadColorStatistics():null,
             SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=earlyPreparationSkip,
             Clock=_gpuProfileTimeline ? ReadGpuProfileClock() : null,
             FramePreparation=_profileFramePreparation is { } preparation ? preparation with { ReusedShadowPacks = _profileShadowPackReuses } : null};

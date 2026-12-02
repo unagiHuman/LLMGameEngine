@@ -196,10 +196,15 @@ public sealed unsafe partial class ForwardRenderer
         if (receiveShadow && _activeLocalShadows is { } shadows && _localShadowLayouts.TryGetValue(baseLayout.Handle, out var shadowLayout))
         {
             var shadowSet = shadows.Set;
-            if (shadows.ActiveRadii != 0)
+            if (shadows.ActiveRadii != 0 || shadows.ColorRadiusLimit is not null)
             {
                 int? viewRadius = _recordingRenderView?.Input?.Scene.Camera.ViewShadowPcfRadius;
                 int? radius = materialRadius is int m && viewRadius is int v ? Math.Min(m, v) : materialRadius ?? viewRadius;
+                if (shadows.ColorRadiusLimit is int limit)
+                {
+                    if (radius is int selected) radius = Math.Min(selected, limit);
+                    else shadowSet = shadows.LimitedRadiusSet!.Value.Set;
+                }
                 if (radius is int r && (shadows.ActiveRadii & (1u << r)) != 0)
                     shadowSet = shadows.RadiusSets![r].Set;
             }

@@ -557,6 +557,10 @@ public sealed class RenderSceneFrame
     public RenderSceneFrame WithDeviceLocalShadowGeometry(bool enabled = true) => input.PreferDeviceLocalShadowGeometry == enabled
         ? this : new(this, input with { PreferDeviceLocalShadowGeometry = enabled });
 
+    /// <summary>Limit the PCF radius for cascaded scene shadows in Windows Vulkan Forward color views. Null restores authored sampling.</summary>
+    public RenderSceneFrame WithColorShadowPcfRadiusLimit(int? radius) => input.ColorShadowPcfRadiusLimit == radius
+        ? this : new(this, input with { ColorShadowPcfRadiusLimit = radius });
+
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
     {

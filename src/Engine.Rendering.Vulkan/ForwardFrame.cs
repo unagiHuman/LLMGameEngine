@@ -516,7 +516,9 @@ public sealed unsafe partial class ForwardRenderer
         int setupTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-begin") : -1;
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         EndGpuProfileDetail(setupTiming);
-        if (_recordingRenderView?.SkipReason is not null)
+        if (_recordingRenderView?.SkipReason is not null ||
+            (_gpuProfileActive && _profileColorExperiment == "empty-view" &&
+                (RecordingSingleSampleView || Msaa == RenderMsaaSamples.Disabled)))
         {
             _vk.CmdEndRenderPass(_command);
             return;
@@ -527,7 +529,21 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _forwardPipeline);
         DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
+        uint opaqueWidth = width, opaqueHeight = height;
+        if (_gpuProfileActive && outputViewport is null)
+        {
+            if (_profileColorExperiment == "tiny") opaqueWidth = opaqueHeight = 1;
+            if (_profileColorExperiment == "half")
+            {
+                opaqueWidth = Math.Max(1u, width / 2);
+                opaqueHeight = Math.Max(1u, height / 2);
+            }
+            if (opaqueWidth != width || opaqueHeight != height) Viewport(opaqueWidth, opaqueHeight);
+        }
+        int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
+        if (statistics >= 0) _vk.CmdEndQuery(_command, _colorStatisticsPool, (uint)statistics);
+        if (opaqueWidth != width || opaqueHeight != height) Viewport(width, height);
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
             ? BeginGpuProfileDetail("main-background") : -1;
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
@@ -579,6 +595,11 @@ public sealed unsafe partial class ForwardRenderer
                 DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws);
             return;
         }
+        if (blend == ForwardMaterialBlend.Opaque && _gpuProfileActive && _profileColorExperiment == "front-to-back")
+        {
+            RecordDepthOrderedOpaque(input, target, instances, ref draws, ref instanceDraws);
+            return;
+        }
         for(int i=0;i<ForwardGeometryVisibleCount;)
         {
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
@@ -594,9 +615,11 @@ public sealed unsafe partial class ForwardRenderer
     private void DrawForwardMaterial(ForwardScene scene, DescriptorSet frame, ForwardInstance instance, int index, int count,
         ref Pipeline currentPipeline, ref int draws, bool recordProgram = true)
     {
-        if (!instance.ReceiveShadow && (_recordingRenderView?.ShadowlessFrame ?? _activeShadowlessFrame) is { } shadowless)
-            frame = shadowless.Depth.Set;
         var material = scene.Materials[instance.MaterialIndex];
+        bool receiveShadow = instance.ReceiveShadow &&
+            !(_gpuProfileActive && _profileColorExperiment == "no-shadows" && material.Blend == ForwardMaterialBlend.Opaque);
+        if (!receiveShadow && (_recordingRenderView?.ShadowlessFrame ?? _activeShadowlessFrame) is { } shadowless)
+            frame = shadowless.Depth.Set;
         var target = _materials[material.Id];
         var baseTexture = _renderViewBaseSets.GetValueOrDefault(material.Id, target.Set);
         bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
@@ -605,24 +628,24 @@ public sealed unsafe partial class ForwardRenderer
         for (int face = 0; face < (two ? 2 : 1); face++)
         {
             ForwardSide? side = two ? face == 0 ? ForwardSide.Back : ForwardSide.Front : null;
-            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, instance.ReceiveShadow)) currentPipeline = default;
+            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, receiveShadow)) currentPipeline = default;
             else if (_materialProgramLibrary is not null && recordProgram)
             {
-                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow, baseTexture, material.ShadowPcfRadius);
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, receiveShadow, baseTexture, material.ShadowPcfRadius);
                 _materialProgramsDrawnForward.Add(material.Id);
             }
             else
             {
-                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: instance.ReceiveShadow);
+                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
                 if (pipeline.Handle != currentPipeline.Handle)
                 {
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, baseTexture);
-                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow, material.ShadowPcfRadius);
+                BindForwardSceneLights(_pipelineLayout, receiveShadow, material.ShadowPcfRadius);
             }
-            int timing = _recordMainDrawProfile || _recordViewDrawProfile is not null
+            int timing = _recordMainDrawProfile || _recordTransparentDrawProfile || _recordViewDrawProfile is not null
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
                     instance.ObjectId, count, face)
                 : -1;

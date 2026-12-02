@@ -643,6 +643,9 @@ public sealed unsafe partial class ForwardRenderer
             finally { _recordViewDrawProfile = null; }
             if (profileId is not null) EndRasterWork(profileId, draws - firstDraw);
 
+            int publicationTiming = viewTiming >= 0 && _gpuProfileDetailsEnabled
+                ? BeginGpuProfileDetail("view-publication/" + target.Key.Id)
+                : -1;
             if (target.Conversion is { } half)
             {
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
@@ -665,6 +668,7 @@ public sealed unsafe partial class ForwardRenderer
                 Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
                     PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
                     AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
+            EndGpuProfileDetail(publicationTiming);
             EndGpuProfileDetail(viewTiming);
         }
     }
