@@ -27,12 +27,13 @@ public sealed unsafe partial class ForwardRenderer
         internal bool SharedOutputRecorded;
         internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
-        internal NativeBuffer[] DataTextureStaging = [];
+        internal NativeBuffer?[] DataTextureStaging = [];
         internal UiOverlayObservation? OverlayObservation;
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
         internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
+        internal readonly Dictionary<string,MeshTarget> PreviousMeshes = new(StringComparer.Ordinal);
         internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots,memoryDelta,maximumUploadBytes);
         internal RenderThreadDeferredCompletion<RenderFrameCompletion>? Completion;
         internal RenderOwnedMeshCopyCache.Batch? MeshCopies;
@@ -41,9 +42,13 @@ public sealed unsafe partial class ForwardRenderer
         internal Action? Finish;
         internal long Serial, RendererId, Enqueued, Started;
         internal long PreparationStarted,AssetsReady,Prepared,SubmittedAt;
+        internal long SubmitStarted;
+        internal double FenceWaitMilliseconds;
+        internal int PendingBeforeSubmit;
         internal QueryPool TimingQueries;
         internal int Parameters;
         internal bool Submitted;
+        internal bool Local;
     }
     private readonly List<GpuFrameSlot> _gpuFrames = [];
     private readonly Queue<GpuFrameSlot> _pendingGpuFrames = new(2);
@@ -56,20 +61,23 @@ public sealed unsafe partial class ForwardRenderer
     private long _retiredGpuUploadAppends,_retiredGpuUploadReuses,_retiredGpuUploadGrowths,_retiredGpuUploadCopiedBytes;
     private long _directWriteCalls,_directWriteBytes;
     internal bool HasPendingGpuFrames => _pendingGpuFrames.Count != 0;
-    internal void ConfigureGpuFramesInFlight(int capacity)
+    internal void ConfigureGpuFramesInFlight(int capacity, bool local = false)
     {
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
-        if (!IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
+        if (!local && !IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
             "Forward material fields require one GPU frame in flight. Use GPU1 for materials that sample a DataTexture or GlslTarget field.");
         if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
-        if (!_gpuPresentation || (_pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
-        if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
+        if (!_gpuPresentation || (!local && _pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
+        if (_gpuProfileEnabled && (!local || _gpuFrameTimingDirectory is null))
+            throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
         if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");
         _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
         for (int i = 0; i < capacity; i++)
         {
-            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots,BudgetHostStagingDelta,(int)Math.Min(Array.MaxLength,ActiveDeviceBudget?.InputBytes??RenderGpuUploadStaging<NativeBuffer>.MaximumFrameBytes)); _gpuFrames.Add(slot);
+            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots,BudgetHostStagingDelta,(int)Math.Min(Array.MaxLength,ActiveDeviceBudget?.InputBytes??RenderGpuUploadStaging<NativeBuffer>.MaximumFrameBytes))
+                { Local = local };
+            _gpuFrames.Add(slot);
             var create = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
                 QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
             Check(_vk.CreateCommandPool(_device, in create, null, out slot.Pool), "FramePool"); Created();
@@ -78,7 +86,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "FrameCommand");
             var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
             Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
-            slot.DataTextureStaging = CreateDataTextureStaging();
+            slot.DataTextureStaging = local ? new NativeBuffer?[_dataTextures.Length] : CreateDataTextureStaging();
             CreateGpuFrameTiming(slot);
             if(_pipelineSettings is not null)CreateGpuFrameDescriptors(slot);
             if(_overlayVertices is not null)slot.OverlayVertices=Buffer(_overlayVertices.Bytes,BufferUsageFlags.VertexBufferBit);
@@ -143,7 +151,8 @@ public sealed unsafe partial class ForwardRenderer
     private Task<RenderFrameCompletion> SubmitGpuFrame(ForwardFrameInput input, long sequence,
         IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued,
         RenderSceneFrame.RenderInput? prepared,long preparationStarted,RenderThreadDeferredCompletion<RenderFrameCompletion>? target,
-        RenderOwnedMeshCopyCache.Batch? meshCopies,RenderOwnedMaterialCopyCache.Batch? materialCopies=null)
+        RenderOwnedMeshCopyCache.Batch? meshCopies,RenderOwnedMaterialCopyCache.Batch? materialCopies=null,
+        PreparedSharedViewFrame? sharedPreparation=null)
     {
         Own();
         if(_pipelineSettings is null && (parameters.Count!=0 || uniforms.Count!=0))throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
@@ -154,17 +163,18 @@ public sealed unsafe partial class ForwardRenderer
         if (_pipelinePaths?.ColorPipeline?.UsesViewHistory == true && _pendingGpuFrames.Count != 0) DrainGpuFrames();
         // A caller may configure three CPU admission slots with two native slots.
         // Backpressure the owner instead of rejecting an already accepted frame.
-        if (_gpuFrames.All(s => s.Completion is not null)) DrainGpuFrames();
+        if (_gpuFrames.All(s => s.Completion is not null)) WaitForOldestGpuFrame();
         var slot = _gpuFrames.First(s => s.Completion is null);
         // Resource/layout replacement and new asset uploads run only with no pending native users.
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
-        PrepareGpuFrameAssets(input,prepared);
+        PrepareGpuFrameAssets(input, prepared, slot.Local, sharedPreparation);
         PrepareGpuFrameOverlay(slot,input.Overlay);
         slot.Uploads.BeginFrame();
         var command = _command; var fence = _fence;var overlayVertices=_overlayVertices;
         slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;slot.MaterialCopies=materialCopies;
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
         slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
+        slot.SubmitStarted=0;slot.FenceWaitMilliseconds=0;slot.PendingBeforeSubmit=_pendingGpuFrames.Count;
         slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;slot.OverlayObservation=null;
         _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;_overlayVertices=slot.OverlayVertices;
         try
@@ -180,11 +190,17 @@ public sealed unsafe partial class ForwardRenderer
                 var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
                 for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
                     if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
-                ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
+                ExecutePipelineCore(input, false, true, false, slot.Publication, prepared, sharedPreparation);
             }
-            else RecordFrame(input,true,true,true);
+            else
+            {
+                if (slot.Local)
+                    foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh, prepared?.BorrowsSnapshot == true);
+                RecordFrame(input,true,true,true);
+            }
             if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();
+            slot.PreviousMeshes.Clear();
             var ticket = slot.Completion.Task;
             _pendingGpuFrames.Enqueue(slot); _gpuFramesSubmitted++;
             _gpuFramesPeak = Math.Max(_gpuFramesPeak, _pendingGpuFrames.Count);
@@ -198,7 +214,14 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var material in _materials.Values)material.ValueHash="";
             slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;slot.MaterialCopies=null;
             if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
-            else { slot.Uploads.AbortBeforeSubmit();ReleaseRetainedGpuUploads(slot); }
+            else
+            {
+                foreach (var previous in slot.PreviousMeshes) _meshes[previous.Key] = previous.Value;
+                slot.Uploads.AbortBeforeSubmit();
+                ReleaseRetainedGpuUploads(slot);
+                if (slot.Local) _localRecordingRejected = true;
+            }
+            slot.PreviousMeshes.Clear();
             throw;
         }
         finally { _recordingGpuFrame = null; _command = command; _fence = fence;_overlayVertices=overlayVertices; }
@@ -213,10 +236,18 @@ public sealed unsafe partial class ForwardRenderer
         try{PrepareUiOverlay(layer);}
         finally{slot.OverlayVertices=_overlayVertices;_overlayVertices=previous;}
     }
-    private void PrepareGpuFrameAssets(ForwardFrameInput input,RenderSceneFrame.RenderInput? prepared)
+    private void PrepareGpuFrameAssets(ForwardFrameInput input, RenderSceneFrame.RenderInput? prepared,
+        bool local, PreparedSharedViewFrame? sharedPreparation)
     {
-        if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input);ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
-        ValidateSceneCapacity(input.Scene);
+        if (prepared is null) ForwardFrameValidation.Validate(input);
+        else if (prepared.BorrowsSnapshot) prepared.Require(input);
+        else prepared.Validate(input);
+        if (sharedPreparation is null)
+        {
+            ValidateUiOverlay(input.Overlay);
+            ValidateMaterialPrograms(input.Scene);
+            ValidateSceneCapacity(input.Scene);
+        }
         PrepareSceneEnvironment(input.Scene);
         PrepareAttributeCapacity(input.Scene);
         if(input.Scene.DeviceBudget is not null)
@@ -232,14 +263,19 @@ public sealed unsafe partial class ForwardRenderer
         }
         bool replace = input.Scene.Meshes.Any(m => !_meshes.TryGetValue(m.Id, out var old)
             || MeshStorageMustChange(m, old)
-            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
+            || !(prepared?.BorrowsSnapshot == true && ReferenceEquals(old.OwnedSource, m))
+            && !(local && CanStageMeshVertices(m, old))
+            && (!System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.TangentData).SequenceEqual(old.TangentBytes)
-            || !SameVertexStreams(m, old))
-            || input.Scene.Materials.Any(m => !_materials.TryGetValue(m.Id, out var old) || old.Hash != MaterialNativeHash(m));
+            || !SameVertexStreams(m, old)))
+            || input.Scene.Materials.Where((material, index) => !_materials.TryGetValue(material.Id, out var old)
+                || old.Hash != (sharedPreparation?.MaterialHashes[index] ?? MaterialNativeHash(material))).Any();
         if (replace)
         {
-            DrainGpuFrames(); foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh);
+            DrainGpuFrames();
+            RestoreRenderViewProgramImages();
+            foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh, prepared?.BorrowsSnapshot == true);
             foreach (var material in input.Scene.Materials) EnsureMaterial(material);
         }
     }
@@ -265,11 +301,23 @@ public sealed unsafe partial class ForwardRenderer
             }
             slot.Upload = grown;
         }
+        // One mapping covers the slot's newly appended range. The slot cannot be
+        // written again until its fence completes, even if the destination is shared.
+        void* mapped = null;
+        Check(_vk.MapMemory(_device, slot.Upload.Memory, 0, slot.Upload.Bytes, 0, ref mapped), "MapFrameUploads");
+        try
+        {
+            for (int i = first; i < slot.Uploads.Count; i++)
+            {
+                var write = slot.Uploads.At(i);
+                slot.Uploads.Read(i).CopyTo(new Span<byte>((byte*)mapped + write.SourceOffset, write.Length));
+            }
+        }
+        finally { _vk.UnmapMemory(_device, slot.Upload.Memory); }
         long uploadBytes=0;
         for(int i=first;i<slot.Uploads.Count;i++)
         {
             var write=slot.Uploads.At(i);ulong offset=(ulong)write.SourceOffset;
-            WriteImmediate(slot.Upload, slot.Uploads.Read(i), offset);
             var copy = new BufferCopy(offset, write.TargetOffset, (ulong)write.Length);
             _vk.CmdCopyBuffer(_command, slot.Upload.Handle, write.Target.Handle, 1, in copy);
             // Source and Post can write the same uniform/instance range during preparation.
@@ -300,16 +348,23 @@ public sealed unsafe partial class ForwardRenderer
     internal void DrainGpuFrames()
     {
         if (_recordingGpuFrame is not null) return;
-        while (_pendingGpuFrames.TryPeek(out var slot))
+        while (_pendingGpuFrames.Count != 0) WaitForOldestGpuFrame();
+    }
+    private void WaitForOldestGpuFrame()
+    {
+        var slot = _pendingGpuFrames.Peek();
+        try
         {
-            try
-            {
-                Fence fence = slot.Fence; _gpuFrameWaits++;
-                Check(_vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000), "GpuFrameDrain");
-                CompleteGpuFrame(slot);
-            }
-            catch (Exception error) { Poison("GPU frame drain: " + error.Message); FailGpuFrameTickets(error); throw; }
+            Fence fence = slot.Fence; _gpuFrameWaits++;
+            long latencyFence = LatencyFenceStart();
+            long waitStarted = FrameTimingClock();
+            var result = _vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000);
+            if (waitStarted != 0) slot.FenceWaitMilliseconds = Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds;
+            LatencyFenceEnd(latencyFence);
+            Check(result, "GpuFrameDrain");
+            CompleteGpuFrame(slot);
         }
+        catch (Exception error) { Poison("GPU frame drain: " + error.Message); FailGpuFrameTickets(error); throw; }
     }
     private void CompleteGpuFrame(GpuFrameSlot slot)
     {
@@ -349,6 +404,12 @@ public sealed unsafe partial class ForwardRenderer
             _retiredGpuUploadAppends+=uploads.Appends;_retiredGpuUploadReuses+=uploads.Reuses;
             _retiredGpuUploadGrowths+=uploads.Growths;_retiredGpuUploadCopiedBytes+=uploads.CopiedBytes;
             slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
+            foreach (var staging in slot.DataTextureStaging)
+                if (staging is not null) Free(staging);
+            if (slot.Upload is { } upload) Free(upload);
+            if (slot.OverlayVertices is { } overlay) Free(overlay);
+            foreach (var receipt in slot.GeometryReceipts.Values) Free(receipt);
+            if (_forwardLightTargets.Remove(slot, out var lights)) FreeForwardLightTarget(lights);
             if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
             if(slot.TimingQueries.Handle!=0){_vk.DestroyQueryPool(_device,slot.TimingQueries,null);Destroyed();}
             if (slot.Fence.Handle != 0) { _vk.DestroyFence(_device, slot.Fence, null); Destroyed(); }

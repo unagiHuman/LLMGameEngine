@@ -199,7 +199,8 @@ public sealed unsafe partial class ForwardRenderer
     internal void SetAuthorColorUniform(string passId, string name, ReadOnlySpan<float> value)
     {
         CheckOwner();
-        if (_pendingSharedFrame is { Completed: false } && !_splitSharedRecording && _recordingGpuFrame is null)
+        if ((_pendingSharedFrame is { Completed: false } && !_splitSharedRecording ||
+            HasLocalSlots && HasPendingGpuFrames) && _recordingGpuFrame is null)
         {
             // The submitted frame still reads this pass's uniform buffer on the GPU. Accept and validate the value
             // now; the buffer write and the dependent cache invalidation run when that frame completes (Wait), always
@@ -251,6 +252,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var state=_uniformPreparation[pass.Id];var packed=state.PackedValues;
             if(packed.Length>0)Write(_pipelineBuffers[state.BufferId],MemoryMarshal.AsBytes(packed.AsSpan()));
+            if (RecordingLocalFrame && _deferredUniformPasses.Contains(pass.Id)) ComputeReuseUniformsChanged(pass.Id, packed);
         }
         // Resend every pass: failed unsubmitted recording may have invalidated native contents.
         _pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;

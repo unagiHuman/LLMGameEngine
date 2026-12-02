@@ -964,7 +964,8 @@ while (window.IsOpen)
             synchronous!.BeginPresent(scene, AuthorShaderComposition.SceneId);
             if (releaseCaptureNow) synchronous.EndPresent(captureDiagnostic: true);
         }
-        else synchronous!.Present(scene, captureDiagnostic: releaseCaptureNow);
+        else if (releaseCaptureNow) synchronous!.Present(scene, captureDiagnostic: true);
+        else synchronous!.BeginPresent(scene);
 #endif
         if (renderer is not null) game.ValidateAuthorFrame(renderer);
         if (releaseCaptureNow)

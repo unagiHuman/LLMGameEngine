@@ -85,10 +85,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateMaterialFieldSubmission()
     {
-        // Deferred keeps its one-owner fused submission contract. Forward fields use
-        // the existing completed GPU1 frame; Forward GPU2 remains unsupported.
+        // The local Forward path orders field writes before all readers on the same
+        // graphics queue. The explicit Forward render-thread presenter keeps its guard.
         if(IsDeferred&&!FusedDeferredFrame)throw new RenderContractException("MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED");
-        if(!IsDeferred&&_gpuFrames.Count>1)throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
+        if(!IsDeferred&&_gpuFrames.Count>1&&!HasLocalSlots)throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
             "Forward material fields require one GPU frame in flight. Use GPU1 for materials that sample a DataTexture or GlslTarget field.");
         string capability=IsDeferred?MaterialShaderAuthoring.FieldCapability:ColorPipelinePlan.ForwardMaterialFieldCapability;
         if(!Capabilities.Supports(capability))throw new RenderContractException("MATERIAL_FIELD_DEVICE_UNSUPPORTED: "+capability);

@@ -52,6 +52,25 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(reuseStorage&&old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
+        if (RecordingLocalFrame && old is not null && CanStageMeshVertices(mesh, old))
+        {
+            // The command transfers new vertex bytes after the previous queue reader.
+            // Keep the previous receipt authoritative if recording is rejected.
+            Write(old.Vertices, vertexData);
+            var next = old.CopyReceipt();
+            next.VertexBytes = vertexData.ToArray();
+            next.Hash = hash;
+            next.ClipBounds = ForwardClipBounds.Capture(mesh.Vertices);
+            next.VertexStreams = mesh.HasVertexStreams ? mesh : null;
+            next.MutableGeometry = true;
+            _recordingGpuFrame!.PreviousMeshes.TryAdd(mesh.Id, old);
+            _meshes[mesh.Id] = next;
+            _preparedPreview = null;
+            _cpuMeshVertexOnlyUpdates++;
+            _cpuMeshVertexOnlyUploadBytes += vertexData.Length;
+            _cpuMeshIndexUploadReuses++;
+            return;
+        }
         // The synchronous owner has already observed its previous Fence before EnsureMesh.
         // A fixed-size deformation can therefore overwrite only the existing vertex buffer.
         // Pending/recording GPU slots, changed topology and legacy comparison keep the full
@@ -94,6 +113,12 @@ public sealed unsafe partial class ForwardRenderer
         var target = CreateMeshTarget(mesh, hash, vertices, indices, mutable);
         if(old is not null)FreeMeshTarget(old);_meshes[mesh.Id]=target;
     }
+
+    private static bool CanStageMeshVertices(ForwardMesh mesh, MeshTarget previous) =>
+        previous.LocalShadowGeometry is null &&
+        (ulong)MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).Length == previous.Vertices.Bytes &&
+        MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).SequenceEqual(previous.IndexBytes) &&
+        MemoryMarshal.AsBytes(mesh.TangentData).SequenceEqual(previous.TangentBytes);
 
     private void MarkMeshMutable(MeshTarget mesh)
     {
@@ -341,11 +366,11 @@ public sealed unsafe partial class ForwardRenderer
         int cutoutDraws = 0;
         bool profileWork = profileScene && _gpuProfileWorkRequested;
         Matrix4x4? projection = extent is null ? input.Scene.Camera.LightViewProjection : target.CullingProjection;
-        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         _materialProgramsDrawnShadow.Clear();
         // The empty map still provides initialized depth for the declared readers and captures.
         if (!input.ShadowEnabled && extent is null)
         {
+            BeginForwardShadowPass(target, size);
             _vk.CmdEndRenderPass(_command);
             EndGpuProfileDetail(timing);
             if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0)
@@ -354,18 +379,24 @@ public sealed unsafe partial class ForwardRenderer
             });
             return;
         }
-        Viewport(_profileTinyShadowViewport ? 1u : size);
-        int statistics = BeginShadowStatistics(lightId, face, size);
-        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);
         DescriptorSet frame=target.Set;
-        _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        int BeginDraws()
+        {
+            BeginForwardShadowPass(target, size);
+            Viewport(_profileTinyShadowViewport ? 1u : size);
+            int query = BeginShadowStatistics(lightId, face, size);
+            _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
+            DescriptorSet set = target.Set;
+            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in set, 0, null);
+            return query;
+        }
         bool boundMask = false;
         int boundNamedMaterial = -1;
         bool boundNamedMirrored = false;
         ShadowProgramBinding? namedBinding = null;
         var drawTimings = _gpuProfileShadowDrawsEnabled && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0
             ? new ShadowDrawTimings(this, lightId ?? "camera", face) : null;
-        bool supportsShadowOptimization = OperatingSystem.IsWindows() && !IsDeferred && _recordingGpuFrame is null;
+        bool supportsShadowOptimization = OperatingSystem.IsWindows() && !IsDeferred && (_recordingGpuFrame is null || RecordingLocalFrame);
         bool coverage = _materialProgramLibrary?.UsesCoverageShadowDepth == true ||
             (_defaultMaterialPackage is { } package && package.Manifest.ShadowDepth != ShadowDepthMode.Legacy);
         bool mergeDraws = supportsShadowOptimization && input.Instanced &&
@@ -373,6 +404,7 @@ public sealed unsafe partial class ForwardRenderer
         bool localGeometry = (input.PreferDeviceLocalShadowGeometry || _profileDeviceLocalShadowGeometry) && supportsShadowOptimization;
         bool groupDraws = mergeDraws || (input.GroupShadowDraws ?? (_profileSortShadowDraws || coverage));
         List<ShadowDrawRange>? sortedDraws = groupDraws ? [] : null;
+        int statistics = !RecordingLocalFrame || sortedDraws is null ? BeginDraws() : -1;
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained =
             input.Scene.HasRetainedInstances ? new(ReferenceEqualityComparer.Instance) : null;
         for (int i = 0; i < instances.Count; i++)
@@ -417,6 +449,12 @@ public sealed unsafe partial class ForwardRenderer
                 return order != 0 ? order : a.First.CompareTo(b.First);
             });
             var draws = mergeDraws ? CompactShadowDrawRanges(target, instances, sortedDraws, input.Scene.HasRetainedInstances) : sortedDraws;
+            if (RecordingLocalFrame)
+            {
+                // Compaction may append a transfer. Record it outside the render pass.
+                if (_recordingGpuFrame!.Uploads.RecordedCount != _recordingGpuFrame.Uploads.Count) RecordGpuFrameUploads();
+                statistics = BeginDraws();
+            }
             if (!ReferenceEquals(draws, sortedDraws))
             {
                 if (profileScene) casterDraws = draws.Count;
@@ -437,6 +475,17 @@ public sealed unsafe partial class ForwardRenderer
             SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null,
             OmittedDrawTimings = drawTimings?.Omitted ?? 0
         });
+    }
+
+    private void BeginForwardShadowPass(ShadowTarget target, uint size)
+    {
+        var clear = new ClearValue { DepthStencil = new(1, 0) };
+        var pass = new RenderPassBeginInfo
+        {
+            SType = StructureType.RenderPassBeginInfo, RenderPass = _shadowPass, Framebuffer = target.Framebuffer,
+            RenderArea = new(new(0, 0), new(size, size)), ClearValueCount = 1, PClearValues = &clear
+        };
+        _vk.CmdBeginRenderPass(_command, in pass, SubpassContents.Inline);
     }
 
     private readonly bool _profileSortShadowDraws = GpuProfileOutput.DirectoryPath is not null &&

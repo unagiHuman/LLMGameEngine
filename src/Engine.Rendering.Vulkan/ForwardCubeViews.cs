@@ -142,6 +142,18 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BindCubePrograms(RenderViews views, ForwardCubeTarget target)
     {
+        if (RecordingLocalFrame) return; // The completed cube is included in the 2D view binding check.
+        int first = _renderViewImageBindings.Count;
+        CollectCubeProgramBindings(views, target, _renderViewImageBindings);
+        for (int i = first; i < _renderViewImageBindings.Count; i++)
+        {
+            var binding = _renderViewImageBindings[i];
+            WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+        }
+    }
+
+    private void CollectCubeProgramBindings(RenderViews views, ForwardCubeTarget target, List<RenderViewImageBinding> bindings)
+    {
         foreach (var input in views.CubeMaterialInputs)
         {
             var material = _materials[input.MaterialId];
@@ -149,8 +161,7 @@ public sealed unsafe partial class ForwardRenderer
             int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == input.SampleName);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var original = material.ProgramImages[input.SampleName];
-            _renderViewImageBindings.Add(new(material.ProgramSet, slot, original, target.Source!));
-            WriteRenderViewProgramImage(material.ProgramSet, slot, target.Source!);
+            bindings.Add(new(material.ProgramSet, slot, original, target.Source!));
         }
     }
 

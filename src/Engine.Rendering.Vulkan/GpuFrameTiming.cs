@@ -11,7 +11,14 @@ public sealed record GpuFrameTimingRecord(int ProcessId,Guid ConnectionId,long S
     ForwardPassTiming[] Passes,DeferredGpuStageTiming[] DeferredStages,double? GpuStageMilliseconds,double? GpuFrameSpanMilliseconds,
     ulong? GpuStart,ulong? GpuEnd,float TimestampPeriodNanoseconds,uint TimestampValidBits,int? QueryResult,
     ulong? CalibrationGpu,ulong? CalibrationQpc,ulong? CalibrationMaxDeviationNanoseconds,int? CalibrationResult,
-    long OwnerStartTicks,long AssetsReadyTicks,long PreparedTicks,long SubmittedTicks,long FenceObservedTicks,long QpcFrequency);
+    long OwnerStartTicks,long AssetsReadyTicks,long PreparedTicks,long SubmittedTicks,long FenceObservedTicks,long QpcFrequency)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long SubmitStartedTicks { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long BeginPresentTicks { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double FenceWaitMilliseconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int PendingBeforeSubmit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long PeakNativeAllocationBytes { get; init; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(GpuFrameTimingRecord))]
@@ -38,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(_recordingGpuFrame is not {} slot || slot.TimingQueries.Handle==0)return;
         _vk.CmdResetQueryPool(_command,slot.TimingQueries,0,2);
-        _vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,slot.TimingQueries,0);
+        _vk.CmdWriteTimestamp(_command,slot.Local ? PipelineStageFlags.AllCommandsBit : PipelineStageFlags.TopOfPipeBit,slot.TimingQueries,0);
     }
     private void EndGpuFrameTiming()
     {
@@ -66,13 +73,20 @@ public sealed unsafe partial class ForwardRenderer
             new GpuProfilePhase("owner-prepare",Ms(slot.AssetsReady,slot.Prepared)),
             new GpuProfilePhase("owner-record-submit",Ms(slot.Prepared,slot.SubmittedAt))};
         var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Frame.ConnectionId,
-            slot.Publication.Frame.Sequence,"gpu2-timestamp-only",_renderWidth,_renderHeight,
+            slot.Publication.Frame.Sequence,slot.Local ? "local-forward-timestamp-only" : "gpu2-timestamp-only",_renderWidth,_renderHeight,
             Ms(slot.PreparationStarted,slot.SubmittedAt),phases,[],[],[],milliseconds,milliseconds,start,end,
             _timestampPeriod,_timestampBits,queryResult,calibratedGpu,calibratedQpc,deviation,calibrationResult,
-            slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency);
+            slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency)
+        {
+            SubmitStartedTicks = slot.Local ? slot.SubmitStarted : 0,
+            BeginPresentTicks = slot.Local ? slot.Enqueued : 0,
+            FenceWaitMilliseconds = slot.Local ? slot.FenceWaitMilliseconds : 0,
+            PendingBeforeSubmit = slot.Local ? slot.PendingBeforeSubmit : 0,
+            PeakNativeAllocationBytes = slot.Local ? _peakAllocation : 0
+        };
         try
         {
-            _gpuFrameTimingOutput??=new("producer-gpu2-"+Environment.ProcessId+".ndjson");
+            _gpuFrameTimingOutput??=new((slot.Local ? "producer-local-" : "producer-gpu2-")+Environment.ProcessId+".ndjson");
             _gpuFrameTimingOutput.Append(_gpuFrameTimingDirectory,record,GpuFrameTimingJson.Default.GpuFrameTimingRecord);
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)

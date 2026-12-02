@@ -53,7 +53,8 @@ public sealed unsafe partial class ForwardRenderer
         return (RenderingAuthoringDiagnostic[])_localShadowWarnings.Clone();
     }
 
-    private object CurrentShadowSlot => (object?)_recordingGpuFrame ?? _synchronousLightTarget;
+    private object CurrentShadowSlot => RecordingLocalFrame
+        ? _synchronousLightTarget : (object?)_recordingGpuFrame ?? _synchronousLightTarget;
 
     private void PrepareForwardLocalShadows(ForwardScene scene)
     {
@@ -75,7 +76,12 @@ public sealed unsafe partial class ForwardRenderer
         object slot = CurrentShadowSlot;
         if (scene.Lighting is not { LocalShadows.Count: > 0 } lighting)
         {
-            if (_localShadowTargets.Remove(slot, out var retired)) FreeLocalShadowTarget(retired);
+            if (_localShadowTargets.TryGetValue(slot, out var retired))
+            {
+                if (RecordingLocalFrame) DrainBeforeSceneSnapshotChange();
+                _localShadowTargets.Remove(slot);
+                FreeLocalShadowTarget(retired);
+            }
             _localShadowWarnings = [];
             return;
         }
@@ -114,6 +120,7 @@ public sealed unsafe partial class ForwardRenderer
             Views = new ImageView[layers],
             HasAttributeFrames = attributeFrames
         };
+        if (previous is not null && RecordingLocalFrame) DrainBeforeSceneSnapshotChange();
         try
         {
             CreateLocalShadowTarget(candidate, size, valueBytes);

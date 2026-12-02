@@ -48,7 +48,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-35) |
 | `renderer size / renderer.setSize / setPixelRatio` | `RenderPipelineSettings.OutputWidth / OutputHeight` | 明示の offscreen `RenderPipelineSettings` では render と output を個別指定でき、各軸の既定は 256。Windows の骨組みの通常表示は 1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[開発時の解像度](fast-edit-and-delivery.md#development-render-resolution)。 | [C#](#example-36) |
 | **Time and loop** | | | |
-| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-37) |
+| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight` | 初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。 | [C#](#example-37) |
 | **Background and fog** | | | |
 | `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。 | [C#](#example-38) |
 | `Fog / FogExp2` | `ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog` | Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。 | [C#](#example-39) |
@@ -675,7 +675,9 @@ int width = settings.OutputWidth, height = settings.OutputHeight;
 
 ```csharp
 using Engine.Gameplay;
+using Engine.Rendering.Vulkan;
 var advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };
+var pacing = new RenderFramePacing(MaxFramesInFlight: 1);
 ```
 
 ## Example 38

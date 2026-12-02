@@ -513,13 +513,15 @@
     {
       "category": "Time and loop",
       "name": "requestAnimationFrame / renderer.setAnimationLoop / Clock",
-      "engine": "GameHost.Advance / Tick",
-      "difference": "初期化済み host が時刻・入力・fixed step を管理。",
-      "example": "using Engine.Gameplay;\nvar advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };",
+      "engine": "GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight",
+      "difference": "初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。",
+      "example": "using Engine.Gameplay;\nusing Engine.Rendering.Vulkan;\nvar advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };\nvar pacing = new RenderFramePacing(MaxFramesInFlight: 1);",
       "refs": [
         "T:Engine.Gameplay.GameHost",
         "M:Engine.Gameplay.GameHost.Advance(System.Int64,Engine.Gameplay.InputActionSnapshot,System.Collections.Generic.IEnumerable{Engine.Gameplay.PointerSample},System.Int32,System.Int32,System.Boolean)",
-        "P:Engine.Gameplay.GameHost.Tick"
+        "P:Engine.Gameplay.GameHost.Tick",
+        "T:Engine.Rendering.Vulkan.RenderFramePacing",
+        "P:Engine.Rendering.Vulkan.RenderFramePacing.MaxFramesInFlight"
       ],
       "noEquivalent": true
     },
