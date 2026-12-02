@@ -543,11 +543,10 @@ public sealed unsafe partial class ForwardRenderer
         var depthPhase = ColorDepthPhase.Disabled;
         if (UseColorDepthPrepass(input, outputViewport is not null))
         {
-            int depthTiming = BeginGpuProfileDetail(_recordingRenderView is { } view
-                ? "view-depth-prepass:" + view.Key.Id : "main-depth-prepass");
+            // The enclosing view timestamp includes both phases. Resetting a new
+            // timestamp query here would be inside the render pass.
             RecordForwardMaterials(input, target, instances, ForwardMaterialBlend.Opaque, ref draws, ref instanceDraws,
                 ColorDepthPhase.Prepass);
-            EndGpuProfileDetail(depthTiming);
             depthPhase = ColorDepthPhase.Equal;
         }
         int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
