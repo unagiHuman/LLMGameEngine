@@ -427,16 +427,27 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
-        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous = null)
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous = null,
+        ForwardScene? previousMain = null, bool sameRows = false)
     {
         if (previous is not null)
         {
-            var next = RenderViewInput(main, views, view, displacementBounds, previous.Input.Scene.Instances);
-            if (next.SkipReason == previous.SkipReason)
+            if (previousMain is not null && RetainedViewGeometryMatches(previousMain, main.Scene, views, view))
             {
-                if (PreparedRenderWorld.ReusesSelection(previous.Input.Scene, next.Input.Scene, displacementBounds, false, meshBounds))
-                    return new(next.Input, next.SkipReason, next.ReverseWinding, previous.Visible, previous.CulledCount) { Reused = true };
-                return Extract(next.Input, next.SkipReason, next.ReverseWinding);
+                var scene = main.Scene with { Camera = previous.Input.Scene.Camera, Views = null,
+                    DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? main.Scene.Camera,
+                    Instances = previous.Input.Scene.Instances };
+                return previous with { Input = main with { Scene = scene }, Reused = true };
+            }
+            if (sameRows)
+            {
+                var next = RenderViewInput(main, views, view, displacementBounds, previous.Input.Scene.Instances);
+                if (next.SkipReason == previous.SkipReason)
+                {
+                    if (PreparedRenderWorld.ReusesSelection(previous.Input.Scene, next.Input.Scene, displacementBounds, false, meshBounds))
+                        return new(next.Input, next.SkipReason, next.ReverseWinding, previous.Visible, previous.CulledCount) { Reused = true };
+                    return Extract(next.Input, next.SkipReason, next.ReverseWinding);
+                }
             }
         }
         var (input, skipReason, reverseWinding) = RenderViewInput(main, views, view, displacementBounds, null);
@@ -449,6 +460,25 @@ public sealed unsafe partial class ForwardRenderer
             for (int i = 0; i < visible.Length; i++) visible[i] = _renderViewCulling.At(i);
             return new(source, skip, reverse, visible, _renderViewCulling.CulledCount);
         }
+    }
+
+    private static bool RetainedViewGeometryMatches(ForwardScene previous, ForwardScene next, RenderViews views, RenderView2D view)
+    {
+        if (next.RetainedVersion is not { } version || !ReferenceEquals(next.Instances, version.LayoutRows) ||
+            !ReferenceEquals(previous.Camera, next.Camera))
+            return false;
+        if (ReferenceEquals(previous.Meshes, next.Meshes) && ReferenceEquals(previous.Instances, next.Instances)) return true;
+        if (version.Previous is null || !ReferenceEquals(previous.RetainedVersion?.Identity, version.Previous))
+            return false;
+        foreach (int row in version.RowChanges)
+            if (UsesRow(next.Instances[row])) return false;
+        foreach (int mesh in version.MeshChanges)
+            foreach (int user in version.Layout.MeshUsers[mesh])
+                if (UsesRow(next.Instances[user])) return false;
+        return true;
+
+        bool UsesRow(ForwardInstance row) => row.ObjectId == view.Reflection?.ObjectId ||
+            views.Includes(view, next.Materials[row.MaterialIndex].Id, row.ObjectId);
     }
 
     private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize,

@@ -213,6 +213,7 @@ public sealed class GameShell : IDisposable
         // Adopt only after deserialization and physics restore have both succeeded.
         Rules.State = candidate.Rules; Rules.Physics = physics; Tick = candidate.Tick; previous = candidate.Previous; Pending = candidate.Pending;
 #endif
+        ResetRetainedScene();
     }
 #if SKELETON_DEV
     // Called at the owner-thread boundary after the candidate has restored and
@@ -395,6 +396,7 @@ public sealed class GameShell : IDisposable
     private RenderSceneBuilder? sceneBuilder;
     private SceneDraw? retainedDraw;
     private (int Width, int Height, string CaptureView, GameAssetCollection Assets) retainedDrawKey;
+    internal void ResetRetainedScene() => retainedDraw = null;
     private (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler)? probeRecipe;
     private ForwardFrameInput? probeSource;
     private StaticDiffuseProbe? bakedProbe;

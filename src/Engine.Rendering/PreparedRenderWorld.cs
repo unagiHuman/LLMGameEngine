@@ -136,6 +136,34 @@ public sealed class PreparedRenderWorld
         if (VisibleCount < previousCount) Array.Clear(visible, VisibleCount, previousCount - VisibleCount);
     }
 
+    internal (int Index, ForwardInstance Row)[]? PrepareMovedRows(ForwardScene previous, ForwardScene next,
+        ReadOnlySpan<float> displacement, Func<ForwardMesh, ForwardClipBounds?> bounds)
+    {
+        if (next.RetainedVersion is not { Previous: not null } delta ||
+            !ReferenceEquals(previous.RetainedVersion?.Identity, delta.Previous) ||
+            !ReferenceEquals(next.Instances, delta.LayoutRows) || !ReferenceEquals(previous.Meshes, next.Meshes) ||
+            !SameProjection(previous.Camera.ViewProjection, next.Camera.ViewProjection)) return null;
+        var updates = new List<(int, ForwardInstance)>(delta.RowChanges.Length);
+        foreach (int index in delta.RowChanges)
+        {
+            var before = previous.Instances[index];
+            var after = next.Instances[index];
+            if (before.RetainedGeometry is not null || Compare(before, after) != 0) return null;
+            if (next.Views?.IncludesMain(after.ObjectId) == false) continue;
+            int visibleIndex = Array.BinarySearch(visible, 0, VisibleCount, before, DrawOrder);
+            float radius = displacement.IsEmpty ? 0 : displacement[after.MaterialIndex];
+            bool isVisible = IsVisible(next, after, 0, radius, true, bounds);
+            if (isVisible != (visibleIndex >= 0)) return null;
+            if (isVisible) updates.Add((visibleIndex, after));
+        }
+        return updates.ToArray();
+    }
+
+    internal void ApplyMovedRows((int Index, ForwardInstance Row)[] updates)
+    {
+        foreach (var (index, row) in updates) visible[index] = row;
+    }
+
     // The caller has already proved ordered row identity, layer selection and displacement.
     // Unchanged meshes keep the original decision. Recheck changed ordinary geometry in the
     // exact classifier and keep the order only if it gives the same answer.

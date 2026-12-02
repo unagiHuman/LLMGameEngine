@@ -395,7 +395,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 
 // One bounded link: a missed frame can fall back to the ordinary comparisons without retaining its scene.
 internal sealed record RetainedSceneVersion(object Identity, object? Previous, RetainedSceneLayout Layout,
-    ForwardInstance[] LayoutRows, int[] MeshChanges);
+    ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowChanges);
 
 internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
 {
@@ -403,6 +403,12 @@ internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
         .ToDictionary(p => p.ObjectId, p => p.index);
     internal readonly ILookup<int, int> MeshUsers = rows.Select((row, index) => (row.MeshIndex, index))
         .ToLookup(p => p.MeshIndex, p => p.index);
+    internal readonly int[] ProgramUsers = rows.Select((row, index) => (row, index))
+        .DistinctBy(p => (p.row.MeshIndex, p.row.MaterialIndex, p.row.GpuGrassWind, p.row.CastShadow))
+        .Select(p => p.index).ToArray();
+    internal readonly int[] MeshMaterialUsers = rows.Select((row, index) => (row, index))
+        .DistinctBy(p => (p.row.MeshIndex, p.row.MaterialIndex))
+        .Select(p => p.index).ToArray();
 }
 public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);

@@ -48,7 +48,7 @@ public sealed partial class RenderSceneBuilder
             frame.OwnedScene.Instances.All(row => row.LodCrossfade is null && !row.GpuGrassWind);
         var rows = frame.OwnedScene.Instances;
         var published = frame.WithRetainedRevision(frame.OwnedScene, binding, Revision,
-            lastChange?.Impact ?? RenderSceneChangeImpact.None, new(new object(), null, new(rows), rows, []));
+            lastChange?.Impact ?? RenderSceneChangeImpact.None, new(new object(), null, new(rows), rows, [], []));
         retainedFrame = new(published, options, canPatch, null);
         (retainedChanges ??= []).Clear();
         return Verify(published);
@@ -56,10 +56,18 @@ public sealed partial class RenderSceneBuilder
 
     private RenderSceneFrame? TryPatchRetainedFrame(RetainedFrame previous, ForwardBinding binding)
     {
-        if (!previous.CanPatch || retainedChanges is not { Count: > 0 } changes ||
-            changes.Any(edit => (edit.Value & RenderSceneChangeImpact.Topology) != 0 ||
-                edit.Key.Kind is not (RenderSceneElementKind.Geometry or RenderSceneElementKind.Instance or RenderSceneElementKind.Material)))
-            return null;
+        if (retainedChanges is not { Count: > 0 } changes) return null;
+        if (changes.Keys.All(key => key.Kind is RenderSceneElementKind.Camera or RenderSceneElementKind.DirectionalLight))
+        {
+            var options = previous.Options;
+            var camera = ResolveFrameCamera(options.CameraId, options.LightId);
+            var current = previous.Frame;
+            if (!ReferenceEquals(camera, current.Camera)) current = current.WithCamera(camera);
+            return PublishRetainedPatch(current, current.OwnedScene, binding, previous, [], []);
+        }
+        if (!previous.CanPatch || changes.Any(edit => (edit.Value & RenderSceneChangeImpact.Topology) != 0 ||
+            edit.Key.Kind is not (RenderSceneElementKind.Geometry or RenderSceneElementKind.Instance or
+                RenderSceneElementKind.Material or RenderSceneElementKind.Texture))) return null;
 
         using var diagnostic = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.BuilderFrame);
         var oldScene = previous.Frame.OwnedScene;
@@ -68,6 +76,7 @@ public sealed partial class RenderSceneBuilder
         ForwardInstance[]? rows = null;
         var changedMeshes = new List<int>();
         var changedRows = new HashSet<int>();
+        var changedMaterials = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (key, _) in changes)
         {
             if (key.Kind == RenderSceneElementKind.Geometry)
@@ -87,21 +96,29 @@ public sealed partial class RenderSceneBuilder
                 int index = previous.Rows[key.Id];
                 var old = oldScene.Instances[index];
                 var edit = instances[key.Id];
+                if (edit.CastShadow != old.CastShadow) return null;
                 (rows ??= (ForwardInstance[])oldScene.Instances.Clone())[index] =
                     ResolveFrameInstance(key.Id, edit, old.MeshIndex, old.MaterialIndex);
                 changedRows.Add(index);
             }
+            else if (key.Kind == RenderSceneElementKind.Material)
+                changedMaterials.Add(key.Id);
             else
             {
-                int index = Array.FindIndex(oldScene.Materials, material => material.Id == key.Id);
-                if (index < 0) return null;
-                var replacement = ResolveFrameMaterial(materials[key.Id]);
-                var prior = oldScene.Materials[index];
-                if (replacement.Blend != prior.Blend || replacement.ClippingPlanes is not null ||
-                    replacement.AuthorOrderedPremultiplied != prior.AuthorOrderedPremultiplied)
-                    return null;
-                (materialArray ??= (ForwardMaterial[])oldScene.Materials.Clone())[index] = replacement;
+                foreach (var (id, entry) in materials)
+                    if (entry.TextureId == key.Id) changedMaterials.Add(id);
             }
+        }
+        foreach (string id in changedMaterials)
+        {
+            int index = Array.FindIndex(oldScene.Materials, material => material.Id == id);
+            if (index < 0) return null;
+            var replacement = ResolveFrameMaterial(materials[id]);
+            var prior = oldScene.Materials[index];
+            if (replacement.Blend != prior.Blend || replacement.ClippingPlanes is not null ||
+                replacement.AuthorOrderedPremultiplied != prior.AuthorOrderedPremultiplied)
+                return null;
+            (materialArray ??= (ForwardMaterial[])oldScene.Materials.Clone())[index] = replacement;
         }
         var scene = oldScene with { Meshes = meshArray ?? oldScene.Meshes, Instances = rows ?? oldScene.Instances,
             Materials = materialArray ?? oldScene.Materials };
@@ -124,13 +141,20 @@ public sealed partial class RenderSceneBuilder
         if (deviceBudget is not null)
             deviceBudget.ValidateInput(checked(RenderSceneBudget.OwnedInputBytes(scene) + previous.Frame.OwnedUiBytes));
 
-        var previousVersion = oldScene.RetainedVersion!;
+        return PublishRetainedPatch(previous.Frame, scene, binding, previous, changedMeshes.ToArray(), changedRows.Order().ToArray());
+    }
+
+    private RenderSceneFrame PublishRetainedPatch(RenderSceneFrame source, ForwardScene scene, ForwardBinding binding,
+        RetainedFrame previous, int[] changedMeshes, int[] changedRows)
+    {
+        var changes = retainedChanges!;
+        var previousVersion = previous.Frame.OwnedScene.RetainedVersion!;
         var version = new RetainedSceneVersion(new object(), previousVersion.Identity, previousVersion.Layout, scene.Instances,
-            changedMeshes.ToArray());
-        var frame = previous.Frame.WithRetainedRevision(scene, binding, Revision,
+            changedMeshes, changedRows);
+        var frame = source.WithRetainedRevision(scene, binding, Revision,
             changes.Values.Aggregate(RenderSceneChangeImpact.None, (mask, value) => mask | value), version);
         Verify(frame);
-        retainedFrame = new(frame, previous.Options, true, previous);
+        retainedFrame = new(frame, previous.Options, previous.CanPatch, previous);
         changes.Clear();
         return frame;
     }

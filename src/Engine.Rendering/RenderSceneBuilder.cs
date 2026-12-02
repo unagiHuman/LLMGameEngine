@@ -180,6 +180,8 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder BindMaterialProgram(string materialId,MaterialProgramBinding binding) => declaring ? DeclareProgram(materialId, binding) : BindMaterialProgramCore(materialId, binding);
     private RenderSceneBuilder BindMaterialProgramCore(string materialId,MaterialProgramBinding binding)
     {
+        if (ValidatesRetainedCandidate)
+            return ApplyRetainedEdit(candidate => candidate.BindMaterialProgramCore(materialId, binding));
         BeginEdit(RenderSceneElementKind.Material, materialId);
         ArgumentNullException.ThrowIfNull(binding);Id(materialId);
         if(!materials.TryGetValue(materialId,out var entry))throw new RenderContractException("SCENE_BUILDER_MATERIAL_MISSING");
@@ -250,6 +252,9 @@ public sealed partial class RenderSceneBuilder
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
         bool receiveShadow = true, bool disableFrustumCulling = false)
     {
+        if (ValidatesRetainedCandidate)
+            return ApplyRetainedEdit(candidate => candidate.AddInstanceCore(id, meshId, materialId, world, objectId,
+                castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling));
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
         ValidateRenderOrder(id, renderOrder);
@@ -328,13 +333,7 @@ public sealed partial class RenderSceneBuilder
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.BuilderFrame);
         ArgumentNullException.ThrowIfNull(binding); Id(cameraId);
-        var camera = Find(cameras, cameraId);
-        if (lightId is not null)
-        {
-            Id(lightId); var light = Find(lights, lightId);
-            camera = camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
-                LightColor = light.Color, LightIntensity = light.Intensity };
-        }
+        var camera = ResolveFrameCamera(cameraId, lightId);
         var meshRevision=Revision;
         var privateMeshes=meshes.Values.ToArray();
         // Registration/replacement owns these arrays and never mutates them in place. The private
@@ -401,6 +400,16 @@ public sealed partial class RenderSceneBuilder
         // Snapshot the proofs; subsequent edits to this builder must not mutate a prior frame's proof.
         var cameraProof=legacyBuilderValidation?null:new RenderSceneFrame.CameraValidationProof(input,privateMeshes,nextReceipts);
         return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated,cameraProof);
+    }
+
+    private ForwardCamera ResolveFrameCamera(string cameraId, string? lightId)
+    {
+        var camera = Find(cameras, cameraId);
+        if (lightId is null) return camera;
+        Id(lightId);
+        var light = Find(lights, lightId);
+        return camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
+            LightColor = light.Color, LightIntensity = light.Intensity };
     }
 
     private static void Id(string id)
@@ -680,11 +689,12 @@ public sealed class RenderSceneFrame
         var scene = input.Scene with { Materials = materials };
         var next = input with { Scene = scene };
         var previous = input.Scene.Materials;
-        if ((cameraProof is null && input.Scene.RetainedVersion is null) || materials.Length != previous.Length) return Revalidated(next);
+        if (materials.Length != previous.Length) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
+        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         bool instanceRulesChanged = false;
         for (int i = 0; i < materials.Length; i++)
         {
-            if (materials[i]?.Id != previous[i].Id) return Revalidated(next);
+            if (materials[i]?.Id != previous[i].Id) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
             instanceRulesChanged |= materials[i].Blend != previous[i].Blend ||
                 materials[i].AuthorOrderedPremultiplied != previous[i].AuthorOrderedPremultiplied;
         }

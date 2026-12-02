@@ -83,6 +83,8 @@ public readonly record struct RenderViewInstanceLayers(uint ObjectId, uint Layer
 /// <summary>Immutable additional views drawn in declaration order, followed by the main view.</summary>
 public sealed class RenderViews
 {
+    private sealed class LayoutValidation { }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RetainedSceneLayout, LayoutValidation> validatedLayouts = new();
     public const int DefaultViewCount = 4;
     public const int DefaultMaxDimension = 2048;
     public const long DefaultAttachmentBytes = 128L * 1024 * 1024;
@@ -271,9 +273,10 @@ public sealed class RenderViews
         }
         var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
             ? version.Layout : null;
+        bool knownLayout = retained is not null && validatedLayouts.TryGetValue(retained, out _);
         var objectIds = retained is null ? scene.Instances.Select(instance => instance.ObjectId).ToHashSet() : null;
         bool ContainsObject(uint id) => retained?.Objects.ContainsKey(id) ?? objectIds!.Contains(id);
-        if (CubeCapture?.ExcludeObjectId is { } excluded && !ContainsObject(excluded))
+        if (!knownLayout && CubeCapture?.ExcludeObjectId is { } excluded && !ContainsObject(excluded))
             throw new RenderContractException("RENDER_CUBE_EXCLUDE_OBJECT", excluded.ToString());
         scene.ValidateEnvironmentView();
         foreach (var input in CubeMaterialInputs)
@@ -283,25 +286,28 @@ public sealed class RenderViews
             if (material.ProgramBinding?.Cubes.ContainsKey(input.SampleName) == true)
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", input.MaterialId + "/" + input.SampleName);
         }
-        foreach (var entry in InstanceLayers)
-            if (!ContainsObject(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
-
-        for (int index = 0; index < Views.Count; index++)
+        if (!knownLayout)
         {
-            var view = Views[index];
-            if (view.Reflection is { } plane && !ContainsObject(plane.ObjectId))
-                throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
-            if (!MaterialInputs.Any(input => viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
-                continue;
-            foreach (var instance in scene.Instances)
+            foreach (var entry in InstanceLayers)
+                if (!ContainsObject(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
+            for (int index = 0; index < Views.Count; index++)
             {
-                string materialId = scene.Materials[instance.MaterialIndex].Id;
-                if (!readsByMaterial[materialId].Any()) continue;
-                if (!Includes(view, materialId, instance.ObjectId)) continue;
-                foreach (var input in readsByMaterial[materialId])
-                    if (viewOrder[input.ViewId] >= index)
-                        throw new RenderContractException("RENDER_VIEW_READ_ORDER", $"{view.Id} samples {input.ViewId} via {materialId}");
+                var view = Views[index];
+                if (view.Reflection is { } plane && !ContainsObject(plane.ObjectId))
+                    throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
+                if (!MaterialInputs.Any(input => viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
+                    continue;
+                foreach (var instance in scene.Instances)
+                {
+                    string materialId = scene.Materials[instance.MaterialIndex].Id;
+                    if (!readsByMaterial[materialId].Any()) continue;
+                    if (!Includes(view, materialId, instance.ObjectId)) continue;
+                    foreach (var input in readsByMaterial[materialId])
+                        if (viewOrder[input.ViewId] >= index)
+                            throw new RenderContractException("RENDER_VIEW_READ_ORDER", $"{view.Id} samples {input.ViewId} via {materialId}");
+                }
             }
+            if (retained is not null) validatedLayouts.GetValue(retained, static _ => new());
         }
         var policy = scene.DeviceBudget;
         if (policy is null && Views.Count + OutputViews.Count + (CubeCapture is null ? 0 : 1) > DefaultViewCount)

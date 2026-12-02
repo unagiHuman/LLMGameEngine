@@ -289,7 +289,7 @@ internal static class ApiIndex
         new(["Engine.Rendering.Vulkan.GpuProfileFramePreparation", "Engine.Rendering.Vulkan.GpuProducerFrameProfile"],
             ["ENGINE_GPU_PROFILE_FRAME_PREPARATION"], "docs/render-performance.md",
             "GPU1 frame preparation timings, unchanged scene inputs, selection and binding reuse. Inspect framePreparation in the producer profile."),
-        new(["Engine.Rendering.RenderSceneBuilder"], ["ENGINE_GPU_PROFILE_FULL_VALIDATION"], "docs/render-diagnostics.md#retained-scene-test",
+        new(["Engine.Rendering.RenderSceneBuilder"], ["ENGINE_GPU_PROFILE_FULL_VALIDATION"], "docs/render-diagnostics.md#engine_gpu_profile_full_validation",
             "Repository test oracle for comparing retained edits and preparation receipts against full validation."),
         new(["Engine.Rendering.Vulkan.AuthorShaderComposition"], ["GAME_SHADER_AUTHOR_PACKAGE","PIPELINE_NONFINITE_RESULT","GAME_SHADER_AUTHOR_NONFINITE","GAME_SHADER_AUTHOR_COOK_FAILED","AUTHOR_SHADER_PROFILE","AUTHOR_SHADER_OUTPUT_EXISTS"], "docs/fast-edit-and-delivery.md",
             "Rebuild the author modules, verify the package identity and first-frame finite output, and regenerate old hosts with the current SDK. For non-finite GLSL output, use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.PerNode) in the MaterialModule or PostModule to locate intermediate NaN."),

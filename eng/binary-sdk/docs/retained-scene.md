@@ -38,7 +38,9 @@ Keep handles on the rules instance and reacquire them in SetupScene. Use `Remove
 | Camera, light, shadow or view settings | Camera/light values, view membership, finite derived coordinates and shadow selection. Validate dependent projections when they change. Clipping or deformation uses the complete validation path when a local proof is unavailable. |
 | Target Profile, budget or Live candidate | Revalidate against the candidate profile and currently owned resources. The candidate may coexist with the accepted renderer until it passes the existing Live checks. The installation generation gates renderer preparation reuse. |
 
-The standard frame uses ID order. When the composition requires author-ordered premultiplied blending, preserve registration order. A scene layout change that needs a different transparent order must explicitly rebuild that order. Checkpoints contain game state. The rules recreate the render registrations from that state on reload. Live asset candidates are built with a separate scene owner.
+The standard frame uses ID order. When the composition requires author-ordered premultiplied blending, preserve registration order. A scene layout change that needs a different transparent order must explicitly rebuild that order. Keep presentation values that must survive save or reload in StateData. A method reload recreates the registrations before showing the candidate frame. Rollback recreates them from the accepted rules and checkpoint. Live asset candidates are built with a separate scene owner.
+
+GPU1 can reuse the previous selection from a consecutive frame revision. A changed range updates the selected rows when their visibility membership is unchanged. Main and reflection views use their own visibility rules, and recompute selection when a changed projection or row makes the previous result uncertain. If a renderer skips an intervening revision, the usual comparisons establish reuse. Device budgets still account for simultaneous native allocations during candidate preparation.
 
 ## Compatibility
 
