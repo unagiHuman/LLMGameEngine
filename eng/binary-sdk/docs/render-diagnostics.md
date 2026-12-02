@@ -664,3 +664,7 @@ Fix: Set `ShaderDevelopmentCooker.ShadowDepth` to `ShadowDepthMode.Coverage` whe
 API: `Engine.Rendering.ShadowDepthMode`, `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
 
 Examples: [shadow proxy LOD](../examples/shadow-proxy-lod/README.md)
+
+## Retained scene test
+
+Repository probes can set `ENGINE_GPU_PROFILE_FULL_VALIDATION=1` before launching the process. The retained builder checks accepted frames with the full CPU validator and GPU1 bypasses the preparation receipts. Compare the same edit sequence, contract codes and captures from the ordinary and test runs. The [scene dependency table](retained-scene.md#dependencies) describes what changes invalidate.

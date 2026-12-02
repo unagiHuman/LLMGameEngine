@@ -213,6 +213,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
     internal bool HasRetainedInstances { get; init; }
+    internal RetainedSceneVersion? RetainedVersion { get; init; }
     /// <summary>Additional Forward lights. Omission preserves camera and environment lighting.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public ForwardSceneLighting? Lighting { get; init; }
@@ -324,13 +325,46 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             if(reason is null&&string.IsNullOrWhiteSpace(instance.SourceEntityId))reason="empty sourceEntityId";
             if(reason is not null)throw new RenderContractException("INSTANCE_INVALID",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason={reason}; world={instance.World}");
             ValidateInstanceMaterial(instance, ref premultipliedInstances);
-            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=instance.RetainedGeometry?.Normal(instance.ObjectId)??Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
-            if(reuseVertices?.Invoke(instance)==true)continue;
-            if(proveBounds?.Invoke(instance,clip,lightClip,normal)==true)continue;
-            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");}
+            ValidateInstanceVertices(instance, Meshes[instance.MeshIndex],
+                instance.LodCrossfade is { } fade ? Meshes[fade.PreviousMeshIndex] : null,
+                Camera, inverse, reuseVertices, proveBounds);
         }
         ValidateViewReferences();
     }
+
+    internal static void ValidateInstanceVertices(ForwardInstance instance, ForwardMesh mesh, ForwardMesh? previousLod,
+        ForwardCamera camera, Matrix4x4 inverse, Func<ForwardInstance, bool>? reuseVertices = null,
+        Func<ForwardInstance, Matrix4x4, Matrix4x4, Matrix4x4, bool>? proveBounds = null)
+    {
+        var clip = instance.World * camera.ViewProjection;
+        var lightClip = instance.World * camera.LightViewProjection;
+        var normal = instance.RetainedGeometry?.Normal(instance.ObjectId) ?? Matrix4x4.Transpose(inverse);
+        if (!RenderMath.Finite(clip) || !RenderMath.Finite(lightClip)) throw NonfiniteInstance(instance);
+        if (reuseVertices?.Invoke(instance) == true || proveBounds?.Invoke(instance, clip, lightClip, normal) == true) return;
+        ValidateVertices(mesh.Vertices, instance, camera, clip, lightClip, normal);
+        if (previousLod is not null) ValidateVertices(previousLod.Vertices, instance, camera, clip, lightClip, normal);
+    }
+
+    private static void ValidateVertices(ForwardVertex[] vertices, ForwardInstance instance, ForwardCamera camera,
+        Matrix4x4 clip, Matrix4x4 lightClip, Matrix4x4 normal)
+    {
+        foreach (var vertex in vertices)
+        {
+            var position = new Vector4(vertex.Position, 1);
+            var world = Vector4.Transform(position, instance.World);
+            var n = Vector3.TransformNormal(vertex.Normal, normal);
+            var eyeDirection = camera.Eye - new Vector3(world.X, world.Y, world.Z);
+            if (!RenderMath.Finite(world) || !RenderMath.Finite(Vector4.Transform(position, clip)) ||
+                !RenderMath.Finite(Vector4.Transform(position, lightClip)) || !RenderMath.Finite(n) ||
+                !float.IsFinite(n.LengthSquared()) || n.LengthSquared() < 1e-8f ||
+                !camera.Orthographic && (!RenderMath.Finite(eyeDirection) || !float.IsFinite(eyeDirection.LengthSquared())))
+                throw NonfiniteInstance(instance);
+        }
+    }
+
+    private static RenderContractException NonfiniteInstance(ForwardInstance instance)
+        => new("INSTANCE_NONFINITE",
+            $"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
 
     internal void ValidateInstanceMaterials()
     {
@@ -340,7 +374,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         foreach (var instance in Instances) ValidateInstanceMaterial(instance, ref premultipliedInstances);
     }
 
-    private void ValidateInstanceMaterial(ForwardInstance instance, ref int premultipliedInstances)
+    internal void ValidateInstanceMaterial(ForwardInstance instance, ref int premultipliedInstances)
     {
         var blend = Materials[instance.MaterialIndex].Blend;
         if(instance.CastShadow&&blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
@@ -357,6 +391,18 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);
     }
+}
+
+// One bounded link: a missed frame can fall back to the ordinary comparisons without retaining its scene.
+internal sealed record RetainedSceneVersion(object Identity, object? Previous, RetainedSceneLayout Layout,
+    ForwardInstance[] LayoutRows, int[] MeshChanges);
+
+internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
+{
+    internal readonly Dictionary<uint, int> Objects = rows.Select((row, index) => (row.ObjectId, index))
+        .ToDictionary(p => p.ObjectId, p => p.index);
+    internal readonly ILookup<int, int> MeshUsers = rows.Select((row, index) => (row.MeshIndex, index))
+        .ToLookup(p => p.MeshIndex, p => p.index);
 }
 public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);

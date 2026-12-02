@@ -104,7 +104,8 @@ public sealed unsafe partial class ForwardRenderer
 
             int viewCount = views?.Views.Count ?? 0;
             long scratchBytes = (long)input.Scene.Instances.Length * IntPtr.Size * (2 + 2 * viewCount);
-            inputBytes = RenderSceneBudget.InputBytes(input.Scene);
+            inputBytes = input.Scene.RetainedVersion is not null && !_fullFrameValidation
+                ? RenderSceneBudget.OwnedInputBytes(input.Scene) : RenderSceneBudget.InputBytes(input.Scene);
             if (inputBytes > budget.InputBytes - scratchBytes)
             { _sharedPreparationSkip = "retained-instance-scratch-budget"; return null; }
         }
@@ -126,6 +127,8 @@ public sealed unsafe partial class ForwardRenderer
         var prior = dependencies is not null && !HasGeneratedGeometry &&
             _acceptedSharedPreparation is { } accepted && dependencies.Matches(accepted.Dependencies) ? accepted : null;
         var previous = prior?.Snapshot.Input.Scene;
+        if (inputBytes is null && input.Scene is { RetainedVersion: not null, DeviceBudget: not null } && !_fullFrameValidation)
+            inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
         bool sameRows = previous is not null && SameOwnedRows(previous, input.Scene);
         bool sameViewLayout = sameRows && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
         bool reuseViewValidation = sameViewLayout && views is { CubeCapture: null } &&

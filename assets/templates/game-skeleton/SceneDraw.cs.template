@@ -87,8 +87,8 @@ public sealed class SceneDraw
         catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
     }
 
-    // During GameRules.Describe this is the frame's declaration on the shell's retained builder (RenderSceneBuilder.Declare):
-    // register everything every frame; unchanged meshes, materials and instances keep their validation.
+    // Register resources and instances in SetupScene. In UpdateScene, edit the existing registrations.
+    // In the compatibility Describe callback, declare the complete scene.
     public RenderSceneBuilder Builder { get; internal set; }
     // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
     public RenderBudgetPolicy? RenderBudget { get; }
@@ -104,6 +104,20 @@ public sealed class SceneDraw
     private Dictionary<string, Texture2DAsset>? spotCookies;
     private List<RenderRectAreaLight>? rectAreaLights;
     private RenderHemisphereLight? hemisphere;
+    private ForwardSceneLighting? retainedLighting;
+    internal ForwardSceneLighting? RetainedLighting() => retainedLighting ??= BuildLighting();
+
+    /// <summary>Clear the retained local lights before replacing their declarations in UpdateScene.</summary>
+    public void ClearLighting()
+    {
+        retainedLighting = null;
+        directLights = null;
+        lightFalloff = null;
+        lightShadows = null;
+        spotCookies = null;
+        rectAreaLights = null;
+        hemisphere = null;
+    }
     internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null && rectAreaLights is null ? null
         : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies, rectAreaLights);
 

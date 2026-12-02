@@ -5,6 +5,29 @@ namespace Engine.Rendering;
 
 public sealed partial class RenderSceneBuilder
 {
+    /// <summary>Update an adjacent range of rows added with AddInstances. A rejected row leaves the
+    /// entire range unchanged. Object IDs, material, attributes and registration order are preserved.</summary>
+    public RenderSceneBuilder SetInstanceTransforms(string id, int firstRow, ReadOnlySpan<Matrix4x4> worlds)
+    {
+        Id(id);
+        if (firstRow < 0 || (long)firstRow + worlds.Length > (long)int.MaxValue + 1)
+            throw new RenderContractException("SCENE_BUILDER_REFERENCE", $"Invalid row range for '{id}'.");
+        if (worlds.IsEmpty) return this;
+        if (!staged)
+        {
+            var owned = worlds.ToArray();
+            return ApplyRetainedEdit(candidate => candidate.SetInstanceTransforms(id, firstRow, owned));
+        }
+        for (int i = 0; i < worlds.Length; i++)
+        {
+            string row = id + "/" + (firstRow + i).ToString("D10", CultureInfo.InvariantCulture);
+            if (!Find(instances, row).Batch)
+                throw new RenderContractException("SCENE_BUILDER_REFERENCE", $"'{row}' is not an instance collection row.");
+            SetTransform(row, worlds[i]);
+        }
+        return this;
+    }
+
     /// <summary>Declare a collection sharing a mesh and material. IDs derive from id and the row index.
     /// Optional RGB and named streams have one value per world matrix. The existing scene capacity and budget apply.</summary>
     public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,

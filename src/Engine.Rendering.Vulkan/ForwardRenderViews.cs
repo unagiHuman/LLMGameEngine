@@ -474,7 +474,11 @@ public sealed unsafe partial class ForwardRenderer
         bool reverseWinding = false;
         if (view.Reflection is { } reflector)
         {
-            var surface = main.Scene.Instances.Single(instance => instance.ObjectId == reflector.ObjectId);
+            var surface = main.Scene.RetainedVersion is { } version &&
+                version.Layout.Objects.TryGetValue(reflector.ObjectId, out int row) &&
+                ReferenceEquals(main.Scene.Instances, version.LayoutRows)
+                ? main.Scene.Instances[row]
+                : main.Scene.Instances.Single(instance => instance.ObjectId == reflector.ObjectId);
             var plane = reflector.Plane();
             if (System.Numerics.Plane.DotCoordinate(plane, source.Eye) <= 0) skipReason = "back-facing";
             else if (!PreparedRenderWorld.IsVisible(main.Scene, surface, 0,

@@ -144,17 +144,32 @@ public sealed class PreparedRenderWorld
     {
         if (!SameProjection(previous.Camera.ViewProjection, next.Camera.ViewProjection) ||
             previous.Meshes.Length != next.Meshes.Length) return false;
+        if (ReferenceEquals(previous.Meshes, next.Meshes)) return true;
+        if (ReferenceEquals(previous.Instances, next.Instances) && next.RetainedVersion is { } delta &&
+            ReferenceEquals(previous.RetainedVersion?.Identity, delta.Previous) && delta.Previous is not null &&
+            ReferenceEquals(next.Instances, delta.LayoutRows))
+        {
+            foreach (int mesh in delta.MeshChanges)
+                foreach (int row in delta.Layout.MeshUsers[mesh])
+                    if (!SameVisibility(next.Instances[row], displacement)) return false;
+            return true;
+        }
         if (SameMeshSources()) return true;
         foreach (var instance in next.Instances)
         {
-            if (ReferenceEquals(previous.Meshes[instance.MeshIndex], next.Meshes[instance.MeshIndex]) ||
-                next.Views?.IncludesMain(instance.ObjectId) == false) continue;
-            if (instance.RetainedGeometry is not null) return false;
-            float radius = displacement.IsEmpty ? 0 : displacement[instance.MaterialIndex];
-            if (IsVisible(previous, instance, 0, radius, validatedFrame, bounds) !=
-                IsVisible(next, instance, 0, radius, validatedFrame, bounds)) return false;
+            if (!SameVisibility(instance, displacement)) return false;
         }
         return true;
+
+        bool SameVisibility(ForwardInstance instance, ReadOnlySpan<float> radii)
+        {
+            if (ReferenceEquals(previous.Meshes[instance.MeshIndex], next.Meshes[instance.MeshIndex]) ||
+                next.Views?.IncludesMain(instance.ObjectId) == false) return true;
+            if (instance.RetainedGeometry is not null) return false;
+            float radius = radii.IsEmpty ? 0 : radii[instance.MaterialIndex];
+            return IsVisible(previous, instance, 0, radius, validatedFrame, bounds) ==
+                IsVisible(next, instance, 0, radius, validatedFrame, bounds);
+        }
 
         bool SameMeshSources()
         {

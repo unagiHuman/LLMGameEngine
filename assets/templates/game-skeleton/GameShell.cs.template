@@ -15,6 +15,13 @@ using Engine.Rendering.Vulkan;
 public readonly record struct Input(int MoveX, int MoveZ, bool Primary, bool Reset,
     bool PrimaryPressed = false, bool ResetPressed = false, int PointerX = 0, int PointerY = 0,
     bool PointerHeld = false, bool PointerPressed = false);
+
+public interface IRetainedSceneRules
+{
+    void SetupScene(SceneDraw draw);
+    void UpdateScene(SceneDraw draw);
+}
+
 #if SKELETON_DEV
 // This contract is compiled only into a development host. The author assembly
 // owns its concrete StateData and serializes it independently of the host.
@@ -23,6 +30,7 @@ public interface ISkeletonDevelopmentRules
     PrimitiveScene? Physics { get; set; }
     void Step(in Input input);
     void Describe(SceneDraw draw);
+    IRetainedSceneRules? RetainedScene => null;
     void Hud(HudLines hud);
     void Inspect(JsonFields fields);
     PrimitiveScene CreatePhysics();
@@ -384,11 +392,9 @@ public sealed class GameShell : IDisposable
     internal ForwardFrameInput DevelopmentAssetFrame(GameAssetCollection candidate, int width, int height)
         => BuildFrame(width, height, this, candidate).ToForwardFrameInput();
 #endif
-    // One builder is kept across frames. Every frame Rules.Describe declares the whole scene again through
-    // RenderSceneBuilder.Declare: identical meshes (byte-compared), materials and instances keep their validation,
-    // changed ones are validated again, and elements no longer declared are removed. A new builder is made when the
-    // budget, the author composition, the rules owner or the physics scene changes.
     private RenderSceneBuilder? sceneBuilder;
+    private SceneDraw? retainedDraw;
+    private (int Width, int Height, string CaptureView, GameAssetCollection Assets) retainedDrawKey;
     private (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler)? probeRecipe;
     private ForwardFrameInput? probeSource;
     private StaticDiffuseProbe? bakedProbe;
@@ -449,30 +455,60 @@ public sealed class GameShell : IDisposable
         if (sceneBuilder is not null && Equals(sceneBudget, budget) && ReferenceEquals(sceneComposition, shaderOwner.authorComposition)
             && ReferenceEquals(sceneRules, Rules) && ReferenceEquals(scenePhysics, Rules.Physics))
             return sceneBuilder;
-        sceneBuilder = budget is null ? new() : new(budget); physicsBinding = null;
+        sceneBuilder = budget is null ? new() : new(budget); physicsBinding = null; retainedDraw = null;
         sceneBudget = budget; sceneComposition = shaderOwner.authorComposition; sceneRules = Rules; scenePhysics = Rules.Physics;
         return sceneBuilder;
     }
     private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null)
     {
         var builder = SceneBuilder(shaderOwner);
-        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget, builder)
-        { CaptureView = ReleaseCaptureView, Assets = assetCandidate ?? shaderOwner.Assets };
+        string captureView = ReleaseCaptureView;
 #if SKELETON_DEV
-        draw.CaptureView = DevelopmentCaptureView;
+        captureView = DevelopmentCaptureView;
+        var retained = Rules.RetainedScene;
+#else
+        var retained = (object)Rules as IRetainedSceneRules;
 #endif
+        var assets = assetCandidate ?? shaderOwner.Assets;
+        var key = (width, height, captureView, assets);
+        bool setup = retained is not null && (retainedDraw is null || retainedDrawKey != key || assetCandidate is not null);
+        if (setup)
+            builder = shaderOwner.RenderBudget is { } budget ? new(budget) : new();
+        var draw = retained is not null && !setup ? retainedDraw! : new SceneDraw(width, height, shaderOwner.RenderBudget, builder)
+        { CaptureView = captureView, Assets = assets };
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;
         draw.ShaderRejection = shaderOwner.shaderRejection;
-        try { builder.Declare(candidate => { draw.Builder = candidate; Rules.Describe(draw); candidate.AddCamera("main", draw.Camera); }); }
+        try
+        {
+            if (retained is null)
+                builder.Declare(candidate => { draw.Builder = candidate; Rules.Describe(draw); candidate.AddCamera("main", draw.Camera); });
+            else
+            {
+                if (setup)
+                {
+                    retained.SetupScene(draw);
+                    builder.AddCamera("main", draw.Camera);
+                }
+                var camera = draw.Camera;
+                retained.UpdateScene(draw);
+                if (camera != draw.Camera) builder.SetCamera("main", draw.Camera);
+            }
+        }
         finally { draw.Builder = builder; draw.ShaderComposition = null; draw.ShaderRejection = null; }
-        if (Rules.Physics is { } physicsScene) { physicsBinding ??= physicsScene.Bind(builder, "physics", 2048); physicsBinding.Synchronize(); }
+        var candidatePhysics = ReferenceEquals(sceneBuilder, builder) ? physicsBinding : null;
+        if (Rules.Physics is { } physicsScene)
+        {
+            candidatePhysics ??= physicsScene.Bind(builder, "physics", 2048);
+            candidatePhysics.Synchronize();
+        }
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         // Simulation state changes every tick. History uses the accepted render declaration's identity.
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
-        var frame = BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled);
+        var frame = retained is null ? BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled)
+            : builder.BuildRetainedFrame(binding, "main", shadowEnabled: draw.ShadowsEnabled, authorOrder: authorOrder);
         if (draw.GrassPopulation is { } population)
         {
             if (draw.Views is not null)
@@ -481,7 +517,7 @@ public sealed class GameShell : IDisposable
             frame = frame.WithGpuGrassPopulation(population, Tick);
         }
         if (draw.Views is { } views) frame = frame.WithViews(views);
-        if (draw.BuildLighting() is { } lighting) frame = frame.WithLighting(lighting);
+        if ((retained is null ? draw.BuildLighting() : draw.RetainedLighting()) is { } lighting) frame = frame.WithLighting(lighting);
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
         {
             if (!shaderOwner.UsesHdrForward) throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED",
@@ -489,6 +525,12 @@ public sealed class GameShell : IDisposable
             frame = frame.WithEnvironment(draw.Environment, draw.EnvironmentBackground);
         }
         if (draw.Probe is not null || probeActive) PrepareProbe(draw, frame, shaderOwner.authorComposition, binding);
+        if (assetCandidate is null)
+        {
+            sceneBuilder = builder;
+            physicsBinding = candidatePhysics;
+            if (retained is not null) { retainedDraw = draw; retainedDrawKey = key; }
+        }
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;

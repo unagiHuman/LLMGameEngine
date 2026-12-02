@@ -269,8 +269,11 @@ public sealed class RenderViews
             if (input.SampleName is { } sample && material.ProgramBinding is { } program && program.Textures.ContainsKey(sample))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", input.MaterialId + "/" + sample);
         }
-        var objectIds = scene.Instances.Select(instance => instance.ObjectId).ToHashSet();
-        if (CubeCapture?.ExcludeObjectId is { } excluded && !objectIds.Contains(excluded))
+        var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
+            ? version.Layout : null;
+        var objectIds = retained is null ? scene.Instances.Select(instance => instance.ObjectId).ToHashSet() : null;
+        bool ContainsObject(uint id) => retained?.Objects.ContainsKey(id) ?? objectIds!.Contains(id);
+        if (CubeCapture?.ExcludeObjectId is { } excluded && !ContainsObject(excluded))
             throw new RenderContractException("RENDER_CUBE_EXCLUDE_OBJECT", excluded.ToString());
         scene.ValidateEnvironmentView();
         foreach (var input in CubeMaterialInputs)
@@ -281,12 +284,12 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", input.MaterialId + "/" + input.SampleName);
         }
         foreach (var entry in InstanceLayers)
-            if (!objectIds.Contains(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
+            if (!ContainsObject(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
 
         for (int index = 0; index < Views.Count; index++)
         {
             var view = Views[index];
-            if (view.Reflection is { } plane && !objectIds.Contains(plane.ObjectId))
+            if (view.Reflection is { } plane && !ContainsObject(plane.ObjectId))
                 throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
             if (!MaterialInputs.Any(input => viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
                 continue;

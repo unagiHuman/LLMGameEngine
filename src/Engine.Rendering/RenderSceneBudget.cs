@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Engine.Rendering;
 
 /// <summary>Scene容量の明示契約。旧presetのconst、保存形式、数値ABIは変更しない。</summary>
@@ -42,23 +44,55 @@ public static class RenderSceneBudget
         policy?.ValidateInput(total);return total;
     }
     public static long InputBytes(ForwardScene scene)
+        => checked(MeshBytes(scene.Meshes) + MaterialBytes(scene.Materials) + InstanceBytes(scene.Instances) + AttachmentBytes(scene));
+
+    private sealed record Size(long Bytes);
+    private static readonly ConditionalWeakTable<ForwardMesh[], Size> meshSizes = new();
+    private static readonly ConditionalWeakTable<ForwardMaterial[], Size> materialSizes = new();
+    private static readonly ConditionalWeakTable<ForwardInstance[], Size> instanceSizes = new();
+
+    // Private frame arrays are immutable, even when bindings and camera values change.
+    internal static long OwnedInputBytes(ForwardScene scene)
+        => checked(meshSizes.GetValue(scene.Meshes, static meshes => new(MeshBytes(meshes))).Bytes
+            + materialSizes.GetValue(scene.Materials, static materials => new(MaterialBytes(materials))).Bytes
+            + instanceSizes.GetValue(scene.Instances, static rows => new(InstanceBytes(rows))).Bytes + AttachmentBytes(scene));
+
+    private static long AttachmentBytes(ForwardScene scene)
+        => checked((scene.GpuGrassPopulation?.GpuBytes ?? 0) + EnvironmentBytes(scene) + (scene.Views?.DeclarationBytes ?? 0));
+
+    internal static long MeshInputBytes(ForwardMesh mesh)
+        => checked(128L + mesh.LogicalBytes + RenderDeclarationBudget.TextBytes(mesh.Id) + RenderDeclarationBudget.TextBytes(mesh.SourceSymbol));
+
+    private static long MeshBytes(ForwardMesh[] meshes)
     {
-        long bytes=checked((long)scene.Instances.Length*256+(long)scene.Materials.Length*256+(long)scene.Meshes.Length*128);
-        foreach(var mesh in scene.Meshes)
+        long bytes = 0;
+        foreach(var mesh in meshes)
         {
             if (mesh.Vertices is null || mesh.Indices is null)
                 throw new RenderContractException("MESH_SHAPE",
                     $"Mesh '{mesh.Id}': vertices={mesh.Vertices?.Length.ToString() ?? "null"}, indices={mesh.Indices?.Length.ToString() ?? "null"}. Supply both arrays with at least one indexed triangle.");
-            bytes=checked(bytes+mesh.LogicalBytes+RenderDeclarationBudget.TextBytes(mesh.Id)+RenderDeclarationBudget.TextBytes(mesh.SourceSymbol));
+            bytes=checked(bytes+MeshInputBytes(mesh));
         }
-        foreach(var material in scene.Materials)
+        return bytes;
+    }
+
+    private static long MaterialBytes(ForwardMaterial[] materials)
+    {
+        long bytes = (long)materials.Length * 256;
+        foreach(var material in materials)
         {
             bytes=checked(bytes+RenderDeclarationBudget.TextBytes(material.Id)+RenderDeclarationBudget.TextBytes(material.SourceSymbol)+material.StandardTextureBytes);
             if(material.ProgramBinding is{} binding){bytes=checked(bytes+(long)binding.Uniforms.Count*96+(long)binding.Fields.Count*128+(binding.Lighting?.BufferBytes??0));foreach(var texture in binding.Textures.Values)bytes=checked(bytes+texture.LogicalBytes);foreach(var cube in binding.Cubes.Values)bytes=checked(bytes+cube.LogicalBytes);}
         }
-        foreach(var instance in scene.Instances)
+        return bytes;
+    }
+
+    private static long InstanceBytes(ForwardInstance[] instances)
+    {
+        long bytes = (long)instances.Length * 256;
+        foreach(var instance in instances)
             bytes=checked(bytes+instance.InstanceAttributeBytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
-        return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0)+EnvironmentBytes(scene)+(scene.Views?.DeclarationBytes??0));
+        return bytes;
     }
     private static long EnvironmentBytes(ForwardScene scene)
         => scene.Environment is null && scene.EnvironmentBackground is null ? 0
@@ -77,7 +111,7 @@ public static class RenderSceneBudget
             if (scene.EnvironmentCubes().Any(cube => cube.Size > TextureCubeAsset.MaximumSize))
                 throw new RenderContractException("ENVIRONMENT_CUBE_BUDGET_REQUIRED");
         }
-        if(scene.DeviceBudget is{} policy){policy.ValidateInput(checked(InputBytes(scene) + additionalInputBytes));return;}
+        if(scene.DeviceBudget is{} policy){policy.ValidateInput(checked((scene.RetainedVersion is null ? InputBytes(scene) : OwnedInputBytes(scene)) + additionalInputBytes));return;}
         foreach(var material in scene.Materials)
         {
             if(material.BaseTexture is{} texture&&(texture.Width>1024||texture.Height>1024))throw new RenderContractException("TEXTURE_SHAPE");

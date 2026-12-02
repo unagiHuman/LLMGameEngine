@@ -18,7 +18,7 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Choose camera presets in `GameRules.Describe` using `SceneDraw.CaptureView`. The starter scene uses its default camera until you add presets. Add `-CaptureTicks '0..3'` for four consecutive ticks. Use `AddRetainedMesh` with a reused `RetainedForwardMesh` snapshot for large static geometry. See the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames) and [retained mesh example](examples/skeleton-retained-mesh/README.md).
+Register your scene in `GameRules.SetupScene` and edit changed transforms, camera and shader values in `UpdateScene`. Read `SceneDraw.CaptureView` to choose a camera preset. Add `-CaptureTicks '0..3'` to capture four consecutive ticks. See the [retained scene example and dependencies](docs/retained-scene.md) and the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
 
 The stats command samples the running CoreCLR window after an edit and returns FPS, frame percentiles, CPU sections and GPU time per pass. See the [development measurement workflow](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 

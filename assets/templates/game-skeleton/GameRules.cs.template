@@ -1,13 +1,15 @@
 using Engine.Gameplay.Scene;
 
 // Edit this class for game logic. Add serializable properties to StateData; all are saved automatically.
-public sealed class GameRules
+public sealed class GameRules : IRetainedSceneRules
 {
     public sealed class StateData { }
     public StateData State { get; set; } = new();
     public PrimitiveScene? Physics { get; internal set; }
     public void Step(in Input input) { } // One 1/64 second tick; no game rules yet.
-    public void Describe(SceneDraw draw) { if (Physics is null) draw.Plane("floor", 12, 12); }
+    public void SetupScene(SceneDraw draw) { if (Physics is null) draw.Plane("floor", 12, 12); }
+    public void UpdateScene(SceneDraw draw) { } // Change only the registrations and values that moved.
+    public void Describe(SceneDraw draw) => SetupScene(draw); // Compatibility with the declaration host.
     public void Hud(HudLines hud) => hud.Add("Edit GameRules.cs to create your game.");
     public void Inspect(JsonFields fields) { }
     // Used only with new-game -Physics. Return your complete fixed primitive world here.
