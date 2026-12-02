@@ -36,6 +36,7 @@ internal static class GameSkeletonTemplate
         {
             File.WriteAllText(Path.Combine(output, "skeleton-shadow-depth.txt"), "CoverageProjectedMip\n", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(output, "skeleton-color-shadow-receiver.txt"), "SelectedCascade\n", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(output, "skeleton-depth-prepass.txt"), "Main\n", new UTF8Encoding(false));
         }
         var files = (binary?.GameFiles(output) ?? Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)).Order(StringComparer.Ordinal)
             .Select(p => new GeneratedFile(Path.GetRelativePath(output, p).Replace('\\', '/'), GameFormat.Hash(File.ReadAllBytes(p)), new FileInfo(p).Length)).ToArray();

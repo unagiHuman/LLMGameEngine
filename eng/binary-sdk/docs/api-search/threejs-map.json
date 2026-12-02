@@ -2383,14 +2383,14 @@
       "category": "Shader",
       "name": "Material.alphaToCoverage",
       "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
-      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。深度先行描画を選ぶと、対応する切り抜きの Cook は同じ被覆率式を使う。主ビューの設定は WithDepthPrepass または skeleton-depth-prepass.txt の Main。",
+      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。WebGLRenderer に主ビューの深度先行描画は無い。このエンジンの新しいバイナリ骨組みは skeleton-depth-prepass.txt の Main が既定で、対応する切り抜きの Cook に同じ被覆率式を使う。Off で無効にでき、ファイルの無い既存骨組みは Off。独自ホストは WithDepthPrepass で指定する。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildAlphaToCoverageSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { materialOpacity = vUv.x; }\"));\n_ = new ForwardRasterState { AlphaToCoverage = true };",
       "refs": [
         "P:Engine.Rendering.ForwardRasterState.AlphaToCoverage",
         "M:Engine.Rendering.ShaderGraphBuilder.BuildAlphaToCoverageSurface(System.String,Engine.Rendering.ShaderMaterialSurface,System.Boolean)"
       ],
       "noEquivalent": false,
-      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask", "depth prepass", "WithDepthPrepass"],
+      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask", "depth prepass", "WebGLRenderer depth prepass", "skeleton-depth-prepass.txt", "WithDepthPrepass"],
       "examplePath": "examples/forward-msaa/README.md"
     },
     {
