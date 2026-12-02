@@ -351,7 +351,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
             live.IncrementalShaderParsing = true;
 #endif
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
-                null, profile) { ShadowDepth = SkeletonShadowDepth() };
+                null, profile)
+            {
+                ShadowDepth = SkeletonShadowDepth(),
+                ColorShadowReceiver = SkeletonColorShadowReceiver(),
+                CookColorDepthCoverage = SkeletonMaterialSetting("skeleton-depth-prepass.txt") is "Main"
+            };
             compiler = live;
             cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER
@@ -390,23 +395,34 @@ public sealed class ShaderDevelopmentReload : IDisposable
         finally { compiler = null; }
     }
 
-    private ShadowDepthMode SkeletonShadowDepth()
+    private string? SkeletonMaterialSetting(string name)
     {
         var authorDirectory = Path.GetDirectoryName(file)!;
         if (kind != ShaderDevelopmentKind.Material ||
             !string.Equals(Path.GetFileName(authorDirectory), "AuthorShaders", StringComparison.OrdinalIgnoreCase))
-            return ShadowDepthMode.Legacy;
-        string settings = Path.Combine(Path.GetDirectoryName(authorDirectory)!, "skeleton-shadow-depth.txt");
-        if (!File.Exists(settings)) return ShadowDepthMode.Legacy;
-        return File.ReadAllText(settings).Trim() switch
+            return null;
+        string settings = Path.Combine(Path.GetDirectoryName(authorDirectory)!, name);
+        return File.Exists(settings) ? File.ReadAllText(settings).Trim() : null;
+    }
+
+    private ShadowDepthMode SkeletonShadowDepth() =>
+        SkeletonMaterialSetting("skeleton-shadow-depth.txt") switch
         {
-            "Legacy" => ShadowDepthMode.Legacy,
+            null or "Legacy" => ShadowDepthMode.Legacy,
             "Coverage" => ShadowDepthMode.Coverage,
             "CoverageProjectedMip" => ShadowDepthMode.CoverageProjectedMip,
             _ => throw new RenderContractException("MATERIAL_SHADOW_DEPTH_MODE",
                 "In skeleton-shadow-depth.txt, select Legacy, Coverage, or CoverageProjectedMip.")
         };
-    }
+
+    private ColorShadowReceiver SkeletonColorShadowReceiver() =>
+        SkeletonMaterialSetting("skeleton-color-shadow-receiver.txt") switch
+        {
+            null or "Legacy" => ColorShadowReceiver.Legacy,
+            "SelectedCascade" => ColorShadowReceiver.SelectedCascade,
+            _ => throw new RenderContractException("MATERIAL_COLOR_SHADOW_RECEIVER",
+                "In skeleton-color-shadow-receiver.txt, select Legacy or SelectedCascade.")
+        };
 
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
     {

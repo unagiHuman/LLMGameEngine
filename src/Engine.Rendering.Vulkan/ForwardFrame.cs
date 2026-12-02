@@ -540,8 +540,18 @@ public sealed unsafe partial class ForwardRenderer
             }
             if (opaqueWidth != width || opaqueHeight != height) Viewport(opaqueWidth, opaqueHeight);
         }
+        var depthPhase = ColorDepthPhase.Disabled;
+        if (UseColorDepthPrepass(input, outputViewport is not null))
+        {
+            int depthTiming = BeginGpuProfileDetail(_recordingRenderView is { } view
+                ? "view-depth-prepass:" + view.Key.Id : "main-depth-prepass");
+            RecordForwardMaterials(input, target, instances, ForwardMaterialBlend.Opaque, ref draws, ref instanceDraws,
+                ColorDepthPhase.Prepass);
+            EndGpuProfileDetail(depthTiming);
+            depthPhase = ColorDepthPhase.Equal;
+        }
         int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
-        RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
+        RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws,depthPhase);
         if (statistics >= 0) _vk.CmdEndQuery(_command, _colorStatisticsPool, (uint)statistics);
         if (opaqueWidth != width || opaqueHeight != height) Viewport(width, height);
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
@@ -578,7 +588,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(finishTiming);
     }
-    private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,ref int draws,ref int instanceDraws)
+    private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
+        ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
         if (blend == ForwardMaterialBlend.Premultiplied && _materialProgramLibrary is { IsAuthorComposition: true })
         {
@@ -592,7 +603,7 @@ public sealed unsafe partial class ForwardRenderer
                 .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
                     input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
                 .OrderBy(i => instances[i].RenderOrder))
-                DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws);
+                DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws, depthPhase: depthPhase);
             return;
         }
         if (blend == ForwardMaterialBlend.Opaque && _gpuProfileActive && _profileColorExperiment == "front-to-back")
@@ -606,14 +617,14 @@ public sealed unsafe partial class ForwardRenderer
             bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored&&instances[i+count].ReceiveShadow==instances[i].ReceiveShadow)count++;
             if(authoredMaterial.Blend!=blend||authoredMaterial.PbrMaps?.UsesTransmission==true){i+=count;continue;}
-            DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws);
+            DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws, depthPhase: depthPhase);
             if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;
             i+=count;
         }
     }
 
     private void DrawForwardMaterial(ForwardScene scene, DescriptorSet frame, ForwardInstance instance, int index, int count,
-        ref Pipeline currentPipeline, ref int draws, bool recordProgram = true)
+        ref Pipeline currentPipeline, ref int draws, bool recordProgram = true, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
         var material = scene.Materials[instance.MaterialIndex];
         bool receiveShadow = instance.ReceiveShadow &&
@@ -628,24 +639,27 @@ public sealed unsafe partial class ForwardRenderer
         for (int face = 0; face < (two ? 2 : 1); face++)
         {
             ForwardSide? side = two ? face == 0 ? ForwardSide.Back : ForwardSide.Front : null;
-            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, receiveShadow)) currentPipeline = default;
+            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, receiveShadow, depthPhase)) currentPipeline = default;
             else if (_materialProgramLibrary is not null && recordProgram)
             {
-                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, receiveShadow, baseTexture, material.ShadowPcfRadius);
-                _materialProgramsDrawnForward.Add(material.Id);
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, receiveShadow,
+                    baseTexture, material.ShadowPcfRadius, depthPhase);
+                if (depthPhase != ColorDepthPhase.Prepass) _materialProgramsDrawnForward.Add(material.Id);
             }
             else
             {
-                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
+                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side,
+                    receiveShadow: receiveShadow, depthPhase: depthPhase);
                 if (pipeline.Handle != currentPipeline.Handle)
                 {
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, baseTexture);
-                BindForwardSceneLights(_pipelineLayout, receiveShadow, material.ShadowPcfRadius);
+                if (depthPhase != ColorDepthPhase.Prepass) BindForwardSceneLights(_pipelineLayout, receiveShadow, material.ShadowPcfRadius);
             }
-            int timing = _recordMainDrawProfile || _recordTransparentDrawProfile || _recordViewDrawProfile is not null
+            int timing = depthPhase != ColorDepthPhase.Prepass &&
+                (_recordMainDrawProfile || _recordTransparentDrawProfile || _recordViewDrawProfile is not null)
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
                     instance.ObjectId, count, face)
                 : -1;

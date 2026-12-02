@@ -182,12 +182,38 @@ public static partial class MaterialShaderAuthoring
     internal static string WrapFacingSurface(ShaderProgram fragment, ShaderProgram vertex, string fixedForwardSource, string fixedHdrSource)
         => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
 
+    // Use the HDR entry's inputs, validity check, discard and alpha. The compiler
+    // removes shading that cannot influence coverage.
+    internal static string WrapColorDepthCoverage(string source, ShaderProgram fragment)
+    {
+        int entry = source.IndexOf("FragmentOutput fragmentHdrMain(", StringComparison.Ordinal);
+        int start = entry < 0 ? -1 : source.IndexOf('{', entry);
+        int end = start < 0 ? -1 : source.IndexOf("float3 base=_engineAuthoredSurface.baseColor", start, StringComparison.Ordinal);
+        if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        string output = IsAlphaToCoverage(fragment) ? AlphaToCoverageOutput.Replace("max(linear,0)", "float3(0)", StringComparison.Ordinal)
+            : " if(_engineAuthoredSurface.baseColor.w<.5)discard; FragmentOutput o;o.color=float4(0,0,0,1);";
+        return source + "\n[shader(\"fragment\")] "
+            + source[entry..start].Replace("fragmentHdrMain", "colorDepthCoverageMain", StringComparison.Ordinal)
+            + source[start..end] + output + "o.objectId=i.objectId;return o;}\n";
+    }
+
+    private const string AlphaToCoverageOutput = " if(!_engineMultisampleCoverage&&_engineAuthoredSurface.baseColor.w<.5)discard;\n"
+        + " float a=_engineAuthoredSurface.baseColor.w;"
+        + "float coverage=1;if(_engineMultisampleCoverage)coverage=saturate((a-.5)/max(abs(ddx(a))+abs(ddy(a)),.0001)+.5);"
+        + "FragmentOutput o;o.color=float4(max(linear,0),coverage);";
+
+    internal static bool CanCookColorDepthCoverage(ShaderProgram fragment) =>
+        IsMasked(fragment) && fragment.SurfaceOutputs is { FragmentDepth: null } &&
+        !MaterialSceneSampling.UsesScene(fragment) && !RequiresOpaqueDepth(fragment);
+
     internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
-        bool facing, bool localShadows, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true)
+        bool facing, bool localShadows, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true,
+        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         string sceneLights = (rectArea, localShadows) switch
         {
+            (true, true) when receiver == ColorShadowReceiver.SelectedCascade => GlslLitSelectedCascadeSource.Value,
             (true, true) when !shadowGather => GlslLitPreGatherLocalShadowsSource.Value,
             (true, true) when !shadowCompare => GlslLitPreCompareLocalShadowsSource.Value,
             (true, true) => GlslLitLocalShadowsSource.Value,
@@ -304,13 +330,7 @@ public static partial class MaterialShaderAuthoring
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&IsStraightAlpha(fragment)?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
             string cutout = IsMasked(fragment) ? " if(_engineAuthoredSurface.baseColor.w<.5)discard;\n" : "";
-            if (hdr && alphaToCoverage)
-            {
-                cutout = " if(!_engineMultisampleCoverage&&_engineAuthoredSurface.baseColor.w<.5)discard;\n";
-                output = " float a=_engineAuthoredSurface.baseColor.w;" +
-                    "float coverage=1;if(_engineMultisampleCoverage)coverage=saturate((a-.5)/max(abs(ddx(a))+abs(ddy(a)),.0001)+.5);" +
-                    "FragmentOutput o;o.color=float4(max(linear,0),coverage);";
-            }
+            if (hdr && alphaToCoverage) { cutout = ""; output = AlphaToCoverageOutput; }
             if (writesDepth)
             {
                 if (hdr) output += "o.depth=_engineAuthoredSurface.deviceDepth;";
@@ -416,6 +436,19 @@ public static partial class MaterialShaderAuthoring
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-surface.slang"));
     private static readonly Lazy<string> GlslLitSceneLightsSource = new(() => MakeLitSceneLightSource(false));
     private static readonly Lazy<string> GlslLitLocalShadowsSource = new(() => MakeLitSceneLightSource(true));
+    private static readonly Lazy<string> GlslLitSelectedCascadeSource = new(() =>
+    {
+        string legacy = MakeLitSceneLightSource(true);
+        int start = legacy.IndexOf("float forwardCascadeVisibility(", StringComparison.Ordinal);
+        int end = legacy.IndexOf("float forwardLocalShadow(", StringComparison.Ordinal);
+        if (start < 0 || end < start) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        string selected = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-selected-cascade.slang");
+        return "float forwardCascadeSingleComparison(int2 pixel, uint layer, float receiver);\n"
+            + (legacy[..start] + selected + "\n" + legacy[end..]).Replace(
+                "int end = radius + (interpolate ? 1 : 0);",
+                "if (radius == 0 && !interpolate) return forwardCascadeSingleComparison(center, layer, projected.z - settings.y);\n"
+                + "    int end = radius + (interpolate ? 1 : 0);", StringComparison.Ordinal);
+    });
     // Local-shadow products cooked before shadow maps were read with Gather.
     private static readonly Lazy<string> GlslLitPreGatherLocalShadowsSource = new(() => MakeLitSceneLightSource(true, shadowGather: false, shadowCompare: false));
     // Local-shadow products cooked with Gather but before the comparison sampler.

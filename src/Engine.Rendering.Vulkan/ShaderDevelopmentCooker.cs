@@ -159,6 +159,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     /// <summary>Depth-pass Cook policy for authored cutouts. Opaque products and legacy Cook are unchanged.</summary>
     public ShadowDepthMode ShadowDepth { get; init; }
 
+    /// <summary>Wrapper used by the Windows Forward scene-light products that receive cascades.</summary>
+    public ColorShadowReceiver ColorShadowReceiver { get; init; } = ColorShadowReceiver.SelectedCascade;
+
+    /// <summary>Cook a coverage-only color depth fragment for eligible authored cutouts.</summary>
+    public bool CookColorDepthCoverage { get; init; }
+
     /// <summary>Cook the additional normal-oriented products needed by a Back or Double lit GLSL material.</summary>
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ForwardRasterState rasterState, ShaderProgram? vertex = null,
         CancellationToken cancellation = default, bool screenData = false)
@@ -184,7 +190,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         bool sceneLights = (sceneLighting || localShadows) && MaterialShaderAuthoring.IsGlslLit(fragment);
         localShadows &= sceneLights;
         if (!Enum.IsDefined(ShadowDepth)) throw new RenderContractException("MATERIAL_SHADOW_DEPTH_MODE");
+        if (!Enum.IsDefined(ColorShadowReceiver)) throw new RenderContractException("MATERIAL_COLOR_SHADOW_RECEIVER");
         var shadowDepth = MaterialShaderAuthoring.CastsMaskedShadow(fragment) ? ShadowDepth : ShadowDepthMode.Legacy;
+        var receiver = localShadows ? ColorShadowReceiver : ColorShadowReceiver.Legacy;
+        bool colorDepth = CookColorDepthCoverage && MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment);
         if (declarationOnly)
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
@@ -194,7 +203,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         using (MeasureCpu(CookCpuStage.Dependency))
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
-            var dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights, localShadows, shadowDepth);
+            var dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights, localShadows, shadowDepth, receiver, colorDepth);
             sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
         }
         if (materialCache.TryGetValue(key, out var files))
@@ -226,7 +235,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms
 #endif
-                , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth
+                , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth, receiver: receiver, colorDepth: colorDepth
                 );
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return Product(package, key, false);
     }
@@ -333,7 +342,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             return CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, CompilerForJob(), original.HasScreenData,
                 CompilerStarted, CompilerCompleted, ReflectionEncoding, ShaderCookProfile.Iteration, developmentCompiler,
                 facing: original.Manifest.FacingSourceSha256 is not null, sceneLights: original.HasSceneLights,
-                localShadows: original.HasLocalShadows);
+                localShadows: original.HasLocalShadows, receiver: original.Manifest.ColorShadowReceiver,
+                colorDepth: original.ColorDepthAsset is not null);
         }
         finally
         {
@@ -347,7 +357,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null
 #endif
-        , bool facing = false, bool sceneLights = false, bool localShadows = false, ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy)
+        , bool facing = false, bool sceneLights = false, bool localShadows = false, ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy,
+        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy, bool colorDepth = false)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.Validate(fragment, vertex);
         string abi=MaterialShaderAuthoring.AbiFor(fragment,vertex);
@@ -466,7 +477,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             {
                 bool orient = (i & 1) != 0, shadows = i >= 2;
                 string name = MaterialShaderPackage.SceneLightProductName(orient, shadows);
-                string lightSource = MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, orient, shadows);
+                string lightSource = MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, orient, shadows, receiver: receiver);
                 if (Encoding.UTF8.GetByteCount(lightSource) > ShaderProductLimits.For(fragment, vertex))
                     throw new RenderContractException("MATERIAL_SOURCE_SIZE");
                 string lightPath = Path.Combine(output, name + ".slang");
@@ -475,7 +486,18 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 products.Add(CompileEntry((name, "fragmentHdrMain", "fragment"), lightPath));
             }
         }
-        var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes};
+        string? colorDepthHash = null;
+        if (colorDepth)
+        {
+            string depthSource = MaterialShaderAuthoring.WrapColorDepthCoverage(source, fragment);
+            if (Encoding.UTF8.GetByteCount(depthSource) > ShaderProductLimits.For(fragment, vertex))
+                throw new RenderContractException("MATERIAL_SOURCE_SIZE");
+            string depthPath = Path.Combine(output, "color-depth.slang");
+            File.WriteAllText(depthPath, depthSource, new UTF8Encoding(false));
+            products.Add(CompileEntry(("color-depth", "colorDepthCoverageMain", "fragment"), depthPath));
+            colorDepthHash = HashFile(depthPath);
+        }
+        var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash};
         manifest = manifest with { CacheKey = MaterialShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
 #if SHADER_DEVELOPMENT_WORKER
