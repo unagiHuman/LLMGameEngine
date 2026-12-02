@@ -169,7 +169,10 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         bool shellPolicy = ReadHostPolicy("GameShell.cs", "SHELL", hashes, sources);
         bool programPolicy = ReadHostPolicy("Program.cs", "PROGRAM", hashes, sources);
         if (shellPolicy != programPolicy) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_PAIR");
-        sources.Add("__development/adapter.cs", (shellPolicy ? "#define SKELETON_HOST_POLICY\n" : "") + File.ReadAllText(adapter));
+        bool retainedScene = File.ReadAllText(Path.Combine(game, "GameShell.cs"))
+            .Contains("IRetainedSceneRules? RetainedScene", StringComparison.Ordinal);
+        sources.Add("__development/adapter.cs", (shellPolicy ? "#define SKELETON_HOST_POLICY\n" : "") +
+            (retainedScene ? "#define SKELETON_RETAINED_SCENE\n" : "") + File.ReadAllText(adapter));
         sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;");
         return sources;
     }

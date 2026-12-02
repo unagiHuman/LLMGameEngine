@@ -568,6 +568,7 @@ public sealed unsafe partial class ForwardRenderer
         if (sharedPreparation is null || UsesForwardTaa && !earlyTaa)
             _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
         else if (!sharedPreparation.ReuseMainSelection) (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
+        else if (sharedPreparation.MovedMainRows is { } movedRows) _prepared.ApplyMovedRows(movedRows);
         // Once consumed or replaced by the exact route, scratch retains capacity and its
         // weak geometry proofs. The last accepted selection owns the only main-view rows.
         _nextSharedCull?.ClearSelection();

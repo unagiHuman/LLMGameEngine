@@ -80,6 +80,24 @@ internal static partial class Program
                     peak = Math.Max(peak, renderer.Resources().AllocationBytes);
                 }
                 Console.WriteLine($"Retained instance cycle sampled allocation peak {peak} bytes");
+
+                var owned = scene.BuildRetainedFrame(binding, "view");
+                for (int frame = 0; frame < 3; frame++) presenter.BeginPresent(owned, "world");
+                var transform = Matrix4x4.CreateTranslation(.08f, .15f, 0);
+                scene.SetTransform(scene.GetInstance("center"), transform);
+                var moved = scene.BuildRetainedFrame(binding, "view");
+                presenter.BeginPresent(moved, "world");
+                var rejected = scene.TryEdit(scene.Revision, next => next.SetTransform("center", default));
+                Check("retained-frame-vulkan-reject-edit", !rejected.Applied &&
+                    rejected.Diagnostics[0].Code == "INSTANCE_INVALID" &&
+                    ReferenceEquals(moved, scene.BuildRetainedFrame(binding, "view")),
+                    "An invalid edit is rejected while the accepted moved scene is in flight.");
+                presenter.EndPresent(captureDiagnostic: true);
+                var movedPixels = presenter.CaptureDiagnosticRgba();
+                presenter.Present(scene.BuildFrame(binding, "view"), "world", captureDiagnostic: true);
+                Check("retained-frame-vulkan-moved-byte-identical",
+                    movedPixels.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+                    $"The accepted range and forced ordinary frame match, SHA-256={Hash(movedPixels)}.");
             }
             finally { presenter.Dispose(); renderer.Dispose(); }
             Check("retained-instance-vulkan-reclaimed",

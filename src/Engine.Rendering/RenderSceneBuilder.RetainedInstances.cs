@@ -25,7 +25,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder AddRetainedInstances(RetainedInstanceSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!staged) return EditRetained(draft => draft.AddRetainedInstances(set));
+        if (!staged) return ApplyRetainedEdit(draft => draft.AddRetainedInstances(set));
 
         const RenderSceneElementKind kind = RenderSceneElementKind.RetainedInstances;
         BeginEdit(kind, set.Id);
@@ -52,10 +52,24 @@ public sealed partial class RenderSceneBuilder
         return this;
     }
 
+    /// <summary>Replace an existing set at its registration position. The object IDs and references of
+    /// the replacement are checked before the previous set is released.</summary>
+    public RenderSceneBuilder ReplaceRetainedInstances(RetainedInstanceSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (!staged) return ApplyRetainedEdit(candidate => candidate.ReplaceRetainedInstances(set));
+        BeginEdit(RenderSceneElementKind.RetainedInstances, set.Id);
+        var previous = Find(retainedSets, set.Id);
+        if (ReferenceEquals(previous.Set, set)) return this;
+        retainedSets[set.Id] = new(set);
+        Changed(RenderSceneChangeImpact.Topology | RenderSceneChangeImpact.Values);
+        return this;
+    }
+
     /// <summary>Remove a registered set. During Declare, omit it from the next declaration instead.</summary>
     public RenderSceneBuilder RemoveRetainedInstances(string id)
     {
-        if (!staged) return EditRetained(draft => draft.RemoveRetainedInstances(id));
+        if (!staged) return ApplyRetainedEdit(draft => draft.RemoveRetainedInstances(id));
         BeginEdit(RenderSceneElementKind.RetainedInstances, id);
         Id(id);
         if (!retainedSets.Remove(id)) throw new RenderContractException("SCENE_BUILDER_REFERENCE");
@@ -63,7 +77,7 @@ public sealed partial class RenderSceneBuilder
         return this;
     }
 
-    private RenderSceneBuilder EditRetained(Action<RenderSceneBuilder> edit)
+    private RenderSceneBuilder ApplyRetainedEdit(Action<RenderSceneBuilder> edit)
     {
         var result = TryEdit(Revision, edit);
         if (!result.Applied)

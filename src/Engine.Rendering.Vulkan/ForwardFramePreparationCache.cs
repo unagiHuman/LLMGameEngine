@@ -13,12 +13,14 @@ public sealed unsafe partial class ForwardRenderer
     private SharedMaterialPreparation? _preparingSharedMaterials;
 
     internal sealed record SharedPreparationDependencies(RenderPipelineShaderPaths Paths, MaterialProgramLibrary? Library,
-        MaterialShaderPackage? DefaultMaterial, MaterialProgramBinding? SkeletonBinding, RenderBudgetPolicy? PipelineBudget)
+        MaterialShaderPackage? DefaultMaterial, MaterialProgramBinding? SkeletonBinding, RenderBudgetPolicy? PipelineBudget,
+        long DevelopmentEpoch, uint RenderEpoch)
     {
         internal bool Matches(SharedPreparationDependencies? other) => other is not null &&
             ReferenceEquals(Paths, other.Paths) && ReferenceEquals(Library, other.Library) &&
             ReferenceEquals(DefaultMaterial, other.DefaultMaterial) && ReferenceEquals(SkeletonBinding, other.SkeletonBinding) &&
-            ReferenceEquals(PipelineBudget, other.PipelineBudget);
+            ReferenceEquals(PipelineBudget, other.PipelineBudget) && DevelopmentEpoch == other.DevelopmentEpoch &&
+            RenderEpoch == other.RenderEpoch;
     }
 
     internal sealed class SharedMaterialPreparation

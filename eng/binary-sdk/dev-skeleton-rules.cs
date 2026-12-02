@@ -21,6 +21,9 @@ public sealed class SkeletonDevelopmentRulesAdapter : ISkeletonDevelopmentRules
     public PrimitiveScene? Physics { get => rules.Physics; set => rules.Physics = value; }
     public void Step(in Input input) => rules.Step(input);
     public void Describe(SceneDraw draw) => rules.Describe(draw);
+#if SKELETON_RETAINED_SCENE
+    public IRetainedSceneRules? RetainedScene => (object)rules as IRetainedSceneRules;
+#endif
     public void Hud(HudLines hud) => rules.Hud(hud);
     public void Inspect(JsonFields fields) => rules.Inspect(fields);
     public PrimitiveScene CreatePhysics() => rules.CreatePhysics();

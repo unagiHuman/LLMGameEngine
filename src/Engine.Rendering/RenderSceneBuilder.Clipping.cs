@@ -19,6 +19,8 @@ public sealed partial class RenderSceneBuilder
     /// Particles, lines, text and UI are not cut.</summary>
     public RenderSceneBuilder SetClippingPlanes(IReadOnlyList<Plane>? planes, bool clipShadows = false)
     {
+        if (ValidatesRetainedCandidate)
+            return ApplyRetainedEdit(candidate => candidate.SetClippingPlanes(planes, clipShadows));
         BeginEdit(null, "clippingPlanes");
         var set = ForwardClippingPlanes.From(planes, "The scene");
         bool shadows = set is not null && clipShadows;

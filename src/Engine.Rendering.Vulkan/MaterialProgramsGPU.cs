@@ -223,9 +223,13 @@ public sealed unsafe partial class ForwardRenderer
         ValidateDirectionalShadows(scene,pendingShadow);
         // The checks below depend on this frame's immutable mesh, material and flags.
         // Keep the first occurrence in traversal order so the same invalid row wins.
-        var checkedInstanceMaterials = _preparingSharedMaterials is null ? null :
+        var layout = !_fullFrameValidation && scene.RetainedVersion is { } retained &&
+            ReferenceEquals(scene.Instances, retained.LayoutRows) ? retained.Layout : null;
+        var checkedInstanceMaterials = _preparingSharedMaterials is null || layout is not null ? null :
             new HashSet<(int Mesh, int Material, bool Grass, bool Casts)>();
-        foreach(var instance in scene.Instances)
+        var programUsers = layout is null ? scene.Instances.AsEnumerable() :
+            layout.ProgramUsers.Select(index => scene.Instances[index]);
+        foreach (var instance in programUsers)
         {
             if (checkedInstanceMaterials?.Add((instance.MeshIndex, instance.MaterialIndex,
                     instance.GpuGrassWind, instance.CastShadow)) == false) continue;

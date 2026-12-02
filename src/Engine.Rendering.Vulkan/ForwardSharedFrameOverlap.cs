@@ -48,6 +48,7 @@ public sealed unsafe partial class ForwardRenderer
         internal SharedPreparationDependencies? Dependencies { get; init; }
         internal SharedMaterialPreparation? Materials { get; init; }
         internal bool ReuseMainSelection { get; init; }
+        internal (int Index, ForwardInstance Row)[]? MovedMainRows { get; init; }
         internal System.Numerics.Matrix4x4? EarlyTaaProjection { get; init; }
     }
     private PreparedRenderWorld? _nextSharedCull;
@@ -104,7 +105,8 @@ public sealed unsafe partial class ForwardRenderer
 
             int viewCount = views?.Views.Count ?? 0;
             long scratchBytes = (long)input.Scene.Instances.Length * IntPtr.Size * (2 + 2 * viewCount);
-            inputBytes = RenderSceneBudget.InputBytes(input.Scene);
+            inputBytes = input.Scene.RetainedVersion is not null && !_fullFrameValidation
+                ? RenderSceneBudget.OwnedInputBytes(input.Scene) : RenderSceneBudget.InputBytes(input.Scene);
             if (inputBytes > budget.InputBytes - scratchBytes)
             { _sharedPreparationSkip = "retained-instance-scratch-budget"; return null; }
         }
@@ -122,12 +124,17 @@ public sealed unsafe partial class ForwardRenderer
             return null;
         }
         var dependencies = _fullFrameValidation ? null : new SharedPreparationDependencies(_pipelinePaths!,
-            _materialProgramLibrary, _defaultMaterialPackage, _skeletonMaterialBinding, ActiveDeviceBudget);
+            _materialProgramLibrary, _defaultMaterialPackage, _skeletonMaterialBinding, ActiveDeviceBudget,
+            _developmentEpoch, input.Binding.RenderEpoch);
         var prior = dependencies is not null && !HasGeneratedGeometry &&
             _acceptedSharedPreparation is { } accepted && dependencies.Matches(accepted.Dependencies) ? accepted : null;
         var previous = prior?.Snapshot.Input.Scene;
+        if (inputBytes is null && input.Scene is { RetainedVersion: not null, DeviceBudget: not null } && !_fullFrameValidation)
+            inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
         bool sameRows = previous is not null && SameOwnedRows(previous, input.Scene);
-        bool sameViewLayout = sameRows && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
+        bool sameMembership = sameRows || previous?.RetainedVersion is { } oldVersion &&
+            input.Scene.RetainedVersion is { } newVersion && ReferenceEquals(oldVersion.Layout, newVersion.Layout);
+        bool sameViewLayout = sameMembership && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
         bool reuseViewValidation = sameViewLayout && views is { CubeCapture: null } &&
             !views.MaterialInputs.Any(binding => binding.SampleName is null);
         if (!reuseViewValidation) ValidateRenderViews(input.Scene);
@@ -163,9 +170,13 @@ public sealed unsafe partial class ForwardRenderer
                 return bounds;
             }
 
-            bool sameBounds = sameRows && displacement.AsSpan().SequenceEqual(prior!.Displacement);
+            bool sameDisplacement = prior is not null && displacement.AsSpan().SequenceEqual(prior.Displacement);
+            bool sameBounds = sameRows && sameDisplacement;
             bool reuseMainSelection = !UsesForwardTaa && sameBounds && SameViewLayers(previous!.Views, views) &&
                 PreparedRenderWorld.ReusesSelection(previous, input.Scene, displacement, true, IncomingBounds);
+            var movedMainRows = !UsesForwardTaa && !sameRows && sameDisplacement && SameViewLayers(previous!.Views, views)
+                ? _prepared.PrepareMovedRows(previous!, input.Scene, displacement, IncomingBounds) : null;
+            reuseMainSelection |= movedMainRows is not null;
             var earlyTaaCamera = PredictTaaSelectionCamera(input.Scene.Camera);
             if (!UsesForwardTaa && !reuseMainSelection)
                 (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
@@ -180,7 +191,8 @@ public sealed unsafe partial class ForwardRenderer
             }
             profile?.Mark("main-selection");
             var offscreen = views is null ? [] : views.Views.Select((v, i) => PrepareOffscreenView(input, views, v,
-                displacement, IncomingBounds, sameBounds && sameViewLayout ? prior!.Views[i] : null)).ToArray();
+                displacement, IncomingBounds, sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous,
+                sameRows)).ToArray();
             profile?.Mark("offscreen-selection");
             var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
             profile?.Mark("material-hashes");
@@ -192,7 +204,7 @@ public sealed unsafe partial class ForwardRenderer
                     materialValues[index] = PrepareMaterialValues(target, material);
             }
             profile?.Mark("material-values");
-            bool reuseRaster = sameViewLayout && SameViewMaterials(previous!, input.Scene, raster: true) &&
+            bool reuseRaster = sameRows && sameViewLayout && SameViewMaterials(previous!, input.Scene, raster: true) &&
                 SameTangentInputs(previous!, input.Scene) &&
                 (previous!.Lighting is { Count: > 0 }) == (input.Scene.Lighting is { Count: > 0 });
             var raster = reuseRaster ? prior!.RasterRequests : PrepareSharedRasterRequests(input.Scene);
@@ -231,6 +243,7 @@ public sealed unsafe partial class ForwardRenderer
                 MaterialValues = materialValues, RasterRequests = raster,
                 PreparationEndQpc = _gpuProfileTimeline ? ended : 0,
                 Dependencies = dependencies, Materials = materialPreparation, ReuseMainSelection = reuseMainSelection,
+                MovedMainRows = movedMainRows,
                 EarlyTaaProjection = earlyTaaCamera?.ViewProjection,
                 Profile = profile is null ? null : profile.Complete(input.Scene, _profilePreviousPreparationScene) with
                 {

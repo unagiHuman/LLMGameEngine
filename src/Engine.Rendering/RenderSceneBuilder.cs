@@ -88,6 +88,13 @@ public sealed partial class RenderSceneBuilder
     }
     private void InvalidateVertexReceipts(ForwardMesh mesh)
     {
+        if (retainedFrame is { CanPatch: true } frame && retainedChanges?.Count == 0 &&
+            frame.Meshes.TryGetValue(mesh.Id, out int index))
+        {
+            foreach (int row in frame.MeshUsers[index])
+                vertexValidationReceipts.Remove(frame.Frame.OwnedScene.Instances[row].SourceEntityId);
+            return;
+        }
         foreach(string id in vertexValidationReceipts.Where(p=>ReferenceEquals(p.Value.Mesh,mesh)).Select(p=>p.Key).ToArray())
             vertexValidationReceipts.Remove(id);
     }
@@ -173,6 +180,8 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder BindMaterialProgram(string materialId,MaterialProgramBinding binding) => declaring ? DeclareProgram(materialId, binding) : BindMaterialProgramCore(materialId, binding);
     private RenderSceneBuilder BindMaterialProgramCore(string materialId,MaterialProgramBinding binding)
     {
+        if (ValidatesRetainedCandidate)
+            return ApplyRetainedEdit(candidate => candidate.BindMaterialProgramCore(materialId, binding));
         BeginEdit(RenderSceneElementKind.Material, materialId);
         ArgumentNullException.ThrowIfNull(binding);Id(materialId);
         if(!materials.TryGetValue(materialId,out var entry))throw new RenderContractException("SCENE_BUILDER_MATERIAL_MISSING");
@@ -243,6 +252,9 @@ public sealed partial class RenderSceneBuilder
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
         bool receiveShadow = true, bool disableFrustumCulling = false)
     {
+        if (ValidatesRetainedCandidate)
+            return ApplyRetainedEdit(candidate => candidate.AddInstanceCore(id, meshId, materialId, world, objectId,
+                castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling));
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
         ValidateRenderOrder(id, renderOrder);
@@ -257,9 +269,13 @@ public sealed partial class RenderSceneBuilder
     /// <summary>Change presentation transforms without changing previously built frames or authoritative simulation state.</summary>
     public RenderSceneBuilder SetTransform(string id, Matrix4x4 world)
     {
+        if (ValidatesRetainedCandidate && (retainedFrame is not { CanPatch: true } || retainedChanges?.Count != 0))
+            return ApplyRetainedEdit(candidate => candidate.SetTransform(id, world));
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Transform(world, id, instances.TryGetValue(id, out var known) ? known.ObjectId : null);
         var instance = Find(instances, id);
+        if (retainedFrame is not null && Bits(instance.World, world)) return this;
+        ValidateRetainedTransform(id, world);
         instances[id] = instance with { World = world };
         Changed(RenderSceneChangeImpact.Values);
         return this;
@@ -269,7 +285,10 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Camera, id);
         Id(id); ArgumentNullException.ThrowIfNull(camera); camera.Validate();
-        _ = Find(cameras, id); cameras[id] = camera;
+        var previous = Find(cameras, id);
+        if (retainedFrame is not null && previous == camera) return this;
+        if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.SetCamera(id, camera));
+        cameras[id] = camera;
         Changed(RenderSceneChangeImpact.Values);
         return this;
     }
@@ -314,13 +333,7 @@ public sealed partial class RenderSceneBuilder
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.BuilderFrame);
         ArgumentNullException.ThrowIfNull(binding); Id(cameraId);
-        var camera = Find(cameras, cameraId);
-        if (lightId is not null)
-        {
-            Id(lightId); var light = Find(lights, lightId);
-            camera = camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
-                LightColor = light.Color, LightIntensity = light.Intensity };
-        }
+        var camera = ResolveFrameCamera(cameraId, lightId);
         var meshRevision=Revision;
         var privateMeshes=meshes.Values.ToArray();
         // Registration/replacement owns these arrays and never mutates them in place. The private
@@ -387,6 +400,16 @@ public sealed partial class RenderSceneBuilder
         // Snapshot the proofs; subsequent edits to this builder must not mutate a prior frame's proof.
         var cameraProof=legacyBuilderValidation?null:new RenderSceneFrame.CameraValidationProof(input,privateMeshes,nextReceipts);
         return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated,cameraProof);
+    }
+
+    private ForwardCamera ResolveFrameCamera(string cameraId, string? lightId)
+    {
+        var camera = Find(cameras, cameraId);
+        if (lightId is null) return camera;
+        Id(lightId);
+        var light = Find(lights, lightId);
+        return camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
+            LightColor = light.Color, LightIntensity = light.Intensity };
     }
 
     private static void Id(string id)
@@ -466,6 +489,23 @@ public sealed class RenderSceneFrame
 {
     private readonly ForwardFrameInput input;
     private readonly CameraValidationProof? cameraProof;
+    internal ForwardScene OwnedScene => input.Scene;
+    internal long OwnedUiBytes => (long)input.Ui.Length * 144;
+
+    internal RenderSceneFrame WithRetainedBinding(ForwardBinding binding)
+    {
+        if (ReferenceEquals(input.Binding, binding)) return this;
+        ForwardFrameValidation.ValidateBinding(binding);
+        return new(this, input with { Binding = binding });
+    }
+
+    internal RenderSceneFrame WithRetainedRevision(ForwardScene scene, ForwardBinding binding, long revision,
+        RenderSceneChangeImpact impact, RetainedSceneVersion changes)
+    {
+        var rebound = WithRetainedBinding(binding);
+        var next = rebound.input with { Scene = scene with { RetainedVersion = changes } };
+        return new(rebound, next, revision, impact);
+    }
     // Private counters give the repository's independent probe direct evidence of both paths,
     // without extending the public API or changing validation policy.
     private readonly int cameraVertexReuses, cameraVertexScans, cameraMeshReuses;
@@ -524,17 +564,18 @@ public sealed class RenderSceneFrame
 
     // Each attachment validates its changed fields and dependencies before reusing the
     // previous snapshot's immutable scene and binding checks.
-    private RenderSceneFrame(RenderSceneFrame previous, ForwardFrameInput next)
+    private RenderSceneFrame(RenderSceneFrame previous, ForwardFrameInput next,
+        long? revision = null, RenderSceneChangeImpact? impact = null)
     {
         input = next;
-        cameraProof = previous.cameraProof;
+        cameraProof = previous.cameraProof?.Matches(next) == true ? previous.cameraProof : null;
         cameraVertexReuses = previous.cameraVertexReuses;
         cameraVertexScans = previous.cameraVertexScans;
         cameraMeshReuses = previous.cameraMeshReuses;
         CameraId = previous.CameraId;
         LightId = previous.LightId;
-        AuthoringRevision = previous.AuthoringRevision;
-        ChangeImpact = previous.ChangeImpact;
+        AuthoringRevision = revision ?? previous.AuthoringRevision;
+        ChangeImpact = impact ?? previous.ChangeImpact;
     }
 
     public ForwardFrameInput ToForwardFrameInput()
@@ -566,7 +607,7 @@ public sealed class RenderSceneFrame
     {
         var scene = input.Scene with { Environment = lighting, EnvironmentBackground = background };
         var next = input with { Scene = scene };
-        if (cameraProof is null) return Revalidated(next);
+        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         ValidateAttachmentBudget(scene);
         scene.ValidateEnvironmentView();
         return new(this, next);
@@ -576,8 +617,9 @@ public sealed class RenderSceneFrame
     public RenderSceneFrame WithLighting(ForwardSceneLighting? lighting)
     {
         lighting = lighting is { Count: > 0 } ? lighting : null;
+        if (ReferenceEquals(lighting, input.Scene.Lighting)) return this;
         var next = input with { Scene = input.Scene with { Lighting = lighting } };
-        if (cameraProof is null) return Revalidated(next);
+        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         lighting?.ValidateBudget(input.Scene.DeviceBudget);
         return new(this, next);
     }
@@ -587,7 +629,7 @@ public sealed class RenderSceneFrame
         if (ReferenceEquals(views, input.Scene.Views)) return this;
         var scene = input.Scene with { Views = views };
         var next = input with { Scene = scene };
-        if (cameraProof is null) return Revalidated(next);
+        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         ValidateAttachmentBudget(scene);
         scene.ValidateViewReferences();
         return new(this, next);
@@ -636,7 +678,7 @@ public sealed class RenderSceneFrame
     {
         if (ReferenceEquals(overlay, input.Overlay)) return this;
         var next = input with { Overlay = overlay };
-        return cameraProof is null ? Revalidated(next) : new(this, next);
+        return cameraProof is null && input.Scene.RetainedVersion is null ? Revalidated(next) : new(this, next);
     }
     // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
     internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
@@ -647,11 +689,12 @@ public sealed class RenderSceneFrame
         var scene = input.Scene with { Materials = materials };
         var next = input with { Scene = scene };
         var previous = input.Scene.Materials;
-        if (cameraProof is null || materials.Length != previous.Length) return Revalidated(next);
+        if (materials.Length != previous.Length) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
+        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         bool instanceRulesChanged = false;
         for (int i = 0; i < materials.Length; i++)
         {
-            if (materials[i]?.Id != previous[i].Id) return Revalidated(next);
+            if (materials[i]?.Id != previous[i].Id) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
             instanceRulesChanged |= materials[i].Blend != previous[i].Blend ||
                 materials[i].AuthorOrderedPremultiplied != previous[i].AuthorOrderedPremultiplied;
         }
@@ -681,6 +724,7 @@ public sealed class RenderSceneFrame
     {
         Scene = input.Scene with
         {
+            RetainedVersion = null,
             Meshes = copyMeshes is null?input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray():copyMeshes(input.Scene.Meshes),
             Materials = copyMaterials is null?input.Scene.Materials.Select(RenderSceneBuilder.CopyMaterial).ToArray():copyMaterials(input.Scene.Materials),
             Instances = input.Scene.Instances.ToArray()

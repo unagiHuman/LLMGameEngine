@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-12-02：[保持型 Scene 区切り2](../engine-retained-scene-2-progress.md)。骨組みの SetupScene／UpdateScene と互換 Describe、GPU1 Forward の私有フレーム共有を接続。
+
 2026-11-30：[GPU1 のフレーム間隔 第3回](../engine-cpu-gpu-overlap-3-progress.md)。標準の出力パックを空きスロットで先行記録し、Immediate の表示呼び出しを次の描画提出と重ねる。計測、照合、候補 SDK の結果は専用報告を参照。
 
 2026-11-30：[GPU1 のフレーム間隔 第2回](../engine-cpu-gpu-overlap-2-progress.md)。空きスロットのカメラ定数と CPU の準備を前倒しした。既定画像・保存互換・資源回収を照合し、計測と SDK の状況を専用報告に記録。

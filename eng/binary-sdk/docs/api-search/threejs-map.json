@@ -2406,12 +2406,36 @@
     },
     {
       "category": "Geometry",
-      "name": "InstancedMesh / instanceMatrix.needsUpdate / Object3D.matrixAutoUpdate / frustumCulled / LOD",
-      "engine": "RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds",
-      "difference": "静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は needsUpdate に相当する同じ ID の新しい snapshot を宣言する。単発の Object3D は AddInstance を使い、行列が同じ間は検査済みの私有行を再利用する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。",
-      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = ForwardGeometry.Cube(\"rock\");\nvar cluster = new RetainedInstanceSet(\"west-lod0\", mesh.Id, \"stone\",\n    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);\nscene.Declare(next => next.AddMesh(mesh).AddOpaqueMaterial(\"stone\", Vector4.One).AddRetainedInstances(cluster));",
-      "refs": ["T:Engine.Rendering.RetainedInstanceSet", "T:Engine.Rendering.RetainedInstanceBounds", "M:Engine.Rendering.RenderSceneBuilder.AddRetainedInstances(Engine.Rendering.RetainedInstanceSet)"],
-      "searchTerms": ["InstancedMesh", "InstancedMesh.count", "instanceMatrix.needsUpdate", "needsUpdate", "Object3D", "matrixAutoUpdate", "frustumCulled", "LOD", "static", "retained", "instances", "static retained instances", "chunk instance LOD"],
+      "name": "InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD",
+      "engine": "RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances",
+      "difference": "可動行を AddInstances で一度登録し、変更した連続範囲を SetInstanceTransforms で渡す。固定集合は AddRetainedInstances で登録し、ReplaceRetainedInstances で集合単位に変える。主・反射・影が同じ行を参照する。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Quad(\"tile\"));\nvar material = scene.CreateOpaqueMaterial(\"paint\", Vector4.One);\nscene.AddInstances(\"tiles\", mesh.Id, material.Id, [Matrix4x4.Identity, Matrix4x4.Identity], 100);\nscene.SetInstanceTransforms(\"tiles\", 1, [Matrix4x4.CreateTranslation(0, 1, 0)]);",
+      "refs": [
+        "T:Engine.Rendering.RetainedInstanceSet",
+        "T:Engine.Rendering.RetainedInstanceBounds",
+        "M:Engine.Rendering.RenderSceneBuilder.AddRetainedInstances(Engine.Rendering.RetainedInstanceSet)",
+        "T:Engine.Rendering.RenderSceneBuilder"
+      ],
+      "searchTerms": [
+        "InstancedMesh",
+        "InstancedMesh.count",
+        "instanceMatrix.needsUpdate",
+        "needsUpdate",
+        "Object3D",
+        "matrixAutoUpdate",
+        "frustumCulled",
+        "LOD",
+        "static",
+        "retained",
+        "instances",
+        "static retained instances",
+        "chunk instance LOD",
+        "InstancedMesh.setMatrixAt",
+        "updateRange",
+        "SetInstanceTransforms",
+        "ReplaceRetainedInstances",
+        "retained-scene"
+      ],
       "examplePath": "examples/retained-instances/README.md"
     },
     {
@@ -2566,6 +2590,57 @@
       "noEquivalent": true,
       "searchTerms": ["temporal reprojection", "TAA history reset", "animated post uniform"],
       "examplePath": "examples/taa-render-views/README.md"
+    },
+    {
+      "category": "Geometry",
+      "name": "scene.add / scene.remove",
+      "engine": "RenderSceneBuilder.CreateInstance / Remove / BuildRetainedFrame",
+      "difference": "SetupScene で一度登録し、UpdateScene で変更や削除を行う。所有ハンドルと登録世代を維持する。[依存の表](retained-scene.md#dependencies)。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Quad(\"tile\"));\nvar material = scene.CreateOpaqueMaterial(\"paint\", Vector4.One);\nvar actor = scene.CreateInstance(\"actor\", mesh, material, Matrix4x4.Identity, 1);\nscene.Remove(actor);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder"
+      ],
+      "searchTerms": [
+        "scene.add",
+        "scene.remove",
+        "retained-scene",
+        "scene-dependencies",
+        "SetupScene",
+        "UpdateScene",
+        "BuildRetainedFrame"
+      ]
+    },
+    {
+      "category": "Geometry",
+      "name": "Object3D.position / matrixAutoUpdate",
+      "engine": "RenderSceneBuilder.SetTransform",
+      "difference": "変更した座標を行列として登録済みの instance に渡す。同じ行列では登録版を維持する。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Quad(\"tile\"));\nvar material = scene.CreateOpaqueMaterial(\"paint\", Vector4.One);\nvar actor = scene.CreateInstance(\"actor\", mesh, material, Matrix4x4.Identity, 1);\nscene.SetTransform(actor, Matrix4x4.CreateTranslation(1, 0, 0));",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder"
+      ],
+      "searchTerms": [
+        "Object3D.position",
+        "matrixAutoUpdate",
+        "SetTransform",
+        "retained-scene"
+      ]
+    },
+    {
+      "category": "Geometry",
+      "name": "material.needsUpdate",
+      "engine": "RenderSceneBuilder.SetMaterial / SetMaterialUniform",
+      "difference": "共有材質の値を変更すると参照する物に伝わる。program や sampler の変更は既存の Cook と Live 候補検査を通す。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar material = scene.CreateOpaqueMaterial(\"paint\", Vector4.One);\nscene.SetMaterialRoughness(material, .7f);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder"
+      ],
+      "searchTerms": [
+        "material.needsUpdate",
+        "SetMaterial",
+        "SetMaterialUniform",
+        "retained-scene"
+      ]
     }
   ]
 }

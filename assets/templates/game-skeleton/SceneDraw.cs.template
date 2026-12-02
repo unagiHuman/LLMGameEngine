@@ -87,8 +87,8 @@ public sealed class SceneDraw
         catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
     }
 
-    // During GameRules.Describe this is the frame's declaration on the shell's retained builder (RenderSceneBuilder.Declare):
-    // register everything every frame; unchanged meshes, materials and instances keep their validation.
+    // Register resources and instances in SetupScene. In UpdateScene, edit the existing registrations.
+    // In the compatibility Describe callback, declare the complete scene.
     public RenderSceneBuilder Builder { get; internal set; }
     // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
     public RenderBudgetPolicy? RenderBudget { get; }
@@ -104,17 +104,37 @@ public sealed class SceneDraw
     private Dictionary<string, Texture2DAsset>? spotCookies;
     private List<RenderRectAreaLight>? rectAreaLights;
     private RenderHemisphereLight? hemisphere;
+    private ForwardSceneLighting? retainedLighting;
+    internal ForwardSceneLighting? RetainedLighting() => retainedLighting ??= BuildLighting();
+
+    /// <summary>Clear the retained local lights before replacing their declarations in UpdateScene.</summary>
+    public void ClearLighting()
+    {
+        retainedLighting = null;
+        directLights = null;
+        lightFalloff = null;
+        lightShadows = null;
+        spotCookies = null;
+        rectAreaLights = null;
+        hemisphere = null;
+    }
     internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null && rectAreaLights is null ? null
         : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies, rectAreaLights);
 
     /// <summary>One-sided rectangle emitting along cross(up, right). Also draw a mesh to show the panel.</summary>
     public void RectAreaLight(string id, Vector3 position, Vector3 right, Vector3 up, float width, float height,
         Vector3 linearColor, float intensity)
-        => (rectAreaLights ??= []).Add(new(id, position, right, up, width, height, linearColor, intensity));
+    {
+        (rectAreaLights ??= []).Add(new(id, position, right, up, width, height, linearColor, intensity));
+        retainedLighting = null;
+    }
 
     /// <summary>Add a linear directional light alongside the camera light.</summary>
     public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, float intensity = 1)
-        => (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity));
+    {
+        (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity));
+        retainedLighting = null;
+    }
 
     /// <summary>Add a directional light with an explicitly projected PCF shadow.</summary>
     public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, ForwardLightShadow shadow, float intensity = 1)
@@ -122,6 +142,7 @@ public sealed class SceneDraw
         ArgumentNullException.ThrowIfNull(shadow);
         (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity, castShadow: true));
         (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
+        retainedLighting = null;
     }
 
     /// <summary>Add a point light in candela. A distance of zero removes the distance cutoff.</summary>
@@ -130,6 +151,7 @@ public sealed class SceneDraw
         (directLights ??= []).Add(RenderLight.Point(id, position, color, intensity, distance > 0 ? distance : 1));
         (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay);
         if (shadow is not null) (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
+        retainedLighting = null;
     }
 
     /// <summary>Add a spot light in candela with an outward direction and cone half-angle in radians.</summary>
@@ -139,6 +161,7 @@ public sealed class SceneDraw
         (directLights ??= []).Add(RenderLight.Spot(id, position, direction, color, intensity, distance > 0 ? distance : 1, 0, angle));
         (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay, penumbra);
         if (shadow is not null) (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
+        retainedLighting = null;
     }
 
     /// <summary>Add a spot light with an RGBA8 projected color map, optionally sharing the shadow projection.</summary>
@@ -155,6 +178,7 @@ public sealed class SceneDraw
     {
         if (hemisphere is not null) throw new RenderContractException("FORWARD_HEMISPHERE_CAPACITY", "Declare at most one HemisphereLight per frame.");
         hemisphere = new(sky, ground, intensity, direction);
+        retainedLighting = null;
     }
     /// <summary>Independent scene background for this frame. Leave null to clear it.</summary>
     public ForwardEnvironmentBackground? EnvironmentBackground { get; set; }

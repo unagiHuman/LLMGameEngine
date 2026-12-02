@@ -68,6 +68,7 @@ public sealed partial class RenderSceneBuilder
             declarationOwned = candidate.declaredNow!; declaredMaterials = candidate.declaredMaterials;
             declarationOwnsUi = candidate.declarationOwnsUi; uiOutsideDeclaration = candidate.uiOutsideDeclaration;
             CopyClipping(candidate);
+            retainedChanges = candidate.retainedChanges;
             declarationReuses += candidate.passReused; declarationReplacements += candidate.passReplaced;
             declarationRemovals += candidate.passRemoved; declarationComparedBytes += candidate.passComparedBytes;
             RenderSceneChange? change = null;

@@ -221,7 +221,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Render targets** | | | |
 | `HalfFloatType main render target` | `RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor` | Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。 | [C#](#example-170) |
 | **Geometry** | | | |
-| `InstancedMesh / instanceMatrix.needsUpdate / Object3D.matrixAutoUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は needsUpdate に相当する同じ ID の新しい snapshot を宣言する。単発の Object3D は AddInstance を使い、行列が同じ間は検査済みの私有行を再利用する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
+| `InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD` | `RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances` | 可動行を AddInstances で一度登録し、変更した連続範囲を SetInstanceTransforms で渡す。固定集合は AddRetainedInstances で登録し、ReplaceRetainedInstances で集合単位に変える。主・反射・影が同じ行を参照する。 | [C#](#example-171) |
 | **Render views** | | | |
 | `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward では WithMainLayers と RenderView2D.Layers で色ビューを選ぶ。object ID の色マスク 0 は色から除外、未指定はマスク 1。影の代理は WithInstanceLayers と RenderShadowCascade.Layers で選ぶ。通常の切り抜き材質から ShadowDepthMode で coverage と変形の深度版を生成する。独立した customDepthMaterial 相当を割り当てる用途では、色マスク 0 の別 caster に希望の材質を指定する。 | [C#](#example-172) |
 | **GLSL inputs** | | | |
@@ -238,6 +238,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Volumetric clouds / aerial perspective / cloud shadows` | `AtmosphereAuthoring.Build / VolumetricCloudAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で HDR Forward の色と深度を共有し、同じ太陽を指定して tone 前に合成する。地面影には `CloudGroundShadowAuthoring.Build` を使う Deferred 照明が必要。 | [C#](#example-180) |
 | **Post-processing** | | | |
 | `TRAANode` | `ForwardTemporalAntialiasingSettings.AppearancePolicy / ForwardTaaAppearancePolicy.PreserveOnValueChange` | 主ビューの再投影、深度検査、3×3 RGB clamp を使う。値の変更は履歴を保持し、描画の同一性の変更やカメラカットで履歴を初期化する。 | [C#](#example-181) |
+| **Geometry** | | | |
+| `scene.add / scene.remove` | `RenderSceneBuilder.CreateInstance / Remove / BuildRetainedFrame` | SetupScene で一度登録し、UpdateScene で変更や削除を行う。所有ハンドルと登録世代を維持する。[依存の表](retained-scene.md#dependencies)。 | [C#](#example-182) |
+| `Object3D.position / matrixAutoUpdate` | `RenderSceneBuilder.SetTransform` | 変更した座標を行列として登録済みの instance に渡す。同じ行列では登録版を維持する。 | [C#](#example-183) |
+| `material.needsUpdate` | `RenderSceneBuilder.SetMaterial / SetMaterialUniform` | 共有材質の値を変更すると参照する物に伝わる。program や sampler の変更は既存の Cook と Live 候補検査を通す。 | [C#](#example-184) |
 
 ## Example 1
 
@@ -2364,7 +2368,7 @@ settings.Validate();
 
 ## Example 171
 
-`InstancedMesh / instanceMatrix.needsUpdate / Object3D.matrixAutoUpdate / frustumCulled / LOD`
+`InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD`
 
 [ゲーム側の作例](../examples/retained-instances/README.md)
 
@@ -2372,10 +2376,10 @@ settings.Validate();
 using System.Numerics;
 using Engine.Rendering;
 var scene = new RenderSceneBuilder();
-var mesh = ForwardGeometry.Cube("rock");
-var cluster = new RetainedInstanceSet("west-lod0", mesh.Id, "stone",
-    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);
-scene.Declare(next => next.AddMesh(mesh).AddOpaqueMaterial("stone", Vector4.One).AddRetainedInstances(cluster));
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+scene.AddInstances("tiles", mesh.Id, material.Id, [Matrix4x4.Identity, Matrix4x4.Identity], 100);
+scene.SetInstanceTransforms("tiles", 1, [Matrix4x4.CreateTranslation(0, 1, 0)]);
 ```
 
 ## Example 172
@@ -2501,5 +2505,45 @@ var air = (RenderAuthoringComposer c, IRenderScreenOutputs scene, AtmosphereMode
 ```csharp
 using Engine.Rendering.Vulkan;
 var taa = new ForwardTemporalAntialiasingSettings { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange };
+```
+
+## Example 182
+
+`scene.add / scene.remove`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+var actor = scene.CreateInstance("actor", mesh, material, Matrix4x4.Identity, 1);
+scene.Remove(actor);
+```
+
+## Example 183
+
+`Object3D.position / matrixAutoUpdate`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+var actor = scene.CreateInstance("actor", mesh, material, Matrix4x4.Identity, 1);
+scene.SetTransform(actor, Matrix4x4.CreateTranslation(1, 0, 0));
+```
+
+## Example 184
+
+`material.needsUpdate`
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+scene.SetMaterialRoughness(material, .7f);
 ```
 

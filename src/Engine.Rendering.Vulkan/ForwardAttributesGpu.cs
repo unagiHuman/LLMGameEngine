@@ -80,7 +80,12 @@ public sealed unsafe partial class ForwardRenderer
         ValidateVertexAttributeLocation();
         long elements = 0;
         var checkedPairs = new HashSet<(int Mesh, int Material)>();
-        foreach (var instance in scene.Instances)
+        var layoutUsers = !_fullFrameValidation && scene.RetainedVersion is { } version &&
+            ReferenceEquals(scene.Instances, version.LayoutRows) &&
+            layouts.All(layout => layout is null || layout.Instance.Length == 0)
+            ? version.Layout.MeshMaterialUsers.Select(index => scene.Instances[index])
+            : scene.Instances.AsEnumerable();
+        foreach (var instance in layoutUsers)
         {
             var layout = layouts[instance.MaterialIndex];
             if (layout is null) continue;

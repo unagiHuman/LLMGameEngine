@@ -889,6 +889,7 @@ while (window.IsOpen)
                     {
                         WaitDevelopmentTestGate();
                         devReload.ApplyDelta(prepared, game); deltaApplied = true;
+                        game.ResetRetainedScene();
                         candidateFrame = game.Frame(window.Width, window.Height);
                         devReload.ValidateDelta(prepared);
                     }
