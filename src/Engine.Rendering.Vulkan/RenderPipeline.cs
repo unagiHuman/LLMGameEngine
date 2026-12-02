@@ -339,6 +339,7 @@ public sealed unsafe partial class ForwardRenderer
         _uniformPackedBuilds++;
         Wait();if(values.Length>0)Write(_pipelineBuffers[ColorUniformId(passId)],MemoryMarshal.AsBytes(values.AsSpan()));
         _uniformPreparation[passId].CommitPublic(values,owned);_colorUniformValues[passId]=owned;_uniformPublicUpdates++;
+        InvalidateTaaUniformAppearance(passId);
         ComputeReuseUniformsChanged(passId,values);_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
     }
     public ColorPassInspection[] InspectColorPipeline()
@@ -510,9 +511,15 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("pipeline-scene-lighting");
         PrepareForwardRasterPipelines(input, sharedPreparation?.RasterRequests);
         ProfileMark("pipeline-raster-prepare");
+        long temporalProfile = BeginSceneProfile();
+        if (temporalProfile != 0) _profileTaaAssignmentRows = _profileTaaMaterials = _profileTaaUniforms = 0;
         var preparedMotion = sharedPreparation?.Motion;
-        var motionFrame=preparedMotion?.Current??PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);
-        var taaIdentity=PreservesTaaAppearance?PrepareTaaAppearanceIdentity(input):null;
+        var rigidMotion = PrepareRigidMotionFrame(input, preparedFrame);
+        var motionFrame=rigidMotion?.Frame??preparedMotion?.Current??PrepareMotionFrame(input);
+        ProfileScenePhase(ref temporalProfile, "motion-frame");
+        var assignments=PrepareTaaAssignments(input.Scene,preparedFrame?.BorrowsSnapshot==true);
+        var appearance=PrepareMotionAppearance(input,assignments);
+        var taaIdentity=PreservesTaaAppearance?PrepareTaaAppearanceIdentity(input,assignments!):null;
         bool taaIdentityChanged=taaIdentity is not null&&TemporalTaaAppearanceIdentity is {} previousIdentity&&
             !taaIdentity.AsSpan().SequenceEqual(previousIdentity);
         string? resetReason=TemporalDiscontinuity(input,appearance,taaViewReset);
@@ -521,12 +528,13 @@ public sealed unsafe partial class ForwardRenderer
         bool appearanceChange=resetReason=="appearance-change"&&input.TemporalResetReason is null;
         bool preserveTaa=appearanceChange&&PreservesTaaAppearance&&!taaIdentityChanged;
         bool resetMotion=resetReason is not null&&!preserveTaa;
-        var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input);
+        var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input,assignments);
         var appearanceCauses=appearanceChange&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):
             resetTaaOnly?["TAA producer identity"]:null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");
         string? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset,preserveTaa,resetTaaOnly);
         bool? appearanceTaaPreserved=UsesForwardTaa?preserveTaa:null;
+        ProfileScenePhase(ref temporalProfile, "appearance");
         bool inlineTaaReset=appearanceChange&&resetMotion&&!viewOnlyReset&&_recordingGpuFrame is null&&
             _colorHistories.Count==2&&_privateTaaHistories is [var taaColor,var taaDepth]&&taaColor.Initial==default&&
             ShouldResetColorHistory(taaColor,false,true)&&ShouldResetColorHistory(taaDepth,false,true);
@@ -536,15 +544,19 @@ public sealed unsafe partial class ForwardRenderer
             ResetFrameTemporalHistory(resetReason,viewOnlyReset,appearanceChange,preserveTaa,resetTaaOnly);
         // The provisional table is only CPU data. The previous transform must
         // now be the accepted receipt, and any reset still wins after the fence.
-        var motionTable = preparedMotion is not null && !resetMotion &&
+        var rigidUpload = PrepareRigidMotionUpload(rigidMotion, !resetMotion);
+        var motionTable = rigidUpload?.Table ?? (preparedMotion is not null && !resetMotion &&
             ReferenceEquals(TemporalMotionPrevious, preparedMotion.Previous)
-            ? preparedMotion.Table : PrepareMotionTable(motionFrame, !resetMotion);
+            ? preparedMotion.Table : PrepareMotionTable(motionFrame, !resetMotion));
+        if (temporalProfile != 0) _profileTaaMotionRows = rigidUpload?.SceneRows?.Length ?? motionTable?.ObjectCount ?? 0;
+        ProfileScenePhase(ref temporalProfile, "motion-table");
         void CommitAcceptedFrame()
         {
             CommitComputeReuse();
             CommitColorHistories();
             CommitColorView(view,input.Scene.Camera);
             CommitMotionFrame(motionFrame,motionTable,input.Binding);
+            _completedRigidMotion=rigidMotion;
             CommitGpuSkinning();
             CommitTransparentCamera(input.Scene.Camera);
             if (UsesForwardTaa) _completedTaaViews = viewInput.Scene.Views;
@@ -558,15 +570,19 @@ public sealed unsafe partial class ForwardRenderer
         PreparedDeferredFrame? deferredFrame=null;
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
-        BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
+        BindColorHistories();
+        if (rigidUpload is not null) WriteRigidMotion(rigidUpload); else WriteMotionTable(motionTable);
+        WriteTransparentPreviousView();
         ProfileMark("pipeline-history-motion-upload");
         long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
         var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
-        bool earlyTaa = sharedPreparation?.EarlyTaaProjection is { } projection &&
-            PreparedRenderWorld.SameProjection(projection, input.Scene.Camera.ViewProjection);
-        if (sharedPreparation is null || UsesForwardTaa && !earlyTaa)
-            _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
+        if (sharedPreparation is null || UsesForwardTaa && sharedPreparation.TaaSelectionCamera is null)
+        {
+            var selection = StableTaaSelectionCamera(viewInput.Scene.Camera);
+            _prepared.Extract(selection is null ? input.Scene : input.Scene with { Camera = selection },
+                displacementBounds, true, MeshClipBounds);
+        }
         else if (!sharedPreparation.ReuseMainSelection) (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
         else if (sharedPreparation.MovedMainRows is { } movedRows) _prepared.ApplyMovedRows(movedRows);
         // Once consumed or replaced by the exact route, scratch retains capacity and its

@@ -31,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
     // Explicit History clocks and numerical state inputs are excluded. State inputs are restricted
     // to Compute with Shared NumericHistory. Coexistence with View color caches is explicit. All still participate in
     // dispatch dependency/reuse validation; consumers own time, event and correspondence checks.
-    private byte[]? PrepareMotionAppearance(ForwardFrameInput input)
+    private byte[]? PrepareMotionAppearance(ForwardFrameInput input, AppearanceAssignments? assignments)
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
         if(_pipelinePaths?.ColorPipeline is {UsesTransparentLayerHistoryAppearance:true} layerPlan)return PrepareTransparentLayerAppearance(input,layerPlan);
@@ -53,16 +53,23 @@ public sealed unsafe partial class ForwardRenderer
         Integer(input.Scene.Materials.Length);
         foreach(var material in input.Scene.Materials)
         {
-            Text(material.Id);Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,
+            Text(material.Id);
+            var accepted=_materials[material.Id];
+            if (assignments is not null) hash.AppendData(GetMaterialAppearance(material, accepted).Scalars);
+            else Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,
                 material.BaseColorLinear.W,material.Metallic,material.Roughness]);
-            var accepted=_materials[material.Id];Text(accepted.Hash);Text(accepted.ValueHash);
+            Text(accepted.Hash);Text(accepted.ValueHash);
         }
         Integer(input.Scene.Instances.Length);
-        Span<int> assignment=stackalloc int[3];
-        foreach(var instance in input.Scene.Instances)
+        if (assignments is not null) hash.AppendData(assignments.Values);
+        else
         {
-            assignment[0]=unchecked((int)instance.ObjectId);assignment[1]=instance.MaterialIndex;assignment[2]=instance.CastShadow?1:0;
-            hash.AppendData(MemoryMarshal.AsBytes(assignment));
+            Span<int> assignment=stackalloc int[3];
+            foreach(var instance in input.Scene.Instances)
+            {
+                assignment[0]=unchecked((int)instance.ObjectId);assignment[1]=instance.MaterialIndex;assignment[2]=instance.CastShadow?1:0;
+                hash.AppendData(MemoryMarshal.AsBytes(assignment));
+            }
         }
         Integer(_deferredLighting is null?0:1);if(_deferredLighting is {} main)Lighting(main);
         Integer(_deferredOutputs.Count);foreach(var output in _deferredOutputs)Lighting(output.Value);
@@ -70,6 +77,13 @@ public sealed unsafe partial class ForwardRenderer
         Integer(_colorUniformValues.Count);
         foreach(var pass in _colorUniformValues)
         {
+            if (assignments is not null)
+            {
+                var accepted = GetUniformAppearance(pass.Key, pass.Value);
+                Text(pass.Key);Integer(accepted.Length);
+                foreach (var entry in accepted) { Text(entry.Key); hash.AppendData(entry.Hash); }
+                continue;
+            }
             var declaration=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
             var clocks=declaration?.HistoryClockUniforms;
             var inputs=declaration?.NumericHistoryInputUniforms;
@@ -84,7 +98,7 @@ public sealed unsafe partial class ForwardRenderer
 
     // Hash topology and accepted producers. Projection and lighting parameters
     // may animate without replacing their producers.
-    private byte[] PrepareTaaAppearanceIdentity(ForwardFrameInput input)
+    private byte[] PrepareTaaAppearanceIdentity(ForwardFrameInput input, AppearanceAssignments assignments)
     {
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Integer(int number)
@@ -135,15 +149,7 @@ public sealed unsafe partial class ForwardRenderer
             Lights(material.ProgramBinding?.Lighting);
         }
         Integer(input.Scene.Instances.Length);
-        Span<int> assignment=stackalloc int[4];
-        foreach(var instance in input.Scene.Instances)
-        {
-            assignment[0]=unchecked((int)instance.ObjectId);
-            assignment[1]=instance.MaterialIndex;
-            assignment[2]=instance.CastShadow?1:0;
-            assignment[3]=instance.ReceiveShadow?1:0;
-            hash.AppendData(MemoryMarshal.AsBytes(assignment));
-        }
+        hash.AppendData(assignments.Producers);
         Integer(_directionalShadowValues.Count);
         foreach(var item in _directionalShadowValues)
         {
@@ -222,6 +228,14 @@ public sealed unsafe partial class ForwardRenderer
     private RenderMotionFrame? PrepareMotionFrame(ForwardFrameInput input)
     {
         if(!_usesMotion)return null;
+        var sources=CaptureMotionSources(input);
+        return RenderMotionFrame.CaptureValidated(input,sources.DefaultVertex,sources.Meshes,sources.Vertices);
+    }
+
+    private sealed record MotionSources(string DefaultVertex, Dictionary<string,string> Meshes, Dictionary<string,string> Vertices);
+
+    private MotionSources CaptureMotionSources(ForwardFrameInput input)
+    {
         var deferred=_pipelinePaths?.ColorPipeline?.Deferred;
         string defaultVertex=deferred?.DefaultGeometry.Asset("vertex").Sha256??_vertex.Sha256;
         var vertices=input.Scene.Materials.ToDictionary(m=>m.Id,m=>m.ProgramBinding is {} binding
@@ -231,7 +245,7 @@ public sealed unsafe partial class ForwardRenderer
         // A CPU Mesh hash does not prove GPU-deformed surface correspondence. Never
         // match these objects until a previous deformation stream is a public input.
         foreach(var id in _geometryStreams.Keys)if(hashes.ContainsKey(id)&&_geometryStreams[id].Input.PreviousWorld is null)hashes[id]="gpu-deformed-frame-"+(_submitted+1);
-        return RenderMotionFrame.CaptureValidated(input,defaultVertex,hashes,vertices);
+        return new(defaultVertex,hashes,vertices);
     }
     private void ValidateMotionInput(ForwardFrameInput input)
     {
@@ -244,12 +258,15 @@ public sealed unsafe partial class ForwardRenderer
         =>frame is null?null:RenderMotionTable.Create(frame,TemporalMotionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious,includePreviousViewRay:_usesPreviousViewRay);
     private void WriteMotionTable(RenderMotionTable? table)
     {
-        if(table is null)return;var bytes=MemoryMarshal.AsBytes(table.Data);var old=_pipelineBuffers[RenderMotionSampling.TableResourceId];
-        if((ulong)bytes.Length>old.Bytes)
-        {
-            GrowMotionTable(bytes.Length);old=_pipelineBuffers[RenderMotionSampling.TableResourceId];
-        }
-        Write(old,bytes);
+        _uploadedRigidMotion=null;
+        if(table is null)return;
+        var bytes=MemoryMarshal.AsBytes(table.Data);
+        Write(MotionBuffer(bytes.Length),bytes);
+    }
+    private NativeBuffer MotionBuffer(int bytes)
+    {
+        if((ulong)bytes>_pipelineBuffers[RenderMotionSampling.TableResourceId].Bytes)GrowMotionTable(bytes);
+        return _pipelineBuffers[RenderMotionSampling.TableResourceId];
     }
     private void GrowMotionTable(int bytes)
     {
@@ -258,7 +275,7 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineBuffers[RenderMotionSampling.TableResourceId]=candidate;RefreshSceneBufferDescriptors();Free(old);
     }
     private void ResetMotionState(string reason)
-    {_motionPrevious=null;_motionObservation=null;_cpuDeformationObservation=null;_geometryPreviousWorldObservation=null;_geometryPreviousWorldVertices.Clear();_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
+    {_motionPrevious=null;_completedRigidMotion=null;_uploadedRigidMotion=null;_motionObservation=null;_cpuDeformationObservation=null;_geometryPreviousWorldObservation=null;_geometryPreviousWorldVertices.Clear();_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
     public void ResetTemporalHistory(string reason="explicit")
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");

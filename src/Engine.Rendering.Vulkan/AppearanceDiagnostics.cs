@@ -21,7 +21,7 @@ public sealed unsafe partial class ForwardRenderer
     private int _appearanceResetFrames;
     private Dictionary<string,string>? TemporalAppearanceDetails=>_scheduledTemporalValid?_scheduledAppearanceDetails:_completedAppearanceDetails;
 
-    private Dictionary<string,string> CaptureAppearanceDetails(ForwardFrameInput input)
+    private Dictionary<string,string> CaptureAppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments)
     {
         var result=new Dictionary<string,string>(StringComparer.Ordinal);
         static string Floats(ReadOnlySpan<float> values)=>Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(values)));
@@ -34,10 +34,12 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var material in input.Scene.Materials.Where(m=>!transparent||m.Blend!=ForwardMaterialBlend.Opaque))
         {
             var accepted=_materials[material.Id];
-            result["material "+material.Id]=Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,material.BaseColorLinear.W,material.Metallic,material.Roughness])+accepted.Hash+accepted.ValueHash;
+            result["material "+material.Id]=assignments is not null ? GetMaterialAppearance(material, accepted).Diagnostic! :
+                Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,material.BaseColorLinear.W,material.Metallic,material.Roughness])+accepted.Hash+accepted.ValueHash;
             if(transparent&&accepted.Binding is {} binding)dependencies.AddRange(binding.Fields.Values.Select(f=>f.ResourceId));
         }
-        result["material/shadow assignments"]=string.Join(";",input.Scene.Instances.Select(i=>$"{i.ObjectId}:{i.MaterialIndex}:{i.CastShadow}"));
+        result["material/shadow assignments"]=assignments is not null ? Convert.ToHexString(assignments.Values) :
+            string.Join(";",input.Scene.Instances.Select(i=>$"{i.ObjectId}:{i.MaterialIndex}:{i.CastShadow}"));
         if(transparent)
             foreach(var instance in input.Scene.Instances.Where(i=>input.Scene.Materials[i.MaterialIndex].Blend!=ForwardMaterialBlend.Opaque))
                 dependencies.AddRange(plan!.GeometryInputs.Where(g=>g.MeshId==input.Scene.Meshes[instance.MeshIndex].Id).Select(g=>g.ResourceId));
@@ -50,6 +52,12 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach(var pass in _colorUniformValues.Where(p=>included is null||included.Contains(p.Key)))
         {
+            if (assignments is not null && !transparent)
+            {
+                foreach (var entry in GetUniformAppearance(pass.Key, pass.Value))
+                    result["pass "+pass.Key+" uniform "+entry.Key]=entry.Diagnostic;
+                continue;
+            }
             var declaration=plan?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
             foreach(var uniform in pass.Value)
                 if(declaration?.HistoryClockUniforms.Contains(uniform.Key,StringComparer.Ordinal)!=true&&declaration?.NumericHistoryInputUniforms.Contains(uniform.Key,StringComparer.Ordinal)!=true)

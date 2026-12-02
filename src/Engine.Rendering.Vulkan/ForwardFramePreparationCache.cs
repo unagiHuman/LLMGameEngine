@@ -7,8 +7,6 @@ public sealed unsafe partial class ForwardRenderer
 {
     private readonly bool _fullFrameValidation =
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_FULL_VALIDATION") == "1";
-    private readonly bool _earlyTaaSelection =
-        Environment.GetEnvironmentVariable("ENGINE_RENDER_FORWARD_TAA_EARLY_SELECTION") == "1";
     private PreparedSharedViewFrame? _acceptedSharedPreparation;
     private SharedMaterialPreparation? _preparingSharedMaterials;
 
@@ -109,17 +107,17 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
-    private ForwardCamera? PredictTaaSelectionCamera(ForwardCamera camera)
+    private ForwardCamera? StableTaaSelectionCamera(ForwardCamera camera)
     {
-        if (!_earlyTaaSelection || _fullFrameValidation || !UsesForwardTaa || camera.JitterPixels != Vector2.Zero)
+        if (_fullFrameValidation || !UsesForwardTaa || camera.JitterPixels != Vector2.Zero)
             return null;
-        // The pending frame usually advances the phase by one. A view reset or cleared
-        // History can instead choose another phase. Execution checks the exact projection.
-        try
-        {
-            return CameraJitter.ApplyPixels(camera, CameraJitter.Halton8(_motionFrames + 1),
-                _pipelineSettings!.RenderWidth, _pipelineSettings.RenderHeight);
-        }
-        catch (RenderContractException) { return null; }
+#if SHADER_DEVELOPMENT_WORKER
+        if (_developmentReuseSubmittedCamera) return null;
+#endif
+        // Halton8 shifts clip X/Y by less than one pixel in NDC units. Expand the
+        // unjittered side planes by that amount, allowing extra rounding room.
+        // Near/far and the camera used by rasterization and reprojection are unchanged.
+        var scale = Matrix4x4.CreateScale(1 / (1 + 1.01f / _renderWidth), 1 / (1 + 1.01f / _renderHeight), 1);
+        return camera with { ViewProjection = camera.ViewProjection * scale };
     }
 }

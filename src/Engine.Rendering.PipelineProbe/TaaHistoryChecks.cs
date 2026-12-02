@@ -138,6 +138,7 @@ internal static partial class Program
                 renderer.Resources().ToString());
         }
         TaaHistorySharedPreparation(job, setup, paths, effects);
+        TaaRetainedMotionRanges(job, setup, paths, effects);
         foreach (var check in Checks) Console.WriteLine(check);
         return 0;
 
@@ -219,5 +220,77 @@ internal static partial class Program
                 "Early and synchronous preparation produce exactly the same captured pixels.");
         }
         finally { NativeDemo.Destroy(window); }
+    }
+
+    private static void TaaRetainedMotionRanges(RenderAuthoringJob job, PipelineDevelopmentSession setup,
+        ForwardShaderPaths paths, RenderPipelineShaderPaths effects)
+    {
+        const int count = 1000;
+        var plan = job.Build(c => c.TemporalAntialiasing("taa", c.Forward("geometry", "world", "view").Color,
+            new() { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange }),
+            RenderTargetProfile.WindowsForwardTaa, setup.Capabilities).RequirePlan();
+        var camera = ForwardCamera.Patch;
+        var transforms = Enumerable.Range(0, count).Select(i => Matrix4x4.CreateScale(.025f) *
+            Matrix4x4.CreateTranslation((i % 40 - 19.5f) * .035f, (i / 40 - 12) * .04f, .4f)).ToArray();
+        var builder = new RenderSceneBuilder().AddMesh(ForwardGeometry.Cube("boxes"))
+            .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1)).AddCamera("view", camera)
+            .AddInstances("boxes", "boxes", "paint", transforms, 100, castShadow: false);
+        var binding = Input(Hash("taa-retained-motion-ranges"u8)).Binding;
+        RenderSceneFrame Frame() => builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+        var frames = new List<RenderSceneFrame> { Frame(), Frame() };
+        foreach (int moved in new[] { 10, 100 })
+        {
+            // Move a different contiguous range on each step and hold it on the
+            // next frame, which also exercises restoration of stationary rows.
+            int start = moved;
+            builder.SetInstanceTransforms("boxes", start, Enumerable.Range(start, moved)
+                .Select(row => transforms[row] * Matrix4x4.CreateTranslation(.018f, 0, 0)).ToArray());
+            frames.Add(Frame());
+            frames.Add(Frame());
+        }
+        frames.Add(Frame().WithCamera(camera with { ViewProjection = camera.ViewProjection * Matrix4x4.CreateTranslation(.02f, 0, 0) }));
+
+        nint window = NativeDemo.Create(0, "STATIC", "TAA retained motion verification", 0x10cf0000,
+            0, 0, 320, 240, 0, 0, NativeDemo.Module(null), 0);
+        if (window == 0) throw new InvalidOperationException("GPU1_PREPARATION_WINDOW_CREATE");
+        const string diagnostic = "ENGINE_GPU_PROFILE_FULL_VALIDATION";
+        var prior = Environment.GetEnvironmentVariable(diagnostic);
+        try
+        {
+            NativeDemo.Show(window, 5);
+            NativeDemo.Update(window);
+            byte[][] Render(bool full)
+            {
+                Environment.SetEnvironmentVariable(diagnostic, full ? "1" : null);
+                var renderer = ForwardRenderer.CreatePipeline(paths, new(1920, 1080, 1920, 1080),
+                    effects with { ColorPipeline = plan }, gpuPresentation: true);
+                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+                var images = new List<byte[]>();
+                try
+                {
+                    for (int i = 0; i < frames.Count; i++)
+                    {
+                        presenter.Present(frames[i], "world", captureDiagnostic: true);
+                        var motion = renderer.InspectRenderMotion();
+                        Check($"taa-retained-motion-{full}-{i}", motion is not null && motion.MatchedObjects == (i == 0 ? 0 : count) &&
+                            motion.ReprojectionValid == (i != 0), "Motion uses the last completed pose across range and camera edits.");
+                        images.Add(presenter.CaptureDiagnosticRgba());
+                    }
+                }
+                finally { presenter.Dispose(); renderer.Dispose(); }
+                Check($"taa-retained-motion-resources-{full}", renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
+                    presenter.Resources() is { Live: 0, AllocationBytes: 0 }, "TAA range probe releases both owners.");
+                return images.ToArray();
+            }
+            var optimized = Render(false);
+            var exact = Render(true);
+            Check("taa-retained-motion-images", optimized.Zip(exact).All(pair => pair.First.AsSpan().SequenceEqual(pair.Second)),
+                "The 1% and 10% range edits, stopped rows and moving camera match full validation.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(diagnostic, prior);
+            NativeDemo.Destroy(window);
+        }
     }
 }

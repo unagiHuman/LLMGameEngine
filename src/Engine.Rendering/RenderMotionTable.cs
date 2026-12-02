@@ -17,9 +17,10 @@ public sealed class RenderMotionFrame
     private readonly Dictionary<uint,string> objectMeshes;
     private readonly Dictionary<string,CpuDeformationSnapshot> cpuDeformations;
     private readonly string? temporalResetReason;
+    private Lazy<RenderMotionFrame>? rigidData;
     internal RenderBudgetPolicy? DeviceBudget {get;private init;}
     private HashSet<uint> crossfading = new();
-    internal bool HasCrossfade(uint id) => crossfading.Contains(id);
+    internal bool HasCrossfade(uint id) => rigidData is null ? crossfading.Contains(id) : rigidData.Value.HasCrossfade(id);
     private sealed class CpuDeformationSnapshot
     {
         internal readonly Vector3[] Positions;
@@ -29,15 +30,24 @@ public sealed class RenderMotionFrame
     }
     public ForwardBinding Binding {get;}
     public ForwardCamera Camera {get;}
-    public RenderMotionObject[] Objects=>objects.ToArray();
+    public RenderMotionObject[] Objects=>ObjectData.ToArray();
     /// <summary>Number of private immutable CPU snapshots; meshes without explicit opt-in retain no vertex payload.</summary>
     public int CpuDeformationMeshCount=>cpuDeformations.Count;
-    internal ReadOnlySpan<RenderMotionObject> ObjectData=>objects;
+    internal ReadOnlySpan<RenderMotionObject> ObjectData=>rigidData is null ? objects : rigidData.Value.ObjectData;
     private RenderMotionFrame(ForwardBinding binding,ForwardCamera camera,RenderMotionObject[] objects,
         Dictionary<uint,string> objectMeshes,Dictionary<string,CpuDeformationSnapshot> cpuDeformations,string? temporalResetReason)
     {Binding=binding;Camera=camera;this.objects=objects;this.objectMeshes=objectMeshes;this.cpuDeformations=cpuDeformations;this.temporalResetReason=temporalResetReason;}
     public static RenderMotionFrame Capture(ForwardFrameInput input,string vertexHash="fixed-forward",IReadOnlyDictionary<string,string>? ownedMeshHashes=null,IReadOnlyDictionary<string,string>? materialVertexHashes=null)
     {ForwardFrameValidation.Validate(input);return CaptureValidated(input,vertexHash,ownedMeshHashes,materialVertexHashes);}
+    // Only for a validated private rigid scene. Keep the full representation available
+    // if a later frame switches to the general correspondence path.
+    internal static RenderMotionFrame BorrowRigid(ForwardFrameInput input, string vertexHash,
+        IReadOnlyDictionary<string,string> meshHashes, IReadOnlyDictionary<string,string> materialVertexHashes)
+        => new(input.Binding,input.Scene.Camera,[],new(),new(),input.TemporalResetReason)
+        {
+            DeviceBudget=input.Scene.DeviceBudget,
+            rigidData=new(() => CaptureValidated(input,vertexHash,meshHashes,materialVertexHashes))
+        };
     internal static RenderMotionFrame CaptureValidated(ForwardFrameInput input,string vertexHash,IReadOnlyDictionary<string,string>? ownedMeshHashes=null,IReadOnlyDictionary<string,string>? materialVertexHashes=null)
     {
         ArgumentNullException.ThrowIfNull(input);var hashes=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -71,6 +81,7 @@ public sealed class RenderMotionFrame
         if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return Reject("simulation-discontinuity",out reason);
         if(Camera.Orthographic!=previous.Camera.Orthographic)return Reject("projection-mode-change",out reason);
         var currentObject=objects.SingleOrDefault(o=>o.ObjectId==objectId);
+        if(previous.rigidData is not null)previous=previous.rigidData.Value;
         var previousObject=previous.objects.SingleOrDefault(o=>o.ObjectId==objectId);
         if(currentObject is null||previousObject is null)return Reject("object-not-matched",out reason);
         if(string.IsNullOrWhiteSpace(currentObject.MotionIdentity)||currentObject.MotionIdentity!=previousObject.MotionIdentity
@@ -106,7 +117,8 @@ public sealed class RenderMotionTable
     private readonly Dictionary<uint,Matrix4x4> transforms;
     public bool Valid {get;}
     public int ObjectCount {get;}
-    public int MatchedObjects=>transforms.Count;
+    internal int? RigidMatchedObjects { get; set; }
+    public int MatchedObjects=>RigidMatchedObjects??transforms.Count;
     public int Width {get;}
     public int Height {get;}
     internal ReadOnlySpan<float> Data=>data;
@@ -121,29 +133,54 @@ public sealed class RenderMotionTable
         =>Create(current,previous,width,height,allowPrevious,includePreviousViewRay:false);
     public static RenderMotionTable Create(RenderMotionFrame current,RenderMotionFrame? previous,int width,int height,bool allowPrevious,bool includePreviousViewRay)
     {
-        ArgumentNullException.ThrowIfNull(current);_=RenderViewInputs.TexelUv(Vector2.Zero,width,height);
-        var view=RenderViewInputs.Create(current.Camera);var old=previous is null?null:RenderViewInputs.Create(previous.Camera);
-        var a=current.Binding;var b=previous?.Binding;
-        bool valid=allowPrevious&&b is not null&&a.RunId==b.RunId&&a.BuildHash==b.BuildHash&&a.AssetHash==b.AssetHash&&a.SimEpoch==b.SimEpoch&&a.RenderEpoch==b.RenderEpoch&&a.Tick>=b.Tick&&current.Camera.Orthographic==previous!.Camera.Orthographic;
+        ArgumentNullException.ThrowIfNull(current);
         int count=current.ObjectData.Length;
-        if(count>16777216)throw new RenderContractException("MOTION_OBJECT_COUNT_FLOAT_PRECISION");
-        current.DeviceBudget?.ValidateInput(checked((long)HeaderFloatCount*4+(long)count*ObjectFloatCount*4+PreviousViewRayTailFloatCount*4));
         var objects=current.ObjectData.ToArray();if(current.DeviceBudget is null&&objects.Length>MaximumObjects||objects.Any(o=>o.ObjectId==0)||objects.Select(o=>o.ObjectId).Distinct().Count()!=objects.Length)throw new RenderContractException("MOTION_OBJECTS");
         int tail=checked(HeaderFloatCount+objects.Length*ObjectFloatCount);
-        var values=new float[tail+(includePreviousViewRay?PreviousViewRayTailFloatCount:0)];WriteMatrix(values,0,view.InverseViewProjection);
-        if(includePreviousViewRay){WriteMatrix(values,tail,old?.InverseViewProjection??Matrix4x4.Identity);values[tail+16]=old?.Orthographic==true?1:0;}
-        WriteMatrix(values,16,old?.ViewProjection??Matrix4x4.Identity);values[32]=old?.Eye.X??0;values[33]=old?.Eye.Y??0;values[34]=old?.Eye.Z??0;values[35]=valid?1:0;
-        values[36]=old?.Forward.X??0;values[37]=old?.Forward.Y??0;values[38]=old?.Forward.Z??0;values[39]=objects.Length;values[40]=width;values[41]=height;
-        var known=previous?.Objects.ToDictionary(o=>o.ObjectId)??new();var transforms=new Dictionary<uint,Matrix4x4>();
-        static bool Affine(Matrix4x4 m)=>m.M14==0&&m.M24==0&&m.M34==0&&m.M44==1;
+        var table=CreateHeader(current,previous,width,height,allowPrevious,count,tail,includePreviousViewRay);
+        var known=previous?.Objects.ToDictionary(o=>o.ObjectId)??new();
         if(objects.Any(o=>!Affine(o.World))||previous?.Objects.Any(o=>!Affine(o.World))==true)throw new RenderContractException("MOTION_WORLD_AFFINE");
         for(int i=0;i<objects.Length;i++)
         {
-            var o=objects[i];int offset=HeaderFloatCount+i*ObjectFloatCount;values[offset]=BitConverter.UInt32BitsToSingle(o.ObjectId);
-            if(valid&&!current.HasCrossfade(o.ObjectId)&&!previous!.HasCrossfade(o.ObjectId)&&!string.IsNullOrWhiteSpace(o.MotionIdentity)&&known.TryGetValue(o.ObjectId,out var p)&&o.SourceEntityId==p.SourceEntityId&&o.MotionIdentity==p.MotionIdentity&&o.MeshHash==p.MeshHash&&o.VertexHash==p.VertexHash&&Affine(o.World)&&Affine(p.World)&&Matrix4x4.Invert(o.World,out var inverse))
-            {var transform=inverse*p.World;if(RenderMath.Finite(transform)){values[offset+1]=1;WriteMatrix(values,offset+4,transform);transforms.Add(o.ObjectId,transform);}}
+            var o=objects[i];
+            var row=table.data.AsSpan(HeaderFloatCount+i*ObjectFloatCount,ObjectFloatCount);
+            row[0]=BitConverter.UInt32BitsToSingle(o.ObjectId);
+            if(table.Valid&&!current.HasCrossfade(o.ObjectId)&&!previous!.HasCrossfade(o.ObjectId)&&!string.IsNullOrWhiteSpace(o.MotionIdentity)&&known.TryGetValue(o.ObjectId,out var p)&&o.SourceEntityId==p.SourceEntityId&&o.MotionIdentity==p.MotionIdentity&&o.MeshHash==p.MeshHash&&o.VertexHash==p.VertexHash&&WriteRigidTransform(row,o.World,p.World,out var transform))
+                table.transforms.Add(o.ObjectId,transform);
         }
-        return new(values,view,old,transforms,valid,objects.Length,width,height);
+        return table;
+    }
+    internal static RenderMotionTable CreateRigidHeader(RenderMotionFrame current, RenderMotionFrame? previous,
+        int width, int height, bool allowPrevious, int count)
+        => CreateHeader(current,previous,width,height,allowPrevious,count,HeaderFloatCount,false);
+
+    private static RenderMotionTable CreateHeader(RenderMotionFrame current,RenderMotionFrame? previous,
+        int width,int height,bool allowPrevious,int count,int tail,bool includePreviousViewRay)
+    {
+        _=RenderViewInputs.TexelUv(Vector2.Zero,width,height);
+        var view=RenderViewInputs.Create(current.Camera);var old=previous is null?null:RenderViewInputs.Create(previous.Camera);
+        var a=current.Binding;var b=previous?.Binding;
+        bool valid=allowPrevious&&b is not null&&a.RunId==b.RunId&&a.BuildHash==b.BuildHash&&a.AssetHash==b.AssetHash&&a.SimEpoch==b.SimEpoch&&a.RenderEpoch==b.RenderEpoch&&a.Tick>=b.Tick&&current.Camera.Orthographic==previous!.Camera.Orthographic;
+        if(count>16777216)throw new RenderContractException("MOTION_OBJECT_COUNT_FLOAT_PRECISION");
+        if(current.DeviceBudget is null&&count>MaximumObjects)throw new RenderContractException("MOTION_OBJECTS");
+        current.DeviceBudget?.ValidateInput(checked((long)HeaderFloatCount*4+(long)count*ObjectFloatCount*4+PreviousViewRayTailFloatCount*4));
+        var values=new float[tail+(includePreviousViewRay?PreviousViewRayTailFloatCount:0)];WriteMatrix(values,0,view.InverseViewProjection);
+        if(includePreviousViewRay){WriteMatrix(values,tail,old?.InverseViewProjection??Matrix4x4.Identity);values[tail+16]=old?.Orthographic==true?1:0;}
+        WriteMatrix(values,16,old?.ViewProjection??Matrix4x4.Identity);values[32]=old?.Eye.X??0;values[33]=old?.Eye.Y??0;values[34]=old?.Eye.Z??0;values[35]=valid?1:0;
+        values[36]=old?.Forward.X??0;values[37]=old?.Forward.Y??0;values[38]=old?.Forward.Z??0;values[39]=count;values[40]=width;values[41]=height;
+        return new(values,view,old,new(),valid,count,width,height);
+    }
+    private static bool Affine(Matrix4x4 m)=>m.M14==0&&m.M24==0&&m.M34==0&&m.M44==1;
+
+    internal static bool WriteRigidTransform(Span<float> row,Matrix4x4 current,Matrix4x4 previous,out Matrix4x4 transform)
+    {
+        transform=default;
+        if(!Matrix4x4.Invert(current,out var inverse))return false;
+        transform=inverse*previous;
+        if(!RenderMath.Finite(transform))return false;
+        row[1]=1;
+        WriteMatrix(row,4,transform);
+        return true;
     }
     /// <summary>CPU reference of the prior completed camera ray, using explicit normalized UV without clamping or Depth lookup.</summary>
     public RenderPreviousViewRay PreviousIncidentDirectionAtUv(Vector2 uv)
