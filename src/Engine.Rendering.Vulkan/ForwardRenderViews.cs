@@ -361,6 +361,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (RecordingLocalFrame)
         {
+            if (views.CubeCapture is not null) CollectCubeProgramBindings(views, _forwardCube!, bindings);
             // Vulkan sets may only be rebound once their last reader has completed.
             // Unchanged bindings are immutable and shared by both commands.
             if (_renderViewImageBindings.SequenceEqual(bindings)) return;

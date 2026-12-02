@@ -72,37 +72,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void BeginPresent(RenderSceneFrame frame, string sceneId)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        long started = renderer.LocalFrameTimingClock();
-        string? fallback = null;
-        if (pacing.MaxFramesInFlight == 2)
-        {
-            fallback = renderer.LocalFrameFallback(frame);
-            if (fallback is null && renderer.TryCreateLocalFrameSlots())
-            {
-                if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
-                if (localFrames.Count == 2)
-                {
-                    var previous = TakeLocalFrame();
-                    if (presenter.IsImmediate)
-                    {
-                        bool submitted = false;
-                        presenter.PresentBeforeNextLocalFrame(previous, release =>
-                        {
-                            renderer.AcknowledgeLocalFrameRelease(release);
-                            submitted = SubmitLocalFrame(frame, sceneId, started);
-                        });
-                        if (submitted) return;
-                    }
-                    else
-                    {
-                        renderer.AcknowledgeLocalFrameRelease(presenter.PresentBeforeNextLocalFrame(previous));
-                        if (SubmitLocalFrame(frame, sceneId, started)) return;
-                    }
-                }
-                else if (SubmitLocalFrame(frame, sceneId, started)) return;
-            }
-            fallback ??= "frames-in-flight-budget";
-        }
+        if (TryBeginLocalFrame(frame, sceneId, out var fallback)) return;
         CompleteLocalFrames(captureDiagnostic: false);
         var prepared = pendingPresent && presenter.IsImmediate
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
@@ -126,7 +96,54 @@ public sealed class ForwardWindowPresenter : IDisposable
             fallback ?? (presenter.IsImmediate ? null : "present-mode")); pendingPresent = true;
     }
 
-    private bool SubmitLocalFrame(RenderSceneFrame frame, string sceneId, long started)
+    /// <summary>Submit an immutable scene on a renderer without a target declaration.</summary>
+    public void BeginPresent(RenderSceneFrame frame)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (TryBeginLocalFrame(frame, null, out var fallback)) return;
+        Present(frame);
+        renderer.RecordLocalFrameFallback(fallback);
+    }
+
+    private bool TryBeginLocalFrame(RenderSceneFrame frame, string? sceneId, out string? fallback)
+    {
+        fallback = null;
+        if (pacing.MaxFramesInFlight == 1) return false;
+        long started = renderer.LocalFrameTimingClock();
+        fallback = renderer.LocalFrameFallback(frame);
+        if (fallback is not null) return false;
+        if (renderer.TryCreateLocalFrameSlots())
+        {
+            if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
+            if (localFrames.Count < 2) return Submit() || BudgetFallback(out fallback);
+            var previous = TakeLocalFrame();
+            if (presenter.IsImmediate)
+            {
+                bool submitted = false;
+                presenter.PresentBeforeNextLocalFrame(previous, release =>
+                {
+                    renderer.AcknowledgeLocalFrameRelease(release);
+                    submitted = Submit();
+                });
+                if (submitted) return true;
+            }
+            else
+            {
+                renderer.AcknowledgeLocalFrameRelease(presenter.PresentBeforeNextLocalFrame(previous));
+                if (Submit()) return true;
+            }
+        }
+        return BudgetFallback(out fallback);
+
+        bool Submit() => SubmitLocalFrame(frame, sceneId, started);
+        static bool BudgetFallback(out string? reason)
+        {
+            reason = "frames-in-flight-budget";
+            return false;
+        }
+    }
+
+    private bool SubmitLocalFrame(RenderSceneFrame frame, string? sceneId, long started)
     {
         var completion = renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started);
         if (completion is null) return false;

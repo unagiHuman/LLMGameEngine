@@ -14,25 +14,31 @@ public sealed unsafe partial class ForwardRenderer
     {
         CheckOwner();
         var scene = frame.BorrowForRendering().Input.Scene;
+        var plan = _pipelinePaths?.ColorPipeline;
         if (_localSlotsUnavailable is not null) return _localSlotsUnavailable;
-        if (IsDeferred || _pipelinePaths?.ColorPipeline is not { } plan) return "frames-in-flight-forward-pipeline";
+        if (IsDeferred || _pipelineSettings is not null && plan is null) return "frames-in-flight-forward-pipeline";
         if (DevelopmentNonfiniteMarkers || _legacySharedCopy || _legacyCpuPreparation || _legacyFrameMetadata || _legacyUniformPreparation)
             return "frames-in-flight-synchronous-renderer";
         if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null) return "frames-in-flight-full-profile";
-        if (UsesForwardTaa || UsesTransparentTemporal || plan.UsesViewHistory)
+        if (UsesForwardTaa || UsesTransparentTemporal || plan?.UsesViewHistory == true)
             return "frames-in-flight-temporal-completion";
         if (HasGeneratedGeometry ||
             scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion))
             return "frames-in-flight-geometry-validation";
         if (_inlineTransientValidationIds.Count != 0) return "frames-in-flight-inline-validation";
-        if (_directionalShadows.Count != 0 || UsesForwardPostShadows)
+        if (_directionalShadows.Count != 0)
             return "frames-in-flight-shadow-bindings";
         if (scene.Views is { } views &&
-            (views.CubeCapture is not null || views.OutputViews.Count != 0 || views.PostInputs.Count != 0))
+            (views.OutputViews.Count != 0 || views.PostInputs.Count != 0))
             return "frames-in-flight-view-bindings";
+        if (scene.Views?.CubeCapture is { } cube
+            ? WillCaptureCube(cube) || scene.Environment?.ViewCaptureId is not null || _forwardCube?.Environment is not null
+            : _forwardCube is not null)
+            return "frames-in-flight-cube-update";
         // Populate persistent meshes, textures and packed rows with the usual first-frame
         // upload. The pump allocates its slots for subsequent updates.
-        if (!_pipelineFrameAvailable) return "frames-in-flight-initial-frame";
+        if (_pipelineSettings is null ? _lastReadbackObservation is null : !_pipelineFrameAvailable)
+            return "frames-in-flight-initial-frame";
         return null;
     }
 
@@ -49,18 +55,21 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    internal Task<RenderFrameCompletion>? SubmitLocalFrame(RenderSceneFrame scene, string sceneId, long sequence, long started)
+    internal Task<RenderFrameCompletion>? SubmitLocalFrame(RenderSceneFrame scene, string? sceneId, long sequence, long started)
     {
         CheckOwner();
-        var plan = _pipelinePaths!.ColorPipeline!;
+        var plan = _pipelinePaths?.ColorPipeline;
         var snapshot = scene.BorrowForRendering();
         long preparationStarted = FrameTimingClock();
         _preparingLocalFrame = true;
         _localRecordingRejected = false;
         try
         {
-            ValidateCompositionFrame(plan, scene, sceneId);
-            var prepared = PrepareNextSharedViewFrame(scene, sceneId);
+            if (sceneId is not null)
+                ValidateCompositionFrame(plan ?? throw new RenderContractException("TARGET_DECLARATION_REQUIRED"), scene, sceneId);
+            else if (plan?.Composition is not null)
+                throw new RenderContractException("TARGET_SCENE_ID_REQUIRED", "Present the frame with the scene id of the pipeline's target declaration.");
+            var prepared = sceneId is null ? null : PrepareNextSharedViewFrame(scene, sceneId);
             _renderViewProgramBindings = prepared?.ViewBindings ?? RenderViewProgramBindings(snapshot.Input.Scene);
             var ticket = SubmitGpuFrame(snapshot.Input, sequence, [], [], 0, started, snapshot,
                 preparationStarted, null, null, sharedPreparation: prepared);
@@ -104,6 +113,8 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     internal long LocalFrameTimingClock() => FrameTimingClock();
+
+    internal void RecordLocalFrameFallback(string? reason) => _lastSharedPreparationSkip = reason;
 
     internal SharedGpuFrame CompleteLocalFrame(Task<RenderFrameCompletion> completion)
     {

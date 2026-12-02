@@ -192,7 +192,12 @@ public sealed unsafe partial class ForwardRenderer
                     if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
                 ExecutePipelineCore(input, false, true, false, slot.Publication, prepared, sharedPreparation);
             }
-            else RecordFrame(input,true,true,true);
+            else
+            {
+                if (slot.Local)
+                    foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh, prepared?.BorrowsSnapshot == true);
+                RecordFrame(input,true,true,true);
+            }
             if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();
             slot.PreviousMeshes.Clear();

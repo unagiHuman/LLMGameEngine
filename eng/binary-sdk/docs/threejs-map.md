@@ -48,7 +48,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-35) |
 | `renderer size / renderer.setSize / setPixelRatio` | `RenderPipelineSettings.OutputWidth / OutputHeight` | 明示の offscreen `RenderPipelineSettings` では render と output を個別指定でき、各軸の既定は 256。Windows の骨組みの通常表示は 1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[開発時の解像度](fast-edit-and-delivery.md#development-render-resolution)。 | [C#](#example-36) |
 | **Time and loop** | | | |
-| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-37) |
+| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight` | 初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。 | [C#](#example-37) |
 | **Background and fog** | | | |
 | `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。 | [C#](#example-38) |
 | `Fog / FogExp2` | `ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog` | Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。 | [C#](#example-39) |
@@ -98,7 +98,6 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `CubeCamera / WebGLCubeRenderTarget` | `RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube` | 6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。 | [C#](#example-76) |
 | `PMREMGenerator.fromScene` | `ForwardEnvironment.FromScene / RenderCubePrefilter` | 同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。 | [C#](#example-77) |
 | `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。 | [C#](#example-78) |
-| 通常ウィンドウの描画提出 | `ForwardWindowPresenter.BeginPresent / RenderFramePacing.MaxFramesInFlight` | 対応する Windows Vulkan Forward では同じ queue に最大 2 フレームを提出する。入力への応答を優先する場合は 1 を指定。 | [描画性能ガイド](render-performance.md#local-forward-submissions) |
 | `3D label / CSS2DObject / SDF text` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。 | [C#](#example-79) |
 | `TextGeometry / Text3D` | `WindowsTextRasterizer.Extrude / TextExtrudeOptions` | Windows DirectWrite のインストール済みフォントを整形し、字形の輪郭と穴を通常の ForwardMesh にする。size・depth・bevel をワールド単位で指定する。 | [C#](#example-80) |
 | `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-81) |
@@ -676,7 +675,9 @@ int width = settings.OutputWidth, height = settings.OutputHeight;
 
 ```csharp
 using Engine.Gameplay;
+using Engine.Rendering.Vulkan;
 var advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };
+var pacing = new RenderFramePacing(MaxFramesInFlight: 1);
 ```
 
 ## Example 38
