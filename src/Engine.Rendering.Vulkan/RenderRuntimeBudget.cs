@@ -71,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
             RenderDeviceMemoryLedger.AddHost(_memoryDeviceKey,_budgetOwner,delta);_hostStagingBytes=next;
         }
     }
-    private Result AllocateBudgetMemory(Device device,in MemoryAllocateInfo info,AllocationCallbacks* callbacks,out DeviceMemory memory)
+    private Result AllocateBudgetMemory(Device device,in MemoryAllocateInfo info,AllocationCallbacks* callbacks,out DeviceMemory memory,bool checkHeap=false)
     {
         long bytes=checked((long)info.AllocationSize);var policy=ActiveDeviceBudget;
         lock(RenderDeviceMemoryLedger.Sync)
@@ -80,6 +80,9 @@ public sealed unsafe partial class ForwardRenderer
             {
                 long next=checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey)+bytes+RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)+policy.ReservedInFlightBytes+Math.Max(0,policy.ReservedUploadBytes-_hostStagingBytes));
                 if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
+            }
+            if(policy is not null || checkHeap)
+            {
                 _vk.GetPhysicalDeviceMemoryProperties(_physical,out var properties);
                 uint heapIndex=properties.MemoryTypes[(int)info.MemoryTypeIndex].HeapIndex;
                 var heap=QueryDeviceMemory().Heaps.Single(h=>h.Index==heapIndex);

@@ -89,6 +89,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private static bool HasStencil(Format format)=>format is Format.D32SfloatS8Uint or Format.D24UnormS8Uint or Format.D16UnormS8Uint;
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;public NativeBuffer? MergedInstances;public uint LastDrawnSize;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
+        public bool MutableGeometry;
+        public MeshMemoryPlacement Placement;
         public LocalShadowMesh? LocalShadowGeometry;
         public (string Hash, Vector3 Min, Vector3 Max)? LocalShadowBounds;
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
@@ -347,15 +349,15 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
         => FindMemoryType(permitted, required) ?? throw new NotSupportedException("GPU_MEMORY_TYPE");
-    private uint? FindMemoryType(uint permitted, MemoryPropertyFlags required)
+    private uint? FindMemoryType(uint permitted, MemoryPropertyFlags required, MemoryPropertyFlags excluded = 0)
     {
         _vk.GetPhysicalDeviceMemoryProperties(_physical, out var memory);
         for (uint i = 0; i < memory.MemoryTypeCount; i++)
-            if ((permitted & (1u << (int)i)) != 0 && (memory.MemoryTypes[(int)i].PropertyFlags & required) == required)
+            if ((permitted & (1u << (int)i)) != 0 && (memory.MemoryTypes[(int)i].PropertyFlags & (required | excluded)) == required)
                 return i;
         return null;
     }
-    private enum BufferMemoryRole { CpuMapped,GpuStorage,LargeInstanceRows }
+    private enum BufferMemoryRole { CpuMapped,GpuStorage,LargeInstanceRows,DirectMeshUpload,StagedMeshTarget }
     private readonly bool _gpuProfileLocalInstanceRows = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_INSTANCE_ROWS") == "1";
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false)
@@ -369,10 +371,23 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             CheckBuffer(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();_vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
             // Upload/readback require CPU mapping. GPU intermediates require device-local memory;
             // host visibility is not a portable requirement for GPU computation.
-            var required=role==BufferMemoryRole.GpuStorage?MemoryPropertyFlags.DeviceLocalBit:MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+            const MemoryPropertyFlags mapped = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
+            bool localMesh = role is BufferMemoryRole.DirectMeshUpload or BufferMemoryRole.StagedMeshTarget;
+            var required = role switch
+            {
+                BufferMemoryRole.GpuStorage or BufferMemoryRole.StagedMeshTarget => MemoryPropertyFlags.DeviceLocalBit,
+                BufferMemoryRole.DirectMeshUpload => mapped | MemoryPropertyFlags.DeviceLocalBit,
+                _ => mapped
+            };
             if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
             else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
-            var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
+            uint memoryType = localMesh
+                ? (role == BufferMemoryRole.StagedMeshTarget
+                    ? FindMemoryType(requirements.MemoryTypeBits, required, MemoryPropertyFlags.HostVisibleBit)
+                    : null) ?? FindMemoryType(requirements.MemoryTypeBits, required)
+                    ?? throw new RenderContractException("FORWARD_MESH_LOCAL_MEMORY_TYPE")
+                : MemoryType(requirements.MemoryTypeBits, required);
+            var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=memoryType};
             uint systemType = allocate.MemoryTypeIndex;
             Result result = Result.ErrorOutOfDeviceMemory;
             if (role == BufferMemoryRole.LargeInstanceRows &&
@@ -386,7 +401,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if (result == Result.ErrorOutOfDeviceMemory)
             {
                 allocate.MemoryTypeIndex = systemType;
-                result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory);
+                result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory, checkHeap: localMesh);
             }
             CheckBuffer(result,"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckBuffer(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
         }
@@ -432,8 +447,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _directWriteCalls++;_directWriteBytes+=bytes.Length;
         WriteImmediate(buffer,bytes,offset);
     }
-    private void WriteImmediate(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
-    {void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,buffer.Bytes,0,ref mapped),"MapWrite");try{bytes.CopyTo(new Span<byte>((byte*)mapped+offset,bytes.Length));}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
+    private void WriteImmediate(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0,bool recoverable=false)
+    {
+        void* mapped=null;
+        var result=_vk.MapMemory(_device,buffer.Memory,0,buffer.Bytes,0,ref mapped);
+        if(recoverable)CandidateCheck(result,"MapWrite");else Check(result,"MapWrite");
+        try{bytes.CopyTo(new Span<byte>((byte*)mapped+offset,bytes.Length));}finally{_vk.UnmapMemory(_device,buffer.Memory);}
+    }
     private void CreateCommands()
     {
         var create=new CommandPoolCreateInfo{SType=StructureType.CommandPoolCreateInfo,QueueFamilyIndex=DeviceInfo.QueueFamily,Flags=CommandPoolCreateFlags.ResetCommandBufferBit};Check(_vk.CreateCommandPool(_device,in create,null,out _commandPool),"CreateCommandPool");Created();

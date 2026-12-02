@@ -231,8 +231,10 @@ public sealed unsafe partial class ForwardRenderer
             }
         }
         bool replace = input.Scene.Meshes.Any(m => !_meshes.TryGetValue(m.Id, out var old)
+            || MeshStorageMustChange(m, old)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes)
+            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.TangentData).SequenceEqual(old.TangentBytes)
             || !SameVertexStreams(m, old))
             || input.Scene.Materials.Any(m => !_materials.TryGetValue(m.Id, out var old) || old.Hash != MaterialNativeHash(m));
         if (replace)

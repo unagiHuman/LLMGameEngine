@@ -22,7 +22,7 @@ public sealed unsafe partial class ForwardRenderer
         bool owned=!_legacyCpuPreparation&&(immutableSnapshot||_ownedFrameMeshes.Contains(mesh));
         // A private immutable mesh identical by reference to the one whose bytes this target holds
         // needs no byte comparison. Any other input clears the proof before the target can change.
-        if(owned&&current is not null&&ReferenceEquals(current.OwnedSource,mesh)){_cpuMeshByteReuses++;return;}
+        if(owned&&current is not null&&ReferenceEquals(current.OwnedSource,mesh)&&!MeshStorageMustChange(mesh,current)){_cpuMeshByteReuses++;return;}
         if(current is not null)current.OwnedSource=null;
         EnsureMeshContent(mesh);
         if(owned)_meshes[mesh.Id].OwnedSource=mesh;
@@ -32,16 +32,17 @@ public sealed unsafe partial class ForwardRenderer
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
         var tangentData = MemoryMarshal.AsBytes(mesh.TangentData);
         _meshes.TryGetValue(mesh.Id,out var old);
+        bool reuseStorage = old is not null && !MeshStorageMustChange(mesh, old);
         bool sameTangents = old is not null && tangentData.SequenceEqual(old.TangentBytes);
         bool sameStreams = old is not null && SameVertexStreams(mesh, old);
-        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&sameStreams&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
+        if(!_legacyCpuPreparation&&reuseStorage&&old is not null&&sameTangents&&sameStreams&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
         byte[]? vertices=null,indices=null;string hash;
         if(_legacyCpuPreparation && tangentData.IsEmpty && !mesh.HasVertexStreams)
         {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
         else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);if(!tangentData.IsEmpty){content.AppendData("tangents-v1"u8);content.AppendData(tangentData);}mesh.AppendVertexStreamsToHash(content);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
         _cpuMeshHashes++;
-        if (!_legacyCpuPreparation && old is not null && sameTangents && !sameStreams &&
+        if (!_legacyCpuPreparation && reuseStorage && old is not null && sameTangents && !sameStreams &&
             vertexData.SequenceEqual(old.VertexBytes) && indexData.SequenceEqual(old.IndexBytes))
         {
             _preparedPreview = null;
@@ -49,14 +50,15 @@ public sealed unsafe partial class ForwardRenderer
             old.Hash = hash;
             return;
         }
-        if(old is not null&&old.Hash==hash)
+        if(reuseStorage&&old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
         // The synchronous owner has already observed its previous Fence before EnsureMesh.
         // A fixed-size deformation can therefore overwrite only the existing vertex buffer.
         // Pending/recording GPU slots, changed topology and legacy comparison keep the full
         // replacement path. Declared asset hashes never substitute for exact index bytes.
-        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&_recordingGpuFrame is null&&!HasPendingGpuFrames
-            &&_completed==_submitted&&old.Vertices.Bytes==(ulong)vertexData.Length
+        bool canOverwrite = reuseStorage && old?.Placement == MeshMemoryPlacement.HostMapped &&
+            !_legacyCpuPreparation && sameTangents && _recordingGpuFrame is null && !HasPendingGpuFrames && _completed == _submitted;
+        if(canOverwrite&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length
             &&old.VertexBytes.Length==vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length
             &&old.IndexCount==(uint)mesh.Indices.Length&&indexData.SequenceEqual(old.IndexBytes))
         {
@@ -65,6 +67,7 @@ public sealed unsafe partial class ForwardRenderer
             // Publish new CPU bytes/content identity only after Map/copy/Unmap succeeded.
             // A failed write cannot issue a false new-content receipt or reuse counter.
             vertexData.CopyTo(old.VertexBytes);old.Hash=hash;
+            MarkMeshMutable(old);
             old.VertexStreams=mesh.HasVertexStreams?mesh:null;
             old.ClipBounds=ForwardClipBounds.Capture(mesh.Vertices);
             _cpuMeshVertexOnlyUpdates++;_cpuMeshVertexOnlyUploadBytes+=vertexData.Length;_cpuMeshIndexUploadReuses++;
@@ -75,10 +78,11 @@ public sealed unsafe partial class ForwardRenderer
         // Every caller has completed the previous submission (or drained all
         // in-flight frames). Equal-size geometry can update its owned buffers
         // without allocating and retiring Vulkan memory on every deformation.
-        if(!_legacyCpuPreparation&&sameTangents&&_recordingGpuFrame is null&&!HasPendingGpuFrames&&_completed==_submitted&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
+        if(canOverwrite&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
         {
             Write(old.Vertices,vertexData);Write(old.Indices,indexData);
             old.Hash=hash;old.IndexCount=(uint)mesh.Indices.Length;
+            MarkMeshMutable(old);
             old.VertexStreams=mesh.HasVertexStreams?mesh:null;
             // These comparison snapshots are owned by the renderer. Commit
             // their contents only after both writes have succeeded.
@@ -86,26 +90,17 @@ public sealed unsafe partial class ForwardRenderer
             old.ClipBounds=ForwardClipBounds.Capture(mesh.Vertices);return;
         }
 
-        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices,VertexStreams=mesh.HasVertexStreams?mesh:null,ClipBounds=ForwardClipBounds.Capture(mesh.Vertices)};
-        try
-        {
-            target.Vertices = Buffer((ulong)vertices.Length, BufferUsageFlags.VertexBufferBit);
-            target.Indices = Buffer((ulong)indices.Length, BufferUsageFlags.IndexBufferBit);
-            Write(target.Vertices, vertices);
-            Write(target.Indices, indices);
-            if (!tangentData.IsEmpty)
-            {
-                target.Tangents = Buffer((ulong)tangentData.Length, BufferUsageFlags.VertexBufferBit);
-                Write(target.Tangents, tangentData);
-                target.TangentBytes = tangentData.ToArray();
-            }
-        }
-        catch
-        {
-            if (!_poisoned) FreeMeshTarget(target);
-            throw;
-        }
+        bool mutable = old is not null || RequiresMutableMesh(mesh);
+        var target = CreateMeshTarget(mesh, hash, vertices, indices, mutable);
         if(old is not null)FreeMeshTarget(old);_meshes[mesh.Id]=target;
+    }
+
+    private void MarkMeshMutable(MeshTarget mesh)
+    {
+        mesh.MutableGeometry = true;
+        if (mesh.LocalShadowGeometry is not { } local) return;
+        FreeLocalShadowGeometry(local);
+        mesh.LocalShadowGeometry = null;
     }
 
     private void FreeMeshTarget(MeshTarget mesh)

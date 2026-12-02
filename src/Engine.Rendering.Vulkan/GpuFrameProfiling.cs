@@ -244,6 +244,9 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var target in _gBufferLighting.Values)if(target.Readback is{}stage)buffers.Add(("gbuffer-lighting-"+target.Handle.Id+"-roi-staging",stage));
         foreach (var (id, mesh) in _meshes)
         {
+            buffers.Add(($"mesh/{id}/vertices", mesh.Vertices));
+            buffers.Add(($"mesh/{id}/indices", mesh.Indices));
+            if (mesh.Tangents is { } tangents) buffers.Add(($"mesh/{id}/tangents", tangents));
             if (mesh.LocalShadowGeometry is not { } local) continue;
             if (local.Vertices is { } vertices) buffers.Add(($"shadow-mesh/{id}/vertices", vertices));
             if (local.Indices is { } indices) buffers.Add(($"shadow-mesh/{id}/indices", indices));
