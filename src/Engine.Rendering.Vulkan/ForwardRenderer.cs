@@ -518,6 +518,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyGpuSkinning();
             DestroyGpuProfileDetails();
             DestroyShadowStatistics();
+            DestroyColorStatistics();
             if (_textureUpdateQueries.Handle != 0) { _vk.DestroyQueryPool(_device, _textureUpdateQueries, null); Destroyed(); }
             DestroyRenderViews();
             DestroyOutputViewports();

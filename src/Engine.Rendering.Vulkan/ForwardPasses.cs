@@ -65,6 +65,11 @@ public sealed unsafe partial class ForwardRenderer
         // Use a covered interpolation location for the Forward material UV (location 2).
         if (Msaa != RenderMsaaSamples.Disabled && multisampledForward && !ui && !sceneBackground)
             fragment = fragment?.WithCentroidInput(2);
+        bool colorExperiment = _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
+            !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&
+            !UsesForwardSurfaceData && (pass.Handle == _forwardPass.Handle || pass.Handle == _offscreenViewPass.Handle ||
+                pass.Handle == _offscreenViewDepthPass.Handle || pass.Handle == _fullColorCubePass.Handle);
+        if (colorExperiment) fragment = ColorExperimentFragment(fragment!);
         try
         {
 #if SHADER_DEVELOPMENT_WORKER
@@ -77,7 +82,7 @@ public sealed unsafe partial class ForwardRenderer
             var coverageEntry = new SpecializationMapEntry(0, 0, sizeof(uint));
             var coverageInfo = new SpecializationInfo { MapEntryCount = 1, PMapEntries = &coverageEntry,
                 DataSize = sizeof(uint), PData = &coverageEnabled };
-            if (rasterState.AlphaToCoverage) stages[1].PSpecializationInfo = &coverageInfo;
+            if (rasterState.AlphaToCoverage && fragment?.Path != "profile-constant-color") stages[1].PSpecializationInfo = &coverageInfo;
             if(deformationMotion&&(shadow||ui||surfaceAttachmentCount==0))throw new RenderContractException("GBUFFER_DEFORMATION_PIPELINE");
             VertexInputBindingDescription* bindings=stackalloc VertexInputBindingDescription[3];bindings[0]=new(0,ui&&!imageUi?24u:32u,VertexInputRate.Vertex);bindings[1]=new(1,160,VertexInputRate.Instance);
             bool extraVertex = deformationMotion || tangentInput;
@@ -97,7 +102,8 @@ public sealed unsafe partial class ForwardRenderer
             var viewport=new PipelineViewportStateCreateInfo{SType=StructureType.PipelineViewportStateCreateInfo,ViewportCount=1,ScissorCount=1};DynamicState* dynamic=stackalloc DynamicState[2];dynamic[0]=DynamicState.Viewport;dynamic[1]=DynamicState.Scissor;var dynamicState=new PipelineDynamicStateCreateInfo{SType=StructureType.PipelineDynamicStateCreateInfo,DynamicStateCount=2,PDynamicStates=dynamic};
             var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=rasterState.Wireframe?PolygonMode.Line:PolygonMode.Fill,CullMode=RasterCull(rasterState.Side),FrontFace=rasterState.Mirrored?FrontFace.Clockwise:FrontFace.CounterClockwise,LineWidth=1};
             var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=multisampledForward?ForwardSampleCount:SampleCountFlags.Count1Bit};
-            multisample.AlphaToCoverageEnable = rasterState.AlphaToCoverage;
+            multisample.AlphaToCoverageEnable = rasterState.AlphaToCoverage &&
+                !(colorExperiment && _profileColorExperiment == "no-discard");
             if (rasterState.Offset is { } offset)
             {
                 raster.DepthBiasEnable = true;

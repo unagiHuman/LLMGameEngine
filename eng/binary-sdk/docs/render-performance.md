@@ -52,4 +52,28 @@ Set `ENGINE_GPU_PROFILE_DIRECTORY` and `ENGINE_GPU_PROFILE_SHADOW_STATISTICS=1` 
 
 Run timestamps separately from pipeline statistics. For controlled experiments with profiling enabled, `ENGINE_GPU_PROFILE_SHADOW_TINY_VIEWPORT=1` limits the shadow viewport and scissor to 1×1. `ENGINE_GPU_PROFILE_SHADOW_OPAQUE=1` removes the named cutout fragment. `ENGINE_GPU_PROFILE_SHADOW_MERGE=1` and `ENGINE_GPU_PROFILE_SHADOW_LOCAL_GEOMETRY=1` enable the corresponding optimizations. The tiny viewport and opaque variants change the shadow. For a depth identity check, enable `ENGINE_GPU_PROFILE_SHADOW_DEPTH_READBACK=1` at renderer creation and use `ForwardRenderer.ReadLocalShadowDepthRegion` after the completed Forward frame. It returns the native bytes for one rectangle of a scene-light layer and limits each read to 4 MiB.
 
+### Color view pipeline statistics
+
+Set `ENGINE_GPU_PROFILE_DIRECTORY` and `ENGINE_GPU_PROFILE_COLOR_STATISTICS=1` for synchronous Windows Vulkan Forward GPU1. Each producer frame reports `colorStatistics.supported` and `colorStatistics.views`. A query covers the opaque mesh draws in the main view and in each drawn offscreen 2D view. Its counters are input assembly primitives, vertex invocations, primitives output by clipping, and fragment invocations. Divide vertex invocations by input primitives for vertex work per submitted triangle. Divide fragment invocations by the view width × height for fragment work per pixel, including possible helper invocations. Skipped views and additional output viewports have no query. Vulkan errors or unavailable values are reported as a result code and null counts.
+
+Use `ENGINE_GPU_PROFILE_VIEWS=1` for normal timing. Each `view-publication/<id>` interval covers the post-raster image transitions and format conversion, when needed, inside `view-offscreen-<id>`. In separate runs use `ENGINE_GPU_PROFILE_DRAWS=1` and sum the `main-draw`, `view-draw` or `transparent-draw` intervals for each material/program per frame. Draw timings serialize GPU work and can change the result.
+
+With a profiling output directory, `ENGINE_GPU_PROFILE_COLOR_EXPERIMENT` selects one diagnostic intervention per process.
+
+| Value | Intervention |
+| --- | --- |
+| `tiny` | Rasterize opaque draws in a 1×1 viewport and scissor. The attachments retain their original size. |
+| `half` | Halve the opaque viewport and scissor on each axis. The attachment and post sizes stay fixed. |
+| `constant` | Use a fragment that writes constant color and object ID on supported opaque Forward pipelines. |
+| `no-shadows` | Select the material variants without scene-light shadow sampling. |
+| `no-discard` | Bypass simple discard selections in supported opaque fragments and disable alpha-to-coverage on those pipelines. |
+| `front-to-back` | Submit existing opaque batches in stable ascending camera depth order. Explicit render priorities take precedence. |
+| `empty-view` | Clear single-sample color views and keep publication work while omitting their scene draws. |
+
+These experiments intentionally change what is rendered. Measure the normal configuration with the experiment variable cleared. For a shipped planar reflection, choose its texture dimensions with `RenderPlanarReflector.View` and `RenderViewExtent.Fixed(width, height)` or `RelativeToOutput(scale)`. The viewport experiment is for measuring fragment cost with fixed attachment sizes.
+
+### Color shadow sampling limit
+
+Call `RenderSceneFrame.WithColorShadowPcfRadiusLimit(radius)` or set `ForwardFrameInput.ColorShadowPcfRadiusLimit` on Windows Vulkan Forward. A radius from 0 to 4 caps the effective PCF radius for scene-light cascades in the main and additional color views. For materials or views that specify a radius, the smaller applicable value wins. The shadow maps, caster draws, post shadow reads, and point or spot shadow sampling retain their existing settings. Pass null to restore authored sampling. Smaller footprints can change shadow edges, so check the image with the setting enabled.
+
 Search the named public types with `find-api.ps1 -Type`. There is no universal automatic quality or performance selector; choose supported options explicitly and retain the accepted configuration on failure.

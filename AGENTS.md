@@ -116,6 +116,8 @@ Unityのプロフェッショナル
 エンジニアであり、プランナーであり、デザイナーである。
 レベルデザイン、UIデザイン、プログラミングの領域に精通している。
 
+2026-12-02：[主ビューと平面反射の描画費用](plans/engine-main-view-cost-progress.md)。不透明描画の Vulkan 統計と切り分け、カラーのカスケード影 PCF 半径上限を追加。
+
 ## エンジンスキル
 
 配置と一覧は[エンジンスキル索引](.agents/skills/README.md)、通常Buildは[buildスキル](.agents/skills/llmgameengine-build/SKILL.md)を参照する。

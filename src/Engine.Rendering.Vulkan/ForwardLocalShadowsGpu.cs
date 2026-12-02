@@ -32,6 +32,8 @@ public sealed unsafe partial class ForwardRenderer
         /// <summary>Copies of the values with every cascade radius replaced. The depth array and samplers are shared.</summary>
         public Dictionary<int, (NativeBuffer Values, DescriptorPool Pool, DescriptorSet Set)>? RadiusSets;
         public uint ActiveRadii;
+        public int? ColorRadiusLimit;
+        public (NativeBuffer Values, DescriptorPool Pool, DescriptorSet Set)? LimitedRadiusSet;
     }
 
     private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
@@ -359,23 +361,35 @@ public sealed unsafe partial class ForwardRenderer
             offset += LocalShadowBytesPerLight / sizeof(float);
         }
         Write(target.Values!, MemoryMarshal.AsBytes(values));
-        WriteLocalShadowRadiusSets(target, input.Scene, values, cascadeRadii);
+        WriteLocalShadowRadiusSets(target, input.Scene, values, cascadeRadii, input.ColorShadowPcfRadiusLimit);
     }
 
-    private void WriteLocalShadowRadiusSets(LocalShadowTarget target, ForwardScene scene, Span<float> values, List<int>? cascadeRadii)
+    private void WriteLocalShadowRadiusSets(LocalShadowTarget target, ForwardScene scene, Span<float> values,
+        List<int>? cascadeRadii, int? limit)
     {
         target.ActiveRadii = 0;
+        target.ColorRadiusLimit = null;
         if (cascadeRadii is null) return;
         uint radii = 0;
+        int maximumRadius = limit ?? RenderDirectionalShadow.MaximumCascadePcfRadius;
         if (scene.Views is { } views)
             foreach (var view in views.Views)
-                if (view.ShadowPcfRadius is int radius) radii |= 1u << radius;
+                if (view.ShadowPcfRadius is int radius) radii |= 1u << Math.Min(radius, maximumRadius);
         foreach (var material in scene.Materials)
-            if (material.ShadowPcfRadius is int radius) radii |= 1u << radius;
-        if (radii == 0) return;
+            if (material.ShadowPcfRadius is int radius) radii |= 1u << Math.Min(radius, maximumRadius);
+        if (radii == 0 && limit is null) return;
 
-        target.RadiusSets ??= [];
         Span<float> copy = stackalloc float[values.Length];
+        if (limit is int cap)
+        {
+            target.LimitedRadiusSet ??= CreateLocalShadowRadiusSet(target);
+            values.CopyTo(copy);
+            foreach (int index in cascadeRadii) copy[index] = Math.Min(values[index], cap);
+            Write(target.LimitedRadiusSet.Value.Values, MemoryMarshal.AsBytes(copy));
+            target.ColorRadiusLimit = cap;
+        }
+        if (radii == 0) return;
+        target.RadiusSets ??= [];
         while (radii != 0)
         {
             int radius = BitOperations.TrailingZeroCount(radii);
@@ -505,13 +519,18 @@ public sealed unsafe partial class ForwardRenderer
             if (view.Handle != 0) { _vk.DestroyImageView(_device, view, null); Destroyed(); }
         if (target.RadiusSets is not null)
             foreach (var viewSet in target.RadiusSets.Values)
-            {
-                _vk.DestroyDescriptorPool(_device, viewSet.Pool, null); Destroyed();
-                Destroyed(); // the set allocated from that pool
-                Free(viewSet.Values);
-            }
+                FreeRadiusSet(viewSet);
+        if (target.LimitedRadiusSet is { } limited) FreeRadiusSet(limited);
         if (target.Values is not null) Free(target.Values);
         if (target.Image is not null) Free(target.Image);
+    }
+
+    private void FreeRadiusSet((NativeBuffer Values, DescriptorPool Pool, DescriptorSet Set) radiusSet)
+    {
+        _vk.DestroyDescriptorPool(_device, radiusSet.Pool, null);
+        Destroyed();
+        Destroyed(); // the set allocated from the pool
+        Free(radiusSet.Values);
     }
 
     private void DestroyForwardLocalShadows()
