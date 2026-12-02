@@ -87,3 +87,7 @@ Set `GameShell.AuthorRenderScale` to `0.67f` to reconstruct linear HDR before an
 ## Cutout shadows
 
 The generated binary skeleton selects `CoverageProjectedMip` in `skeleton-shadow-depth.txt` for authored cutout shadow Cook. A named GLSL material can supply both its color and caster coverage. Select `Coverage` to hold the authored sampling rules or `Legacy` to use the original Surface shadow shader. Rebuild the game or restart its development session after changing the setting. See the SDK's `examples/shadow-proxy-lod/README.md` for caster layers and GPU measurements.
+
+## Main-view depth prepass
+
+New binary skeletons set `skeleton-depth-prepass.txt` to `Main`. Set it to `Off` to disable the prepass. Existing skeletons without the file use `Off`. Rebuild or restart the development session after changing the setting.
