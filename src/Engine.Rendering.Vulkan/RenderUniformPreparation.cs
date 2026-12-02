@@ -190,6 +190,7 @@ public sealed unsafe partial class ForwardRenderer
         Wait();
         if(packed.Length>0)Write(_pipelineBuffers[state.BufferId],MemoryMarshal.AsBytes(packed.AsSpan()));
         state.CommitDefinition();_uniformValidatedPacks++;_uniformDefinitionUpdates++;
+        InvalidateTaaUniformAppearance(pass.Id);
         ComputeReuseUniformsChanged(pass.Id,state.PackedValues);_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
     }
 
@@ -206,6 +207,7 @@ public sealed unsafe partial class ForwardRenderer
             var deferred = _uniformPreparation[passId];
             _ = deferred.PrepareValue(name, value);
             deferred.CommitDefinition();
+            InvalidateTaaUniformAppearance(passId,name);
             _deferredUniformPasses.Add(passId);
             _uniformPackedBuilds++;
             _uniformPublicUpdates++;
@@ -217,6 +219,7 @@ public sealed unsafe partial class ForwardRenderer
         Wait();
         Write(_pipelineBuffers[state.BufferId], MemoryMarshal.AsBytes(packed.AsSpan()));
         state.CommitDefinition();
+        InvalidateTaaUniformAppearance(passId,name);
         _uniformPackedBuilds++;
         _uniformPublicUpdates++;
         ComputeReuseUniformsChanged(passId, state.PackedValues);

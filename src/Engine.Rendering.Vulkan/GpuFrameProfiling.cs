@@ -47,12 +47,16 @@ public sealed record GpuProfileRasterWork(string PassId, int DrawCalls, int Mesh
 }
 public sealed record GpuProfileInstanceWork(long PackedRows, long ComparedBytes, long MainUploads,
     long MainUploadReuses, long ViewRowsCopied, long ViewUploadReuses, long RetainedCandidateRows);
+public sealed record GpuProfileTaaPreparation(int MotionRows, int AssignmentRowsHashed, int MaterialReceiptsUpdated,
+    int UniformsHashed);
 public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
     int ColorDrawCalls, int BatchedColorDrawCalls, GpuProfilePhase[] PreparationPhases, GpuProfileShadowWork[] ShadowPasses)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileRasterWork[]? RasterPasses { get; init; }
     public GpuProfileInstanceWork? InstanceWork { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileTaaPreparation? TemporalPreparation { get; init; }
 }
 public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,long Sequence,string Pipeline,uint Width,uint Height,double TotalMilliseconds,GpuProfilePhase[] CpuPhases,GpuProfilePhase[] FenceWaits,ForwardPassTiming[] Passes,ForwardGpuTimestamp[] Timestamps,GpuProfileMemory[] Memory)
 {
@@ -144,6 +148,7 @@ public sealed unsafe partial class ForwardRenderer
     private long _gpuProfileRasterTriangles;
     private readonly bool _gpuProfileWorkRequested = Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_WORK") == "1";
     private GpuProfileInstanceWork? _gpuProfileInstanceStart;
+    private int _profileTaaMotionRows;
     private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
 
     private long BeginSceneProfile() => ProfileSceneWork ? Stopwatch.GetTimestamp() : 0;
@@ -165,6 +170,8 @@ public sealed unsafe partial class ForwardRenderer
             _gpuProfileScenePhases.ToArray(), _gpuProfileShadows.ToArray())
         {
             RasterPasses = _gpuProfileRasterPasses.Count == 0 ? null : _gpuProfileRasterPasses.ToArray(),
+            TemporalPreparation = UsesForwardTaa ? new(_profileTaaMotionRows, _profileTaaAssignmentRows,
+                _profileTaaMaterials, _profileTaaUniforms) : null,
             InstanceWork = _gpuProfileInstanceStart is { } start ? new(
                 _cpuInstanceRowsPacked - start.PackedRows, _cpuInstancePackingComparedBytes - start.ComparedBytes,
                 _cpuInstanceUploads - start.MainUploads, _cpuInstanceUploadReuses - start.MainUploadReuses,

@@ -23,7 +23,13 @@ Set ENGINE_GPU_PROFILE_DIRECTORY and ENGINE_GPU_PROFILE_FRAME_PREPARATION=1 befo
 
 Capacity, required resources and currently installed GPU ownership are checked on each frame. Register a fixed RetainedInstanceSet with AddRetainedInstances and replace it with ReplaceRetainedInstances. AddInstance is suitable for individual transforms. See [the retained instances example](../examples/retained-instances/README.md).
 
-ENGINE_RENDER_FORWARD_TAA_EARLY_SELECTION=1 tries main selection using the expected next Halton phase. The renderer uses it only if the projection bits equal the projection selected after completion. History resets, a different phase and unproven input use the existing exact selection.
+### Forward TAA CPU preparation
+
+For Forward TAA, the main-view selection uses the unjittered projection with side planes wide enough to include every Halton sample. Rasterization and motion reprojection still use the jittered projection. Additional views keep their own projection and visibility rules. The old `ENGINE_RENDER_FORWARD_TAA_EARLY_SELECTION` switch is no longer read. Set `ENGINE_GPU_PROFILE_FULL_VALIDATION=1` to inspect the exact per-phase path and full motion and appearance checks.
+
+GPU1 keeps the rigid motion rows for an accepted owned scene. It writes the camera header each frame and updates rows changed by the retained-scene journal, including the return to stationary motion. Changed topology and correspondence without an ownership proof use the complete path. Named uniform updates invalidate their own appearance values. `ENGINE_GPU_PROFILE_SCENE=1` records the motion, appearance and selection costs alongside the ordinary frame phases. The `sceneWork.temporalPreparation` counters report written motion rows, hashed assignments, updated material receipts and hashed uniforms.
+
+At 1080p on a retained stream scene, main-view CPU preparation was comparable to MSAA. Retained TAA still prepares a camera header and any changed motion rows. `Describe` can reuse exact private rows and otherwise checks correspondence in the declared order. Measure TAA and MSAA at the same resolution, camera and presentation settings, including time for the TAA resolve and history copies. In a foliage-heavy stream scene, MSAA with alpha-to-coverage was preferred in two of four static comparisons, TAA with binary cutout in one, and one was tied. Compare fine leaf edges in stills and a camera pan before choosing between them.
 
 ### Cutout depth passes
 

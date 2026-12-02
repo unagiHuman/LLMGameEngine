@@ -49,7 +49,7 @@ public sealed unsafe partial class ForwardRenderer
         internal SharedMaterialPreparation? Materials { get; init; }
         internal bool ReuseMainSelection { get; init; }
         internal (int Index, ForwardInstance Row)[]? MovedMainRows { get; init; }
-        internal System.Numerics.Matrix4x4? EarlyTaaProjection { get; init; }
+        internal ForwardCamera? TaaSelectionCamera { get; init; }
     }
     private PreparedRenderWorld? _nextSharedCull;
     private const int SharedViewCullCapacity = 4096;
@@ -131,7 +131,9 @@ public sealed unsafe partial class ForwardRenderer
         var previous = prior?.Snapshot.Input.Scene;
         if (inputBytes is null && input.Scene is { RetainedVersion: not null, DeviceBudget: not null } && !_fullFrameValidation)
             inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
-        bool sameRows = previous is not null && SameOwnedRows(previous, input.Scene);
+        var retainedDelta = previous is null ? null : ConsecutiveRetainedDelta(previous, input.Scene);
+        bool sameRows = previous is not null && (ReferenceEquals(previous.Instances, input.Scene.Instances) ||
+            retainedDelta is null && SameOwnedRows(previous, input.Scene));
         bool sameMembership = sameRows || previous?.RetainedVersion is { } oldVersion &&
             input.Scene.RetainedVersion is { } newVersion && ReferenceEquals(oldVersion.Layout, newVersion.Layout);
         bool sameViewLayout = sameMembership && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
@@ -172,23 +174,18 @@ public sealed unsafe partial class ForwardRenderer
 
             bool sameDisplacement = prior is not null && displacement.AsSpan().SequenceEqual(prior.Displacement);
             bool sameBounds = sameRows && sameDisplacement;
-            bool reuseMainSelection = !UsesForwardTaa && sameBounds && SameViewLayers(previous!.Views, views) &&
-                PreparedRenderWorld.ReusesSelection(previous, input.Scene, displacement, true, IncomingBounds);
-            var movedMainRows = !UsesForwardTaa && !sameRows && sameDisplacement && SameViewLayers(previous!.Views, views)
-                ? _prepared.PrepareMovedRows(previous!, input.Scene, displacement, IncomingBounds) : null;
+            var taaSelection = StableTaaSelectionCamera(input.Scene.Camera);
+            bool prepareMain = !UsesForwardTaa || taaSelection is not null;
+            var cullInput = taaSelection is null ? input.Scene : input.Scene with { Camera = taaSelection };
+            var previousCull = prior?.TaaSelectionCamera is { } oldCamera ? previous! with { Camera = oldCamera } : previous;
+            bool sameMainLayers = previous is not null && SameViewLayers(previous.Views, views);
+            bool reuseMainSelection = prepareMain && sameBounds && sameMainLayers &&
+                PreparedRenderWorld.ReusesSelection(previousCull!, cullInput, displacement, true, IncomingBounds);
+            var movedMainRows = prepareMain && !sameRows && sameDisplacement && sameMainLayers
+                ? _prepared.PrepareMovedRows(previousCull!, cullInput, displacement, IncomingBounds) : null;
             reuseMainSelection |= movedMainRows is not null;
-            var earlyTaaCamera = PredictTaaSelectionCamera(input.Scene.Camera);
-            if (!UsesForwardTaa && !reuseMainSelection)
-                (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(input.Scene, displacement, true, IncomingBounds);
-            if (earlyTaaCamera is not null)
-            {
-                try
-                {
-                    (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(
-                        input.Scene with { Camera = earlyTaaCamera }, displacement, true, IncomingBounds);
-                }
-                catch (RenderContractException) { earlyTaaCamera = null; }
-            }
+            if (prepareMain && !reuseMainSelection)
+                (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(cullInput, displacement, true, IncomingBounds);
             profile?.Mark("main-selection");
             var offscreen = views is null ? [] : views.Views.Select((v, i) => PrepareOffscreenView(input, views, v,
                 displacement, IncomingBounds, sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous,
@@ -244,7 +241,7 @@ public sealed unsafe partial class ForwardRenderer
                 PreparationEndQpc = _gpuProfileTimeline ? ended : 0,
                 Dependencies = dependencies, Materials = materialPreparation, ReuseMainSelection = reuseMainSelection,
                 MovedMainRows = movedMainRows,
-                EarlyTaaProjection = earlyTaaCamera?.ViewProjection,
+                TaaSelectionCamera = taaSelection,
                 Profile = profile is null ? null : profile.Complete(input.Scene, _profilePreviousPreparationScene) with
                 {
                     ReusedMainSelection = reuseMainSelection,
