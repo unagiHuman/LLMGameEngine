@@ -265,11 +265,23 @@ public sealed unsafe partial class ForwardRenderer
             }
             slot.Upload = grown;
         }
+        // One mapping covers the slot's newly appended range. The slot cannot be
+        // written again until its fence completes, even if the destination is shared.
+        void* mapped = null;
+        Check(_vk.MapMemory(_device, slot.Upload.Memory, 0, slot.Upload.Bytes, 0, ref mapped), "MapFrameUploads");
+        try
+        {
+            for (int i = first; i < slot.Uploads.Count; i++)
+            {
+                var write = slot.Uploads.At(i);
+                slot.Uploads.Read(i).CopyTo(new Span<byte>((byte*)mapped + write.SourceOffset, write.Length));
+            }
+        }
+        finally { _vk.UnmapMemory(_device, slot.Upload.Memory); }
         long uploadBytes=0;
         for(int i=first;i<slot.Uploads.Count;i++)
         {
             var write=slot.Uploads.At(i);ulong offset=(ulong)write.SourceOffset;
-            WriteImmediate(slot.Upload, slot.Uploads.Read(i), offset);
             var copy = new BufferCopy(offset, write.TargetOffset, (ulong)write.Length);
             _vk.CmdCopyBuffer(_command, slot.Upload.Handle, write.Target.Handle, 1, in copy);
             // Source and Post can write the same uniform/instance range during preparation.
@@ -300,16 +312,21 @@ public sealed unsafe partial class ForwardRenderer
     internal void DrainGpuFrames()
     {
         if (_recordingGpuFrame is not null) return;
-        while (_pendingGpuFrames.TryPeek(out var slot))
+        while (_pendingGpuFrames.Count != 0) WaitForOldestGpuFrame();
+    }
+    private void WaitForOldestGpuFrame()
+    {
+        var slot = _pendingGpuFrames.Peek();
+        try
         {
-            try
-            {
-                Fence fence = slot.Fence; _gpuFrameWaits++;
-                Check(_vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000), "GpuFrameDrain");
-                CompleteGpuFrame(slot);
-            }
-            catch (Exception error) { Poison("GPU frame drain: " + error.Message); FailGpuFrameTickets(error); throw; }
+            Fence fence = slot.Fence; _gpuFrameWaits++;
+            long latencyFence = LatencyFenceStart();
+            var result = _vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000);
+            LatencyFenceEnd(latencyFence);
+            Check(result, "GpuFrameDrain");
+            CompleteGpuFrame(slot);
         }
+        catch (Exception error) { Poison("GPU frame drain: " + error.Message); FailGpuFrameTickets(error); throw; }
     }
     private void CompleteGpuFrame(GpuFrameSlot slot)
     {
