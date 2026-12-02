@@ -65,7 +65,7 @@ public sealed unsafe partial class ForwardRenderer
         // Use a covered interpolation location for the Forward material UV (location 2).
         if (Msaa != RenderMsaaSamples.Disabled && multisampledForward && !ui && !sceneBackground)
             fragment = fragment?.WithCentroidInput(2);
-        bool colorExperiment = _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
+        bool colorExperiment = rasterState.DepthPhase == ColorDepthPhase.Disabled && _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
             !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&
             !UsesForwardSurfaceData && (pass.Handle == _forwardPass.Handle || pass.Handle == _offscreenViewPass.Handle ||
                 pass.Handle == _offscreenViewDepthPass.Handle || pass.Handle == _fullColorCubePass.Handle);
@@ -127,6 +127,11 @@ public sealed unsafe partial class ForwardRenderer
                     depth.Front = depth.Back = rasterState.Stencil.Vulkan();
                 }
             }
+            if (rasterState.DepthPhase == ColorDepthPhase.Equal)
+            {
+                depth.DepthWriteEnable = false;
+                depth.DepthCompareOp = CompareOp.Equal;
+            }
             if(additive||premultiplied||alpha)
             {
                 // The opaque draws in this same subpass own Depth, ObjectId and Surface guides.
@@ -143,7 +148,7 @@ public sealed unsafe partial class ForwardRenderer
             else if(sceneBackground){blendAttachments[1].ColorWriteMask=0;blendAttachments[2].ColorWriteMask=0;}
             if(imageUi){blendAttachments[0].BlendEnable=true;blendAttachments[0].SrcColorBlendFactor=BlendFactor.SrcAlpha;blendAttachments[0].DstColorBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].ColorBlendOp=BlendOp.Add;blendAttachments[0].SrcAlphaBlendFactor=BlendFactor.One;blendAttachments[0].DstAlphaBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].AlphaBlendOp=BlendOp.Add;}
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
-            if(rasterState.NoColor&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
+            if((rasterState.NoColor||rasterState.DepthPhase==ColorDepthPhase.Prepass)&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=resolveGuides?1u:0u,BasePipelineIndex=-1};
             long timing=InitializationStart();

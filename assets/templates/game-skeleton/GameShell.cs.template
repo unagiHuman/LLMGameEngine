@@ -103,6 +103,7 @@ public sealed class GameShell : IDisposable
     private readonly bool hdrForward;
     // "hdr-forward stencil" in skeleton-render-profile.txt: Three.js new WebGLRenderer({ stencil: true }).
     private readonly bool stencil;
+    private readonly bool depthPrepass;
     private GameAssetCollection? assetCollection;
     private GameAssetCollection Assets => assetCollection ??= GameAssetCollection.Open(developmentGame ?? AppContext.BaseDirectory,
         developmentGame is null ? null : Path.Combine(developmentGame, ".cache", "dev-environment"));
@@ -126,6 +127,14 @@ public sealed class GameShell : IDisposable
             hdrForward = true;
             stencil = setting == "hdr-forward stencil";
         }
+        string depth = Path.Combine(developmentGame ?? AppContext.BaseDirectory, "skeleton-depth-prepass.txt");
+        if (File.Exists(depth))
+            depthPrepass = File.ReadAllText(depth).Trim() switch
+            {
+                "Main" => true,
+                "Off" => false,
+                _ => throw new RenderContractException("SKELETON_DEPTH_PREPASS", "Select Main or Off in skeleton-depth-prepass.txt.")
+            };
         this.shaders = shaders;
         shaderRejection = ReportShaderRejection;
         if (PhysicsEnabled) Rules.Physics = PreparePhysics();
@@ -520,6 +529,7 @@ public sealed class GameShell : IDisposable
         }
         if (draw.Views is { } views) frame = frame.WithViews(views);
         if ((retained is null ? draw.BuildLighting() : draw.RetainedLighting()) is { } lighting) frame = frame.WithLighting(lighting);
+        if (shaderOwner.depthPrepass) frame = frame.WithDepthPrepass();
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
         {
             if (!shaderOwner.UsesHdrForward) throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED",
@@ -570,6 +580,7 @@ public sealed class GameShell : IDisposable
             throw new RenderContractException("SKELETON_CANDIDATE_SCENE_CHANGED", "The scene builder changed after the accepted frame.");
         var input = scene.ToForwardFrameInput();
         var reordered = BuildScene(builder, scene.Binding, authorOrder, input.ShadowEnabled);
+        if (input.DepthPrepass) reordered = reordered.WithDepthPrepass();
         if (input.Scene.Views is { } views) reordered = reordered.WithViews(views);
         return input.Scene.Environment is null && input.Scene.EnvironmentBackground is null ? reordered
             : reordered.WithEnvironment(input.Scene.Environment, input.Scene.EnvironmentBackground);

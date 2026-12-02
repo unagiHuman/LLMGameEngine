@@ -13,6 +13,7 @@
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-rect-area-ltc.slang" LogicalName="llmge/forward-rect-area-ltc.slang" />
     <EmbeddedResource Include="Ltc/three-r187-ltc.bin" LogicalName="llmge/three-r187-ltc.bin" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/forward-local-shadows.slang" LogicalName="llmge/forward-local-shadows.slang" />
+    <EmbeddedResource Include="../../assets/shaders/pipeline/forward-selected-cascade.slang" LogicalName="llmge/forward-selected-cascade.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-lights-surface.slang" LogicalName="llmge/scene-environment-lights-surface.slang" />
   </ItemGroup>
 </Project>

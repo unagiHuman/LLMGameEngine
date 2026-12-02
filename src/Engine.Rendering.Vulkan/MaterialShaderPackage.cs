@@ -11,6 +11,8 @@ public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha
  internal int BaseSchema=>SchemaVersion is >=13 and <=16?SchemaVersion-12:SchemaVersion is >=9 and <=12?SchemaVersion-8:HasVertexInterface?SchemaVersion-4:SchemaVersion;
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MaskedShadowVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ShadowDepthMode ShadowDepth {get;init;}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ColorShadowReceiver ColorShadowReceiver {get;init;}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? ColorDepthSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SurfaceSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TextureSamplingVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? FacingSourceSha256 {get;init;}
@@ -43,6 +45,7 @@ public sealed class MaterialShaderPackage
     internal bool DeclarationOnly { get; private init; }
     internal SpirvAsset Asset(string name)=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
     internal SpirvAsset? FacingAsset(string name) => assets.GetValueOrDefault(name + "-facing");
+    internal SpirvAsset? ColorDepthAsset => assets.GetValueOrDefault("color-depth");
     internal bool HasSceneLights => manifest.SceneLightSourceSha256 is not null;
     internal bool HasLocalShadows => manifest.SceneLightSourceSha256?.Length == 4;
     internal bool UsesShadowProjectedMip => manifest.ShadowDepth == ShadowDepthMode.CoverageProjectedMip;
@@ -109,9 +112,12 @@ public sealed class MaterialShaderPackage
         bool screenData = m.BaseSchema is 2 or 4;
         int facingProducts = m.FacingSourceSha256 is null ? 0 : 2;
         int sceneLightProducts = m.SceneLightSourceSha256?.Length ?? 0;
+        int depthProducts = m.ColorDepthSourceSha256 is null ? 0 : 1;
+        if (!Enum.IsDefined(m.ColorShadowReceiver) || m.ColorShadowReceiver != ColorShadowReceiver.Legacy && sceneLightProducts != 4)
+            throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if (m.SceneLightSourceSha256 is { } lightHashes && (lightHashes.Length is not (2 or 4) || lightHashes.Any(hash => !RenderMath.Hash(hash))))
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        if(m.MaskedShadowVersion is not(0 or 1)||m.TextureSamplingVersion is not(0 or 2)||m.BaseSchema is not(1 or 2 or 3 or 4)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(screenData?5:4)+m.MaskedShadowVersion+facingProducts+sceneLightProducts||!screenData&&m.SurfaceSourceSha256 is not null||screenData&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if(m.MaskedShadowVersion is not(0 or 1)||m.TextureSamplingVersion is not(0 or 2)||m.BaseSchema is not(1 or 2 or 3 or 4)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(screenData?5:4)+m.MaskedShadowVersion+facingProducts+sceneLightProducts+depthProducts||!screenData&&m.SurfaceSourceSha256 is not null||screenData&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json"),ShaderProductLimits.MaximumIrBytes),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json"),ShaderProductLimits.MaximumIrBytes);
         if(PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
@@ -165,14 +171,26 @@ public sealed class MaterialShaderPackage
                 // Local-shadow products cooked before Gather keep their exact source and their per-texel Loads.
                 if (i == 2)
                 {
-                    hasShadowCompare = hasRectArea && actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, true, true, true);
+                    hasShadowCompare = hasRectArea && actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows,
+                        receiver: m.ColorShadowReceiver);
                     hasShadowGather = hasShadowCompare || hasRectArea && actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, true, true, false);
                 }
                 if (PostShaderPackage.Hash(lightSource) != sceneLighting[i] ||
-                    actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea, hasShadowGather, hasShadowCompare))
+                    actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea, hasShadowGather, hasShadowCompare,
+                        m.ColorShadowReceiver) ||
+                    shadows && m.ColorShadowReceiver == ColorShadowReceiver.SelectedCascade && !hasShadowCompare)
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
                 expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
             }
+        }
+        if (m.ColorDepthSourceSha256 is { } depthHash)
+        {
+            if (!MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+            byte[] depthSource = ReadOwned(Path.Combine(folder, "color-depth.slang"), productLimit);
+            if (PostShaderPackage.Hash(depthSource) != depthHash ||
+                Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(Encoding.UTF8.GetString(source), fragment))
+                throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+            expected = [.. expected, ("color-depth", "colorDepthCoverageMain", "fragment", 4u)];
         }
         for(int i=0;i<expected.Length;i++)
         {
@@ -227,8 +245,10 @@ public sealed class MaterialShaderPackage
     internal static string FacingSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr)
         => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, forward, hdr));
     internal static string SceneLightSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
-        bool facing, bool localShadows = false, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true)
-        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward, hdr, facing, localShadows, rectArea, shadowGather, shadowCompare));
+        bool facing, bool localShadows = false, bool rectArea = true, bool shadowGather = true, bool shadowCompare = true,
+        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy)
+        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward,
+            hdr, facing, localShadows, rectArea, shadowGather, shadowCompare, receiver));
 
     private static string RemoveSceneLightBinding(string json, bool localShadows)
     {
@@ -274,7 +294,7 @@ public sealed class MaterialShaderPackage
         if ((found & 15u) != (localShadows ? 15u : 3u)) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
-    public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256))));
+    public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256)) + (m.ColorShadowReceiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=selected-cascade") + (m.ColorDepthSourceSha256 is null ? "" : "\ncolor-depth=" + m.ColorDepthSourceSha256)));
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]

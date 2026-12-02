@@ -75,4 +75,16 @@ These experiments intentionally change what is rendered. Measure the normal conf
 
 Call `RenderSceneFrame.WithColorShadowPcfRadiusLimit(radius)` or set `ForwardFrameInput.ColorShadowPcfRadiusLimit` on Windows Vulkan Forward. A radius from 0 to 4 caps the effective PCF radius for scene-light cascades in the main and additional color views. For materials or views that specify a radius, the smaller applicable value wins. The shadow maps, caster draws, post shadow reads, and point or spot shadow sampling retain their existing settings. Pass null to restore authored sampling. Smaller footprints can change shadow edges, so check the image with the setting enabled.
 
+### Color shadow receiver
+
+`ShaderDevelopmentCooker.ColorShadowReceiver` selects the material wrapper for named Windows Forward lit GLSL scene-light programs that receive directional cascades. The package records the version. New binary game skeletons generate `skeleton-color-shadow-receiver.txt` with `SelectedCascade`. Choose `Legacy` to reproduce the original wrapper when re-Cooking, or leave an existing skeleton without the file. Restart the development session after changing the Cook policy.
+
+`SelectedCascade` selects a cascade before sampling and selects a second cascade inside the existing crossfade band. Set `ForwardMaterial.ShadowPcfRadius = 0` on foliage. Nearest sampling and interpolated map interiors with `RenderDirectionalShadow.WithComparisonSampler()` issue one comparison lookup per selected cascade. Software interpolation and map edges use one 2×2 Gather per selected cascade. The view and frame limits still apply.
+
+### Main-view depth prepass
+
+Select `Main` in `skeleton-depth-prepass.txt` at the root of a binary game skeleton to Cook coverage fragments and use the prepass, or select `Off` to disable it. A custom host can set `ShaderDevelopmentCooker.CookColorDepthCoverage` and use `RenderSceneFrame.WithDepthPrepass()` or `ForwardFrameInput.DepthPrepass`.
+
+Opaque geometry writes depth first. Authored HDR cutouts use the color vertex program and a reduced fragment that preserves the authored alpha, discard, centroid UV and alpha-to-coverage equation. The color pass uses equal depth with depth writes disabled. The renderer falls back to the original opaque pass when the queue contains unsupported depth or stencil state, a standard alpha cutoff, an authored fragment depth, or a cutout without a compatible coverage product. The normal path covers other views. Check coplanar surfaces and MSAA edges before using the prepass in a production scene.
+
 Search the named public types with `find-api.ps1 -Type`. There is no universal automatic quality or performance selector; choose supported options explicitly and retain the accepted configuration on failure.

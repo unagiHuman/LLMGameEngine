@@ -2342,10 +2342,10 @@
       "category": "Light and shadow",
       "name": "Cheaper shadow lookup in one material",
       "engine": "ForwardMaterial.ShadowPcfRadius",
-      "difference": "Windows Forward で、主ビューと追加ビューの平行光カスケード影の PCF 半径を材質単位で 0〜4 texel に設定する。0 はサンプルする段ごとに 2×2 を 1 回読み、段の間の補間は維持する。ビューにも値があれば小さいほうを使い、両方が null なら各段の半径を使う。Three.js では、材質の shader で 1 回の shadow2D を使い、単一の段を選ぶ自作の分岐に当たる。点光源・spot・単一 map は既存の filter を使う。範囲外は MATERIAL_SHADOW_PCF、Deferred と WebGPU は MATERIAL_SHADOW_PCF_UNSUPPORTED。",
+      "difference": "Windows Forward で平行光カスケード影の PCF 半径を材質単位で 0〜4 texel に設定する。名前付き lit GLSL を SelectedCascade で Cook し、葉に半径 0 を指定すると、選んだ段の比較サンプラーを 1 回読む。既存のソフトウェア補間とマップ端では Gather を使う。段の移行帯は 2 段を読む。ビューにも値があれば小さいほうを使い、両方が null なら各段の半径を使う。点光源・spot・単一 map は各フィルターを使う。範囲外は MATERIAL_SHADOW_PCF、Deferred と WebGPU は MATERIAL_SHADOW_PCF_UNSUPPORTED。",
       "example": "using Engine.Rendering;\nvar foliage = new ForwardMaterial(\"foliage\", new(.2f, .5f, .15f, 1), 0, .8f,\n    [255, 255, 255, 255], new string('0', 64), \"Foliage\") { ShadowPcfRadius = 0 };",
       "refs": ["P:Engine.Rendering.ForwardMaterial.ShadowPcfRadius"],
-      "searchTerms": ["cheaper shadow lookup in one material", "foliage shadow cost", "per material PCF radius", "sunShadowFast", "MATERIAL_SHADOW_PCF", "MATERIAL_SHADOW_PCF_UNSUPPORTED"],
+      "searchTerms": ["cheaper shadow lookup in one material", "foliage shadow cost", "per material PCF radius", "sunShadowFast", "SelectedCascade", "ColorShadowReceiver", "MATERIAL_SHADOW_PCF", "MATERIAL_SHADOW_PCF_UNSUPPORTED"],
       "noEquivalent": false
     },
     {
@@ -2383,14 +2383,14 @@
       "category": "Shader",
       "name": "Material.alphaToCoverage",
       "engine": "ForwardRasterState.AlphaToCoverage / ShaderGraphBuilder.BuildAlphaToCoverageSurface",
-      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。",
+      "difference": "Windows HDR Forward の MSAA 主ビューで materialOpacity（または Surface の base color alpha）をカバレッジに変換する。閾値 0.5 の周囲を画面微分で平滑化し、1サンプルの追加ビューと影は閾値 0.5 で切る。深度先行描画を選ぶと、対応する切り抜きの Cook は同じ被覆率式を使う。主ビューの設定は WithDepthPrepass または skeleton-depth-prepass.txt の Main。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildAlphaToCoverageSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { materialOpacity = vUv.x; }\"));\n_ = new ForwardRasterState { AlphaToCoverage = true };",
       "refs": [
         "P:Engine.Rendering.ForwardRasterState.AlphaToCoverage",
         "M:Engine.Rendering.ShaderGraphBuilder.BuildAlphaToCoverageSurface(System.String,Engine.Rendering.ShaderMaterialSurface,System.Boolean)"
       ],
       "noEquivalent": false,
-      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask"],
+      "searchTerms": ["alpha-to-coverage", "alpha coverage MSAA", "multisample cutout", "sample alpha mask", "depth prepass", "WithDepthPrepass"],
       "examplePath": "examples/forward-msaa/README.md"
     },
     {

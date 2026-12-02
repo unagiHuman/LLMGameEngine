@@ -109,7 +109,7 @@ public sealed partial class ShaderDevelopmentCooker
     }
 
     private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights, bool localShadows,
-        ShadowDepthMode shadowDepth)
+        ShadowDepthMode shadowDepth, ColorShadowReceiver receiver, bool colorDepth)
     {
         MaterialShaderAuthoring.Validate(fragment, vertex);
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
@@ -120,7 +120,9 @@ public sealed partial class ShaderDevelopmentCooker
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
             + (facing ? "\nfacing-normals-v1" : "") + (sceneLights ? "\nscene-lights-v1" : "") + (localShadows ? "\nlocal-shadows-v1" : "")
             + (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is null ? "" : "\nmasked-shadow-alpha-first-v1")
-            + (shadowDepth == ShadowDepthMode.Legacy ? "" : "\nshadow-depth-v1=" + shadowDepth), vertex);
+            + (shadowDepth == ShadowDepthMode.Legacy ? "" : "\nshadow-depth-v1=" + shadowDepth)
+            + (receiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=" + receiver)
+            + (colorDepth ? "\ncolor-depth-v1" : ""), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
         {
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
@@ -131,10 +133,12 @@ public sealed partial class ShaderDevelopmentCooker
                 ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false)
                     + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true))) : "";
             string shadowHash = localShadows
-                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false, true)
-                    + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true, true))) : "";
+                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false, true, receiver: receiver)
+                    + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true, true, receiver: receiver))) : "";
+            string depthHash = colorDepth
+                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderAuthoring.WrapColorDepthCoverage(source, fragment))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash,
+                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash + depthHash,
                 fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }

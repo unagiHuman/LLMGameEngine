@@ -10,6 +10,9 @@
     </Content>
   </ItemGroup>
   <ItemGroup Condition="!Exists('skeleton-render-profile.txt')"><Content Remove="skeleton-render-profile.txt" /></ItemGroup>
+  <ItemGroup Condition="Exists('skeleton-depth-prepass.txt') and '$(SkeletonDevelopmentHost)' != 'true'">
+    <None Update="skeleton-depth-prepass.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(AuthorShaderIdentity)' != ''"><DefineConstants>$(DefineConstants);AUTHOR_SHADER_PRODUCT</DefineConstants></PropertyGroup>
   <ItemGroup Condition="'$(AuthorShaderIdentity)' != ''"><Compile Include="$(AuthorShaderIdentity)" /></ItemGroup>
   <PropertyGroup Condition="'$(SkeletonDevelopmentMarkers)' == 'true' and '$(PublishAot)' != 'true'"><DefineConstants>$(DefineConstants);SKELETON_NONFINITE_MARKERS</DefineConstants></PropertyGroup>

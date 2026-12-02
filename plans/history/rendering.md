@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[主ビューの受影と深度先行描画 F2](../engine-main-view-cost-2-progress.md)。名前付き lit GLSL のカスケード受影に版を付け、MSAA 切り抜きに対応する主ビューの深度先行描画を追加。
+
 2026-12-02：[主ビューと平面反射の描画費用 F1](../engine-main-view-cost-progress.md)。不透明ビューの統計、材質別の GPU 区間、色ビューのカスケード影 PCF 半径上限を追加。
 
 2026-12-02：[フレーム準備の再利用](../engine-frame-prep-cache-progress.md)。GPU1 のフェンス前準備を計測し、選別と binding の再利用、影の詰め直しの省略を接続。

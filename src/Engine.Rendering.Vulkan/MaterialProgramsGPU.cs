@@ -602,11 +602,12 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
         ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null,
-        int? shadowPcfRadius=null)
+        int? shadowPcfRadius=null, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
-        var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side, receiveShadow);
+        var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side, receiveShadow,
+            depthPhase: depthPhase);
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,pipeline);
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,baseTexture??target.Set,target.ProgramSet};
         bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
@@ -625,7 +626,7 @@ public sealed unsafe partial class ForwardRenderer
             fixed(float* parameters=_sceneReadParameters)
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
         }
-        if (!shadow) BindForwardSceneLights(layout, receiveShadow, shadowPcfRadius);
+        if (!shadow && depthPhase != ColorDepthPhase.Prepass) BindForwardSceneLights(layout, receiveShadow, shadowPcfRadius);
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)

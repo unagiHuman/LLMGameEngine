@@ -602,6 +602,10 @@ public sealed class RenderSceneFrame
     public RenderSceneFrame WithColorShadowPcfRadiusLimit(int? radius) => input.ColorShadowPcfRadiusLimit == radius
         ? this : new(this, input with { ColorShadowPcfRadiusLimit = radius });
 
+    /// <summary>Use a depth prepass on eligible Windows Vulkan Forward main-view geometry.</summary>
+    public RenderSceneFrame WithDepthPrepass(bool enabled = true) => input.DepthPrepass == enabled
+        ? this : new(this, input with { DepthPrepass = enabled });
+
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
     {
