@@ -326,31 +326,14 @@ public sealed partial class RenderSceneBuilder
         // Registration/replacement owns these arrays and never mutates them in place. The private
         // frame may retain them; public export and the renderer bridge still copy their storage.
         var meshArray = privateMeshes;
-        var materialArray = materials.Values.Select(entry =>
-        {
-            var material = CopyMaterial(entry.Material);
-            if (entry.TextureId is not null) material = material with
-            {
-                BaseTexture = Find(textures, entry.TextureId), BaseColorSrgbRgba = [255, 255, 255, 255],
-                ImportTextureSha256 = Find(textures, entry.TextureId).ContentSha256
-            };
-            if (entry.GeneratedIdentity) material = material with { AssetSha256 = MaterialHash(material) };
-            return material;
-        }).ToArray();
+        var materialArray = materials.Values.Select(ResolveFrameMaterial).ToArray();
         var meshIndices = meshArray.Select((mesh, index) => (mesh.Id, index)).ToDictionary(item => item.Id, item => item.index, StringComparer.Ordinal);
         var materialIndices = materialArray.Select((material, index) => (material.Id, index)).ToDictionary(item => item.Id, item => item.index, StringComparer.Ordinal);
         IEnumerable<KeyValuePair<string, InstanceEntry>> instanceEntries = authorInstanceOrder
             ? instances.OrderBy(pair => Generation(RenderSceneElementKind.Instance, pair.Key))
             : instances;
-        var instanceArray = instanceEntries.Select(pair => new ForwardInstance(pair.Value.ObjectId,
-            Find(meshIndices, pair.Value.MeshId), Find(materialIndices, pair.Value.MaterialId), pair.Value.World,
-            pair.Value.CastShadow, pair.Key)
-        {
-            MotionIdentity = owner.MotionId + ":" + Generation(RenderSceneElementKind.Instance, pair.Key).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            InstanceColor = pair.Value.Color, OwnedInstanceAttributes = pair.Value.Attributes, BatchInstance = pair.Value.Batch,
-            RenderOrder = pair.Value.RenderOrder, ReceiveShadow = pair.Value.ReceiveShadow,
-            DisableFrustumCulling = pair.Value.DisableFrustumCulling
-        }).ToArray();
+        var instanceArray = instanceEntries.Select(pair => ResolveFrameInstance(pair.Key, pair.Value,
+            Find(meshIndices, pair.Value.MeshId), Find(materialIndices, pair.Value.MaterialId))).ToArray();
         instanceArray = BindRetainedSets(instanceArray, meshArray, meshIndices, materialIndices, authorInstanceOrder);
         (meshArray, materialArray, instanceArray) = ApplyClipping(meshArray, materialArray, instanceArray);
         privateMeshes = meshArray;

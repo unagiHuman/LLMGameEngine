@@ -433,7 +433,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private (RenderViewInputs? View, Dictionary<string, PreparedColorUniforms> Uniforms)
-        ValidatePipelineFrameValues(ForwardFrameInput input)
+        ValidatePipelineFrameValues(ForwardFrameInput input, long? inputBytes = null)
     {
         ValidateUiOverlay(input.Overlay);
         ValidateMaterialPrograms(input.Scene);
@@ -443,7 +443,7 @@ public sealed unsafe partial class ForwardRenderer
         var view = ValidateColorView(input.Scene.Camera);
         ValidateMotionInput(input);
         ProfileMark("pipeline-view-motion-validation");
-        ValidateSceneCapacity(input.Scene);
+        ValidateSceneCapacity(input.Scene, inputBytes);
         var uniforms = ValidateFrameColorUniforms(input.ColorUniforms);
         ProfileMark("pipeline-asset-capacity");
         return (view, uniforms);
@@ -563,8 +563,11 @@ public sealed unsafe partial class ForwardRenderer
         long sceneProfile = BeginSceneProfile();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];
         var displacementBounds = sharedPreparation?.Displacement ?? (IsDeferred ? [] : ForwardDisplacementBounds(input.Scene));
-        if (sharedPreparation is null || UsesForwardTaa) _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
-        else (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
+        bool earlyTaa = sharedPreparation?.EarlyTaaProjection is { } projection &&
+            PreparedRenderWorld.SameProjection(projection, input.Scene.Camera.ViewProjection);
+        if (sharedPreparation is null || UsesForwardTaa && !earlyTaa)
+            _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
+        else if (!sharedPreparation.ReuseMainSelection) (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
         var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);

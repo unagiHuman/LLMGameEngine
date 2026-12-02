@@ -9,6 +9,23 @@ Use the same scene, camera, resolution, device, warmup and frame count when comp
 5. **Presentation:** GPU1/FIFO is the game-skeleton default; `--gpu2` opts into a two-frame presenter. `--present fifo|mailbox|immediate` selects the present mode and `--fps-cap display|off|number` controls the pre-input frame cap. Explicit unsupported modes are rejected. See [present choices](gpu2-local-window.md).
 6. **Pass work:** set `ENGINE_GPU_PROFILE_DIRECTORY`, `ENGINE_GPU_PROFILE_SCENE=1`, and `ENGINE_GPU_PROFILE_WORK=1` on Windows HDR Forward to record the indexed mesh triangles submitted per main view, additional view, transparent pass, and local shadow map. Shadow entries also count draws that use a cutout fragment. The triangle count is before raster clipping and excludes indirect, UI and fullscreen draws. Use `ENGINE_GPU_PROFILE_VIEWS=1` for individual GPU view and cascade times. In a separate run, use `ENGINE_GPU_PROFILE_SHADOW_DRAWS=1` for contiguous shadow draw groups by material program, mesh and facing. Check `sceneWork.shadowPasses[].omittedDrawTimings` for groups past the 2048-per-frame limit. Use [camera and shadow layers](../examples/shadow-proxy-lod/README.md) to select lighter meshes for expensive views.
 
+### GPU1 frame preparation
+
+Set ENGINE_GPU_PROFILE_DIRECTORY and ENGINE_GPU_PROFILE_FRAME_PREPARATION=1 before starting the game. The producer NDJSON framePreparation object breaks down prepare-before-previous-fence and reports ordered input counts and reuse. The intervals are inclusive when compared with the producer's top-level preparation duration. Combine producer and consumer records by connectionId and sequence. For calibrated CPU/GPU overlap, also set ENGINE_GPU_PROFILE_TIMELINE=1 and use clock.qpcFrequency, clock.gpuTick and clock.qpcTick. Measure wall frame time in a separate run with profiling disabled.
+
+ENGINE_GPU_PROFILE_FULL_VALIDATION=1 bypasses the new preparation and shadow packing receipts. This uses the original frame validation, selection and packing paths, including their existing private-mesh validation receipts. Both switches are read when the renderer is created.
+
+| Cached result | Inputs that invalidate reuse |
+| --- | --- |
+| Main and offscreen visibility | Ordered instance and mesh identities, projection bits, view layer declarations, reflector selection, material IDs and displacement bounds. A changed ordinary mesh can keep the selection when the original classifier gives the same result. |
+| View support and named sampler bindings | Renderer configuration and budget, view declarations and layers, material eligibility and instance flags. Named inputs also depend on their exact material object and library. Cube and standard base-color inputs use full view checks. |
+| Material bindings and native hashes | Exact private material, named view binding, material library and pipeline, including bound texture objects and the target budget. Shadow- and field-dependent bindings and bindings with lights are resolved again each frame. Transient candidates keep the normal ownership checks. |
+| Raster requests and compacted shadow ranges | Instance order, material raster state, lighting route, tangents and view layout. For shadow packing, the current map must have the same ordered draw ranges and uploaded immutable instance bytes. |
+
+Capacity, required resources and currently installed GPU ownership are checked on each frame. Keep a RetainedInstanceSet as a field and pass it to AddRetainedInstances on each Declare. Replace the set under the same ID to update its rows. AddInstance is suitable for individual transforms. See [the retained instances example](../examples/retained-instances/README.md).
+
+ENGINE_RENDER_FORWARD_TAA_EARLY_SELECTION=1 tries main selection using the expected next Halton phase. The renderer uses it only if the projection bits equal the projection selected after completion. History resets, a different phase and unproven input use the existing exact selection.
+
 ### Cutout depth passes
 
 Cook named Windows Forward cutouts with `ShaderDevelopmentCooker.ShadowDepth = ShadowDepthMode.Coverage` to compile coverage and the linked vertex inputs it needs. The fixed opaque shadow path already uses a position shader. `CoverageProjectedMip` uses the image sampler for eligible top-level LOD-zero image reads. It is the generated binary skeleton default. Mip selection can change the silhouette and reduce aliasing on distant casters. Measure it separately from the coverage shader with the original sampling rules.

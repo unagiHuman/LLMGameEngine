@@ -1,3 +1,5 @@
+2026-12-02：[フレーム準備の再利用](plans/engine-frame-prep-cache-progress.md)。GPU1 の区間診断と、選別・材質解決・影の詰め直しの再利用を追加。計測と検証は専用報告を参照。
+
 2026-12-02：[静的メッシュのデバイスローカル配置](plans/engine-device-local-geometry-progress.md)。通常の頂点・index・接線を VRAM に置き、影と共有する。測定と互換性の記録は専用報告を参照。
 
 2026-12-02：[Forward 影の draw 結合と頂点配置](plans/engine-shadow-draw-merge-progress.md)。段別 Vulkan 統計と Coverage の結合、影専用のデバイスローカル配置を追加。計測・回帰・候補 SDK は専用報告を参照。

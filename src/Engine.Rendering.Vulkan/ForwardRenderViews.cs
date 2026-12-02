@@ -421,16 +421,34 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     internal sealed record PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
-        ForwardInstance[] Visible, int CulledCount);
+        ForwardInstance[] Visible, int CulledCount)
+    {
+        internal bool Reused { get; init; }
+    }
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
-        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds)
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous = null)
     {
+        if (previous is not null)
+        {
+            var next = RenderViewInput(main, views, view, displacementBounds, previous.Input.Scene.Instances);
+            if (next.SkipReason == previous.SkipReason)
+            {
+                if (PreparedRenderWorld.ReusesSelection(previous.Input.Scene, next.Input.Scene, displacementBounds, false, meshBounds))
+                    return new(next.Input, next.SkipReason, next.ReverseWinding, previous.Visible, previous.CulledCount) { Reused = true };
+                return Extract(next.Input, next.SkipReason, next.ReverseWinding);
+            }
+        }
         var (input, skipReason, reverseWinding) = RenderViewInput(main, views, view, displacementBounds, null);
-        _renderViewCulling.Extract(input.Scene, displacementBounds, validatedFrame: false, meshBounds);
-        var visible = new ForwardInstance[_renderViewCulling.VisibleCount];
-        for (int i = 0; i < visible.Length; i++) visible[i] = _renderViewCulling.At(i);
-        return new(input, skipReason, reverseWinding, visible, _renderViewCulling.CulledCount);
+        return Extract(input, skipReason, reverseWinding);
+
+        PreparedOffscreenView Extract(ForwardFrameInput source, string? skip, bool reverse)
+        {
+            _renderViewCulling.Extract(source.Scene, displacementBounds, validatedFrame: false, meshBounds);
+            var visible = new ForwardInstance[_renderViewCulling.VisibleCount];
+            for (int i = 0; i < visible.Length; i++) visible[i] = _renderViewCulling.At(i);
+            return new(source, skip, reverse, visible, _renderViewCulling.CulledCount);
+        }
     }
 
     private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize,

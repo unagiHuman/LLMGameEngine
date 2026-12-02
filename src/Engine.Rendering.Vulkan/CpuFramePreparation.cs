@@ -188,6 +188,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void ReleaseCpuPreparationData()
     {
+        _acceptedSharedPreparation = null;
+        _profilePreviousPreparationScene = null;
         foreach(var mesh in _meshes.Values){mesh.VertexBytes=[];mesh.IndexBytes=[];mesh.OwnedSource=null;}
         if (_shadowInstanceScratch.Length != 0)
         {

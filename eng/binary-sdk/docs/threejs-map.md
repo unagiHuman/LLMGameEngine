@@ -221,7 +221,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Render targets** | | | |
 | `HalfFloatType main render target` | `RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor` | Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。 | [C#](#example-170) |
 | **Geometry** | | | |
-| `InstancedMesh / InstancedMesh.count / instanceMatrix.needsUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は同じ ID の新しい snapshot を宣言する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
+| `InstancedMesh / instanceMatrix.needsUpdate / Object3D.matrixAutoUpdate / frustumCulled / LOD` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / RetainedInstanceBounds` | 静的 instance は区画と LOD ごとに immutable snapshot を作り、Describe で必要な集合を再宣言する。行列・属性の更新は needsUpdate に相当する同じ ID の新しい snapshot を宣言する。単発の Object3D は AddInstance を使い、行列が同じ間は検査済みの私有行を再利用する。主・反射・影で同じ行を使い、境界を証明できる時は集合の bounds で判定する。詳細は[区画の作例](../examples/retained-instances/README.md)。 | [C#](#example-171) |
 | **Render views** | | | |
 | `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward では WithMainLayers と RenderView2D.Layers で色ビューを選ぶ。object ID の色マスク 0 は色から除外、未指定はマスク 1。影の代理は WithInstanceLayers と RenderShadowCascade.Layers で選ぶ。通常の切り抜き材質から ShadowDepthMode で coverage と変形の深度版を生成する。独立した customDepthMaterial 相当を割り当てる用途では、色マスク 0 の別 caster に希望の材質を指定する。 | [C#](#example-172) |
 | **GLSL inputs** | | | |
@@ -2364,7 +2364,7 @@ settings.Validate();
 
 ## Example 171
 
-`InstancedMesh / InstancedMesh.count / instanceMatrix.needsUpdate / frustumCulled / LOD`
+`InstancedMesh / instanceMatrix.needsUpdate / Object3D.matrixAutoUpdate / frustumCulled / LOD`
 
 [ゲーム側の作例](../examples/retained-instances/README.md)
 

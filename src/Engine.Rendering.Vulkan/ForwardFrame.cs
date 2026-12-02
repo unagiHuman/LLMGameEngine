@@ -416,7 +416,7 @@ public sealed unsafe partial class ForwardRenderer
                 order = a.Mirrored.CompareTo(b.Mirrored);
                 return order != 0 ? order : a.First.CompareTo(b.First);
             });
-            var draws = mergeDraws ? CompactShadowDrawRanges(target, instances, sortedDraws) : sortedDraws;
+            var draws = mergeDraws ? CompactShadowDrawRanges(target, instances, sortedDraws, input.Scene.HasRetainedInstances) : sortedDraws;
             if (!ReferenceEquals(draws, sortedDraws))
             {
                 if (profileScene) casterDraws = draws.Count;

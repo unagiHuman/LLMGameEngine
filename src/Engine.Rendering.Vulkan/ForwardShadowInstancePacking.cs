@@ -11,6 +11,14 @@ public sealed unsafe partial class ForwardRenderer
 
     private byte[] _shadowInstanceScratch = [];
     private readonly List<ShadowDrawRange> _packedShadowDraws = [];
+    private int _profileShadowPackReuses;
+
+    private sealed record ShadowPackingReceipt(WeakReference<byte[]> Source, ShadowDrawRange[] Selection, ShadowDrawRange[] Packed)
+    {
+        internal bool Matches(byte[] source, List<ShadowDrawRange> selection) =>
+            Source.TryGetTarget(out var payload) && ReferenceEquals(payload, source) &&
+            Selection.AsSpan().SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(selection));
+    }
 
     private readonly record struct ShadowProgramBinding(Pipeline Pipeline, PipelineLayout Layout, uint SetCount,
         DescriptorSet Frame, DescriptorSet BaseTexture, DescriptorSet Program);
@@ -34,11 +42,29 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, binding.Layout, 0, binding.SetCount, sets, 0, null);
     }
 
-    private List<ShadowDrawRange> CompactShadowDrawRanges(ShadowTarget target, List<ForwardInstance> instances, List<ShadowDrawRange> draws)
+    private IReadOnlyList<ShadowDrawRange> CompactShadowDrawRanges(ShadowTarget target, List<ForwardInstance> instances,
+        List<ShadowDrawRange> draws, bool retained)
     {
+        // A changed visibility result or source upload invalidates these spans. The cached
+        // layout carries no material or instance references and never owns the source bytes.
+        byte[]? source = retained && !_fullFrameValidation ? _uploadedInstancePayload : null;
+        if (source is not null && target.MergedInstances is not null &&
+            target.PackedRanges is { } previous && previous.Matches(source, draws))
+        {
+            if (_gpuProfileFramePreparation) _profileShadowPackReuses++;
+            return previous.Packed;
+        }
+        target.PackedRanges = null;
         if (draws.Count < 2) return draws;
         _packedShadowDraws.Clear();
-        try { return PackShadowDrawRanges(target, instances, draws) ? _packedShadowDraws : draws; }
+        try
+        {
+            if (!PackShadowDrawRanges(target, instances, draws)) return draws;
+            if (source is null) return _packedShadowDraws;
+            var receipt = new ShadowPackingReceipt(new(source), draws.ToArray(), _packedShadowDraws.ToArray());
+            target.PackedRanges = receipt;
+            return receipt.Packed;
+        }
         catch (RenderContractException error) when (ShadowOptionalAllocationUnavailable(error)) { return draws; }
     }
 
