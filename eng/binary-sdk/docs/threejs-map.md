@@ -2375,8 +2375,11 @@ settings.Validate();
 ```csharp
 using System.Numerics;
 using Engine.Rendering;
-void MoveRows(RenderSceneBuilder scene)
-    => scene.SetInstanceTransforms("trees", 4, [Matrix4x4.CreateTranslation(0, 1, 0)]);
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+scene.AddInstances("tiles", mesh.Id, material.Id, [Matrix4x4.Identity, Matrix4x4.Identity], 100);
+scene.SetInstanceTransforms("tiles", 1, [Matrix4x4.CreateTranslation(0, 1, 0)]);
 ```
 
 ## Example 172
@@ -2509,13 +2512,13 @@ var taa = new ForwardTemporalAntialiasingSettings { AppearancePolicy = ForwardTa
 `scene.add / scene.remove`
 
 ```csharp
-using Engine.Rendering;
 using System.Numerics;
-void AddAndRemove(RenderSceneBuilder scene, RenderGeometryHandle mesh, RenderMaterialHandle material)
-{
-    var actor = scene.CreateInstance("actor", mesh, material, Matrix4x4.Identity, 1);
-    scene.Remove(actor);
-}
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+var actor = scene.CreateInstance("actor", mesh, material, Matrix4x4.Identity, 1);
+scene.Remove(actor);
 ```
 
 ## Example 183
@@ -2523,10 +2526,13 @@ void AddAndRemove(RenderSceneBuilder scene, RenderGeometryHandle mesh, RenderMat
 `Object3D.position / matrixAutoUpdate`
 
 ```csharp
-using Engine.Rendering;
 using System.Numerics;
-void Move(RenderSceneBuilder scene, RenderInstanceHandle actor, Vector3 position)
-    => scene.SetTransform(actor, Matrix4x4.CreateTranslation(position));
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Quad("tile"));
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+var actor = scene.CreateInstance("actor", mesh, material, Matrix4x4.Identity, 1);
+scene.SetTransform(actor, Matrix4x4.CreateTranslation(1, 0, 0));
 ```
 
 ## Example 184
@@ -2534,8 +2540,10 @@ void Move(RenderSceneBuilder scene, RenderInstanceHandle actor, Vector3 position
 `material.needsUpdate`
 
 ```csharp
+using System.Numerics;
 using Engine.Rendering;
-void SetRoughness(RenderSceneBuilder scene, RenderMaterialHandle material, float value)
-    => scene.SetMaterialRoughness(material, value);
+var scene = new RenderSceneBuilder();
+var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
+scene.SetMaterialRoughness(material, .7f);
 ```
 
