@@ -12,6 +12,11 @@ public sealed class PreparedRenderWorld
     public int VisibleCount{get;private set;}public int CulledCount{get;private set;}
     public PreparedRenderWorld(int capacity){if(capacity is <1 or >4096)throw new RenderContractException("EXTRACTION_CAPACITY");visible=new ForwardInstance[capacity];}
     public ForwardInstance At(int index)=>visible[index]??throw new RenderContractException("EXTRACTION_INDEX");
+    internal void ClearSelection()
+    {
+        Array.Clear(visible, 0, VisibleCount);
+        VisibleCount = CulledCount = 0;
+    }
     /// <summary>Conservative clip-plane test for identity-position vertex programs. A margin retains boundary geometry.</summary>
     public static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin=0)
         =>IsVisible(scene,instance,margin,0);

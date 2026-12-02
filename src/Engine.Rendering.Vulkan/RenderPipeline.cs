@@ -568,6 +568,9 @@ public sealed unsafe partial class ForwardRenderer
         if (sharedPreparation is null || UsesForwardTaa && !earlyTaa)
             _prepared.Extract(input.Scene, displacementBounds, true, MeshClipBounds);
         else if (!sharedPreparation.ReuseMainSelection) (_prepared, _nextSharedCull) = (_nextSharedCull!, _prepared);
+        // Once consumed or replaced by the exact route, scratch retains capacity and its
+        // weak geometry proofs. The last accepted selection owns the only main-view rows.
+        _nextSharedCull?.ClearSelection();
         var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);

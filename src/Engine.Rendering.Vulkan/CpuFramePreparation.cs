@@ -190,6 +190,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         _acceptedSharedPreparation = null;
         _profilePreviousPreparationScene = null;
+        _prepared.ClearSelection();
+        _nextSharedCull?.ClearSelection();
+        _renderViewCulling.ClearSelection();
         foreach(var mesh in _meshes.Values){mesh.VertexBytes=[];mesh.IndexBytes=[];mesh.OwnedSource=null;}
         if (_shadowInstanceScratch.Length != 0)
         {

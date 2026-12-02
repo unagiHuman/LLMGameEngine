@@ -81,6 +81,7 @@ public sealed unsafe partial class ForwardRenderer
     internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
     {
         CheckOwner();
+        _nextSharedCull?.ClearSelection();
         _sharedPreparationSkip = SharedPreparationSkip(scene);
         if (_sharedPreparationSkip is not null) return null;
         var plan = _pipelinePaths!.ColorPipeline!;
@@ -242,6 +243,11 @@ public sealed unsafe partial class ForwardRenderer
                     ReusedMaterialHashes = materialPreparation?.HashReuses ?? 0
                 }
             };
+        }
+        catch
+        {
+            _nextSharedCull?.ClearSelection();
+            throw;
         }
         finally { _preparingSharedMaterials = null; _renderViewProgramBindings = null; }
     }
