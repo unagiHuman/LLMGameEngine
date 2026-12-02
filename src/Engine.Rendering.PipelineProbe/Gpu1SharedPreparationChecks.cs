@@ -44,7 +44,7 @@ internal static partial class Program
                 Check("gpu1-preparation-changing-uniform", !first.AsSpan().SequenceEqual(synchronousImage), "The comparison changes the main frame uniform.");
             }
             using var candidate = Renderer();
-            var local = candidate.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+            var local = candidate.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(1));
             try
             {
                 bool oneSubmission = true;

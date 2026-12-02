@@ -39,6 +39,7 @@ internal static partial class Program
         if(args.Length is 4 or 5&&args[0]=="glsl-images-probe")return GlslImagesRun(args[1..]);
         if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);
         if (args.Length == 2 && args[0] == "gpu1-shared-preparation-probe") return Gpu1SharedPreparationRun(args[1]);
+        if (args.Length == 2 && args[0] == "local-frames-in-flight-probe") return LocalFramesInFlightRun(args[1]);
         if (args.Length == 2 && args[0] == "retained-instance-gpu-probe") return RetainedInstanceGpuRun(args[1]);
         if(args.Length==4&&args[0]=="water-authoring-budget")return WaterAuthoringBudgetChecks.Run(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b")return EngineLimitsPhase2BRun(args[1..]);

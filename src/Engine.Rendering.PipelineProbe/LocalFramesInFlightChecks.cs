@@ -1,0 +1,93 @@
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Rendering.PipelineProbe;
+
+internal static partial class Program
+{
+    private static int LocalFramesInFlightRun(string shaders)
+    {
+        string Shader(string name) => Path.Combine(shaders, name);
+        var paths = new ForwardShaderPaths(Shader("forward.vert.spv"), Shader("hdr.frag.spv"),
+            Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json"));
+        var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080);
+        var composition = new RenderTargetCompositionBuilder();
+        var source = composition.Forward("geometry", "world", "view");
+        var plan = composition.Compile(source.Color, RenderTargetProfile.WindowsLight, TargetDeclaredCapabilities());
+        var effects = new RenderPipelineShaderPaths(Shader("effects.comp.spv")) { ColorPipeline = plan };
+        var scene = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("panel", .7f))
+            .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1))
+            .AddInstances("panels", "panel", "paint", [Matrix4x4.Identity], 1, castShadow: false)
+            .AddCamera("view", ForwardCamera.Patch);
+        var binding = Input(Hash("local-frames-in-flight"u8)).Binding;
+        RenderSceneFrame Frame() => scene.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+        var initial = Frame();
+        scene.SetInstanceTransforms("panels", 0, [Matrix4x4.CreateTranslation(.2f, 0, 0)]);
+        var moved = Frame();
+        scene.SetGeometry(scene.GetGeometry("panel"), ForwardGeometry.Quad("panel", .4f));
+        var meshEdited = Frame();
+        scene.SetMaterialRoughness(scene.GetMaterial("paint"), .95f);
+        var materialEdited = Frame();
+        var expected = new List<byte[]>();
+        nint window = NativeDemo.Create(0, "STATIC", "Local Forward frames in flight",
+            0x10cf0000, 0, 0, 1280, 720, 0, 0, NativeDemo.Module(null), 0);
+        if (window == 0) throw new InvalidOperationException("LOCAL_FRAMES_WINDOW_CREATE");
+        try
+        {
+            NativeDemo.Show(window, 5);
+            NativeDemo.Update(window);
+            ForwardRenderer Renderer() => ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true);
+            using (var renderer = Renderer())
+            using (var single = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(1)))
+            {
+                foreach (var frame in new[] { moved, meshEdited, materialEdited })
+                {
+                    single.Present(frame, "world", captureDiagnostic: true);
+                    expected.Add(single.CaptureDiagnosticRgba());
+                }
+                Check("local-two-edits-affect-image", !expected[0].AsSpan().SequenceEqual(expected[1]) &&
+                    !expected[1].AsSpan().SequenceEqual(expected[2]), "The one-frame reference contains visible mesh and material edits.");
+            }
+
+            var candidate = Renderer();
+            var local = candidate.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(2));
+            try
+            {
+                local.Present(initial, "world");
+                local.BeginPresent(initial, "world");
+                local.BeginPresent(moved, "world");
+                var resources = candidate.Resources();
+                Check("local-two-native-submissions", resources.SubmittedSerial - resources.CompletedSerial == 2,
+                    "The row update was submitted before observing the previous native fence.");
+                bool rejected = false;
+                try { local.BeginPresent(initial, "wrong-world"); }
+                catch (RenderContractException error) when (error.Code.StartsWith("TARGET_SCENE_VIEW_BINDING", StringComparison.Ordinal))
+                { rejected = true; }
+                Check("local-two-invalid-candidate", rejected && local.PresentPending, "Rejected frame kept the accepted presentation pending.");
+                CheckImage(0);
+                local.BeginPresent(moved, "world");
+                local.BeginPresent(meshEdited, "world");
+                CheckImage(1);
+                local.BeginPresent(meshEdited, "world");
+                local.BeginPresent(materialEdited, "world");
+                CheckImage(2);
+
+                void CheckImage(int index)
+                {
+                    local.EndPresent(captureDiagnostic: true);
+                    Check("local-two-image-" + index, expected[index].AsSpan().SequenceEqual(local.CaptureDiagnosticRgba()),
+                        "Bytes match the completed one-frame reference.");
+                }
+            }
+            finally { local.Dispose(); candidate.Dispose(); }
+            Check("local-two-teardown", candidate.Resources() is { Live: 0, AllocationBytes: 0 } &&
+                local.Resources() is { Live: 0, AllocationBytes: 0 } &&
+                local.Resources().NtHandlesOpened == local.Resources().NtHandlesClosed,
+                "Renderer, presenter and imported handles were reclaimed.");
+            foreach (var check in Checks) Console.WriteLine(check);
+            return 0;
+        }
+        finally { NativeDemo.Destroy(window); }
+    }
+}
