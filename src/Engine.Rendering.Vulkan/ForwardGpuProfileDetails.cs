@@ -64,6 +64,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ResetGpuProfileDrawQueries()
     {
+        ResetShadowStatistics();
         // Vulkan query resets must be outside a render pass.
         if (!(_gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled) || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
         _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, 0, (uint)_gpuProfileDetailCapacity * 2);

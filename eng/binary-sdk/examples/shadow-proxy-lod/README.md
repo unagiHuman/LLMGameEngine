@@ -10,6 +10,8 @@ For vegetation, assign the visible tree's named material to its caster, even if 
 
 New binary skeletons use `CoverageProjectedMip` in `skeleton-shadow-depth.txt`. The Cook tool keeps the position deformation and the values needed for coverage in the depth products. Use `Coverage` to hold authored sampling rules, for example when checking whether a change comes from mip selection. A top-level `textureLod(mask, uv, 0.0).a` on a bound 2D image with mips receives a light-projected sample in `CoverageProjectedMip`. Verify atlas padding and coverage across levels. The image's `TextureSampler.Anisotropy` also applies.
 
+For compatible casters in Windows Vulkan Forward GPU1, Coverage enables compaction of surviving ranges after the shadow layer and projection tests. Use `WithShadowInstanceMerging(false)` on the built `RenderSceneFrame` to compare the original draw ranges. If vertex and index reads dominate, measure `WithDeviceLocalShadowGeometry()` separately. Use `ENGINE_GPU_PROFILE_SHADOW_STATISTICS=1` with `ENGINE_GPU_PROFILE_DIRECTORY` to see the per-map vertex and fragment counts. See the [performance guide](../../docs/render-performance.md#shadow-pipeline-statistics).
+
 Set `ENGINE_GPU_PROFILE_DIRECTORY` and `ENGINE_GPU_PROFILE_SCENE=1` with `ENGINE_GPU_PROFILE_VIEWS=1` to time each map. Use `ENGINE_GPU_PROFILE_SHADOW_DRAWS=1` in a separate profiling run to break down the map by material and mesh. A reused map has no draw time for that frame.
 
 Find this example with `find-api.ps1 -ThreeJs 'camera.layers'` or `find-api.ps1 -Query 'shadow proxy LOD'`. Use the Windows HDR Forward GPU1 profile. A zero main-camera mask produces `RENDER_VIEW_MAIN_LAYERS`. A layer entry for an object absent from the scene produces `RENDER_VIEW_INSTANCE`.

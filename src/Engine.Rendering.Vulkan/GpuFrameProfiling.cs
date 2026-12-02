@@ -15,6 +15,9 @@ public sealed record GpuProfileClock(long QpcFrequency, ulong? GpuTick, ulong? Q
     ulong? MaxDeviationNanoseconds, int? Result);
 public sealed record GpuProfileMemory(string Resource,ulong Bytes,ulong AllocationBytes,uint MemoryType,uint Heap,string Properties,string HeapProperties,ulong HeapBytes);
 public sealed record GpuProfileDrawCoverage(string PassId, ulong? PassedSamples);
+public sealed record GpuProfileShadowStatistics(string? LightId, int Face, uint Size, int Result,
+    ulong? InputPrimitives, ulong? VertexInvocations, ulong? FragmentInvocations);
+public sealed record GpuProfileShadowStatisticsReport(bool Supported, GpuProfileShadowStatistics[] Maps);
 public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances)
 {
     public int CulledInstances { get; init; }
@@ -69,6 +72,8 @@ public sealed record GpuProducerFrameProfile(int ProcessId,Guid ConnectionId,lon
     public ForwardGpuTimestamp[]? DetailTimestamps { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileDrawCoverage[]? DrawCoverage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileShadowStatisticsReport? ShadowStatistics { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileSceneWork? SceneWork { get; init; }
     /// <summary>Why this window frame could not record ahead of the previous frame's fence, when the split path was requested.</summary>
@@ -237,6 +242,12 @@ public sealed unsafe partial class ForwardRenderer
         if(_neuralWeights is {} weights)buffers.Add(("neural-weights",weights));if(_pipelineTensorReadback is {} tensor)buffers.Add(("tensor-readback",tensor));
         foreach(var target in _gBuffers.Values)if(target.Staging is{}stage)buffers.Add(("gbuffer-"+target.Handle.Id+"-roi-staging",stage));
         foreach(var target in _gBufferLighting.Values)if(target.Readback is{}stage)buffers.Add(("gbuffer-lighting-"+target.Handle.Id+"-roi-staging",stage));
+        foreach (var (id, mesh) in _meshes)
+        {
+            if (mesh.LocalShadowGeometry is not { } local) continue;
+            if (local.Vertices is { } vertices) buffers.Add(($"shadow-mesh/{id}/vertices", vertices));
+            if (local.Indices is { } indices) buffers.Add(($"shadow-mesh/{id}/indices", indices));
+        }
         return ObserveBufferMemory(buffers);
     }
     public string DeferredAllocationMode{get{Own();return !IsDeferred?"forward":_legacyDeferredAllocations?"legacy-reference":"optimized";}}
@@ -369,6 +380,7 @@ public sealed unsafe partial class ForwardRenderer
             SharedCopySubmission=sharedCopySubmission,DeferredFrameSubmission=DeferredFrameSubmissionMode,
             DetailTimestamps=_gpuProfileDetailsEnabled||_gpuProfileDrawsEnabled||_gpuProfileShadowDrawsEnabled?ReadGpuProfileDetails():null,
             DrawCoverage=_gpuProfileDrawsEnabled?ReadGpuProfileDrawCoverage():null,
+            ShadowStatistics=_shadowStatisticsRequested?ReadShadowStatistics():null,
             SceneWork=ProfileSceneWork ? CaptureSceneWork(scene) : null,EarlyPreparationSkip=earlyPreparationSkip,
             Clock=_gpuProfileTimeline ? ReadGpuProfileClock() : null};
         _gpuProfileOutput!.Append(GpuProfileOutput.DirectoryPath,record,GpuFrameProfileJson.Default.GpuProducerFrameProfile);

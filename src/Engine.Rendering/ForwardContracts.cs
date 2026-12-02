@@ -365,6 +365,10 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
     /// <summary>Group depth-pass draws by program and mesh. An unset override uses the authored cutout Cook policy.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? GroupShadowDraws { get; init; }
+    /// <summary>Compact compatible instances into one draw per group and map in Windows Vulkan Forward. Null follows the Coverage default.</summary>
+    public bool? MergeShadowInstances { get; init; }
+    /// <summary>Prefer device-local mesh inputs for eligible static Windows Vulkan Forward shadow draws.</summary>
+    public bool PreferDeviceLocalShadowGeometry { get; init; }
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>

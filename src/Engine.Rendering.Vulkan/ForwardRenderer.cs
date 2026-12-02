@@ -87,8 +87,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private Format _mainDepthFormat;
     private bool UsesStencil=>_pipelineSettings?.Stencil==true;
     private static bool HasStencil(Format format)=>format is Format.D32SfloatS8Uint or Format.D24UnormS8Uint or Format.D16UnormS8Uint;
-    private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;}
+    private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;public NativeBuffer? MergedInstances;public uint LastDrawnSize;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
+        public LocalShadowMesh? LocalShadowGeometry;
         public (string Hash, Vector3 Min, Vector3 Max)? LocalShadowBounds;
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
         public ForwardMesh? OwnedSource;}
@@ -496,6 +497,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
             DestroyGpuSkinning();
             DestroyGpuProfileDetails();
+            DestroyShadowStatistics();
             if (_textureUpdateQueries.Handle != 0) { _vk.DestroyQueryPool(_device, _textureUpdateQueries, null); Destroyed(); }
             DestroyRenderViews();
             DestroyOutputViewports();

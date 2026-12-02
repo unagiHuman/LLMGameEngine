@@ -198,7 +198,9 @@ public sealed unsafe partial class ForwardRenderer
     private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes)
     {
         EnsureLocalShadowLayout();
-        var image = target.Image = Image(size, size, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit,
+        var usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
+        if (_localShadowReadbackEnabled) usage |= ImageUsageFlags.TransferSrcBit;
+        var image = target.Image = Image(size, size, _depthFormat, usage,
             ImageAspectFlags.DepthBit, arrayLayers: (uint)target.Layers.Length, arrayView: true);
         for (uint layer = 0; layer < target.Layers.Length; layer++)
         {
@@ -458,6 +460,7 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 RecordShadow(input, target.Layers[layer].Depth, instances, size, light.Id, face,
                     explicitMaps?.UsesDrawOptions == true ? explicitMaps : null, maps?[face].Layers ?? uint.MaxValue, update);
+                if (_localShadowReadbackEnabled) target.Layers[layer].Depth.LastDrawnSize = size;
             }
         }
         PrepareLocalShadowCommit();
@@ -493,6 +496,7 @@ public sealed unsafe partial class ForwardRenderer
         if (target.Set.Handle != 0) Destroyed();
         foreach (var layer in target.Layers)
         {
+            if (layer.Depth.MergedInstances is { } merged) Free(merged);
             var buffer = layer.Uniform;
             DestroyDirectionalShadowMap(layer, false);
             if (buffer is not null) Free(buffer);

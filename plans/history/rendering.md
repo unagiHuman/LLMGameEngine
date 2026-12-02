@@ -2,6 +2,8 @@
 
 # rendering の作業履歴
 
+2026-12-02：[Forward 影の draw 結合と頂点配置](../engine-shadow-draw-merge-progress.md)。Vulkan の段別統計で近段の頂点側費用を切り分け、Coverage のインスタンス結合と、静的頂点・index の明示デバイスローカル配置を追加。
+
 2026-12-02：[値を更新する場面の TAA 履歴](../engine-taa-history-progress.md)。材質・post・照明の値を毎フレーム更新する場面で、主ビューの TAA の色・深度・モーション履歴を継続できる。
 
 2026-12-02：[骨組みの描画接続](../engine-skeleton-connect-progress.md)。GPU 草、静的 diffuse probe、HDR Forward の空・大気・雲、地形の高さ、GPU 粒子への入口を追加。
