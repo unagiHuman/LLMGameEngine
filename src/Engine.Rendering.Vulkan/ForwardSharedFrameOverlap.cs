@@ -347,7 +347,7 @@ public sealed unsafe partial class ForwardRenderer
         BeginGpuInterval(slot.Command, slot);
         if (upload)
         {
-            if (slot.IntervalCommands is { } interval)
+            if (!_gpuIntervalOutputFailed && slot.IntervalCommands is { } interval)
                 WriteGpuInterval(interval, slot.Command, "gpu1-uniform-upload-start", PipelineStageFlags.BottomOfPipeBit);
             fixed (byte* bytes = packed)
                 _vk.CmdUpdateBuffer(slot.Command, slot.SharedFrameUniform!.Handle, 0, ForwardLayout.ViewFrameBytes, bytes);

@@ -45,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private GpuIntervalFrame? BeginSynchronousGpuInterval(long sequence)
     {
-        if (string.IsNullOrWhiteSpace(_gpuIntervalDirectory) || _gpuIntervalOutputFailed ||
+        if (string.IsNullOrWhiteSpace(_gpuIntervalDirectory) || _gpuIntervalOutputFailed || _timestampBits == 0 ||
             _sharedConnection is not { } connection || connection.ConsumerProcessId != Environment.ProcessId || IsDeferred)
             return null;
         return _synchronousIntervalFrame = new(connection.Id, sequence);

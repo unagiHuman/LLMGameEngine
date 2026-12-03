@@ -635,7 +635,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var slot = _sharedPreparationCommands[sharedCommandIndex]!;
             _command = slot.Command;
-            _recordingIntervalCommand = slot.IntervalCommands;
+            _recordingIntervalCommand = _gpuIntervalOutputFailed ? null : slot.IntervalCommands;
             BeginGpuFrameTiming();
             if (sharedPreparation!.UploadUniform)
             {
