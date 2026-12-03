@@ -351,7 +351,7 @@ public sealed class RenderViews
                 || !cubes.TryAdd(input.SampleName, CubeSamplerLayout))
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", $"{materialId}/{input.SampleName} requires an unbound linear-color samplerCube.");
         return new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, cubes,
-            binding.Shadows, binding.Fields, binding.DeviceBudget);
+            binding.Shadows, binding.Fields, binding.DeviceBudget, binding.FieldExtentBudget);
     }
 
     internal static Texture2DAsset SamplerLayout(RenderViewPlane plane) => plane switch
