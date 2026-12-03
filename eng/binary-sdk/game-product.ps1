@@ -17,7 +17,8 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
             # Only the SDK-owned, byte-identical adapter may contain the bridge's shader types.
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
             if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
-                (Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath $template).Hash){
+                (Get-FileHash -LiteralPath $file.FullName).Hash -cnotin @((Get-FileHash -LiteralPath $template).Hash,
+                    '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA')){
                 throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
             }
         }
@@ -76,7 +77,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
-        $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043','a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be')
+        $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
+            'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
+            'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
         if(($name -ceq 'Program.cs' -and $canonicalHash -cnotin $previousPrograms) -or
            ($name -ceq 'GameShell.cs' -and $canonicalHash -cne '2073b8c3032f268b47e05ec119cc754b120f7687064c832ff7bb8e47233490ad')){$beforeCombinedUpdate=$false}
         if($canonicalHash -cne $beforeHdrColorHashes[$name]){$beforeHdrColor=$false}

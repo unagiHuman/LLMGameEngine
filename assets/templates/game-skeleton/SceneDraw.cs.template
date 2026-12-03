@@ -185,6 +185,8 @@ public sealed class SceneDraw
     /// <summary>Enable the frame's directional shadow pass. Mesh placement can enable it for its casters.</summary>
     public bool ShadowsEnabled { get; set; }
     public string CaptureView { get; set; } = "";
+    /// <summary>True in a fixed-tick capture. Skip game-owned UI while composing this frame.</summary>
+    public bool IsCapturing { get; internal set; }
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };
     public float Aspect { get; }
     public SceneDraw(int width = 1280, int height = 720, RenderBudgetPolicy? renderBudget = null, RenderSceneBuilder? builder = null)

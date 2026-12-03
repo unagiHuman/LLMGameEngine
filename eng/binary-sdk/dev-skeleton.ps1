@@ -55,12 +55,24 @@ $hasCombinedUpdate=$hotCapable -and [IO.File]::ReadAllText($program).Contains('c
 if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -ceq 'before-combined-update'){
     $hostTargets=Join-Path $session 'development-program.targets'
     $templateProgram=[Security.SecurityElement]::Escape((Join-Path $template 'Program.cs.template'))
+    $templateDraw=[Security.SecurityElement]::Escape((Join-Path $template 'SceneDraw.cs.template'))
+    $currentShell=[IO.File]::ReadAllText((Join-Path $template 'GameShell.cs.template'))
+    $fixedShell=[IO.File]::ReadAllText((Join-Path $game 'GameShell.cs'))
+    $currentShell=Get-SkeletonCanonicalHost $currentShell $fixedShell 'RENDER_SCALE'
+    if($fixedShell.Contains('public static bool PhysicsEnabled => true;')){
+        $currentShell=$currentShell.Replace('public static bool PhysicsEnabled => false;','public static bool PhysicsEnabled => true;')
+    }
+    $sessionShell=Join-Path $session 'GameShell.cs'
+    [IO.File]::WriteAllText($sessionShell,$currentShell)
+    $templateShell=[Security.SecurityElement]::Escape($sessionShell)
     [IO.File]::WriteAllText($hostTargets,@"
 <Project>
   <Target Name="UseCurrentDevelopmentProgram" BeforeTargets="CoreCompile">
     <ItemGroup>
-      <Compile Remove="Program.cs" />
+      <Compile Remove="Program.cs;GameShell.cs;SceneDraw.cs" />
       <Compile Include="$templateProgram" />
+      <Compile Include="$templateShell" />
+      <Compile Include="$templateDraw" />
     </ItemGroup>
   </Target>
 </Project>

@@ -166,6 +166,7 @@ public sealed class RenderThreadWindowPresenter : IDisposable
     public void SetDeferredLighting(RenderGBufferLightingDefinition values)
     {Own();ArgumentNullException.ThrowIfNull(values);Drain();renderer.SetDeferredLightingAsync(values).GetAwaiter().GetResult();}
     public SharedGpuPresentObservation Observation() { Own();return presenter.Observation(); }
+    public SharedGpuDiagnosticObservation DiagnosticObservation() { Own();return presenter.DiagnosticObservation(); }
     public byte[] CaptureDiagnosticRgba() { Own();Drain();return presenter.CaptureDiagnosticRgba(); }
     public void Dispose()
     {
