@@ -112,8 +112,8 @@ if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded develop
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
 $productStats=$null
 if($ProductStatsLog){
-    $lines=@(Get-Content -LiteralPath $ProductStatsLog | Where-Object {$_ -cmatch '^DISTRIBUTION_STATS '})
-    if($lines.Count -ne 1 -or $lines[0] -cnotmatch 'meanMs=([0-9.]+) p95Ms=([0-9.]+) presentMode=([A-Z]+)$'){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected one DISTRIBUTION_STATS line.'}
+    $lines=@(Get-Content -LiteralPath $ProductStatsLog | Where-Object {$_ -cmatch '^(?:GAME_STATS|DISTRIBUTION_STATS) '})
+    if($lines.Count -ne 1 -or $lines[0] -cnotmatch 'meanMs=([0-9.]+) p95Ms=([0-9.]+) presentMode=([A-Z]+)(?: |$)'){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected one GAME_STATS or DISTRIBUTION_STATS line.'}
     $culture=[Globalization.CultureInfo]::InvariantCulture
     $productStats=@{meanMs=[double]::Parse($Matches[1],$culture);p95Ms=[double]::Parse($Matches[2],$culture);presentMode=$Matches[3]}
     if($productStats.meanMs -le 0 -or $productStats.p95Ms -le 0){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected positive frame times.'}

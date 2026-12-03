@@ -22,6 +22,13 @@ public interface IRetainedSceneRules
     void UpdateScene(SceneDraw draw);
 }
 
+/// <summary>Opt in to named product views and, if needed, a separate scene clock for captures.</summary>
+public interface ISkeletonProductOptions
+{
+    IReadOnlyList<string> ViewNames => [];
+    int CaptureTicksPerSecond => 64;
+}
+
 #if SKELETON_DEV
 // This contract is compiled only into a development host. The author assembly
 // owns its concrete StateData and serializes it independently of the host.
@@ -314,6 +321,21 @@ public sealed class GameShell : IDisposable
     }
 #endif
     public string ReleaseCaptureView { get; set; } = "";
+    internal bool IsFixedCapture { get; set; }
+    internal bool HideCaptureOverlay { get; set; }
+    internal string? ProductStatsText { get; set; }
+    private ISkeletonProductOptions? ProductOptions => (object)Rules as ISkeletonProductOptions;
+    internal int ProductCaptureTicksPerSecond => ProductOptions?.CaptureTicksPerSecond ?? 64;
+
+    internal void ValidateProductView(string view, bool allowUndeclared = false)
+    {
+        var options = ProductOptions;
+        if (options is null && allowUndeclared) return;
+        var names = options?.ViewNames ?? [];
+        if (!names.Contains(view, StringComparer.Ordinal))
+            throw new ArgumentException($"GAME_VIEW_UNKNOWN: '{view}'; declared views: {(names.Count == 0 ? "(none)" : string.Join(", ", names))}.");
+    }
+
     public void ValidateAuthorFrame(ForwardRenderer owner)
     {
         if (authorComposition is null) return;
@@ -321,10 +343,13 @@ public sealed class GameShell : IDisposable
         catch (Exception error) { throw new RenderContractException("GAME_SHADER_AUTHOR_NONFINITE", error.Message); }
     }
     public ForwardRenderer Renderer(bool presentation = false)
+        => Renderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256);
+
+    internal ForwardRenderer Renderer(bool presentation, int width, int height)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
-        return renderer = NewRenderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256);
+        return renderer = NewRenderer(presentation, width, height);
     }
     private ForwardRenderer NewRenderer(bool presentation, int width, int height, bool timing = false, string? cache = null)
     {
@@ -342,7 +367,7 @@ public sealed class GameShell : IDisposable
             return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa,Stencil=stencil,HdrColor=HdrColor},
                 EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
         if (presentation && (width != 1920 || height != 1080))
-            return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);
+            return ForwardRenderer.CreateDefaultPresentation(ShaderPaths(), width, height, timing, cache);
         return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
             profileInitialization: timing, pipelineCacheDirectory: cache);
     }
@@ -362,6 +387,8 @@ public sealed class GameShell : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         return NewRenderer(true, width, height, profileInitialization, pipelineCacheDirectory);
     }
+    internal void ValidateDevelopmentResolution(ForwardRenderer candidate)
+        => authorComposition?.ValidateFrame(candidate, rejectMarkedOutput: true);
     public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
     {
         ObjectDisposedException.ThrowIf(disposed, this); ArgumentNullException.ThrowIfNull(next);
@@ -404,7 +431,7 @@ public sealed class GameShell : IDisposable
 #endif
     private RenderSceneBuilder? sceneBuilder;
     private SceneDraw? retainedDraw;
-    private (int Width, int Height, string CaptureView, GameAssetCollection Assets) retainedDrawKey;
+    private (int Width, int Height, string CaptureView, bool IsCapturing, GameAssetCollection Assets) retainedDrawKey;
     internal void ResetRetainedScene() => retainedDraw = null;
     private (StaticDiffuseProbeCaptureOptions Options, string Material, string Program, string Sampler)? probeRecipe;
     private ForwardFrameInput? probeSource;
@@ -474,19 +501,21 @@ public sealed class GameShell : IDisposable
     {
         var builder = SceneBuilder(shaderOwner);
         string captureView = ReleaseCaptureView;
+        bool isCapturing = IsFixedCapture;
 #if SKELETON_DEV
         captureView = DevelopmentCaptureView;
+        isCapturing |= captureView.Length != 0;
         var retained = Rules.RetainedScene;
 #else
         var retained = (object)Rules as IRetainedSceneRules;
 #endif
         var assets = assetCandidate ?? shaderOwner.Assets;
-        var key = (width, height, captureView, assets);
+        var key = (width, height, captureView, isCapturing, assets);
         bool setup = retained is not null && (retainedDraw is null || retainedDrawKey != key || assetCandidate is not null);
         if (setup)
             builder = shaderOwner.RenderBudget is { } budget ? new(budget) : new();
         var draw = retained is not null && !setup ? retainedDraw! : new SceneDraw(width, height, shaderOwner.RenderBudget, builder)
-        { CaptureView = captureView, Assets = assets };
+        { CaptureView = captureView, IsCapturing = isCapturing, Assets = assets };
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;
         draw.ShaderRejection = shaderOwner.shaderRejection;
@@ -548,8 +577,10 @@ public sealed class GameShell : IDisposable
         developmentLastBuilder = builder;
         developmentLastAuthorOrder = authorOrder;
 #endif
+        if (HideCaptureOverlay) return frame;
         var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
         if (label.Length == 0) return frame;
+        if (ProductStatsText is { } statsText) label += "\n" + statsText;
         // Text textures are at most 1024 x 1024 (TEXT_OPTIONS). Keep both caps at or below 1024; the window is 1920 wide by default.
         int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
         var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);

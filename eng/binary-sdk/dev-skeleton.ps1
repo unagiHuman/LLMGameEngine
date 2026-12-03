@@ -55,12 +55,24 @@ $hasCombinedUpdate=$hotCapable -and [IO.File]::ReadAllText($program).Contains('c
 if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -ceq 'before-combined-update'){
     $hostTargets=Join-Path $session 'development-program.targets'
     $templateProgram=[Security.SecurityElement]::Escape((Join-Path $template 'Program.cs.template'))
+    $templateDraw=[Security.SecurityElement]::Escape((Join-Path $template 'SceneDraw.cs.template'))
+    $currentShell=[IO.File]::ReadAllText((Join-Path $template 'GameShell.cs.template'))
+    $fixedShell=[IO.File]::ReadAllText((Join-Path $game 'GameShell.cs'))
+    $currentShell=Get-SkeletonCanonicalHost $currentShell $fixedShell 'RENDER_SCALE'
+    if($fixedShell.Contains('public static bool PhysicsEnabled => true;')){
+        $currentShell=$currentShell.Replace('public static bool PhysicsEnabled => false;','public static bool PhysicsEnabled => true;')
+    }
+    $sessionShell=Join-Path $session 'GameShell.cs'
+    [IO.File]::WriteAllText($sessionShell,$currentShell)
+    $templateShell=[Security.SecurityElement]::Escape($sessionShell)
     [IO.File]::WriteAllText($hostTargets,@"
 <Project>
   <Target Name="UseCurrentDevelopmentProgram" BeforeTargets="CoreCompile">
     <ItemGroup>
-      <Compile Remove="Program.cs" />
+      <Compile Remove="Program.cs;GameShell.cs;SceneDraw.cs" />
       <Compile Include="$templateProgram" />
+      <Compile Include="$templateShell" />
+      <Compile Include="$templateDraw" />
     </ItemGroup>
   </Target>
 </Project>
@@ -494,8 +506,7 @@ try{
             if($command.command -ceq 'render-resolution'){
                 $width=0;$height=0
                 if(-not [int]::TryParse([string]$command.width,[ref]$width) -or -not [int]::TryParse([string]$command.height,[ref]$height) -or
-                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080 -or
-                    [Math]::Abs([long]$width*1080-[long]$height*1920) -gt 1920){throw 'GAME_DEV_RENDER_RESOLUTION: 960..1920 by 540..1080, 16:9 required.'}
+                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080){throw 'GAME_DEV_RENDER_RESOLUTION: width must be 960..1920 and height 540..1080.'}
                 Send-Host $script:active ("render-resolution $width $height")
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'render-resolution.txt') -Raw).Trim().Split(' ')
                 $script:renderWidth=[int]$actual[0];$script:renderHeight=[int]$actual[1]

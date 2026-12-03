@@ -10,7 +10,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private readonly ForwardShaderPaths original;
     private readonly bool supportsNamedMaterials;
     private readonly ShaderDevelopmentReload material, post;
-    private readonly RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
+    private RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
     private readonly float renderScale;
     private ForwardShaderPaths paths;
     private Task<ShaderDevelopmentResult>? materialRequest, postRequest;
@@ -117,9 +117,23 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         return CreateRenderer(composition);
     }
 
-    private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate, Action<string>? rejectDiagnosticFailure = null)
+    internal ForwardRenderer CreateResolutionRenderer(int width, int height)
+        => CreateRenderer(composition, outputWidth: width, outputHeight: height);
+
+    internal void AcceptResolution(ForwardRenderer renderer)
     {
-        var renderer = candidate.CreateRenderer(settings.OutputWidth, settings.OutputHeight, renderScale, presentation: true,
+        var extent = renderer.QueryExtentLimits();
+        settings = settings with
+        {
+            RenderWidth = extent.RenderWidth, RenderHeight = extent.RenderHeight,
+            OutputWidth = extent.OutputWidth, OutputHeight = extent.OutputHeight
+        };
+    }
+
+    private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate, Action<string>? rejectDiagnosticFailure = null,
+        int? outputWidth = null, int? outputHeight = null)
+    {
+        var renderer = candidate.CreateRenderer(outputWidth ?? settings.OutputWidth, outputHeight ?? settings.OutputHeight, renderScale, presentation: true,
             development: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
         if (renderer.DevelopmentNonfiniteMarkers)
             renderer.DevelopmentMaterialNonfinite = (owner, input, fault) =>

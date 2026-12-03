@@ -6,7 +6,10 @@ using Engine.Gameplay;
 
 namespace Engine.Platform.Windows;
 
-public sealed record GameWindowOptions(string Title = "LLMGameEngine", int Width = 1280, int Height = 720, bool Visible = true);
+public sealed record GameWindowOptions(string Title = "LLMGameEngine", int Width = 1280, int Height = 720, bool Visible = true)
+{
+    public bool Resizable { get; init; } = true;
+}
 
 /// <summary>One owner-thread Win32 window and focused input adapter. Rendering and game update remain caller-owned.</summary>
 public sealed unsafe class GameWindow : IDisposable
@@ -61,7 +64,7 @@ public sealed unsafe class GameWindow : IDisposable
                 Instance = instance, Name = (nint)name, Cursor = WindowNative.Cursor(0, 32512) };
             if (WindowNative.Register(ref value) == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "WINDOW_REGISTER");
         }
-        const uint style = 0x00cf0000;
+        uint style = options.Resizable ? 0x00cf0000u : 0x00ca0000u;
         var rect = new WindowNative.Rect { Right = options.Width, Bottom = options.Height }; WindowNative.Adjust(ref rect, style, 0, 0);
         window = WindowNative.Create(0, className, options.Title, style, unchecked((int)0x80000000), unchecked((int)0x80000000),
             rect.Right - rect.Left, rect.Bottom - rect.Top, 0, 0, instance, 0);

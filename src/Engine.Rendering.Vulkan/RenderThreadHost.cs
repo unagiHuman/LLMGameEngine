@@ -16,6 +16,7 @@ public sealed class RenderThreadRendererDescriptor
     public string? PipelineCacheDirectory { get; }
     public int GpuFramesInFlight { get; }
     public string? GpuFrameTimingDirectory { get; }
+    internal (int Width, int Height)? WindowExtent { get; init; }
     public RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings = null,
         RenderPipelineShaderPaths? pipelinePaths = null, bool gpuPresentation = false,
         bool profileInitialization = false, string? pipelineCacheDirectory = null, int gpuFramesInFlight = 1)
@@ -235,7 +236,8 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             if (s.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
             var renderer = new ForwardRenderer(descriptor.OwnedPaths, descriptor.Settings, descriptor.PipelinePaths, model:null,
                 gpuPresentation: descriptor.GpuPresentation, profileInitialization: descriptor.ProfileInitialization,
-                pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory);
+                pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory,
+                presentationExtent: descriptor.WindowExtent);
             try
             {
                 renderer.ConfigureGpuFramesInFlight(descriptor.GpuFramesInFlight);

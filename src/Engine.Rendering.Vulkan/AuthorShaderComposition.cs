@@ -47,8 +47,12 @@ public sealed partial class AuthorShaderComposition
         RenderRequirement[] requirements = enableFxaa ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])] : [geometry];
         var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
         var plan = target.Compile(target.Colors.SceneColor, profile.WithHdrColor(settings.HdrColor), SkeletonCapabilities(), requirements);
-        return ForwardRenderer.CreatePipeline(paths with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), DefaultFxaaCompute = null },
-            settings, new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, gpuPresentation: presentation,
+        var forward = paths with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), DefaultFxaaCompute = null };
+        var pipeline = new RenderPipelineShaderPaths(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan };
+        if (presentation && (settings.OutputWidth != 1920 || settings.OutputHeight != 1080))
+            return ForwardRenderer.CreateWindowPipeline(forward, settings, pipeline, profileInitialization, pipelineCacheDirectory);
+        return ForwardRenderer.CreatePipeline(forward,
+            settings, pipeline, gpuPresentation: presentation,
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
     }
 
@@ -334,6 +338,8 @@ public sealed partial class AuthorShaderComposition
             };
             paths = paths with { UpscaleBeforeDisplay = true, PresentationUpscale = presentation ? RenderSpatialUpscale.Bilinear : null };
         }
+        if (presentation && (width != 1920 || height != 1080))
+            return ForwardRenderer.CreateWindowPipeline(Forward, settings, paths, profileInitialization, pipelineCacheDirectory);
         return ForwardRenderer.CreatePipeline(Forward, settings, paths, gpuPresentation: presentation,
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
     }
