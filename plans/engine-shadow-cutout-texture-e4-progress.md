@@ -6,3 +6,9 @@
 - B-4 の製品用入力を専用ゲームへ複製し、基準版は SDK の参照だけを更新した。atlas 版は B-4 の transcript 1354 行にある広葉・針葉・羊歯の材質と `leafAtlas` の束縛を戻した。
 - 基準 SDK で atlas 版は `SHADER_GLSL_DISCARD_SHADOW` を再現した。`leaf.frag.glsl:22:14` の `textureLod(leafAtlas)` が `storageBuffer` として拒否された。
 - 画像・計測・受入の記録先は共有ルートの `artifacts/shadow-cutout/e4/report.md`。
+
+## 投影・計測の選択
+
+- B-3／B-4 の書き方は同じ材質と光源ビューの入力で表現できる。影専用の公開フラグや別材質は追加しない。作者が両 pass で値を固定したいときは既存の材質 uniform を使える。
+- 各シャドウマップに既にある投影行から光源ビューの座標を求める。正射影の深度の原点は近面。透視投影の原点は光の眼。CPU の準備、descriptor set とテクスチャの所有権は既存の経路を使う。
+- B-4 の視点 1 は同じ製品 CLI、1920×1080、GPU1、Immediate、上限なしで 30 秒ずつ実行する。最後の 5 秒の Vulkan タイムスタンプから影区間と GPU の全区間の平均・p95 を集計する。式と atlas はマスクの面積と演算も異なるため、差はこの二つの材質の費用差として扱う。
