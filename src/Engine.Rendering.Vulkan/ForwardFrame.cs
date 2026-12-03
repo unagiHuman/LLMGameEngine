@@ -362,6 +362,8 @@ public sealed unsafe partial class ForwardRenderer
         bool profileScene = ProfileSceneWork;
         int timing = profileScene && _gpuProfileDetailsEnabled
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
+        string? workId = RecordingGpuWork ? $"shadow/{lightId ?? "camera"}/{face}" : null;
+        int mapWork = workId is null ? -1 : BeginGpuWork(workId);
         int casterDraws = 0, casterInstances = 0, culled = 0, layerExcluded = 0;
         long casterTriangles = 0;
         int cutoutDraws = 0;
@@ -373,6 +375,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             BeginForwardShadowPass(target, size);
             _vk.CmdEndRenderPass(_command);
+            if (workId is not null) EndGpuWork(workId, mapWork);
             EndGpuProfileDetail(timing);
             if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, 0, 0)
             {
@@ -469,6 +472,7 @@ public sealed unsafe partial class ForwardRenderer
         drawTimings?.End();
         if (statistics >= 0) _vk.CmdEndQuery(_command, _shadowStatisticsPool, (uint)statistics);
         _vk.CmdEndRenderPass(_command);
+        if (workId is not null) EndGpuWork(workId, mapWork);
         EndGpuProfileDetail(timing);
         if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances)
         {
@@ -544,12 +548,14 @@ public sealed unsafe partial class ForwardRenderer
         uint uiCount, ref int draws, ref int instanceDraws)
     {
         int viewTiming = BeginGpuProfileDetail("view-main");
+        BeginGpuWork("view-main", statistics: false);
         int firstDraw = draws;
         BeginRasterWork();
         _recordMainDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled;
         try { RecordForward(input, target, instances, uiCount, ref draws, ref instanceDraws); }
         finally { _recordMainDrawProfile = false; }
         EndGpuProfileDetail(viewTiming);
+        EndGpuWork("view-main", -1);
         EndRasterWork("view-main", draws - firstDraw);
     }
 
@@ -591,20 +597,26 @@ public sealed unsafe partial class ForwardRenderer
             if (opaqueWidth != width || opaqueHeight != height) Viewport(opaqueWidth, opaqueHeight);
         }
         var depthPhase = ColorDepthPhase.Disabled;
+        bool mainWork = RecordingGpuWork && _recordingRenderView is null && !_recordingCubeFace && outputViewport is null;
         if (UseColorDepthPrepass(input, outputViewport is not null))
         {
             // The enclosing view timestamp includes both phases. Resetting a new
             // timestamp query here would be inside the render pass.
+            int depthWork = mainWork ? BeginGpuWork("main-depth-prepass") : -1;
             RecordForwardMaterials(input, target, instances, ForwardMaterialBlend.Opaque, ref draws, ref instanceDraws,
                 ColorDepthPhase.Prepass);
+            if (mainWork) EndGpuWork("main-depth-prepass", depthWork);
             depthPhase = ColorDepthPhase.Equal;
         }
         int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
+        int opaqueWork = mainWork ? BeginGpuWork("main-opaque") : -1;
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws,depthPhase);
+        if (mainWork) EndGpuWork("main-opaque", opaqueWork);
         if (statistics >= 0) _vk.CmdEndQuery(_command, _colorStatisticsPool, (uint)statistics);
         if (opaqueWidth != width || opaqueHeight != height) Viewport(width, height);
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
             ? BeginGpuProfileDetail("main-background") : -1;
+        int remainderWork = mainWork ? BeginGpuWork("main-background-and-inline") : -1;
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
         _boundForwardShadowSets = default;
         EndGpuProfileDetail(environmentTiming);
@@ -630,7 +642,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
-        if (!RecordingSingleSampleView) RecordMsaaGuideResolve();
+        if (mainWork) EndGpuWork("main-background-and-inline", remainderWork);
+        if (!RecordingSingleSampleView) RecordMsaaGuideResolve(mainWork);
         EndGpuProfileDetail(resolveTiming);
         if (outputViewport is not null && UsesForwardTaa) ExcludeOutputViewportFromTaa(outputViewport);
         int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;
@@ -752,6 +765,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void RecordForwardUi(uint uiCount,ref int draws)
     {
+        if (uiCount > 0) CountGpuWorkDraw();
         if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}
     }
     private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false,NativeBuffer? instanceRows=null,bool localShadowGeometry=false)
@@ -779,6 +793,7 @@ public sealed unsafe partial class ForwardRenderer
         else if ((skin?.Tangents ?? mesh.Tangents) is { } tangents) buffers[2] = tangents.Handle;
         var indices = local?.Indices ?? mesh.Indices;
         _vk.CmdBindVertexBuffers(_command,0,deformationMotion||mesh.Tangents is not null?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
+        CountGpuWorkDraw();
     }
     private void Apply(GraphBarrier barrier,ShadowTarget shadow)
     {

@@ -35,3 +35,9 @@
 切り分け用に `ENGINE_GPU_PROFILE_SHADOW_REBIND=1` は連続する同一材質の再 bind を強制する。`ENGINE_GPU_PROFILE_SHADOW_SORT=1` は提出済みのバッチをプログラム・メッシュ順に並べる。`ENGINE_GPU_PROFILE_SHADOW_OPAQUE=1` は名前付き材質の影から切り抜きフラグメントを外す。後二者は深度結果や画質が変わり得る比較専用の設定。いずれも `ENGINE_GPU_PROFILE_DIRECTORY` を指定した場合だけ有効。
 
 `BeginPresent` で GPU1 の送信と完了が分かれるフレームでは、`draw-submit` と `draw-fence-and-commit` を個別に出す。両区間の間に実行したゲーム側の処理は producer の `totalMilliseconds` に含めない。呼び出し時に実際に残っていたフェンス待ちは `fenceWaits`、GPU のパス時間は `passes` に記録する。
+
+## ローカル Forward のパス計測
+
+`ENGINE_GPU_PROFILE_INTERVAL_DIRECTORY` と `ENGINE_GPU_PROFILE_PASS_WORK=time` を指定すると、合成パイプラインのパスとビューに `work-start/<id>`／`work-end/<id>` を追加する。既存の提出区間と同じ NDJSON へ記録し、1 フレームと 2 フレームの両方で既存のフェンスの後に取得する。親区間（全 Forward、主ビュー、影など）は内部の区間を含む。区間ごとのタイムスタンプの影響を避けてフレーム全体を比較するには、`ENGINE_GPU_PROFILE_PASS_WORK` を外す。
+
+`ENGINE_GPU_PROFILE_PASS_WORK=statistics` はパス内の Vulkan 計数と発行した draw コマンドの件数を追加する。頂点・フラグメント・compute の値はシェーダーの起動数。入力 primitive 数はクリップ前の値で、対象の Forward メッシュでは三角形数に当たる。draw 件数は CPU 側で数え、indirect は発行単位で数える。親区間の計数は重複する Vulkan クエリを避けるため子区間から集計する。再利用された影の段は draw が発行されず、個別の区間も出ない。デバイス非対応や従来の色／影統計との併用では Vulkan 計数が null になる。走行を分けて time と statistics を採取する。

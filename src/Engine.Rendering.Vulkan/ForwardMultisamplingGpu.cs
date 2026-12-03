@@ -269,15 +269,20 @@ public sealed unsafe partial class ForwardRenderer
             surfaceAttachmentCount: count-1, sceneBackground: true, resolveGuides: true);
     }
 
-    private void RecordMsaaGuideResolve()
+    private void RecordMsaaGuideResolve(bool profileWork = false)
     {
         if (Msaa == RenderMsaaSamples.Disabled) return;
+        if (profileWork) BeginGpuWork("main-msaa-subpass-boundary", statistics: false);
         _vk.CmdNextSubpass(_command, SubpassContents.Inline);
+        if (profileWork) EndGpuWork("main-msaa-subpass-boundary", -1);
+        int work = profileWork ? BeginGpuWork("main-msaa-guide-resolve") : -1;
         Viewport(_renderWidth, _renderHeight);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _msaaGuidePipeline);
         var set = _msaaGuideSet;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _msaaGuideLayout, 0, 1, in set, 0, null);
         _vk.CmdDraw(_command, 3, 1, 0, 0);
+        CountGpuWorkDraw();
+        if (profileWork) EndGpuWork("main-msaa-guide-resolve", work);
     }
 
     private void DestroyMsaaGuideResolve()

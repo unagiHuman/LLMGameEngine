@@ -692,15 +692,20 @@ public sealed unsafe partial class ForwardRenderer
             var raster = target.Raster!;
             var depth = target.Depth!;
             int firstDraw = draws;
+            string? workId = RecordingGpuWork ? "view-offscreen-" + target.Key.Id : null;
+            int rasterWork = workId is null ? -1 : BeginGpuWork(workId);
             BeginRasterWork();
             _recordViewDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled ? target.Key.Id : null;
             try { RecordRenderViewRaster(target, ref draws, ref instanceDraws); }
             finally { _recordViewDrawProfile = null; }
             if (profileId is not null) EndRasterWork(profileId, draws - firstDraw);
+            if (workId is not null) EndGpuWork(workId, rasterWork);
 
             int publicationTiming = viewTiming >= 0 && _gpuProfileDetailsEnabled
                 ? BeginGpuProfileDetail("view-publication/" + target.Key.Id)
                 : -1;
+            string? publicationId = RecordingGpuWork ? "view-publication/" + target.Key.Id : null;
+            int publicationWork = publicationId is null ? -1 : BeginGpuWork(publicationId);
             if (target.Conversion is { } half)
             {
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
@@ -723,6 +728,7 @@ public sealed unsafe partial class ForwardRenderer
                 Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
                     PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
                     AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
+            if (publicationId is not null) EndGpuWork(publicationId, publicationWork);
             EndGpuProfileDetail(publicationTiming);
             EndGpuProfileDetail(viewTiming);
         }

@@ -67,6 +67,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var p=_grassPopulation!;var mesh=_meshes[p.Definition.Batches[batch].MeshId];var buffers=stackalloc VkBuffer[2]{mesh.Vertices.Handle,p.Instances.Handle};var offsets=stackalloc ulong[2]{0,(ulong)((view*4+batch)*p.Definition.Capacity*160)};
         _vk.CmdBindVertexBuffers(_command,0,2,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexedIndirect(_command,p.Arguments.Handle,(ulong)((view*4+batch)*20),1,20);
+        CountGpuWorkDraw();
     }
     public GpuGrassComputeCapture CaptureGpuGrassCompute()
         =>CaptureGpuGrassCompute(0,_grassPopulation?.Definition.Capacity??0);
