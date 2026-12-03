@@ -45,10 +45,8 @@ public sealed unsafe partial class ForwardRenderer
             var matching=signatures[(low&mask,high&mask)];
             if(matching.Count()!=1)continue;
             var program=matching.First();uint site=payload&mask;
-            if (site == ShaderGlslVertexChecks.DisplacementSite && program.GlslVertexSource is { } displacementSource)
-                return new(ShaderGlslVertexChecks.DisplacementDiagnostic,
-                    $"GLSL vertex program '{displacementSource.File}' moved a vertex more than its declared local displacementBound ({program.DisplacementBound:R}).",
-                    displacementSource, null);
+            if (site == ShaderGlslVertexChecks.DisplacementSite)
+                return VertexDisplacementError(program);
             if(site!=0&&ShaderGlslVertexChecks.Source(program,site,out int? nodeId) is {} source)
                 return new(code,$"Non-finite GLSL vertex value at {source.File}:{source.Line}:{source.Column}.",source,nodeId);
             withoutSite??=program;
@@ -57,4 +55,9 @@ public sealed unsafe partial class ForwardRenderer
             return new(code,$"Non-finite GLSL vertex values from multiple source sites reached the same primitive in {origin.File}.",origin,null);
         return branchSamples.Length==0?new(code):new(code,branchSamples.TrimStart());
     }
+
+    private static RenderContractException VertexDisplacementError(ShaderProgram vertex)
+        => new(ShaderGlslVertexChecks.DisplacementDiagnostic,
+            $"GLSL vertex program '{vertex.GlslVertexSource?.File}' moved a vertex more than its declared local displacementBound ({vertex.DisplacementBound:R}).",
+            vertex.GlslVertexSource, null);
 }

@@ -71,7 +71,9 @@ public sealed unsafe partial class ForwardRenderer
             uint mask = ShaderGlslVertexChecks.PayloadMask;
             uint nan = ShaderGlslVertexChecks.NaN;
             if (sample[1] != (nan | low) || sample[2] != (nan | high) || (sample[3] & ~mask) != nan) return null;
-            return Fault(bound?.ProgramId, package, ShaderStage.Vertex, sample[3] & mask, x, y);
+            uint site = sample[3] & mask;
+            if (site == ShaderGlslVertexChecks.DisplacementSite) throw VertexDisplacementError(package.Vertex);
+            return Fault(bound?.ProgramId, package, ShaderStage.Vertex, site, x, y);
         }
         return Fault(bound?.ProgramId, package, ShaderStage.Fragment, 0, x, y);
     }

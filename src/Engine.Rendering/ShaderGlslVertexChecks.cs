@@ -12,10 +12,13 @@ internal static class ShaderGlslVertexChecks
     internal const uint DisplacementSite = PayloadMask;
     internal const string DisplacementDiagnostic = "SHADER_GLSL_VERTEX_DISPLACEMENT_EXCEEDED";
 
+    internal static bool AuditsDisplacement(ShaderProgram vertex)
+        => vertex.DisplacementBound.HasValue && Environment.GetEnvironmentVariable("ENGINE_SHADER_AUDIT_VERTEX_DISPLACEMENT") == "1";
+
     internal static string DisplacementAudit(ShaderProgram vertex)
     {
-        if (vertex.DisplacementBound is not { } bound ||
-            Environment.GetEnvironmentVariable("ENGINE_SHADER_AUDIT_VERTEX_DISPLACEMENT") != "1") return "";
+        if (!AuditsDisplacement(vertex)) return "";
+        float bound = vertex.DisplacementBound!.Value;
         return FormattableString.Invariant($$"""
             if (_engineVertex.fault == 0u) {
                 float3 displacement = _engineVertex.position.xyz - i.position;

@@ -38,6 +38,13 @@ public sealed class GameRules : IRetainedSceneRules
         foreach (var patch in Grass) draw.Builder.AddRetainedInstances(patch);
         draw.DirectionalLight("sun", Sun, new(1, .9f, .76f),
             ForwardLightShadow.DirectionalCascades([12f, 38f, 80f], mapSize: 1024, pcfRadius: 0), intensity: 2.4f);
+        if (Environment.GetEnvironmentVariable("SHADOW_COST_LOCAL_LIGHTS") == "1")
+        {
+            draw.PointLight("lantern", new(1, 2, 2), new(1, .7f, .35f), intensity: 4, distance: 9,
+                shadow: new ForwardLightShadow(MapSize: 256));
+            draw.SpotLight("spot", new(-2, 4, 1), new(1, -2, -1), new(.7f, .8f, 1), intensity: 5, distance: 12,
+                shadow: new ForwardLightShadow(MapSize: 256));
+        }
         draw.HemisphereLight(new(.52f, .62f, .8f), new(.24f, .26f, .16f), .55f);
         draw.ShadowsEnabled = false;
     }
