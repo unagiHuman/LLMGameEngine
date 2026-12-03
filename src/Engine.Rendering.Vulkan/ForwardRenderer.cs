@@ -105,6 +105,24 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         bool profileInitialization=false, string? pipelineCacheDirectory=null) =>
         new(paths,null,null,null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
 
+    /// <summary>True for supported window-sized presentation axes, independently of aspect ratio.</summary>
+    public static bool IsWindowPresentationExtent(int width, int height)
+        => width is >= 960 and <= 1920 && height is >= 540 and <= 1080;
+
+    /// <summary>Create the standard Forward renderer with an explicit window-sized output.</summary>
+    public static ForwardRenderer CreateDefaultPresentation(ForwardShaderPaths paths, int width, int height,
+        bool profileInitialization = false, string? pipelineCacheDirectory = null)
+        => new(paths, null, null, null, true, profileInitialization, pipelineCacheDirectory, null, (width, height));
+
+    /// <summary>Create an HDR pipeline with a window-sized output and optional authored DisplaySrgb reconstruction.</summary>
+    public static ForwardRenderer CreateWindowPipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
+        RenderPipelineShaderPaths pipelinePaths, bool profileInitialization = false, string? pipelineCacheDirectory = null)
+    {
+        if (settings is null || pipelinePaths is null) throw PipelineArguments(settings, pipelinePaths);
+        return new(paths, settings, pipelinePaths, null, true, profileInitialization, pipelineCacheDirectory, null,
+            (settings.OutputWidth, settings.OutputHeight));
+    }
+
     /// <summary>Create the default Forward renderer at an explicitly scaled presentation extent.
     /// The existing default constructor remains fixed at 1920x1080. The scaled extent uses the
     /// same 960..1920 by 540..1080, 16:9 limits as the existing presentation-upscale profile.</summary>
@@ -157,7 +175,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
-    private ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent)
+    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent)
     {
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
@@ -207,7 +225,23 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(model is not null)throw new RenderContractException("GPU_PRESENT_NEURAL_UNSUPPORTED");
             if(settings is not null)(settings with{RenderWidth=256,RenderHeight=256,OutputWidth=256,OutputHeight=256}).Validate();
             _renderWidth=(uint)(presentationExtent?.Width??1920);_renderHeight=(uint)(presentationExtent?.Height??1080);
-            if(pipelinePaths?.PresentationUpscale is {} upscale)
+            if (presentationExtent is { } extent)
+            {
+                if (!IsWindowPresentationExtent(extent.Width, extent.Height))
+                    throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT",
+                        $"requested {extent.Width}x{extent.Height}; width must be 960..1920 and height 540..1080.");
+                if (pipelinePaths?.PresentationUpscale is not null || scaledDisplay)
+                {
+                    if (settings is null || pipelinePaths?.UpscaleBeforeDisplay != true ||
+                        pipelinePaths.PresentationUpscale != RenderSpatialUpscale.Bilinear ||
+                        settings.RenderWidth < (extent.Width / 2) || settings.RenderWidth > extent.Width ||
+                        settings.RenderHeight < (extent.Height / 2) || settings.RenderHeight > extent.Height ||
+                        Math.Abs((long)settings.RenderWidth * extent.Height - (long)settings.RenderHeight * extent.Width) > Math.Max(extent.Width, extent.Height))
+                        throw new RenderContractException("GPU_PRESENT_WINDOW_SCALE",
+                            "Use matching render and output extents, or use 0.5..1 proportional render scale with bilinear reconstruction before an authored DisplaySrgb pass.");
+                }
+            }
+            else if(pipelinePaths?.PresentationUpscale is {} upscale)
             {
                 if(!Enum.IsDefined(upscale))throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");
                 if(upscale is RenderSpatialUpscale.Fsr1 or RenderSpatialUpscale.Nis && (!float.IsFinite(pipelinePaths.PresentationSharpness)||pipelinePaths.PresentationSharpness<0||pipelinePaths.PresentationSharpness>1))

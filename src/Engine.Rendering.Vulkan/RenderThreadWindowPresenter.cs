@@ -11,6 +11,10 @@ public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,s
     public RenderPresentMode PresentMode { get; init; } = RenderPresentMode.Fifo;
     /// <summary>Optional fixed image-overlay shaders, separate from the owned pipeline package.</summary>
     public UiOverlayShaderPaths? OverlayShaders { get; init; }
+    /// <summary>Default Forward output width in pixels.</summary>
+    public int Width { get; init; } = 1920;
+    /// <summary>Default Forward output height in pixels.</summary>
+    public int Height { get; init; } = 1080;
 }
 
 public sealed partial class DevelopmentPipelinePackage
@@ -67,7 +71,10 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
         try
         {
-            var descriptor=new RenderThreadRendererDescriptor(paths with{OverlayShaders=options.OverlayShaders??paths.OverlayShaders},null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory);
+            var descriptor=new RenderThreadRendererDescriptor(paths with{OverlayShaders=options.OverlayShaders??paths.OverlayShaders},null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory)
+            {
+                WindowExtent = options.Width == 1920 && options.Height == 1080 ? null : (options.Width, options.Height)
+            };
             renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();

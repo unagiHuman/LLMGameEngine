@@ -343,10 +343,13 @@ public sealed class GameShell : IDisposable
         catch (Exception error) { throw new RenderContractException("GAME_SHADER_AUTHOR_NONFINITE", error.Message); }
     }
     public ForwardRenderer Renderer(bool presentation = false)
+        => Renderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256);
+
+    internal ForwardRenderer Renderer(bool presentation, int width, int height)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
-        return renderer = NewRenderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256);
+        return renderer = NewRenderer(presentation, width, height);
     }
     private ForwardRenderer NewRenderer(bool presentation, int width, int height, bool timing = false, string? cache = null)
     {
@@ -364,7 +367,7 @@ public sealed class GameShell : IDisposable
             return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa,Stencil=stencil,HdrColor=HdrColor},
                 EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
         if (presentation && (width != 1920 || height != 1080))
-            return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);
+            return ForwardRenderer.CreateDefaultPresentation(ShaderPaths(), width, height, timing, cache);
         return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
             profileInitialization: timing, pipelineCacheDirectory: cache);
     }
@@ -384,6 +387,8 @@ public sealed class GameShell : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         return NewRenderer(true, width, height, profileInitialization, pipelineCacheDirectory);
     }
+    internal void ValidateDevelopmentResolution(ForwardRenderer candidate)
+        => authorComposition?.ValidateFrame(candidate, rejectMarkedOutput: true);
     public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
     {
         ObjectDisposedException.ThrowIf(disposed, this); ArgumentNullException.ThrowIfNull(next);

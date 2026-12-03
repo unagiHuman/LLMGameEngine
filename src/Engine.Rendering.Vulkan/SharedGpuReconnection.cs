@@ -41,8 +41,7 @@ public sealed unsafe partial class SharedGpuPresenter
                 || (local ? connection.ProducerProcessId != Environment.ProcessId : connection.ProducerProcessId == Environment.ProcessId)
                 || connection.DeviceUuid != previous.DeviceUuid || connection.DriverUuid != previous.DriverUuid
                 || (!local && (connection.Width != previous.Width || connection.Height != previous.Height))
-                || (local && (connection.Width is <960 or >1920 || connection.Height is <540 or >1080
-                    || Math.Abs((long)connection.Width*1080-(long)connection.Height*1920)>1920))
+                || (local && !ForwardRenderer.IsWindowPresentationExtent((int)connection.Width, (int)connection.Height))
                 || descriptors.Length != 3 || received.Count != 9
                 || descriptors.Where((s, i) => s is null || s.Index != i || s.AllocationSize == 0 || s.MemoryHandle <= 0 || s.ReadyHandle <= 0 || s.ReleasedHandle <= 0).Any())
                 throw new RenderContractException("GPU_SHARED_RECONNECT_METADATA");

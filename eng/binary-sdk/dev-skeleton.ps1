@@ -506,8 +506,7 @@ try{
             if($command.command -ceq 'render-resolution'){
                 $width=0;$height=0
                 if(-not [int]::TryParse([string]$command.width,[ref]$width) -or -not [int]::TryParse([string]$command.height,[ref]$height) -or
-                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080 -or
-                    [Math]::Abs([long]$width*1080-[long]$height*1920) -gt 1920){throw 'GAME_DEV_RENDER_RESOLUTION: 960..1920 by 540..1080, 16:9 required.'}
+                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080){throw 'GAME_DEV_RENDER_RESOLUTION: width must be 960..1920 and height 540..1080.'}
                 Send-Host $script:active ("render-resolution $width $height")
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'render-resolution.txt') -Raw).Trim().Split(' ')
                 $script:renderWidth=[int]$actual[0];$script:renderHeight=[int]$actual[1]
