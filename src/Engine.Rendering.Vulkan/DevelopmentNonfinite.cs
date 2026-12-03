@@ -15,6 +15,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline _developmentPipeline;
     private DescriptorSet _developmentPack;
     private bool _reportedDevelopmentNonfinite;
+    internal string? FirstDevelopmentNonfinite { get; private set; }
 
     private sealed record DevelopmentOutput(int Index, NativeBuffer Buffer, DescriptorSet Set,
         uint Width, uint Height, uint Words, bool HalfFormat);
@@ -195,7 +196,9 @@ public sealed unsafe partial class ForwardRenderer
                 var source = MaterialNonfiniteError("PIPELINE_NONFINITE_RESULT", MemoryMarshal.Cast<uint, float>(report[2..]).ToArray()).ShaderSource;
                 if (source is not null) location += $" source={source.File}:{source.Line}:{source.Column}";
             }
-            Console.WriteLine($"PIPELINE_NONFINITE_RESULT: resource={id} pass={pass} program={program} count={report[0]} {location} history=held");
+            string detail = $"resource={id} pass={pass} program={program} count={report[0]} {location} history=held";
+            FirstDevelopmentNonfinite ??= detail;
+            Console.WriteLine($"PIPELINE_NONFINITE_RESULT: {detail}");
             Console.WriteLine("Hint: Skeleton GLSL templates normally check only final output. A development session automatically re-checks a material with a non-finite final output. "
                 + AuthorShaderComposition.PerNodeHint);
         }

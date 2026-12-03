@@ -281,7 +281,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         }
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, owner =>
                         {
-                            next.ValidateFrame(owner);
+                            next.ValidateFrame(owner, rejectMarkedOutput: bindCombined is not null);
                             if (diagnosticFailure is not null)
                                 throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
                             validateCombined?.Invoke();

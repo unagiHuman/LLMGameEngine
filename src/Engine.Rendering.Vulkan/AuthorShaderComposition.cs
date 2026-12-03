@@ -353,8 +353,17 @@ public sealed partial class AuthorShaderComposition
 
     /// <summary>Validate a rendered frame and record that the initial proof succeeded.</summary>
     public void ValidateFrame(ForwardRenderer renderer)
+        => ValidateFrame(renderer, rejectMarkedOutput: false);
+
+    /// <summary>When validating an unpublished candidate, require finite output even with development markers enabled.</summary>
+    public void ValidateFrame(ForwardRenderer renderer, bool rejectMarkedOutput)
     {
-        if (renderer.DevelopmentNonfiniteMarkers) return;
+        if (renderer.DevelopmentNonfiniteMarkers)
+        {
+            if (rejectMarkedOutput && renderer.FirstDevelopmentNonfinite is { } details)
+                throw new RenderContractException("PIPELINE_NONFINITE_RESULT", details);
+            return;
+        }
         try { renderer.ValidatePipelineFiniteOutputs(validator); }
         catch(RenderContractException error) when(error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
         {

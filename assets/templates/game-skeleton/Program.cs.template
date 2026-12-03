@@ -891,6 +891,9 @@ while (window.IsOpen)
             else synchronous!.Resize((uint)window.Width,(uint)window.Height);
             size=window.SizeRevision;
         }
+#if DEBUG
+        long firstSceneStarted = developmentTiming && devControl is not null && !devReady ? Stopwatch.GetTimestamp() : 0;
+#endif
 #if SKELETON_DEV
         DevelopmentSkeletonHost.Preparation? prepared = null;
         DevelopmentSkeletonHost.Transaction? transaction = null;
@@ -961,6 +964,10 @@ while (window.IsOpen)
 #else
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
         var scene = game.SceneFrame(window.Width,window.Height);
+#endif
+#if DEBUG
+        if (firstSceneStarted != 0) DevelopmentTiming(devControl, "first-scene", firstSceneStarted);
+        long firstDrawStarted = firstSceneStarted != 0 ? Stopwatch.GetTimestamp() : 0;
 #endif
         // Only the captured frame pays for the window read-back; earlier capture frames present normally.
         bool releaseCaptureNow = releaseCaptureView is not null && game.Tick >= releaseCaptureTicks;
@@ -1147,6 +1154,7 @@ while (window.IsOpen)
         }
         if (devControl is not null && !devReady) {
 #if DEBUG
+            if (firstDrawStarted != 0) DevelopmentTiming(devControl, "first-render-and-present", firstDrawStarted);
             DevelopmentTiming(devControl, "first-present", developmentLastPresent);
 #endif
             File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true;

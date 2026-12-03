@@ -156,6 +156,16 @@ try {
         }catch{
             $result.capture=$null;$result.captureError=$_.Exception.Message;$result.ppmCapture=$command.capture
         }finally{$result.encodeMs=$conversion.Elapsed.TotalMilliseconds}
+        if($result.captureFormat -ceq 'png'){
+            try{
+                if($Views){
+                    foreach($raw in [IO.Directory]::EnumerateFiles($command.capture)){
+                        if([IO.Path]::GetFileName($raw) -cmatch '\A(?:captures\.tsv|tick-[0-9]+-view-[A-Za-z0-9_-]{1,64}\.ppm)\z'){[IO.File]::Delete($raw)}
+                    }
+                    [IO.Directory]::Delete($command.capture)
+                }else{[IO.File]::Delete($command.capture)}
+            }catch{$result.ppmCapture=$command.capture}
+        }
     }
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($productStats -and $result.mode -ceq 'stats'){

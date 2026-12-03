@@ -52,6 +52,8 @@ function New-BundleFixture([string]$Name,[string]$Family='Gravity',[bool]$SkipGa
             Copy-Item -LiteralPath $taskFile.FullName -Destination (Join-Path $taskEngineDirectory $taskFile.Name)
         }
     }
+    # The real Engine.Rendering project fingerprints its embedded GLSL library.
+    Copy-Item -LiteralPath (Join-Path $Root 'src/Engine.Rendering/GlslLibrary') -Destination (Join-Path $taskFixture 'src/Engine.Rendering/GlslLibrary') -Recurse
     $taskSample=if($Family -ceq 'Gravity'){'Samples.GravityGate'}else{'Samples.PhysicsWalk'}
     $taskMirror=Join-Path $taskFixture 'game'
     $null=New-Item -ItemType Directory -Path $taskMirror
