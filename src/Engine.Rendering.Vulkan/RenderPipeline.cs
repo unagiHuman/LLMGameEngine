@@ -630,13 +630,18 @@ public sealed unsafe partial class ForwardRenderer
         WriteRenderViewPostParameters(input.Scene.Views);
         ProfileMark("pipeline-post-uniforms");
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
-        if (sharedCommandIndex < 0) Begin();
+        if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
         else
         {
             var slot = _sharedPreparationCommands[sharedCommandIndex]!;
             _command = slot.Command;
+            _recordingIntervalCommand = slot.IntervalCommands;
             BeginGpuFrameTiming();
-            if (sharedPreparation!.UploadUniform) RecordSharedUniformCopy(slot);
+            if (sharedPreparation!.UploadUniform)
+            {
+                RecordSharedUniformCopy(slot);
+                MarkGpuInterval("gpu1-uniform-upload-end");
+            }
         }
         var postQueries = sharedSlot?.SharedPipelineQueries ?? default;
         if (postQueries.Handle == 0) postQueries = _pipelineQueries;
@@ -670,6 +675,7 @@ public sealed unsafe partial class ForwardRenderer
             (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
             publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineOutput!.Width &&
             sharedOutput.Connection.Height == _pipelineOutput.Height;
+        BeginGpuIntervalPasses();
         for(int i=0;i<graph.Passes.Length;i++)
         {
             var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);

@@ -319,6 +319,7 @@ public sealed unsafe partial class ForwardRenderer
             _gpuProfileRasterPasses.Clear();
         }
         _gpuProfileRasterInstances = null;
+        var intervalFrame = BeginSynchronousGpuInterval(sequence);
         try
         {
             SharedGpuFrame frame;
@@ -347,6 +348,15 @@ public sealed unsafe partial class ForwardRenderer
                                 AppendSharedFrameProfile(frame,input.Scene,"post",split:true,earlyPreparationSkip:skip);
                             };
                         }
+                        if (intervalFrame is not null)
+                        {
+                            var finish = submitted.Completion;
+                            submitted.Completion = () =>
+                            {
+                                finish?.Invoke();
+                                FinishSynchronousGpuInterval(intervalFrame);
+                            };
+                        }
                         return frame;
                     }
                     _pendingSharedFrame=null;
@@ -364,6 +374,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
             _pendingDevelopmentMaterialDiagnostic?.Invoke();
 #endif
+            FinishSynchronousGpuInterval(intervalFrame);
             return frame;
         }
         catch{if(split)_pendingSharedFrame=null;if(publication is {} failed)PoisonSubmittedSharedPublication(failed);throw;}
@@ -372,6 +383,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
             _pendingDevelopmentMaterialDiagnostic = null;
 #endif
+            _recordingIntervalCommand=null;_synchronousIntervalFrame=null;
             _gpuProfileActive=false;_splitSharedRecording=false;
         }
     }

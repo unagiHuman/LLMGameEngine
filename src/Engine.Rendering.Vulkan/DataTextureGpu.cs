@@ -89,10 +89,16 @@ public sealed unsafe partial class ForwardRenderer
         _dataTextureUploadRecordMilliseconds = null;
         uint? profileQuery = _gpuProfileActive ? _dataTextureUploadQuery : null;
         long? profileStart = null;
+        bool intervalStarted = false;
         for (int i = 0; i < _dataTextures.Length; i++)
         {
             var texture = _dataTextures[i];
             if (texture.Generation == texture.SubmittedGeneration) continue;
+            if (!intervalStarted && _recordingIntervalCommand is not null)
+            {
+                MarkGpuInterval("data-texture-upload-start");
+                intervalStarted = true;
+            }
             if (profileQuery is { } startQuery && profileStart is null)
             {
                 profileStart = Stopwatch.GetTimestamp();
@@ -112,6 +118,7 @@ public sealed unsafe partial class ForwardRenderer
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
                 AccessFlags.TransferWriteBit, AccessFlags.MemoryReadBit);
         }
+        if (intervalStarted) MarkGpuInterval("data-texture-upload-end");
         if (profileQuery is { } endQuery && profileStart is { } start)
         {
             _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, queries, endQuery + 1);

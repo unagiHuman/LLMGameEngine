@@ -68,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateSharedGpuSource(source,sourceWidth,sourceHeight);
         try
         {
-            Begin();RecordSharedGpuPublication(publication,source,sourceWidth,sourceHeight,sourceLayout,standalone:true);
+            Begin(gpuInterval: true);RecordSharedGpuPublication(publication,source,sourceWidth,sourceHeight,sourceLayout,standalone:true);
             SubmitSharedGpuPublication(publication);return CommitSharedGpuPublication(publication);
         }
         catch{PoisonSubmittedSharedPublication(publication);throw;}
@@ -98,6 +98,8 @@ public sealed unsafe partial class ForwardRenderer
     // The caller owns Begin/End; this can append to the Post command without resetting it.
     private void RecordSharedGpuPublication(SharedGpuPublication publication,Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout,bool standalone=false,NativeBuffer? packed=null)
     {
+        if (standalone) BeginGpuIntervalPasses();
+        MarkGpuInterval("presentation-copy-start");
         // A packed copy is already timed as the graph's output-copy-pass.
         int timing = packed is null ? BeginGpuProfileDetail("shared-copy-pass", afterExistingCommands: !standalone) : -1;
         ValidateSharedGpuPublication(publication);
@@ -118,11 +120,13 @@ public sealed unsafe partial class ForwardRenderer
         }
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferDstOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,DeviceInfo.QueueFamily,SharedGpuNative.ExternalFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
         EndGpuProfileDetail(timing);
+        MarkGpuInterval("presentation-copy-end");
     }
     private void SubmitSharedGpuPublication(SharedGpuPublication publication)
     {
         ValidateSharedGpuPublication(publication);var slot=publication.Slot;
         EndGpuFrameTiming();
+        var interval = EndGpuIntervalSubmission();
         Check(_vk.EndCommandBuffer(_command),"SharedEnd");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"SharedResetFence");
         CommandBuffer command=_command;VkSemaphore ready=slot.Ready,released=slot.Released;PipelineStageFlags stage=PipelineStageFlags.AllCommandsBit;
         var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,
@@ -130,6 +134,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("shared-submit-prepare");
         if (_recordingGpuFrame is { } recording) recording.SubmitStarted = FrameTimingClock();
         long latencySubmit=LatencySubmitStart();var sharedResult=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
+        AcceptGpuIntervalSubmission(interval);
         ProfileMark("shared-queue-submit");
         _submitted++;_sharedCopySubmitted=_submitted;CommitLocalShadowDraws();
         if(_recordingGpuFrame is{} pending)

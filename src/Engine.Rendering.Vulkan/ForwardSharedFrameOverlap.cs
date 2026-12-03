@@ -344,9 +344,14 @@ public sealed unsafe partial class ForwardRenderer
             return -1;
         }
         BeginFrameCommand(slot.Command);
+        BeginGpuInterval(slot.Command, slot);
         if (upload)
+        {
+            if (slot.IntervalCommands is { } interval)
+                WriteGpuInterval(interval, slot.Command, "gpu1-uniform-upload-start", PipelineStageFlags.BottomOfPipeBit);
             fixed (byte* bytes = packed)
                 _vk.CmdUpdateBuffer(slot.Command, slot.SharedFrameUniform!.Handle, 0, ForwardLayout.ViewFrameBytes, bytes);
+        }
         return index;
     }
 
@@ -413,6 +418,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var slot in _sharedPreparationCommands)
         {
             if (slot is null) continue;
+            DestroyGpuInterval(slot.IntervalCommands);
             _vk.DestroyCommandPool(_device, slot.Pool, null);
             Destroyed();
             DestroySharedOutputPack(slot);

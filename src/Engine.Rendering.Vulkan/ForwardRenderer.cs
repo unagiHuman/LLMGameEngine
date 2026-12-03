@@ -463,9 +463,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         var allocate=new CommandBufferAllocateInfo{SType=StructureType.CommandBufferAllocateInfo,CommandPool=_commandPool,Level=CommandBufferLevel.Primary,CommandBufferCount=1};Check(_vk.AllocateCommandBuffers(_device,in allocate,out _command),"AllocateCommandBuffer");
         var fence=new FenceCreateInfo{SType=StructureType.FenceCreateInfo};Check(_vk.CreateFence(_device,in fence,null,out _fence),"CreateFence");Created();
     }
-    private void Begin()
+    private void Begin(bool gpuInterval = false)
     {
         BeginFrameCommand(_command);
+        if (gpuInterval) BeginGpuInterval(_command);
         BeginGpuFrameTiming();
         RecordGpuFrameUploads();
     }
@@ -476,7 +477,26 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         Check(_vk.BeginCommandBuffer(command, in begin), "BeginCommandBuffer");
     }
     private void Submit()
-    {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;CommitLocalShadowDraws();Wait();}
+    {
+        var interval = EndGpuIntervalSubmission();
+        Check(_vk.EndCommandBuffer(_command), "EndCommandBuffer");
+        Fence fence = _fence;
+        Check(_vk.ResetFences(_device, 1, in fence), "ResetFence");
+        CommandBuffer command = _command;
+        var submit = new SubmitInfo { SType = StructureType.SubmitInfo, CommandBufferCount = 1, PCommandBuffers = &command };
+        long latencySubmit = LatencySubmitStart();
+        Result result = _vk.QueueSubmit(_queue, 1, in submit, _fence);
+        LatencySubmitEnd(latencySubmit);
+        if (result != Result.Success)
+        {
+            Poison("QueueSubmit: " + result);
+            throw new GpuFailure("RESTART_REQUIRED: " + _poisonReason);
+        }
+        AcceptGpuIntervalSubmission(interval);
+        _submitted++;
+        CommitLocalShadowDraws();
+        Wait();
+    }
     private void Wait()
     {
         if (_recordingGpuFrame is not null) return;
@@ -501,6 +521,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                         { EndQpc = _gpuProfileTimeline ? observed : 0 });
                 }
             }
+            CollectSynchronousGpuInterval();
             CompletePendingSharedFrame();
             FlushDeferredUniformWrites();
         }
@@ -513,7 +534,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         DisposeBackgroundMaterialPipeline();
         DisposeBackgroundBoundMaterialPipeline();
 #endif
-        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_synchronousMeshCopies?.Clear();_disposed=true;
+        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();_gpuIntervalOutput?.Dispose();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_synchronousMeshCopies?.Clear();_disposed=true;
         if(_device.Handle!=0)
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
@@ -537,6 +558,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyForwardAttributes();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();DestroySharedPreparationCommands();
+            DestroyGpuInterval(_synchronousIntervalCommands);
             DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();
             DestroyOpaqueDepthPhase();
             DestroyMsaaGuideResolve();
