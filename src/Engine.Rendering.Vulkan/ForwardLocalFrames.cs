@@ -26,7 +26,7 @@ public sealed unsafe partial class ForwardRenderer
             if (Reject("frames-in-flight-synchronous-renderer")) return "frames-in-flight-synchronous-renderer";
         if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null && Reject("frames-in-flight-full-profile"))
             return "frames-in-flight-full-profile";
-        if (UsesForwardTaa || UsesTransparentTemporal || plan?.UsesViewHistory == true)
+        if (UsesTransparentTemporal || plan?.UsesViewHistory == true)
             if (Reject("frames-in-flight-temporal-completion")) return "frames-in-flight-temporal-completion";
         if ((HasGeneratedGeometry || scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion)) &&
             Reject("frames-in-flight-geometry-validation"))

@@ -109,7 +109,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private string? ForwardTaaViewDiscontinuity(RenderViews? next)
     {
-        var previous = _completedTaaViews;
+        var previous = _scheduledTemporalValid ? _scheduledTaaViews : _completedTaaViews;
         if (ReferenceEquals(previous, next)) return null;
         if (previous?.MainLayers != next?.MainLayers ||
             (next?.MainLayers is not null && !previous!.InstanceLayers.SequenceEqual(next.InstanceLayers)))

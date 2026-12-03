@@ -15,6 +15,9 @@ public sealed unsafe partial class ForwardRenderer
     private CompletedTemporalBinding? _scheduledTemporalBinding;
     private byte[]? _scheduledAppearance;
     private byte[]? _scheduledTaaAppearanceIdentity;
+    private RenderViews? _scheduledTaaViews;
+    private RigidMotionFrame? _scheduledRigidMotion;
+    private long _temporalResetDrains;
     private readonly Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> _completedHistoryBuffers=new(StringComparer.Ordinal);
     private RenderMotionFrame? TemporalMotionPrevious=>_scheduledTemporalValid?_scheduledMotionPrevious:_motionPrevious;
     private CompletedTemporalBinding? TemporalBindingPrevious=>_scheduledTemporalValid?_scheduledTemporalBinding:_completedTemporalBinding;
@@ -39,10 +42,12 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledTemporalValid=false;_scheduledHistoryFrames=0;_scheduledMotionFrames=0;_scheduledHistoryParity=false;
         _scheduledMotionPrevious=null;_scheduledTemporalBinding=null;_scheduledAppearance=null;_scheduledAppearanceDetails=null;
         _scheduledTaaAppearanceIdentity=null;
+        _scheduledTaaViews=null;
+        _scheduledRigidMotion=null;
     }
     private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
         RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,string>? appearanceDetails,
-        byte[]? taaAppearanceIdentity)
+        byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion)
     {
         long history=_scheduledTemporalValid?_scheduledHistoryFrames:_historyFrames;
         long motionFrames=_scheduledTemporalValid?_scheduledMotionFrames:_motionFrames;
@@ -57,6 +62,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_colorHistories.Count!=0)_scheduledHistoryParity=!_scheduledHistoryParity;
         _scheduledMotionPrevious=motion;_scheduledAppearance=appearance;_scheduledAppearanceDetails=appearanceDetails;
         _scheduledTaaAppearanceIdentity=taaAppearanceIdentity;
+        _scheduledTaaViews=taaViews;
+        _scheduledRigidMotion=rigidMotion;
         _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
         _scheduledTemporalValid=true;return result;
     }
@@ -80,7 +87,12 @@ public sealed unsafe partial class ForwardRenderer
         if(_recordingGpuFrame is null){Reset();return;}
         var slot=_recordingGpuFrame;var command=_command;var fence=_fence;
         _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
-        try{DrainGpuFrames();Reset();}
+        try
+        {
+            if(HasPendingGpuFrames)_temporalResetDrains++;
+            DrainGpuFrames();
+            Reset();
+        }
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
     }
 }

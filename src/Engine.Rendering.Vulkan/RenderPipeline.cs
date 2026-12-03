@@ -465,7 +465,7 @@ public sealed unsafe partial class ForwardRenderer
 
         if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
         var viewInput = input;
-        string? taaViewReset = UsesForwardTaa && _motionPrevious is not null
+        string? taaViewReset = UsesForwardTaa && TemporalMotionPrevious is not null
             ? ForwardTaaViewDiscontinuity(input.Scene.Views)
             : null;
         if (UsesForwardTaa
@@ -750,7 +750,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             var completedSource=deferredFrame;
             var computeReceipt=CaptureComputeReuse();ScheduleComputeReuse(computeReceipt);
-            var histories=ScheduleTemporalFrame(motionFrame,input.Binding,appearance,appearanceDetails,taaIdentity);long historyFrames=_scheduledHistoryFrames;
+            var histories=ScheduleTemporalFrame(motionFrame,input.Binding,appearance,appearanceDetails,taaIdentity,
+                UsesForwardTaa ? viewInput.Scene.Views : null,rigidMotion);
+            long historyFrames=_scheduledHistoryFrames;
             if (RecordingLocalFrame) CommitViewInspections();
             pending.Finish=()=>
             {
@@ -758,6 +760,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(completedSource is not null)CompleteDeferredFrameSource(completedSource);
                 CommitComputeReuse(computeReceipt);CommitScheduledHistories(histories,historyFrames);
                 CommitMotionFrame(motionFrame,motionTable,input.Binding);CommitTransparentCamera(input.Scene.Camera);
+                _completedRigidMotion=rigidMotion;
                 CommitColorView(view,input.Scene.Camera);_completedAppearance=appearance;_completedTaaAppearanceIdentity=taaIdentity;
                 if(UsesForwardTaa)_completedTaaViews=viewInput.Scene.Views;
                 if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory,appearanceTaaPreserved);
