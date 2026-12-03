@@ -226,7 +226,7 @@ public static class ColorPipelineJson
                         {
                             if(version>=30)Fields(item.Value,"kind","path","hash","source","filter","address","declaration","resource","objectIdResource");else if(version>=21)Fields(item.Value,"kind","path","hash","source","filter","address","declaration","resource");else Fields(item.Value,"kind","path","hash","source","filter","address","declaration");string sampleKind=item.Value.GetProperty("kind").GetString()??"";
                             ColorSampleBinding binding;
-                            if (version == 41 && RenderShadowSampling.IsShadow(sampleKind) && item.Value.TryGetProperty("source", out var namedLight))
+                            if (version >= 41 && RenderShadowSampling.IsShadow(sampleKind) && item.Value.TryGetProperty("source", out var namedLight))
                             {
                                 Fields(item.Value, "kind", "source");
                                 binding = ColorSampleBinding.ForwardDirectionalShadow(namedLight.GetString() ?? "",
