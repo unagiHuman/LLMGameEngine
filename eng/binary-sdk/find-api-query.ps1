@@ -31,7 +31,7 @@ function ConvertTo-ApiSearchText([string]$Text) {
     return [regex]::Replace($split.ToLowerInvariant(), '[^\p{L}\p{Nd}]+', ' ').Trim()
 }
 
-function Get-ApiSearchScore([string]$Title, [string]$Body, [string[]]$Tags) {
+function Get-ApiSearchScore([string]$Title, [string]$Body, [string[]]$Tags, [int]$ExactAliasBonus = 48) {
     $titleText = ConvertTo-ApiSearchText $Title
     $bodyText = ConvertTo-ApiSearchText $Body
     $tagText = @($Tags | ForEach-Object { ConvertTo-ApiSearchText $_ })
@@ -43,7 +43,7 @@ function Get-ApiSearchScore([string]$Title, [string]$Body, [string[]]$Tags) {
         elseif ((' ' + $bodyText + ' ').Contains($word)) { $score += 3 }
         else { return 0 }
     }
-    if ($normalized -cin $tagText) { $score += 48 }
+    if ($normalized -cin $tagText) { $score += $ExactAliasBonus }
     if ($titleText -ceq $normalized) { $score += 56 }
     elseif ((' ' + $titleText + ' ').Contains(' ' + $normalized + ' ')) { $score += 22 }
     if ($terms.Count -gt 1 -and (' ' + $bodyText + ' ').Contains(' ' + $normalized + ' ')) { $score += 12 }
@@ -58,10 +58,29 @@ function New-ApiSearchResult([string]$Kind, [string]$Title, [string]$Path, [stri
     [pscustomobject]@{kind=$Kind; title=$Title; path=$Path; summary=$Summary; related=$Related; score=$Score}
 }
 
+function Find-ApiPerformanceGuidance([string]$Text) {
+    $normalized = ConvertTo-ApiSearchText $Text
+    if (-not $normalized) { return }
+    $terms = @($normalized.Split(' ') | Select-Object -Unique)
+    $path = 'docs/render-performance.md'
+    foreach ($section in Get-ApiSearchSections (Join-Path $PSScriptRoot $path)) {
+        $aliases = [regex]::Match($section.body, '^<!-- Search terms: ([^\r\n]+) -->')
+        if (-not $aliases.Success) { continue }
+        $tags = $aliases.Groups[1].Value -split ';\s*'
+        $body = $section.body.Substring($aliases.Length).Trim()
+        $anchor = $section.title.ToLowerInvariant().Replace(' ', '-')
+        $summary = ($body -split '(?:\r?\n){2,}', 2)[0]
+        # An explicit guide alias answers a topic before incidental exact API member matches.
+        $score = Get-ApiSearchScore $section.title $summary $tags -ExactAliasBonus 104
+        New-ApiSearchResult 'guide' $section.title "$path#$anchor" $summary $score @(Get-ApiSearchLinks $body)
+    }
+}
+
 function Find-ApiText([string]$Text) {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
+    Find-ApiPerformanceGuidance $Text
     $diagnostics = @(Get-ApiDiagnostics)
     foreach ($diagnostic in $diagnostics) {
         $body = $diagnostic.meaning + ' Fix: ' + $diagnostic.fix

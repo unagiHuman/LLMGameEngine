@@ -77,6 +77,16 @@ if ($Query) {
 }
 if($ThreeJs){
     $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
+    if(-not $mapped -and -not $Regex){
+        # Preserve literal mapping order. Free-text topics can still reach the performance guide.
+        $mapped=@(Find-ApiPerformanceGuidance $ThreeJs | Sort-Object @{Expression='score';Descending=$true}, title | ForEach-Object {
+            $guide=$_
+            [pscustomobject]@{path=$guide.path;row=@{
+                name=$guide.title;category='Rendering performance';engine=$guide.path
+                difference=$guide.summary;examplePath=$guide.related;noEquivalent=$false
+            }}
+        })
+    }
     if(-not $mapped){
         $empty=[ordered]@{code='API_FIND_EMPTY';query=$ThreeJs;matchedTypes=0;suggestions=@();hint="No mapping row matched. $searchHelp"}
         if($Json){$empty | ConvertTo-Json -Depth 4}else{Write-Output ('API_FIND_EMPTY: no match. '+$empty.hint)}
