@@ -64,7 +64,9 @@ public static class GlslInputs
         return compiler;
     }
 
-    /// <summary>Bind surface UV, world normal and caller-supplied time. A data or linear-color texture can be bound explicitly.</summary>
+    /// <summary>Bind surface UV, world normal and caller-supplied time. A data or linear-color texture can be bound explicitly.
+    /// vViewDirection and vMaterialViewDirection, ViewNormal, ViewDepth and DeviceDepth follow the active color camera
+    /// in color passes and the light projection in cutout shadows. The orthographic shadow depth starts at its near plane.</summary>
     public static ShaderGlslCompiler Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time,ShaderSampled2D? colorMap=null)
         => MaterialCore(graph, time, colorMap, false);
 

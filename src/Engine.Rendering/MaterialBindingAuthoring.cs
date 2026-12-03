@@ -62,7 +62,6 @@ public static partial class MaterialShaderAuthoring
                 throw new RenderContractException("MATERIAL_BOUND_TEXTURE_SAMPLER_UNSUPPORTED",
                     $"Named image '{resource.Name}' requires a legacy filter and wrap. Anisotropy requires an implicit image sample.");
         }
-        ValidateImplicitImageCoverage(program, textures);
         var fieldResources=FieldResources(program,vertex);var fieldBindings=binding.Fields;
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
             throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");

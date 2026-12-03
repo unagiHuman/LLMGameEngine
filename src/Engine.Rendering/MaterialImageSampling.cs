@@ -69,24 +69,4 @@ public static partial class MaterialShaderAuthoring
         return source;
     }
 
-    private static void ValidateImplicitImageCoverage(ShaderProgram program, IReadOnlyDictionary<string, Texture2DAsset> images)
-    {
-        if (!program.UsesImplicitImageSampling || !IsGlslDiscard(program) || program.SurfaceOutputs is not { } surface)
-            return;
-        var nodes = program.NodeData;
-        HashSet<int> visited = [];
-        Stack<int> pending = new();
-        var color = nodes[surface.BaseColor];
-        if (color.Operation != ShaderOperation.Compose || color.Arguments.Length != 2)
-            throw DiscardShadowError("coverage", "missing cutout output", ShadowInputSource(program, "coverage"));
-        pending.Push(color.Arguments[1]);
-        while (pending.TryPop(out int id))
-        {
-            if (!visited.Add(id)) continue;
-            var node = nodes[id];
-            if (node.Operation == ShaderOperation.SampleImageImplicit && images[node.Name!].GenerateMips)
-                throw DiscardShadowError(node.Name!, "implicit texture LOD", node.Source);
-            foreach (int argument in node.Arguments) pending.Push(argument);
-        }
-    }
 }

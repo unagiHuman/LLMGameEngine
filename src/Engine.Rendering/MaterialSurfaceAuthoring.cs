@@ -56,10 +56,11 @@ public static partial class MaterialShaderAuthoring
     private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex,bool checkLink=true)
     {
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
-        if (ReadsForwardGeometry(fragment) && CastsMaskedShadow(fragment))
+        if (CastsMaskedShadow(fragment))
         {
             if (IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment)) ValidateMaskedShadowInputs(fragment);
-            throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Camera view and derivative material inputs cannot run during the shadow pass.");
+            else if (fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or FlatViewNormalInput))
+                throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Derivative-based normals cannot run during the cutout shadow pass.");
         }
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
@@ -243,10 +244,10 @@ public static partial class MaterialShaderAuthoring
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
             FlatNormalInput=>"_engineFlatNormal",
-            ViewDepthInput=>"max(dot(frame.eyeExposure.xyz-i.world,normalize(frame.viewDirectionOrtho.xyz)),0)",
-            ViewNormalInput=>"_engineMaterialToView(geometricNormal)",
+            ViewDepthInput=>MaterialViewDepthArgument,
+            ViewNormalInput=>MaterialViewNormalArgument,
             FlatViewNormalInput=>"_engineMaterialToView(_engineFlatNormal)",
-            ViewDirectionInput=>"_engineMaterialToView(normalizedOr(frame.eyeExposure.xyz-i.world,frame.viewDirectionOrtho.xyz))",
+            ViewDirectionInput=>MaterialViewDirectionArgument,
             DeviceDepthInput=>"i.position.z",
             _ when p.Kind == "input" && Array.IndexOf(CameraProjectionColumns, p.Name) is var column && column >= 0
                 => $"frame.viewRows[{column}]",
@@ -260,7 +261,7 @@ public static partial class MaterialShaderAuthoring
             MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>"_engineFragmentViewDepth(i.world-frame.eyeExposure.xyz)",
             "materialPreviousCameraRight"=>"_enginePreviousFrame.values[4].xyz","materialPreviousCameraUp"=>"_enginePreviousFrame.values[5].xyz","materialPreviousCameraValid"=>"(_enginePreviousFrame.values[6].x==1.0)",
             RenderViewInput=>"frame.viewParameters",
-            "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
+            "worldViewDirection"=>MaterialWorldViewDirectionArgument,
             _=>GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
         const string defaultInvalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
@@ -494,6 +495,11 @@ public static partial class MaterialShaderAuthoring
         float3 _engineTangent=_engineProjectedT*rsqrt(max(_engineTNorm,1e-12));
         float3 _engineBitangent=cross(geometricNormal,_engineTangent)*sign(_engineHand);
         """;
+    private const string MaterialViewDepthArgument = "max(dot(frame.eyeExposure.xyz-i.world,normalize(frame.viewDirectionOrtho.xyz)),0)";
+    private const string MaterialViewNormalArgument = "_engineMaterialToView(geometricNormal)";
+    private const string MaterialViewDirectionArgument = "_engineMaterialToView(normalizedOr(frame.eyeExposure.xyz-i.world,frame.viewDirectionOrtho.xyz))";
+    private const string MaterialWorldViewDirectionArgument = "(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))";
+
     private const string MaterialViewHelpers = """
         float3 _engineMaterialToView(float3 direction)
         {

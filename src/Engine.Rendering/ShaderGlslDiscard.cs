@@ -61,13 +61,11 @@ public sealed partial class ShaderGraphBuilder
             var node = function is null ? Node(id) : function.NodeData[id];
             string? kind = node.Operation switch
             {
-                ShaderOperation.TextureFootprintLod or ShaderOperation.SampleImageImplicit => "implicit texture LOD",
                 ShaderOperation.GlslGradientLod => "texture gradient",
                 ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or
                     ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY => "screen-space derivative",
-                ShaderOperation.SampleCube => "cube texture",
-                ShaderOperation.SampleBufferTexel => "buffer texel",
-                ShaderOperation.Sample2D when !resources.TryGetValue(node.Name!, out var resource) || resource.Kind != "texture2D"
+                ShaderOperation.Sample2D when !resources.TryGetValue(node.Name!, out var resource) ||
+                    !MaterialShaderAuthoring.IsShadowMaterialTexture(resource.Kind)
                     => resource?.Kind ?? "unsupported sampler",
                 ShaderOperation.Input when function is null && !glslVaryings.Any(varying => varying.NodeId == id)
                     => MaterialShaderAuthoring.ShadowInputKind(node.Name!, node.Type, node.Semantic),

@@ -61,7 +61,8 @@ public sealed partial class ShaderGlslCompiler
         });
 
     /// <summary>Expose cameraViewProjection to a Windows Forward material as a GLSL mat4.
-    /// The matrix is for the active render view, with Vulkan clip depth and upper-left UV.</summary>
+    /// Use the active color view for color and the light's raster projection for cutout shadows,
+    /// with Vulkan clip depth and upper-left UV.</summary>
     public void BindMaterialCameraProjection()
         => BindCameraColumns("cameraViewProjection", column => graph.ReuseInput<ShaderFloat4>(
             MaterialShaderAuthoring.CameraProjectionColumns[column], ShaderSemantic.None));
