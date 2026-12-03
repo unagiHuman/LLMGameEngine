@@ -133,6 +133,21 @@ public sealed unsafe partial class ForwardRenderer
 
     internal long LocalFrameTimingClock() => FrameTimingClock();
 
+    internal LocalFramePacingObservation InspectLocalFramePacing(int limit, string? fallback)
+    {
+        CheckOwner();
+        return new(limit, fallback, _gpuFramesSubmitted, _gpuFramesPeak, _gpuFrameWaits, _temporalResetDrains);
+    }
+
+    internal void TraceLocalFramePacing(int limit, string? fallback)
+    {
+        if (!_traceLocalFrameFallbacks) return;
+        var pacing = InspectLocalFramePacing(limit, fallback);
+        Console.WriteLine($"RENDER_LOCAL_FRAME_PACING max={pacing.MaxFramesInFlight} fallback={pacing.FallbackReason ?? "none"} " +
+            $"submitted={pacing.SubmittedFrames} peakPending={pacing.PeakPendingFrames} " +
+            $"ownerFenceWaits={pacing.OwnerFenceWaits} temporalResetDrains={pacing.TemporalResetDrains}");
+    }
+
     internal void RecordLocalFrameFallback(string? reason) => _lastSharedPreparationSkip = reason;
 
     internal SharedGpuFrame CompleteLocalFrame(Task<RenderFrameCompletion> completion)
