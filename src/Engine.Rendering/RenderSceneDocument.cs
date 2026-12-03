@@ -131,6 +131,9 @@ public sealed partial class RenderSceneDocument
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            foreach (var material in scene.Materials.Where(material => material.CullWithVertexDisplacement))
+                Reject("MATERIAL_VERTEX_CULL_DECLARATION", $"Material '{material.Id}' requires Windows Forward to cull displaced vertices.",
+                    "material:" + material.Id, "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.ShadowPcfRadius.HasValue))
                 Reject(ForwardMaterial.ShadowPcfRadiusUnsupportedCode,
                     $"Material '{material.Id}' sets ShadowPcfRadius, which requires Windows Forward.", "material:" + material.Id, "Windows Forward", target);

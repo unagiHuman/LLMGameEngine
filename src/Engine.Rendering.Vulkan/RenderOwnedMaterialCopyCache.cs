@@ -51,6 +51,7 @@ internal sealed class RenderOwnedMaterialCopyCache
         return ReferenceEquals(a,b)||(a.Id==b.Id&&a.AssetSha256==b.AssetSha256&&a.SourceSymbol==b.SourceSymbol
             &&a.Blend==b.Blend&&a.AuthorOrderedPremultiplied==b.AuthorOrderedPremultiplied
             &&a.ShadowPcfRadius==b.ShadowPcfRadius
+            &&a.CullWithVertexDisplacement==b.CullWithVertexDisplacement
             &&a.ImportSourceSha256==b.ImportSourceSha256&&a.ImportTextureSha256==b.ImportTextureSha256&&a.ImportAdapter==b.ImportAdapter
             &&Bits(x.X,y.X)&&Bits(x.Y,y.Y)&&Bits(x.Z,y.Z)&&Bits(x.W,y.W)&&Bits(a.Metallic,b.Metallic)&&Bits(a.Roughness,b.Roughness)
             &&ReferenceEquals(a.BaseTexture,b.BaseTexture)&&ReferenceEquals(a.ProgramBinding,b.ProgramBinding)

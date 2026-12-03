@@ -104,7 +104,8 @@ public sealed partial class ShaderDevelopmentCooker
             };
             string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             string generatedAbi = generated.Manifest!.BindingAbi;
-            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, "", program.UsesGlslNoiseLibrary), sourceHash, generatedAbi) { ScalarBuffers = scalar };
+            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, "", program.UsesGlslNoiseLibrary,
+                GlslSpirvInlining.UsesPostShadow(program, kind)), sourceHash, generatedAbi) { ScalarBuffers = scalar };
         });
     }
 
@@ -122,7 +123,8 @@ public sealed partial class ShaderDevelopmentCooker
             + (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is null ? "" : "\nmasked-shadow-alpha-first-v1")
             + (shadowDepth == ShadowDepthMode.Legacy ? "" : "\nshadow-depth-v1=" + shadowDepth)
             + (receiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=" + receiver)
-            + (colorDepth ? "\ncolor-depth-v1" : ""), vertex);
+            + (colorDepth ? "\ncolor-depth-v1" : "")
+            + (ShaderGlslVertexChecks.AuditsDisplacement(vertex) ? "\nvertex-displacement-audit-v1" : ""), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
         {
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);

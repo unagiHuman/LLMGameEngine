@@ -239,9 +239,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 );
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return Product(package, key, false);
     }
-    private string Key(string ir, string source, string abi, string vertex, bool usesGlslNoiseLibrary)
+    private string Key(string ir, string source, string abi, string vertex, bool usesGlslNoiseLibrary, bool postShadowInlining = false)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)
-            + (usesGlslNoiseLibrary ? GlslNoiseSpirvInlining.CacheSuffix : "")));
+            + (usesGlslNoiseLibrary ? GlslSpirvInlining.NoiseCacheSuffix : "")
+            + (postShadowInlining ? GlslSpirvInlining.PostShadowCacheSuffix : "")));
     private void Capacity()
     { if (postCache.Count + materialCache.Count + gBufferCache.Count + gBufferLightingCache.Count >= CacheBudget.MemoryEntries){if(BudgetedCache&&!FlowCompatibilityLimits)RetireMemoryEntry();else throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");} }
     private void Store(Dictionary<string, Dictionary<string, byte[]>> cache, string key, Dictionary<string, byte[]> files)
@@ -310,7 +311,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
             ,developmentCompiler:developmentCompiler
 #endif
-            , program: program);
+            , program: program, postShadowInlining: GlslSpirvInlining.UsesPostShadow(program, kind));
         var manifest = new PostShaderManifest(1, "slang-2026.19", HashFile(compiler), "spirv", "spirv_1_3", generated.Manifest!.BindingAbi,
             "authoredMain", "main", program.IrSha256, HashFile(sourcePath), HashFile(binary), HashFile(binary + ".reflection.json"), ""){ComputePairOutputs=program.ComputePairOutputs};
         manifest = manifest with { CacheKey = PostShaderPackage.ComputeKey(manifest) };
@@ -527,7 +528,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         ,IShaderDevelopmentCompiler? developmentCompiler=null
 #endif
-        ,ShaderProgram? program = null
+        ,ShaderProgram? program = null, bool postShadowInlining = false
         )
     {
         cancellation.ThrowIfCancellationRequested();
@@ -571,8 +572,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             {
                 foreach(string product in new[]{binary,reflectionOutput??binary+".reflection.json"})
                     if(new FileInfo(product).Length is <=0||new FileInfo(product).Length>productMaximum)throw new RenderContractException("SHADER_PRODUCT_BUDGET");
-                if (program?.UsesGlslNoiseLibrary == true)
-                    GlslNoiseSpirvInlining.PermitInlining(binary, productMaximum, program);
+                if (program is not null && (program.UsesGlslNoiseLibrary || postShadowInlining))
+                    GlslSpirvInlining.PermitInlining(binary, productMaximum, program, postShadowInlining);
                 if(profile==ShaderCookProfile.Iteration)
                 {
                     byte[] marked=ShaderIterationMarker.Mark(File.ReadAllBytes(binary));

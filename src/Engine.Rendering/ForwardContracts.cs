@@ -80,6 +80,11 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? ShadowPcfRadius { get; init; }
 
+    /// <summary>Use this material's GLSL vertex displacement bound for Windows Forward view and shadow culling.
+    /// Declare the maximum local-space distance with ShaderGlslCompiler.CompileVertex. A zero bound is valid.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CullWithVertexDisplacement { get; init; }
+
     /// <summary>Multiply the standard surface base color by the mesh's linear RGBA vertex colors.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool VertexColors { get; init; }

@@ -1,0 +1,67 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing
+{
+    public PostModule(string identity) { }
+
+    public SkeletonPostSettings PostSettings => new(ToneMapOperator.AcesFilmic, 1f);
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
+    {
+        const int size = 256;
+        var values = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int index = 4 * (y * size + x);
+            byte light = ((x / 17 + y / 23) & 1) == 0 ? (byte)89 : (byte)199;
+            values[index] = values[index + 1] = values[index + 2] = light;
+            values[index + 3] = 255;
+        }
+        var test = new Texture2DAsset(size, size, values, TextureColorSpace.Data, TextureFilter.Linear);
+        return new SkeletonPostPass(targets.SceneColor, new Dictionary<string, float[]>
+        {
+            ["uReads"] = [4f], ["uTexture"] = [0f]
+        }, new Dictionary<string, ColorSampleBinding>
+        {
+            ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun"),
+            ["testImage"] = ColorSampleBinding.Texture(test)
+        });
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        glsl.Bind("uReads", graph.Uniform<ShaderFloat>("uReads"));
+        glsl.Bind("uTexture", graph.Uniform<ShaderFloat>("uTexture"));
+        glsl.BindShadow("sunDepth", graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated));
+        glsl.BindResource("testImage", graph.PostTexture2D("testImage", ShaderSemantic.None));
+        var color = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            uniform sampler2DShadow sunDepth;
+            uniform sampler2D testImage;
+            uniform float uReads;
+            uniform float uTexture;
+
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec3 end = vSurfaceValid ? vWorldPosition : cameraPosition + vec3(0.0, 0.0, -14.0);
+                vec3 ray = end - cameraPosition;
+                float sum = 0.0;
+                for (int stepIndex = 0; stepIndex < 8; stepIndex++) {
+                    if (float(stepIndex) >= uReads) break;
+                    float t = (float(stepIndex) + 0.5) * 0.125;
+                    vec3 p = cameraPosition + ray * t;
+                    if (uTexture > 0.5) sum += textureLod(testImage, 0.05 * p.xz + 0.5, 0.0).r;
+                    else sum += shadowVisibility(sunDepth, p);
+                }
+                vec3 fogLight = vec3(0.045, 0.033, 0.019) * sum;
+                color = vec4(texture(iChannel0, vUv).rgb + fogLight, 1.0);
+            }
+            """, "shadow-light-post.glsl");
+        return graph.Build("shadowLight", GlslOutputs.Color(graph, color));
+    }
+}

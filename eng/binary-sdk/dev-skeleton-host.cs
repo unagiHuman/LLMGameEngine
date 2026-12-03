@@ -21,6 +21,7 @@ internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = f
     private readonly Dictionary<string, PassSample> passes = new(StringComparer.Ordinal);
     private double lastMs, sceneBuild, producerPreparation, producerFence, present, gpuTotal;
     private int gpuFrames;
+    private Engine.Rendering.Vulkan.GpuProfileShadowWork[] shadowPasses = [];
 
     internal bool Complete => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds;
 
@@ -31,6 +32,7 @@ internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = f
         lastMs = now;
         sceneBuild += sceneBuildMs;
         if (timing is null) return;
+        shadowPasses = timing.ShadowPasses;
         producerPreparation += timing.ProducerPreparationMs;
         producerFence += timing.ProducerFenceMs;
         present += timing.PresentMs;
@@ -82,6 +84,7 @@ internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = f
                 presentMs = productPacing ? (double?)null : present / count
             },
             gpuFrames, gpuPassTotalMs = gpuFrames == 0 ? (double?)null : gpuTotal / gpuFrames,
+            shadowPasses,
             gpuPasses = passes.Select(pair => new
             {
                 id = pair.Key, frames = pair.Value.Frames, gpuFrames = pair.Value.GpuFrames,
