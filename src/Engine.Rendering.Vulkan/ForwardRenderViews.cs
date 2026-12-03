@@ -123,7 +123,8 @@ public sealed unsafe partial class ForwardRenderer
                 || DeclaredMaterialBinding(material) is not null || scene.Environment is not null)
                 throw new RenderContractException("TARGET_RENDER_VIEW_BASE_COLOR", material.Id);
         }
-        if (views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
+        if (_color.Format != Format.R16G16B16A16Sfloat &&
+            views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
         {
             RequireViewFormat(_color.Format, FormatFeatureFlags.BlitSrcBit);
             RequireViewFormat(Format.R16G16B16A16Sfloat, FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageBit);
@@ -192,21 +193,25 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!key.OutputOnly)
             {
+                var rasterFormat = fullColorCube ? Format.R32G32B32A32Sfloat : _color.Format;
+                bool convertToHalf = key.Format == RenderViewColorFormat.Rgba16Float &&
+                    rasterFormat != Format.R16G16B16A16Sfloat;
                 const ImageUsageFlags colorUsage = ImageUsageFlags.ColorAttachmentBit |
                     ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
-                var rasterFormat = fullColorCube ? Format.R32G32B32A32Sfloat : _color.Format;
                 var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
                 if (Msaa != RenderMsaaSamples.Disabled || fullColorCube)
                 {
                     RequireSingleSampleViewImage(key, rasterFormat, colorUsage);
                     RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
                     RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
-                    if (key.Format == RenderViewColorFormat.Rgba16Float)
+                    if (convertToHalf)
                         RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit);
                 }
                 target.Raster = Image(width, height, rasterFormat,
                     colorUsage, ImageAspectFlags.ColorBit);
-                if (key.Format == RenderViewColorFormat.Rgba16Float)
+                // The color attachment already has the requested storage and sampling format.
+                // Publishing it directly avoids a nearest blit with no conversion.
+                if (convertToHalf)
                     target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
                         ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
                 target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
