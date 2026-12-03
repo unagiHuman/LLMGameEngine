@@ -598,19 +598,24 @@ public sealed unsafe partial class ForwardRenderer
         var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
-        // Views use the main frame's descriptor-free rows. Expanded LOD, generated geometry
-        // and attribute streams can give the main draw list a different vertex input.
-        bool shareViewRows = !_legacyCpuPreparation && input.Scene.Views is { Views.Count: > 0 }
+        var additionalViews = input.Scene.Views;
+        bool anyAdditionalView = additionalViews is not null &&
+            (additionalViews.Views.Count != 0 || additionalViews.CubeCapture is not null || additionalViews.OutputViews.Count != 0);
+        bool streamedViews = anyAdditionalView &&
+            (Array.Exists(input.Scene.Instances, instance => instance.InstanceAttributes is not null || instance.InstanceColor is not null) ||
+                SceneAttributeLayouts(input.Scene).Any(layout => layout is not null));
+        // All source rows follow the visible prefix, including rows culled by the main camera or its layers.
+        bool shareViewRows = (streamedViews || !_legacyCpuPreparation && additionalViews is { Views.Count: > 0 })
             && !IsDeferred && !HasGeneratedGeometry && instances.Count == input.Scene.Instances.Length
-            && !Array.Exists(input.Scene.Instances, instance => instance.LodCrossfade is not null ||
-                instance.InstanceAttributes is not null || instance.InstanceColor is not null);
-        InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances) : null;
-        if (_activeAttributeOffsets.Length != 0) viewRows = null;
+            && !Array.Exists(input.Scene.Instances, instance => instance.LodCrossfade is not null);
+        InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true) : null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows);
         sceneProfile = BeginSceneProfile();
-        PrepareForwardCube(viewInput, shadow, shadowSize, displacementBounds);
-        PrepareOutputViewports(viewInput, shadow, shadowSize, displacementBounds);
+        PrepareForwardCube(viewInput, shadow, shadowSize, displacementBounds, streamedViews ? viewRows : null);
+        if (RecordingLocalFrame && additionalViews is not null)
+            BindRenderViewProgramImages(additionalViews, _renderViewTargets);
+        PrepareOutputViewports(viewInput, shadow, shadowSize, displacementBounds, streamedViews ? viewRows : null);
         ProfileScenePhase(ref sceneProfile, "cube-and-output-views");
         int sharedCommandIndex = sharedPreparation?.CommandIndex ?? -1;
         if (sharedCommandIndex < 0) WriteUniform(input, shadowSize);

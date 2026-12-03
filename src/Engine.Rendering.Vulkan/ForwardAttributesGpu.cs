@@ -11,6 +11,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct AttributeOffsets(uint Vertex, uint Instance, uint Color);
 
     private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, MaterialAttribute[] Instance, bool Color);
+    private sealed record RetainedAttributeValidation(ForwardScene Scene, ForwardAttributeLayout?[] Layouts, int Bytes);
 
     private DescriptorSetLayout _attributeFrameLayout;
     private DescriptorPool _attributeFramePool;
@@ -19,6 +20,7 @@ public sealed unsafe partial class ForwardRenderer
     private NativeBuffer? _attributeStorage;
     private Vector4[] _uploadedAttributeStorage = [];
     private AttributeOffsets[] _activeAttributeOffsets = [];
+    private RetainedAttributeValidation? _retainedViewAttributeValidation;
 
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
@@ -78,6 +80,23 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (!materialAttributes) return 0;
         ValidateVertexAttributeLocation();
+        var retained = CanReuseRetainedViewAttributes(scene) ? scene.RetainedVersion : null;
+        if (retained is not null && _retainedViewAttributeValidation is { } previous &&
+            ReusableAttributeLayout(previous.Scene, previous.Layouts, scene, layouts) &&
+            ChangedAttributeRows(previous.Scene, scene) is { } changedRows)
+        {
+            foreach (int index in changedRows)
+            {
+                var instance = scene.Instances[index];
+                if (layouts[instance.MaterialIndex] is not { } layout) continue;
+                foreach (var input in layout.Instance)
+                    _ = ResolveInstanceAttribute(instance, scene.Meshes[instance.MeshIndex],
+                        scene.Materials[instance.MaterialIndex], input, scene.Views);
+            }
+            ValidateAttributeInputBudget(scene, previous.Bytes);
+            _retainedViewAttributeValidation = new(scene, layouts, previous.Bytes);
+            return previous.Bytes;
+        }
         long elements = 0;
         var checkedPairs = new HashSet<(int Mesh, int Material)>();
         var layoutUsers = !_fullFrameValidation && scene.RetainedVersion is { } version &&
@@ -91,24 +110,57 @@ public sealed unsafe partial class ForwardRenderer
             if (layout is null) continue;
             var mesh = scene.Meshes[instance.MeshIndex];
             var material = scene.Materials[instance.MaterialIndex];
-            foreach (var input in layout.Instance) _ = ResolveInstanceAttribute(instance, mesh, material, input);
+            foreach (var input in layout.Instance) _ = ResolveInstanceAttribute(instance, mesh, material, input, scene.Views);
             elements = checked(elements + layout.Instance.Length);
             if (!checkedPairs.Add((instance.MeshIndex, instance.MaterialIndex))) continue;
             foreach (var input in layout.Vertex)
             {
                 var stream = mesh.CustomVertexData.FirstOrDefault(x => x.Name == input.Name);
                 if (stream is null || stream.Type != input.Type)
-                    throw new RenderContractException("MATERIAL_VERTEX_ATTRIBUTE_BINDING",
-                        $"Material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {stream?.Type.ToString() ?? "missing"}.");
+                    throw AttributeBindingError("MATERIAL_VERTEX_ATTRIBUTE_BINDING", scene.Views, instance, mesh,
+                        material, input, stream?.Type.ToString() ?? "missing");
             }
             elements = checked(elements + (long)mesh.Vertices.Length * (layout.Vertex.Length + (layout.Color && !mesh.VertexColorData.IsEmpty ? 1 : 0)));
         }
         long bytes = checked(Math.Max(1, elements) * 16);
         if (bytes > _deviceLimits.MaxStorageBufferRange || bytes > Array.MaxLength)
             throw new RenderContractException("MATERIAL_ATTRIBUTE_DEVICE_RANGE", $"Attribute storage requests {bytes} bytes. maxStorageBufferRange={_deviceLimits.MaxStorageBufferRange}.");
+        ValidateAttributeInputBudget(scene, bytes);
+        _retainedViewAttributeValidation = retained is null ? null : new(scene, layouts, (int)bytes);
+        return (int)bytes;
+    }
+
+    private bool CanReuseRetainedViewAttributes(ForwardScene scene)
+        => !_fullFrameValidation && scene.Views is not null && scene.RetainedVersion is { } retained &&
+            ReferenceEquals(scene.Instances, retained.LayoutRows);
+
+    private static bool ReusableAttributeLayout(ForwardScene previous, ForwardAttributeLayout?[] previousLayouts,
+        ForwardScene scene, ForwardAttributeLayout?[] layouts)
+    {
+        if (!ReferenceEquals(previous.Meshes, scene.Meshes) || previousLayouts.Length != layouts.Length) return false;
+        for (int i = 0; i < layouts.Length; i++)
+        {
+            var before = previousLayouts[i];
+            var after = layouts[i];
+            if (before is null || after is null)
+            {
+                if (before != after) return false;
+            }
+            else if (before.Color != after.Color || !before.Vertex.AsSpan().SequenceEqual(after.Vertex) ||
+                !before.Instance.AsSpan().SequenceEqual(after.Instance)) return false;
+        }
+        return true;
+    }
+
+    private static int[]? ChangedAttributeRows(ForwardScene previous, ForwardScene scene)
+        => ReferenceEquals(previous.Instances, scene.Instances) ? [] :
+            ConsecutiveRetainedDelta(previous, scene) is { } delta && ReferenceEquals(previous.RetainedVersion?.Layout, delta.Layout)
+                ? delta.RowChanges : null;
+
+    private void ValidateAttributeInputBudget(ForwardScene scene, long bytes)
+    {
         (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(bytes);
         ActiveDeviceBudget?.ValidateInput(bytes);
-        return (int)bytes;
     }
 
     private void ValidateVertexAttributeLocation()
@@ -285,9 +337,65 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private DescriptorSet AttributeFrame(DescriptorSet frame)
-        => _localShadowAttributeSets.TryGetValue(frame.Handle, out var local) ? local : _attributeFrameSets[frame.Handle];
+    {
+        if (_recordingRenderView is { } view)
+            return frame.Handle == view.Frame.Set.Handle ? view.AttributeSet : view.ShadowlessAttributeSet;
+        return _localShadowAttributeSets.TryGetValue(frame.Handle, out var local) ? local : _attributeFrameSets[frame.Handle];
+    }
 
-    private static Vector4 ResolveInstanceAttribute(ForwardInstance instance, ForwardMesh mesh, ForwardMaterial material, MaterialAttribute input)
+    private void PrepareRenderViewAttributeBindings(RenderViewTarget view)
+    {
+        var storage = _attributeStorage!;
+        if (ReferenceEquals(view.SharedAttributeStorage, storage)) return;
+        if (view.AttributePool.Handle == 0)
+        {
+            uint count = view.ShadowlessFrame is null ? 1u : 2u;
+            DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[4]
+            {
+                new(DescriptorType.UniformBuffer, count), new(DescriptorType.SampledImage, count),
+                new(DescriptorType.Sampler, count), new(DescriptorType.StorageBuffer, count)
+            };
+            var pool = new DescriptorPoolCreateInfo
+            {
+                SType = StructureType.DescriptorPoolCreateInfo, MaxSets = count, PoolSizeCount = 4, PPoolSizes = sizes
+            };
+            CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out view.AttributePool), "CreateRenderViewAttributePool");
+            Created();
+            try
+            {
+                view.AttributeSet = CreateRenderViewAttributeSet(view, view.Uniform!, ForwardLayout.ViewFrameBytes);
+                if (view.ShadowlessFrame is { } shadowless)
+                    view.ShadowlessAttributeSet = CreateRenderViewAttributeSet(view, shadowless.Uniform!, ForwardLayout.FrameBytes);
+            }
+            catch
+            {
+                DestroyViewPool(view.AttributePool, view.AttributeSet.Handle == 0 ? 0 : 1);
+                view.AttributePool = default;
+                view.AttributeSet = default;
+                throw;
+            }
+        }
+        WriteAttributeStorageBinding(view.AttributeSet, storage);
+        if (view.ShadowlessAttributeSet.Handle != 0) WriteAttributeStorageBinding(view.ShadowlessAttributeSet, storage);
+        view.SharedAttributeStorage = storage;
+    }
+
+    private DescriptorSet CreateRenderViewAttributeSet(RenderViewTarget view, NativeBuffer uniform, ulong bytes)
+    {
+        var layout = _attributeFrameLayout;
+        var allocate = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = view.AttributePool,
+            DescriptorSetCount = 1, PSetLayouts = &layout
+        };
+        CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocate, out var set), "AllocateRenderViewAttributeSet");
+        Created();
+        WriteShadowFrameBindings(set, uniform, view.Frame.Image.View, bytes);
+        return set;
+    }
+
+    private Vector4 ResolveInstanceAttribute(ForwardInstance instance, ForwardMesh mesh, ForwardMaterial material,
+        MaterialAttribute input, RenderViews? views = null)
     {
         string actual = "missing";
         if (instance.InstanceAttributes is { } attributes)
@@ -298,8 +406,19 @@ public sealed unsafe partial class ForwardRenderer
                 actual = attribute.Type.ToString();
                 break;
             }
-        throw new RenderContractException("MATERIAL_INSTANCE_ATTRIBUTE_BINDING",
-            $"Material '{material.Id}', mesh '{mesh.Id}', instance '{instance.SourceEntityId}', attribute '{input.Name}': expected {input.Type}, found {actual}.");
+        throw AttributeBindingError("MATERIAL_INSTANCE_ATTRIBUTE_BINDING", views, instance, mesh, material, input, actual);
+    }
+
+    private RenderContractException AttributeBindingError(string code, RenderViews? views, ForwardInstance instance,
+        ForwardMesh mesh, ForwardMaterial material, MaterialAttribute input, string actual)
+    {
+        if (views is not null && SelectedAdditionalView(views, material.Id, instance.ObjectId) is { } view)
+            return new(code, $"View '{view.Id}', instance '{instance.SourceEntityId}' (object {instance.ObjectId}), " +
+                $"material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {actual}. " +
+                "Supply the named attribute of the expected type. To omit the instance from this view, change its layer mask.");
+        return code == "MATERIAL_VERTEX_ATTRIBUTE_BINDING"
+            ? new(code, $"Material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {actual}.")
+            : new(code, $"Material '{material.Id}', mesh '{mesh.Id}', instance '{instance.SourceEntityId}', attribute '{input.Name}': expected {input.Type}, found {actual}.");
     }
 
     private void DestroyAttributeFramePool()
@@ -322,5 +441,6 @@ public sealed unsafe partial class ForwardRenderer
         }
         _uploadedAttributeStorage = [];
         _activeAttributeOffsets = [];
+        _retainedViewAttributeValidation = null;
     }
 }

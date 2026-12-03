@@ -35,6 +35,10 @@ public sealed unsafe partial class ForwardRenderer
         public ShadowTarget Frame = new();
         public DirectionalShadowMapTarget? ShadowlessFrame;
         public DescriptorPool FramePool;
+        public DescriptorPool AttributePool;
+        public DescriptorSet AttributeSet;
+        public DescriptorSet ShadowlessAttributeSet;
+        public NativeBuffer? SharedAttributeStorage;
         public Framebuffer Framebuffer;
         public RenderPass Pass;
         public int VisibleCount;
@@ -60,6 +64,8 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardRenderViewInspection[] _renderViewInspection = [];
     private RenderPass _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass;
     private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View);
+    private sealed record RenderViewDrawValidation(ForwardScene Scene, RenderViews Views, bool DrawingCube, bool Split);
+    private RenderViewDrawValidation? _renderViewDrawValidation;
 
     /// <summary>Additional views of the last recorded frame and their Vulkan allocation sizes.</summary>
     public ForwardRenderViewInspection[] InspectRenderViews()
@@ -88,33 +94,8 @@ public sealed unsafe partial class ForwardRenderer
             if (views.OutputViews.Count != 0)
                 throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
                     "Opaque scene sampling supports offscreen 2D views and cubes. Remove the output viewports.");
-            foreach (var view in views.Views)
-            {
-                foreach (var instance in scene.Instances)
-                {
-                    var material = scene.Materials[instance.MaterialIndex];
-                    if (views.Includes(view, material.Id, instance.ObjectId) &&
-                        (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
-                        throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD",
-                            $"View '{view.Id}' includes '{material.Id}', which needs the main view's transparent pass. Exclude it with the view layer mask.");
-                }
-            }
-            if (views.CubeCapture is { } capture && WillCaptureCube(capture))
-            {
-                foreach (var instance in scene.Instances)
-                {
-                    var material = scene.Materials[instance.MaterialIndex];
-                    if (views.IncludesCube(capture, material.Id, instance.ObjectId) &&
-                        (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true))
-                        throw new RenderContractException("TARGET_RENDER_CUBE_TRANSPARENT",
-                            $"Cube '{capture.Id}' includes '{material.Id}', which needs the main view's transparent pass. Exclude it with the cube layer mask.");
-                }
-            }
         }
-        // Transform-only batches use the normal packed view vertices. Named streams need per-view attribute bindings.
-        if (scene.Instances.Any(instance => instance.InstanceAttributes is not null || instance.InstanceColor is not null))
-            throw new RenderContractException("TARGET_RENDER_VIEW_INSTANCE_STREAMS",
-                "Use transform-only AddInstances when drawing additional views. Per-instance colors and named streams require a single view.");
+        ValidateRenderViewDraws(scene, views);
         views.ValidateAttachments(settings.OutputWidth, settings.OutputHeight, checked((int)_deviceLimits.MaxImageDimension2D), ActiveDeviceBudget);
         foreach (var input in views.MaterialInputs.Where(input => input.SampleName is null))
         {
@@ -133,6 +114,53 @@ public sealed unsafe partial class ForwardRenderer
             RequireViewFormat(_depthFormat, FormatFeatureFlags.SampledImageBit);
         ValidateRenderCube(scene);
         ValidateOutputViewports(views, settings);
+    }
+
+    private void ValidateRenderViewDraws(ForwardScene scene, RenderViews views)
+    {
+        bool split = UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || Msaa != RenderMsaaSamples.Disabled;
+        var version = !_fullFrameValidation && scene.RetainedVersion is { } retained &&
+            ReferenceEquals(retained.LayoutRows, scene.Instances) ? retained : null;
+        bool drawingCube = views.CubeCapture is { } cube && WillCaptureCube(cube);
+        if (version is not null && _renderViewDrawValidation is { } proof && proof.Split == split &&
+            proof.DrawingCube == drawingCube && ReferenceEquals(proof.Scene.RetainedVersion?.Layout, version.Layout) &&
+            SameAdditionalViewMembership(proof.Views, views) && SameViewMaterials(proof.Scene, scene, raster: false)) return;
+        if (!scene.Materials.Any(material => material.PbrMaps?.UsesTransmission == true ||
+                split && material.Blend != ForwardMaterialBlend.Opaque)) return;
+        foreach (var instance in scene.Instances)
+        {
+            var material = scene.Materials[instance.MaterialIndex];
+            string? missing = material.PbrMaps?.UsesTransmission == true ? "a view-local transmission pass" :
+                split && material.Blend != ForwardMaterialBlend.Opaque ? "a view-local transparent pass" : null;
+            if (missing is null) continue;
+            if (SelectedAdditionalView(views, material.Id, instance.ObjectId) is { } view)
+                throw new RenderContractException(view.Cube ? "TARGET_RENDER_CUBE_TRANSPARENT" : "TARGET_RENDER_VIEWS_FORWARD",
+                    $"View '{view.Id}', instance '{instance.SourceEntityId}' (object {instance.ObjectId}), material '{material.Id}' requires {missing}. " +
+                    "Exclude the instance with the view layer mask.");
+        }
+        _renderViewDrawValidation = version is null ? null : new(scene, views, drawingCube, split);
+    }
+
+    private static bool SameAdditionalViewMembership(RenderViews previous, RenderViews next)
+        => ReferenceEquals(previous, next) || SameViewLayers(previous, next) &&
+            previous.MaterialInputs.SequenceEqual(next.MaterialInputs) && previous.CubeMaterialInputs.SequenceEqual(next.CubeMaterialInputs) &&
+            previous.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))
+                .SequenceEqual(next.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))) &&
+            previous.OutputViews.Select(view => (view.Id, view.Layers, view.EffectiveScissor.Width > 0 && view.EffectiveScissor.Height > 0))
+                .SequenceEqual(next.OutputViews.Select(view => (view.Id, view.Layers, view.EffectiveScissor.Width > 0 && view.EffectiveScissor.Height > 0))) &&
+            (previous.CubeCapture?.Id, previous.CubeCapture?.Layers, previous.CubeCapture?.ExcludeObjectId) ==
+            (next.CubeCapture?.Id, next.CubeCapture?.Layers, next.CubeCapture?.ExcludeObjectId);
+
+    private (string Id, bool Cube)? SelectedAdditionalView(RenderViews views, string materialId, uint objectId)
+    {
+        foreach (var view in views.Views)
+            if (views.Includes(view, materialId, objectId)) return (view.Id, false);
+        if (views.CubeCapture is { } cube && WillCaptureCube(cube) && views.IncludesCube(cube, materialId, objectId))
+            return (cube.Id, true);
+        foreach (var output in views.OutputViews)
+            if (output.EffectiveScissor is { Width: > 0, Height: > 0 } && views.IncludesOutput(output, objectId))
+                return (output.Id, false);
+        return null;
     }
 
     private Dictionary<string, MaterialProgramBinding>? RenderViewProgramBindings(ForwardScene scene)
@@ -338,7 +366,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach (var target in old.Values) DestroyRenderViewTarget(target);
         _renderViewTargets = next;
-        BindRenderViewProgramImages(views, next);
+        if (!RecordingLocalFrame) BindRenderViewProgramImages(views, next);
     }
 
     private void BindRenderViewProgramImages(RenderViews views, List<RenderViewTarget> targets)
@@ -580,6 +608,8 @@ public sealed unsafe partial class ForwardRenderer
             Write(shadowless, uniform[..ForwardLayout.FrameBytes]);
         }
         if (target.VisibleCount == 0) return;
+        if (packed is not null && _activeAttributeOffsets.Length != 0)
+            PrepareRenderViewAttributeBindings(target);
         if (packed is not null && packed.TryGetRows(out var rows) && TryUsePackedViewRows(target, packed, rows))
             return;
         target.MainInstanceStart = -1;
@@ -813,6 +843,8 @@ public sealed unsafe partial class ForwardRenderer
     private void DestroyRenderViewTarget(RenderViewTarget target)
     {
         DestroyViewPool(target.FramePool, target.Frame.Set.Handle == 0 ? 0 : 1);
+        DestroyViewPool(target.AttributePool, (target.AttributeSet.Handle == 0 ? 0 : 1) +
+            (target.ShadowlessAttributeSet.Handle == 0 ? 0 : 1));
         if (target.ShadowlessFrame is { } shadowless) DestroyDirectionalShadowMap(shadowless, true);
         if (target.Framebuffer.Handle != 0)
         {

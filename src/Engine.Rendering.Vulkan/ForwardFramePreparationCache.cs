@@ -82,7 +82,8 @@ public sealed unsafe partial class ForwardRenderer
         return previous is not null && next is not null &&
             previous.CubeCapture is null && next.CubeCapture is null &&
             previous.Views.SequenceEqual(next.Views) && previous.MaterialInputs.SequenceEqual(next.MaterialInputs) &&
-            previous.PostInputs.SequenceEqual(next.PostInputs) && SameViewLayers(previous, next);
+            previous.PostInputs.SequenceEqual(next.PostInputs) && previous.OutputViews.SequenceEqual(next.OutputViews) &&
+            SameViewLayers(previous, next);
     }
 
     private static bool SameViewMaterials(ForwardScene previous, ForwardScene next, bool raster)

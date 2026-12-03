@@ -96,7 +96,8 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void PrepareForwardCube(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds)
+    private void PrepareForwardCube(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
+        InstancePackingSnapshot? packed)
     {
         if (input.Scene.Views?.CubeCapture is not { } capture)
         {
@@ -123,7 +124,7 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     var camera = capture.Camera(input.Scene.Camera, (CubeFace)index);
                     var face = new RenderView2D(capture.Id, camera, RenderViewExtent.Fixed(capture.FaceSize, capture.FaceSize));
-                    PrepareRenderView(input, target.Faces[index], views, face, shadowSize, displacementBounds, instances);
+                    PrepareRenderView(input, target.Faces[index], views, face, shadowSize, displacementBounds, instances, packed);
                     target.Faces[index].ReverseWinding = true;
                 }
             }
