@@ -193,6 +193,14 @@ public sealed class ForwardWindowPresenter : IDisposable
         return nextFrame ? null : presenter.Observation();
     }
     public bool PresentPending => pendingPresent || localFrames.Count != 0;
+
+    /// <summary>Finish the producer's queued frames and the window's submitted copies before pausing.</summary>
+    public void DrainForPause()
+    {
+        EndPresent();
+        presenter.DrainPresents();
+    }
+
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();

@@ -398,6 +398,7 @@ var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, 
 // SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
 var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
 DevelopmentFrameSample? devFrameSample = null;
+bool devProductPacing = Environment.GetEnvironmentVariable("SKELETON_DEV_PRODUCT_PACING") == "1";
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -656,6 +657,14 @@ while (window.IsOpen)
 #endif
                         answer = "OK"; break;
                     case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
+#if SKELETON_DEV
+                    case "pause-measurement":
+                        if (!devReady || devUpdatePending || developmentShaderPending || devFrameSample is not null || synchronous is null)
+                            throw new InvalidOperationException("GAME_DEV_PAUSE_UNAVAILABLE");
+                        synchronous.DrainForPause();
+                        devPaused = true; debt = 0; devLastFrameTimestamp = 0;
+                        answer = "OK"; break;
+#endif
 #if DEBUG
                     case "preview-snapshot":
                         if (devPaused || developmentPrewarm) throw new InvalidOperationException("GAME_DEV_PREVIEW_UNAVAILABLE");
@@ -803,7 +812,7 @@ while (window.IsOpen)
                             throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         if (!int.TryParse(sample.AsSpan("sample-frames ".Length), out int sampleSeconds) || sampleSeconds is < 1 or > 60)
                             throw new ArgumentException("GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.");
-                        devFrameSample = new DevelopmentFrameSample(sampleSeconds);
+                        devFrameSample = new DevelopmentFrameSample(sampleSeconds, devProductPacing);
                         answer = null; break;
                     case "frame-stats":
                         var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
@@ -946,7 +955,7 @@ while (window.IsOpen)
         }
         long sceneBuildStart = devFrameSample is null ? 0 : Stopwatch.GetTimestamp();
         bool useOwnedScene = candidateFrame is null && !developmentShaderPending && releaseCaptureView is null
-            && game.UsesHdrForward && synchronous is not null;
+            && (game.UsesHdrForward || devProductPacing) && synchronous is not null;
         var ownedScene = useOwnedScene ? game.SceneFrame(window.Width, window.Height) : null;
         var frame = useOwnedScene ? null : candidateFrame ?? game.Frame(window.Width, window.Height);
 #else
@@ -962,7 +971,14 @@ while (window.IsOpen)
         if (ownedScene is not null)
         {
             ownedScene = game.ApplyAuthorScene(renderer, ownedScene);
-            if (devFrameSample is { } sample)
+            if (devProductPacing)
+            {
+                double sceneBuildMs = devFrameSample is null ? 0 : Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
+                if (game.UsesHdrForward) synchronous!.BeginPresent(ownedScene, AuthorShaderComposition.SceneId);
+                else synchronous!.BeginPresent(ownedScene);
+                devFrameSample?.Add(sceneBuildMs);
+            }
+            else if (devFrameSample is { } sample)
             {
                 double sceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
                 sample.Add(sceneBuildMs, synchronous!.PresentWithTimings(ownedScene, AuthorShaderComposition.SceneId));

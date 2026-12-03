@@ -1,9 +1,9 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve','stats')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve','stats','pause','resume')][string]$Action,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
-      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
+      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -28,6 +28,7 @@ if($Action -ceq 'start') {
     foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
     if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
     if($Watch){$args+='-Watch'}
+    if($ProductPacing){$args+='-ProductPacing'}
     $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: supervisor exited before publishing its state.'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
@@ -51,6 +52,7 @@ if($Action -ceq 'serve') {
         foreach($arg in @('-NoProfile','-File',(Join-Path $PSScriptRoot 'dev-game.ps1'),'-Project',$state.project,'-SessionDirectory',$session)){$null=$start.ArgumentList.Add($arg)}
         foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
         if($null -ne $FixedTick){$null=$start.ArgumentList.Add('-FixedTick');$null=$start.ArgumentList.Add($FixedTick.ToString())}
+        if($ProductPacing){$null=$start.ArgumentList.Add('-ProductPacing')}
         $child=[Diagnostics.Process]::Start($start);$stdout=$child.StandardOutput.ReadLineAsync();$stderr=$child.StandardError.ReadLineAsync()
         $requestPath=Join-Path $control 'request.json';$log=Join-Path $control 'session.log'
         if($Watch){
@@ -107,6 +109,14 @@ $state=Read-State
 if($Action -ceq 'status') {if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'};$state|ConvertTo-Json -Compress;exit}
 if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
+$productStats=$null
+if($ProductStatsLog){
+    $lines=@(Get-Content -LiteralPath $ProductStatsLog | Where-Object {$_ -cmatch '^DISTRIBUTION_STATS '})
+    if($lines.Count -ne 1 -or $lines[0] -cnotmatch 'meanMs=([0-9.]+) p95Ms=([0-9.]+) presentMode=([A-Z]+)$'){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected one DISTRIBUTION_STATS line.'}
+    $culture=[Globalization.CultureInfo]::InvariantCulture
+    $productStats=@{meanMs=[double]::Parse($Matches[1],$culture);p95Ms=[double]::Parse($Matches[2],$culture);presentMode=$Matches[3]}
+    if($productStats.meanMs -le 0 -or $productStats.p95Ms -le 0){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected positive frame times.'}
+}
 $clientLock=[IO.File]::Open((Join-Path $control 'client.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try {
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -129,6 +139,17 @@ try {
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
+    if($productStats -and $result.mode -ceq 'stats'){
+        $sample=$result.stats
+        $meanDelta=100*($sample.meanMs/$productStats.meanMs-1);$p95Delta=100*($sample.p95Ms/$productStats.p95Ms-1)
+        $sameMode=$productStats.presentMode -ieq $sample.presentMode
+        $reasons=@($sample.differenceFactors | Where-Object {$_})
+        if(-not $sameMode){$reasons+='different-present-mode'}
+        $result.comparison=@{product=$productStats;meanDeltaPercent=$meanDelta;p95DeltaPercent=$p95Delta;
+            withinTenPercent=($sameMode -and [Math]::Abs($meanDelta) -le 10 -and [Math]::Abs($p95Delta) -le 10);
+            possibleDifferenceFactors=$reasons}
+    }
     $result|ConvertTo-Json -Depth 32 -Compress
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
+    if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}
 } finally {$clientLock.Dispose()}

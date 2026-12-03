@@ -1,6 +1,6 @@
 #Requires -Version 7
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$SessionDirectory,[Parameter(Mandatory)][string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$SessionDirectory,[Parameter(Mandatory)][string]$Dotnet,[Nullable[long]]$FixedTick,[switch]$ProductPacing,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
@@ -68,6 +68,7 @@ if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -c
     $hasCombinedUpdate=$true
 }
 $shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
+if($ProductPacing -and -not $hasCombinedUpdate){throw 'GAME_DEV_PRODUCT_PACING: start with the current Windows game-skeleton host.'}
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-DevScannedFiles {
     foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
@@ -285,6 +286,10 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
+    if($ProductPacing){
+        $start.Environment['SKELETON_DEV_PRODUCT_PACING']='1'
+        $start.Environment['ENGINE_DEV_NONFINITE']='reject'
+    }
     if($prewarm){if(-not $hot){throw 'GAME_DEV_PREWARM_REQUIRES_HOT_HOST'};$start.Environment['SKELETON_DEV_PREWARM']='1'}
     $tick=if($null -eq $FixedTick){'-1'}else{$FixedTick.ToString()}
     foreach($a in @((Join-Path $product ($manifest.gameName+'.dll')),'--dev-host',(Join-Path $sdk 'shaders'),$output,$control,$(if($state){$state}else{'-'}),$tick)){$null=$start.ArgumentList.Add($a)}
@@ -432,7 +437,7 @@ try{
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
-    $recovered=$false
+    $recovered=$false;$measurementPaused=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$fallbackReason=$null;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
@@ -444,6 +449,16 @@ try{
                 $recovered=$true;Write-Host ('GAME_DEV_EVENT '+(@{mode='restored';pid=$script:active.process.Id;detail=$recovery}|ConvertTo-Json -Depth 8 -Compress))
             }
             if($command.command -ceq 'stop'){break}
+            if($command.command -cin @('pause','resume')){
+                if(-not $hasCombinedUpdate -or -not $script:active.hot){throw 'GAME_DEV_PAUSE_UNAVAILABLE: use the current Windows game-skeleton host.'}
+                $pause=$command.command -ceq 'pause'
+                if($pause -ne $measurementPaused){
+                    Send-Host $script:active $(if($pause){'pause-measurement'}else{'resume'})
+                    $measurementPaused=$pause
+                }
+                Write-Host ('GAME_DEV_RESULT '+(@{mode=$command.command;pid=$script:active.process.Id;pausedForMeasurement=$measurementPaused}|ConvertTo-Json -Compress));continue
+            }
+            if($measurementPaused){throw 'GAME_DEV_MEASUREMENT_PAUSED: use dev-game resume before drawing or changing the session.'}
             if($command.command -ceq 'stats'){
                 if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
                 if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}

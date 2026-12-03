@@ -8,7 +8,7 @@ internal sealed class CombinedShell : IDisposable
     public void Dispose() => Value?.Dispose();
 }
 
-internal sealed class DevelopmentFrameSample(int seconds)
+internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = false)
 {
     private sealed class PassSample
     {
@@ -24,12 +24,13 @@ internal sealed class DevelopmentFrameSample(int seconds)
 
     internal bool Complete => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds;
 
-    internal void Add(double sceneBuildMs, Engine.Rendering.Vulkan.WindowFrameTimings timing)
+    internal void Add(double sceneBuildMs, Engine.Rendering.Vulkan.WindowFrameTimings? timing = null)
     {
         double now = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         intervals.Add(now - lastMs);
         lastMs = now;
         sceneBuild += sceneBuildMs;
+        if (timing is null) return;
         producerPreparation += timing.ProducerPreparationMs;
         producerFence += timing.ProducerFenceMs;
         present += timing.PresentMs;
@@ -68,11 +69,17 @@ internal sealed class DevelopmentFrameSample(int seconds)
         {
             requestedSeconds = seconds, seconds = lastMs / 1000, frames = count,
             width, height, presentMode, framePacing, fps = count * 1000 / lastMs,
+            measurement = productPacing ? "product-submission" : "synchronous-profile",
+            differenceFactors = productPacing
+                ? new[] { "debug-coreclr", "iteration-shaders", framePacing?.FallbackReason }.OfType<string>().ToArray()
+                : new[] { "debug-coreclr", "iteration-shaders", "frames-in-flight-synchronous-stats" },
             meanMs = lastMs / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
             cpu = new
             {
-                sceneBuildMs = sceneBuild / count, producerPreparationMs = producerPreparation / count,
-                producerFenceMs = producerFence / count, presentMs = present / count
+                sceneBuildMs = sceneBuild / count,
+                producerPreparationMs = productPacing ? (double?)null : producerPreparation / count,
+                producerFenceMs = productPacing ? (double?)null : producerFence / count,
+                presentMs = productPacing ? (double?)null : present / count
             },
             gpuFrames, gpuPassTotalMs = gpuFrames == 0 ? (double?)null : gpuTotal / gpuFrames,
             gpuPasses = passes.Select(pair => new

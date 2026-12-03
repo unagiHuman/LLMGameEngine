@@ -1,9 +1,9 @@
 #Requires -Version 7.0
-# Informational registry outside the game source tree; stale records are harmless.
+# Informational registry in the game's build cache; stale records are harmless.
 function Register-GameDevelopmentSession([string]$Game,[string]$StatePath){
     try {
         $gamePath=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Game))
-        $directory=Join-Path ([IO.Path]::GetDirectoryName($gamePath)) '.dev-sessions'
+        $directory=Join-Path $gamePath '.cache/dev-sessions'
         $null=[IO.Directory]::CreateDirectory($directory)
         $marker=Join-Path $directory ([guid]::NewGuid().ToString('N')+'.json')
         $stream=[IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
@@ -13,8 +13,9 @@ function Register-GameDevelopmentSession([string]$Game,[string]$StatePath){
 function Write-GameDevelopmentSessionNotice([string]$Game){
     try {
         $gamePath=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Game))
-        $directory=Join-Path ([IO.Path]::GetDirectoryName($gamePath)) '.dev-sessions'
-        if(-not [IO.Directory]::Exists($directory)){return}
+        $directories=@((Join-Path $gamePath '.cache/dev-sessions'),(Join-Path ([IO.Path]::GetDirectoryName($gamePath)) '.dev-sessions'))
+        foreach($directory in $directories){
+        if(-not [IO.Directory]::Exists($directory)){continue}
         foreach($file in [IO.Directory]::EnumerateFiles($directory,'*.json')){
             try {
                 $record=[IO.File]::ReadAllText($file)|ConvertFrom-Json
@@ -24,8 +25,10 @@ function Write-GameDevelopmentSessionNotice([string]$Game){
                 $process=Get-Process -Id ([int]$state.pid) -ErrorAction Stop
                 if($process.StartTime.ToUniversalTime().Ticks -ne [long]$state.startTicks){continue}
                 Write-Host 'GAME_DEV_SESSION_RUNNING: save changes and use dev-game.ps1 update to apply and capture them.'
+                Write-Host 'GAME_DEV_MEASUREMENT: use dev-game.ps1 pause before product stats or capture, then resume the session.'
                 return
             } catch {continue}
+        }
         }
     } catch {Write-Warning ('GAME_DEV_NOTICE_REGISTRY: '+$_.Exception.Message)}
 }
