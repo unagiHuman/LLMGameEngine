@@ -464,6 +464,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (profileScene) casterDraws = draws.Count;
                 if (profileWork) cutoutDraws = draws.Count(draw => ProfilesCutoutShadow(input.Scene.Materials[instances[draw.First].MaterialIndex]));
             }
+            if (supportsShadowOptimization && coverage && mergeDraws && projection is { } lightProjection)
+                draws = OrderCoverageShadowDraws(input.Scene, instances, draws, lightProjection);
             foreach (var draw in draws)
                 RecordShadowDraw(input.Scene, instances[draw.First], draw.PackedFirst >= 0 ? draw.PackedFirst : draw.First,
                     draw.Count, draw.Mirrored, frame, drawTimings, ref boundMask, ref boundNamedMaterial, ref boundNamedMirrored,
@@ -480,6 +482,24 @@ public sealed unsafe partial class ForwardRenderer
             SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null,
             OmittedDrawTimings = drawTimings?.Omitted ?? 0
         });
+    }
+
+    private IReadOnlyList<ShadowDrawRange> OrderCoverageShadowDraws(ForwardScene scene,
+        List<ForwardInstance> instances, IReadOnlyList<ShadowDrawRange> draws, Matrix4x4 projection)
+    {
+        if (draws.Count < 2) return draws;
+        // Positions only determine submission order. The same depth-only draws still run with
+        // the same packed instances, and ties keep the material/mesh order used for compaction.
+        return draws.Select(draw =>
+        {
+            var instance = instances[draw.First];
+            var material = scene.Materials[instance.MaterialIndex];
+            Vector4 center = MeshClipBounds(scene.Meshes[instance.MeshIndex])?.Center ?? new(0, 0, 0, 1);
+            var clip = Vector4.Transform(Vector4.Transform(center, instance.World), projection);
+            float depth = clip.Z / clip.W;
+            int bin = float.IsFinite(depth) && clip.W > 0 ? (int)(Math.Clamp(depth, 0, 1) * 15) : 15;
+            return (Draw: draw, Cutout: ProfilesCutoutShadow(material), DepthBin: bin);
+        }).OrderBy(draw => draw.Cutout).ThenBy(draw => draw.DepthBin).Select(draw => draw.Draw).ToArray();
     }
 
     private void BeginForwardShadowPass(ShadowTarget target, uint size)
