@@ -52,6 +52,17 @@ function New-BundleFixture([string]$Name,[string]$Family='Gravity',[bool]$SkipGa
             Copy-Item -LiteralPath $taskFile.FullName -Destination (Join-Path $taskEngineDirectory $taskFile.Name)
         }
     }
+    # The real rendering project fingerprints its embedded resources, including shared shaders.
+    $rendering=Join-Path $Root 'src/Engine.Rendering'
+    [xml]$renderingProject=Get-Content -LiteralPath (Join-Path $rendering 'Engine.Rendering.csproj') -Raw
+    foreach($resource in $renderingProject.SelectNodes('//EmbeddedResource[@Include]')){
+        $source=[IO.Path]::GetFullPath((Join-Path $rendering ([string]$resource.Include)))
+        $relative=[IO.Path]::GetRelativePath($Root,$source)
+        if($relative -match '^\.\.(?:[\\/]|$)' -or [IO.Path]::IsPathRooted($relative)){throw 'Fixture resource escaped the engine root.'}
+        $destination=Join-Path $taskFixture $relative
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+        [IO.File]::Copy($source,$destination)
+    }
     $taskSample=if($Family -ceq 'Gravity'){'Samples.GravityGate'}else{'Samples.PhysicsWalk'}
     $taskMirror=Join-Path $taskFixture 'game'
     $null=New-Item -ItemType Directory -Path $taskMirror

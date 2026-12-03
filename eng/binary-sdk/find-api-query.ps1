@@ -58,11 +58,10 @@ function New-ApiSearchResult([string]$Kind, [string]$Title, [string]$Path, [stri
     [pscustomobject]@{kind=$Kind; title=$Title; path=$Path; summary=$Summary; related=$Related; score=$Score}
 }
 
-function Find-ApiPerformanceGuidance([string]$Text) {
+function Find-ApiPerformanceGuidance([string]$Text, [string]$Path='docs/render-performance.md') {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
-    $path = 'docs/render-performance.md'
     foreach ($section in Get-ApiSearchSections (Join-Path $PSScriptRoot $path)) {
         $aliases = [regex]::Match($section.body, '^<!-- Search terms: ([^\r\n]+) -->')
         if (-not $aliases.Success) { continue }
@@ -81,6 +80,7 @@ function Find-ApiText([string]$Text) {
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
     Find-ApiPerformanceGuidance $Text
+    Find-ApiPerformanceGuidance $Text 'docs/fast-edit-and-delivery.md'
     $diagnostics = @(Get-ApiDiagnostics)
     foreach ($diagnostic in $diagnostics) {
         $body = $diagnostic.meaning + ' Fix: ' + $diagnostic.fix

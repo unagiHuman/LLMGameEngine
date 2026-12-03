@@ -2,7 +2,13 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-internal sealed class DevelopmentFrameSample(int seconds)
+internal sealed class CombinedShell : IDisposable
+{
+    internal GameShell? Value { get; set; }
+    public void Dispose() => Value?.Dispose();
+}
+
+internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = false)
 {
     private sealed class PassSample
     {
@@ -18,12 +24,13 @@ internal sealed class DevelopmentFrameSample(int seconds)
 
     internal bool Complete => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds;
 
-    internal void Add(double sceneBuildMs, Engine.Rendering.Vulkan.WindowFrameTimings timing)
+    internal void Add(double sceneBuildMs, Engine.Rendering.Vulkan.WindowFrameTimings? timing = null)
     {
         double now = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         intervals.Add(now - lastMs);
         lastMs = now;
         sceneBuild += sceneBuildMs;
+        if (timing is null) return;
         producerPreparation += timing.ProducerPreparationMs;
         producerFence += timing.ProducerFenceMs;
         present += timing.PresentMs;
@@ -62,11 +69,17 @@ internal sealed class DevelopmentFrameSample(int seconds)
         {
             requestedSeconds = seconds, seconds = lastMs / 1000, frames = count,
             width, height, presentMode, framePacing, fps = count * 1000 / lastMs,
+            measurement = productPacing ? "product-submission" : "synchronous-profile",
+            differenceFactors = productPacing
+                ? new[] { "debug-coreclr", "iteration-shaders", framePacing?.FallbackReason }.OfType<string>().ToArray()
+                : new[] { "debug-coreclr", "iteration-shaders", "frames-in-flight-synchronous-stats" },
             meanMs = lastMs / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
             cpu = new
             {
-                sceneBuildMs = sceneBuild / count, producerPreparationMs = producerPreparation / count,
-                producerFenceMs = producerFence / count, presentMs = present / count
+                sceneBuildMs = sceneBuild / count,
+                producerPreparationMs = productPacing ? (double?)null : producerPreparation / count,
+                producerFenceMs = productPacing ? (double?)null : producerFence / count,
+                presentMs = productPacing ? (double?)null : present / count
             },
             gpuFrames, gpuPassTotalMs = gpuFrames == 0 ? (double?)null : gpuTotal / gpuFrames,
             gpuPasses = passes.Select(pair => new
@@ -283,7 +296,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes)
+    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -296,7 +309,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next))
             throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying");
         var previous = accepted;
-        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes));
+        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes, privateOwner));
     }
     // The caller must authenticate the package closure and retain its read locks.
     // This prepares a private owner; it never alters the current generation.
@@ -329,7 +342,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
-    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash)
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash, bool privateOwner)
     {
         object? candidate = null;
         try
@@ -337,7 +350,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
             bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
                 (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
-            if (sameFiles && !policyChanged)
+            if (!privateOwner && sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
@@ -400,6 +413,19 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         accepted = preparation.Sources ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
     }
     public void ValidateDelta(Preparation preparation) => ValidateSources(preparation);
+
+    // Called on the window thread after the private renderer has validated and presented
+    // the candidate. Between validation and this call the game cannot advance a tick.
+    public void AcceptPrivateCandidate(Preparation preparation, GameShell game, GameShell candidate)
+    {
+        var retired = owner;
+        game.AdoptDevelopmentLogic(candidate);
+        owner = preparation.Owner!;
+        accepted = preparation.Sources!;
+        GameShell.DevelopmentFactory = Factory(owner);
+        recovery = null;
+        RetireOwner(retired);
+    }
     public bool CanRestoreDelta => recovery is not null;
     public void RestoreDelta(GameShell game)
     {

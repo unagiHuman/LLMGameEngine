@@ -10,9 +10,9 @@ Set-Location MyGame
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 # Choose a new directory outside the game and SDK for this session.
 $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
-& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0
-# Save GameRules.cs or an AuthorShaders module. Pick a new capture directory for each edit.
-& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1'
+& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0 -ProductPacing
+# Save GameRules.cs and any AuthorShaders edits while the session is open.
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1' -CaptureFormat Png
 & "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session
 & "$sdk/dev-game.ps1" status -SessionDirectory $session
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
@@ -20,9 +20,9 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 
 Register your scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. For many static copies of one mesh, register a `RetainedInstanceSet` with `AddRetainedInstances` and replace the affected group only when its contents change. Existing rules can keep `Describe` as a compatibility entry point. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
 
-Read `SceneDraw.CaptureView` to choose a camera preset. Add `-CaptureTicks '0..3'` to capture four consecutive ticks. See the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
+Read `SceneDraw.CaptureView` to choose a camera preset. Open the 1080p PNGs at 100% and use `capture-image.ps1 crop` for small details. Add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames to find flicker. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
 
-The stats command samples the running CoreCLR window after an edit and returns FPS, frame percentiles, CPU sections and GPU time per pass. See the [development measurement workflow](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
+Use `dev-game.ps1 stats` in the same window to check mean and p95 frame times. Pause the session before a separate product measurement, then resume it. See [Measure development frame cost](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
 

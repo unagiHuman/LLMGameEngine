@@ -8,7 +8,7 @@ using Microsoft.Build.Logging;
 
 namespace Engine.SkeletonBuildServer;
 
-internal sealed record Request(string Id, string Command, string? Project, string? Output, bool Hot, string? HostSource);
+internal sealed record Request(string Id, string Command, string? Project, string? Output, bool Hot, string? HostSource, string? HostTargets);
 internal sealed record Response(string Id, bool Success, double ElapsedMs, string? Error);
 [JsonSerializable(typeof(Request))]
 [JsonSerializable(typeof(Response))]
@@ -74,7 +74,8 @@ internal static class BuildServer
                 if (request.Command != "build" || request.Project is null || request.Output is null ||
                     !Path.IsPathFullyQualified(request.Project) || !Path.IsPathFullyQualified(request.Output) ||
                     !File.Exists(request.Project) || Directory.Exists(request.Output) || File.Exists(request.Output) ||
-                    request.Hot && (request.HostSource is null || !Path.IsPathFullyQualified(request.HostSource) || !File.Exists(request.HostSource)))
+                    request.Hot && (request.HostSource is null || !Path.IsPathFullyQualified(request.HostSource) || !File.Exists(request.HostSource)) ||
+                    request.HostTargets is { } targets && (!request.Hot || !Path.IsPathFullyQualified(targets) || !File.Exists(targets)))
                     throw new InvalidOperationException("GAME_DEV_BUILD_REQUEST");
                 collection.UnloadAllProjects();
                 BuildManager.DefaultBuildManager.ResetCaches();
@@ -85,6 +86,7 @@ internal static class BuildServer
                     ["UseSharedCompilation"] = "true"
                 };
                 if (request.Hot) { properties["SkeletonDevelopmentHost"] = "true"; properties["SkeletonDevelopmentHostSource"] = request.HostSource; }
+                if (request.HostTargets is not null) properties["CustomAfterMicrosoftCommonTargets"] = request.HostTargets;
                 var build = new BuildRequestData(request.Project, properties, null, ["Build"], null);
                 var result = BuildManager.DefaultBuildManager.Build(parameters, build);
                 bool success = result.OverallResult == BuildResultCode.Success;

@@ -337,6 +337,11 @@ catch (Engine.Rendering.Live.ShaderDevelopmentRejectedException error) when (dev
 }
 using var developmentShaders = preparedShaders;
 bool developmentShaderPending = false;
+string? combinedShaderRequest = null;
+DevelopmentSkeletonHost.Preparation? combinedLogic = null;
+#endif
+#if SKELETON_DEV
+DevelopmentTiming(devControl, "shader-cook", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 var renderer = useGpu1 ? (devControl is not null
 #if SKELETON_DEV
@@ -393,6 +398,7 @@ var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, 
 // SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
 var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
 DevelopmentFrameSample? devFrameSample = null;
+bool devProductPacing = Environment.GetEnvironmentVariable("SKELETON_DEV_PRODUCT_PACING") == "1";
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -553,9 +559,15 @@ while (window.IsOpen)
                         break;
                     }
                     case "update":
-                        if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                    case "update-combined":
+                        if (devPaused || devUpdatePending || developmentShaderPending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        bool combinedUpdate = command == "update-combined";
+                        if (combinedUpdate && (developmentShaders is null || synchronous is null))
+                            throw new InvalidOperationException("GAME_DEV_COMBINED_UNAVAILABLE");
+                        string? shaderRequest = combinedUpdate ? File.ReadAllText(Path.Combine(devControl, "combined-shader.txt")) : null;
                         devUpdateClock = Stopwatch.StartNew();
-                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json"))); devUpdatePending = true;
+                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
+                        combinedShaderRequest = shaderRequest; devUpdatePending = true;
                         answer = null; break;
                     case "shader-material":
                     case "shader-post":
@@ -645,6 +657,14 @@ while (window.IsOpen)
 #endif
                         answer = "OK"; break;
                     case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
+#if SKELETON_DEV
+                    case "pause-measurement":
+                        if (!devReady || devUpdatePending || developmentShaderPending || devFrameSample is not null || synchronous is null)
+                            throw new InvalidOperationException("GAME_DEV_PAUSE_UNAVAILABLE");
+                        synchronous.DrainForPause();
+                        devPaused = true; debt = 0; devLastFrameTimestamp = 0;
+                        answer = "OK"; break;
+#endif
 #if DEBUG
                     case "preview-snapshot":
                         if (devPaused || developmentPrewarm) throw new InvalidOperationException("GAME_DEV_PREVIEW_UNAVAILABLE");
@@ -792,7 +812,7 @@ while (window.IsOpen)
                             throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         if (!int.TryParse(sample.AsSpan("sample-frames ".Length), out int sampleSeconds) || sampleSeconds is < 1 or > 60)
                             throw new ArgumentException("GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.");
-                        devFrameSample = new DevelopmentFrameSample(sampleSeconds);
+                        devFrameSample = new DevelopmentFrameSample(sampleSeconds, devProductPacing);
                         answer = null; break;
                     case "frame-stats":
                         var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
@@ -871,6 +891,9 @@ while (window.IsOpen)
             else synchronous!.Resize((uint)window.Width,(uint)window.Height);
             size=window.SizeRevision;
         }
+#if DEBUG
+        long firstSceneStarted = developmentTiming && devControl is not null && !devReady ? Stopwatch.GetTimestamp() : 0;
+#endif
 #if SKELETON_DEV
         DevelopmentSkeletonHost.Preparation? prepared = null;
         DevelopmentSkeletonHost.Transaction? transaction = null;
@@ -880,7 +903,27 @@ while (window.IsOpen)
         if (devUpdatePending && devReload.TryTake(out prepared))
         {
             devUpdatePending = false;
-            if (prepared!.Owner is null) WriteDevUpdate(devControl!, prepared.Tier, false, prepared.Reason);
+            if (combinedShaderRequest is { } request)
+            {
+                combinedShaderRequest = null;
+                if (prepared!.Owner is null) WriteDevUpdate(devControl!, 2, false, "C#: " + prepared.Reason);
+                else
+                {
+                    try
+                    {
+                        int separator = request.IndexOf(' ');
+                        developmentShaders!.Begin(request[..separator], request[(separator + 1)..]);
+                        combinedLogic = prepared;
+                        developmentShaderPending = true;
+                    }
+                    catch (Exception e)
+                    {
+                        devReload.Reject(prepared);
+                        WriteDevUpdate(devControl!, 2, false, "Shader: " + e.Message);
+                    }
+                }
+            }
+            else if (prepared!.Owner is null) WriteDevUpdate(devControl!, prepared.Tier, false, prepared.Reason);
             else
             {
                 try
@@ -915,12 +958,16 @@ while (window.IsOpen)
         }
         long sceneBuildStart = devFrameSample is null ? 0 : Stopwatch.GetTimestamp();
         bool useOwnedScene = candidateFrame is null && !developmentShaderPending && releaseCaptureView is null
-            && game.UsesHdrForward && synchronous is not null;
+            && (game.UsesHdrForward || devProductPacing) && synchronous is not null;
         var ownedScene = useOwnedScene ? game.SceneFrame(window.Width, window.Height) : null;
         var frame = useOwnedScene ? null : candidateFrame ?? game.Frame(window.Width, window.Height);
 #else
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
         var scene = game.SceneFrame(window.Width,window.Height);
+#endif
+#if DEBUG
+        if (firstSceneStarted != 0) DevelopmentTiming(devControl, "first-scene", firstSceneStarted);
+        long firstDrawStarted = firstSceneStarted != 0 ? Stopwatch.GetTimestamp() : 0;
 #endif
         // Only the captured frame pays for the window read-back; earlier capture frames present normally.
         bool releaseCaptureNow = releaseCaptureView is not null && game.Tick >= releaseCaptureTicks;
@@ -931,7 +978,14 @@ while (window.IsOpen)
         if (ownedScene is not null)
         {
             ownedScene = game.ApplyAuthorScene(renderer, ownedScene);
-            if (devFrameSample is { } sample)
+            if (devProductPacing)
+            {
+                double sceneBuildMs = devFrameSample is null ? 0 : Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
+                if (game.UsesHdrForward) synchronous!.BeginPresent(ownedScene, AuthorShaderComposition.SceneId);
+                else synchronous!.BeginPresent(ownedScene);
+                devFrameSample?.Add(sceneBuildMs);
+            }
+            else if (devFrameSample is { } sample)
             {
                 double sceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
                 sample.Add(sceneBuildMs, synchronous!.PresentWithTimings(ownedScene, AuthorShaderComposition.SceneId));
@@ -998,16 +1052,41 @@ while (window.IsOpen)
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
         {
+            var logic = combinedLogic;
+            using var pendingShell = logic is null ? null : new CombinedShell();
             var shaderResult = developmentShaders!.Poll(renderer, shaderScene, synchronous, (next, composition) =>
             {
                 game.DevelopmentSetRenderer(renderer!, next);
                 renderer = next;
                 game.SetAuthorComposition(composition);
-            }, frame!.Overlay, game.DevelopmentCandidateScene);
+                if (logic is not null) devReload.AcceptPrivateCandidate(logic, game, pendingShell!.Value!);
+            }, frame!.Overlay, game.DevelopmentCandidateScene,
+                bindCombined: logic is null ? null : (owner, composition) =>
+                {
+                    try
+                    {
+                        var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
+                        shell.SetAuthorComposition(composition);
+                        var candidate = shell.DevelopmentFrame(shell, window.Width, window.Height);
+                        return shell.ApplyAuthorFrame(owner, candidate);
+                    }
+                    catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
+                },
+                validateCombined: logic is null ? null : () =>
+                {
+                    try { devReload.ValidateDelta(logic); }
+                    catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
+                });
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
-                WriteDevUpdate(devControl!, completed.Fallback ? 3 : 0, completed.Applied, completed.Reason, completed.Applied ? DateTime.UtcNow.Ticks : 0, diagnostic: completed.Diagnostic);
+                combinedLogic = null;
+                if (logic is not null && !completed.Applied) devReload.Reject(logic);
+                WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
+                    logic is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
+                        ? "Shader: " + completed.Reason : completed.Reason,
+                    completed.Applied ? DateTime.UtcNow.Ticks : 0, restored: logic is not null && !completed.Applied,
+                    diagnostic: completed.Diagnostic);
             }
         }
 #endif
@@ -1075,6 +1154,7 @@ while (window.IsOpen)
         }
         if (devControl is not null && !devReady) {
 #if DEBUG
+            if (firstDrawStarted != 0) DevelopmentTiming(devControl, "first-render-and-present", firstDrawStarted);
             DevelopmentTiming(devControl, "first-present", developmentLastPresent);
 #endif
             File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true;
@@ -1137,7 +1217,13 @@ catch (Exception e)
     }
     throw;
 }
-finally { window.BeforeClose = null; }
+finally
+{
+    window.BeforeClose = null;
+#if SKELETON_DEV
+    if (combinedLogic is not null) devReload.Reject(combinedLogic);
+#endif
+}
 
 #if DEBUG
 // The standard skeleton's existing Win32 window is resized on its owner thread.
