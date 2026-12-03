@@ -679,6 +679,8 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<graph.Passes.Length;i++)
         {
             var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);
+            int passWork = BeginGpuWork(pass.Id, pass.Id is not ("forward-pass" or "shadow-pass") &&
+                !(pass.Id == "ui-pack-pass" && earlyOutput));
             foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))
                 if (!directSharedOutput || barrier.ResourceId != "output")
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
@@ -686,10 +688,14 @@ public sealed unsafe partial class ForwardRenderer
             RecordComputeReuseBarrier(pass.Id);
             if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass"){RecordShadow(input,shadow,instances);RecordLocalShadows(input,instances);}else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")
             {
+                int cubeWork = input.Scene.Views?.CubeCapture is not null ? BeginGpuWork("forward-cube") : -1;
                 RecordForwardCube(ref draws, ref instanceDraws);
+                if (input.Scene.Views?.CubeCapture is not null) EndGpuWork("forward-cube", cubeWork);
                 RecordRenderViews(ref draws, ref instanceDraws);
                 RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+                int viewportWork = BeginGpuWork("output-viewports");
                 RecordOutputViewports(ref draws, ref instanceDraws);
+                EndGpuWork("output-viewports", viewportWork);
             }
             else if (pass.Id == "ui-pack-pass" && earlyOutput)
             {
@@ -710,6 +716,7 @@ public sealed unsafe partial class ForwardRenderer
             else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
             RecordTransientValidation(pass.Id);
             RecordDevelopmentNonfinite(pass);
+            EndGpuWork(pass.Id, passWork);
             if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
         }
         ProfileMark("graph-command-record");

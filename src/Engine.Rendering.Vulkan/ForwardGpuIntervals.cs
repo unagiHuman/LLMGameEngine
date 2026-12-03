@@ -14,7 +14,11 @@ internal sealed record ForwardGpuIntervalFrameRecord(Guid ConnectionId, long Seq
     ForwardGpuIntervalSubmissionRecord[] Submissions);
 
 internal sealed record ForwardGpuIntervalSubmissionRecord(long SubmitQpc, long FenceQpc, int? QueryResult,
-    string[] Markers, ulong[] Ticks);
+    string[] Markers, ulong[] Ticks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardGpuWorkRecord[]? Work { get; init; }
+}
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -34,10 +38,13 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly List<ForwardGpuIntervalSubmissionRecord> Submissions = [];
     }
 
-    private sealed class GpuIntervalCommand
+    private sealed class GpuIntervalCommand(int capacity)
     {
         internal QueryPool Pool;
-        internal readonly string[] Markers = new string[GpuIntervalQueryCount];
+        internal readonly string[] Markers = new string[capacity];
+        internal QueryPool WorkPool;
+        internal List<(string Pass, int Draws)>? WorkPasses;
+        internal int WorkDraws;
         internal int Count;
         internal bool Overflow, HasPassStart;
         internal long SubmitQpc;
@@ -58,19 +65,21 @@ public sealed unsafe partial class ForwardRenderer
         if (earlySlot is not null && _sharedConnection?.ConsumerProcessId != Environment.ProcessId) return;
         var slot = earlySlot ?? _recordingGpuFrame;
         if (earlySlot is null && slot?.Local != true && _synchronousIntervalFrame is null) return;
+        int capacity = _gpuWorkMode is "time" or "statistics" ? GpuWorkQueryCount * 2 : GpuIntervalQueryCount;
         var timing = slot is null
-            ? _synchronousIntervalCommands ??= new()
-            : slot.IntervalCommands ??= new();
+            ? _synchronousIntervalCommands ??= new(capacity)
+            : slot.IntervalCommands ??= new(capacity);
         if (timing.Pool.Handle == 0)
         {
             var create = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo,
-                QueryType = QueryType.Timestamp, QueryCount = GpuIntervalQueryCount };
+                QueryType = QueryType.Timestamp, QueryCount = (uint)capacity };
             Check(_vk.CreateQueryPool(_device, in create, null, out timing.Pool), "ForwardGpuIntervalQueryPool");
             Created();
         }
         timing.Count = 0;
         timing.Overflow = timing.HasPassStart = false;
-        _vk.CmdResetQueryPool(command, timing.Pool, 0, GpuIntervalQueryCount);
+        _vk.CmdResetQueryPool(command, timing.Pool, 0, (uint)capacity);
+        ResetGpuWork(command, timing);
         // Same start stage as the o4 local-slot query.
         WriteGpuInterval(timing, command, "submit-start", PipelineStageFlags.AllCommandsBit);
         if (earlySlot is null) _recordingIntervalCommand = timing;
@@ -138,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
                 (nuint)ticks.Length * sizeof(ulong), data, sizeof(ulong), QueryResultFlags.Result64Bit);
         if (result == Result.ErrorDeviceLost) Check(result, "ForwardGpuIntervalQuery");
         return new(command.SubmitQpc, fenceQpc, (int)result, command.Markers[..command.Count],
-            result == Result.Success ? ticks : []);
+            result == Result.Success ? ticks : []) { Work = ReadGpuWork(command) };
     }
 
     private void FinishSynchronousGpuInterval(GpuIntervalFrame? frame)
@@ -166,6 +175,11 @@ public sealed unsafe partial class ForwardRenderer
     private void DestroyGpuInterval(GpuIntervalCommand? command)
     {
         if (command is null || command.Pool.Handle == 0) return;
+        if (command.WorkPool.Handle != 0)
+        {
+            _vk.DestroyQueryPool(_device, command.WorkPool, null);
+            Destroyed();
+        }
         _vk.DestroyQueryPool(_device, command.Pool, null);
         Destroyed();
     }

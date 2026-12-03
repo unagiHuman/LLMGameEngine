@@ -319,6 +319,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 2, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 16, 64, &inverse);
         _vk.CmdDraw(_command, 3, 1, 0, 0);
+        CountGpuWorkDraw();
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
         draws++;
     }
