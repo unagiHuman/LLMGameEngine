@@ -1,0 +1,50 @@
+using System;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing
+{
+    public PostModule(string identity) { }
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
+    {
+        const int tile = 64;
+        const int width = tile * 2;
+        var rgba = new float[width * tile * 4];
+        for (int y = 0; y < tile; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float u = (x % tile + .5f) / tile;
+            float v = (y + .5f) / tile;
+            // Two leaves in the atlas. The first card uses the green tile.
+            float halfWidth = MathF.Sin(MathF.PI * v) * .29f;
+            float mid = .5f + .1f * (v - .5f);
+            bool blade = MathF.Abs(u - mid) < halfWidth && v is > .08f and < .93f;
+            bool notch = (u - .66f) * (u - .66f) + (v - .51f) * (v - .51f) < .014f;
+            bool hole = (u - .42f) * (u - .42f) + (v - .60f) * (v - .60f) < .006f;
+            int i = (y * width + x) * 4;
+            rgba[i] = x < tile ? .10f + .13f * v : .42f;
+            rgba[i + 1] = x < tile ? .32f + .21f * v : .21f;
+            rgba[i + 2] = .06f;
+            rgba[i + 3] = blade && !notch && !hole ? 1f : 0f;
+        }
+        var atlas = targets.DataTexture("leaf-atlas", width, tile, rgba, TextureFilter.Linear,
+            address: TextureAddress.Clamp, mipFilter: TextureMipFilter.Linear);
+        targets.MaterialField("atlas-leaf", "leafAtlas", atlas, TextureFilter.Linear, TextureAddress.Clamp);
+        return new(targets.SceneColor);
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        var color = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                color = texture(iChannel0, vUv);
+            }
+            """, "leaf-atlas-post.glsl");
+        return graph.Build("leafAtlasPost", GlslOutputs.Color(graph, color));
+    }
+}

@@ -27,6 +27,7 @@ The SDK examples are starting points for the public API. They do not certify nat
 | GLSL vertex deformation and varyings | [glsl-vertex-water](../examples/glsl-vertex-water/README.md): animated opaque Forward mesh with analytic normals and directional shadows |
 | Lit GLSL and cutout shadows | [glsl-lit-material](../examples/glsl-lit-material/README.md): standard Forward lighting for authored material fields, with HDR and matching cutout shadows |
 | Skeleton sunlight and cutouts | [skeleton-scene-lights](../examples/skeleton-scene-lights/README.md) uses named lit GLSL, a PCF sun, hemisphere light, and a perforated leaf card. |
+| Leaf atlas and cutout shadows | [skeleton-leaf-atlas](../examples/skeleton-leaf-atlas/README.md) uses a mipmapped DataTexture for both the leaf card and its shadow. |
 | GLSL translucent refraction | [glsl-translucent-water](../examples/glsl-translucent-water/README.md): animated water, opaque color and view depth, and shoreline transparency |
 | Skeleton budget declaration | [skeleton-render-budget](../examples/skeleton-render-budget/README.md): `ISkeletonRenderBudget` in `PostModule` sets the scene builder, author pipeline and UI policy; a 90,601-vertex mesh | Budget wiring example, not an image-quality or frame-rate claim. |
 | GLSL numerical targets | [glsl-targets-coast](../examples/glsl-targets-coast/README.md): windowed skeleton with vertex data texture, ping-pong foam and a retained sky bake |
@@ -136,6 +137,12 @@ Search terms: alpha to coverage; alpha-to-coverage; alphatocoverage; cutout shad
 Use `CompileLitMaterial` with `discard` for a binary alpha test. For Three.js `Material.alphaToCoverage`, select [Forward MSAA](../examples/forward-msaa/README.md), use `BuildAlphaToCoverageSurface` with `materialOpacity`, and set `ForwardRasterState.AlphaToCoverage` on the material.
 
 The stream foliage uses a complementary binary dither in both passes for the Forward leaf transition. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
+## Cutout shadow textures
+
+Search terms: alphaTest; leaf shadow; cutout shadow texture; customDepthMaterial
+
+Use `CompileLitMaterial` with `discard` and a named material sampler. The same mipmapped DataTexture supplies leaf coverage in the color and shadow projections. Shader view inputs follow the camera or light for the current pass. [Leaf atlas example](../examples/skeleton-leaf-atlas/README.md) [Cutout diagnostics](render-diagnostics.md#shader_glsl_discard_shadow)
 
 ## Forward leaf LOD crossfade
 

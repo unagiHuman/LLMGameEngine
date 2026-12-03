@@ -1,0 +1,27 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        glsl.BindResource("leafAtlas", graph.StorageBuffer("leafAtlas", TextureMipFilter.Linear));
+        var surface = glsl.CompileLitMaterial("""
+            uniform sampler2D leafAtlas;
+            void main() {
+                vec2 atlasUv = vUv * vec2(0.5, 1.0);
+                vec4 leaf = textureLod(leafAtlas, atlasUv, 1.0);
+                if (leaf.a < 0.5) discard;
+                float facing = abs(dot(normalize(vViewDirection), normalize(vNormal)));
+                materialBaseColor = leaf.rgb * mix(vec3(0.65, 0.88, 1.0), vec3(1.22, 1.05, 0.64), facing);
+                materialRoughness = 0.82;
+            }
+            """, "atlas-leaf.frag.glsl");
+        return [new("atlas-leaf", graph.BuildSurface("atlasLeaf", surface))];
+    }
+}
