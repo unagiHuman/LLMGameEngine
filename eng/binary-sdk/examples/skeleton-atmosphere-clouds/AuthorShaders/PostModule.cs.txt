@@ -17,18 +17,21 @@ public sealed class PostModule : ISkeletonSceneComposition
     public SkeletonPostPass ConfigureScene(RenderAuthoringComposer composer)
     {
         var scene = composer.Forward("geometry", AuthorShaderComposition.SceneId, "main");
-        var sun = Vector3.Normalize(new(-.08f, .24f, -.97f));
-        var model = new AtmosphereModel(new() { SunDirection = sun, ObserverAltitudeMetres = 25 });
-        var sky = AtmosphereSkyAuthoring.Build(composer, scene, scene.Color, "daylight", AtmosphereSky.Create(model, 32));
+        var sun = Vector3.Normalize(new(-.56f, .62f, -.55f));
+        var model = new AtmosphereModel(new()
+        {
+            SunDirection = sun, ObserverAltitudeMetres = 25, SolarIrradiance = new(14f), GroundAlbedo = new(.24f)
+        });
+        var sky = AtmosphereSkyAuthoring.Build(composer, scene, scene.Color, "daylight", AtmosphereSky.Create(model, 64));
         var air = AtmosphereAuthoring.Build(composer, scene, sky.Output, model, "distance",
             new() { Steps = 8, MaxDistanceWorldUnits = 1600 });
         var clouds = VolumetricCloudAuthoring.Build(composer, scene, air.Output, "weather", new()
         {
-            Steps = 8, MaxDistance = 900,
-            Medium = new() { LayerMinimum = new(-440, 20, -800), LayerMaximum = new(440, 48, 36),
-                SunDirection = sun, SolarIrradiance = model.DirectSunIrradiance,
-                DetailFrequency = .11f, ExtinctionPerWorldUnit = new(.16f), Coverage = .8f }
-        });
+            Steps = 16, MaxDistance = 1400,
+            Medium = new() { LayerMinimum = new(-90, 70, -840), LayerMaximum = new(460, 115, -200),
+                SunDirection = sun, SolarIrradiance = model.DirectSunIrradiance, Anisotropy = .38f,
+                DetailFrequency = .064f, ExtinctionPerWorldUnit = new(.062f), Coverage = .58f }
+        }, ambientRadiance: shader => _ => shader.Graph.Constant(new Vector3(.16f, .21f, .29f)));
         return new(clouds.Output);
     }
 }

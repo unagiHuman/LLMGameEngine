@@ -50,7 +50,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Time and loop** | | | |
 | `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight` | 初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。 | [C#](#example-37) |
 | **Background and fog** | | | |
-| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。 | [C#](#example-38) |
+| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で同じビューの HDR 色と深度を使う。昼の空は大気遠近・雲の作例のように太陽の方向と `SolarIrradiance` を指定し、露出は雲を合成した後で適用する。 | [C#](#example-38) |
 | `Fog / FogExp2` | `ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog` | Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。 | [C#](#example-39) |
 | `Depth fog post effect` | `ForwardDepthFog.Add / SkeletonPostSettings.DepthFog` | Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。 | [C#](#example-40) |
 | `Volumetric fog` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-41) |

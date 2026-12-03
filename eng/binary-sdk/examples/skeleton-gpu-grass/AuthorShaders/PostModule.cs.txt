@@ -19,12 +19,13 @@ public sealed class PostModule : ISkeletonSceneComposition
         var surface = shader.MaterialSurface();
         var definition = shader.BuildSurface(RenderGrassWind.MaterialEntryPoint("indirect_grass"), surface);
         composer.Material("meadowGrass", definition);
-        var sun = RenderLight.Directional("sun", Vector3.Normalize(new(-4, 7, 3)), new(1, .91f, .78f), 3f, castShadow: true);
+        var sunDirection = Vector3.Normalize(new(-4, 7, 3));
+        var sun = RenderLight.Directional("sun", sunDirection, new(1, .91f, .78f), 3f, castShadow: true);
         var shadowView = Matrix4x4.CreateLookAt(sun.Direction * 45, Vector3.Zero, Vector3.UnitY);
         var shadowLens = Matrix4x4.CreateOrthographic(45, 45, .1f, 120);
         shadowLens.M22 = -shadowLens.M22;
         var shadow = composer.DirectionalShadow("meadowShadow", AuthorShaderComposition.SceneId, sun,
-            shadowView * shadowLens, 1024);
+            shadowView * shadowLens, 2048, depthBias: .00035f, pcfRadius: 1, filter: RenderShadowFilter.Interpolated);
         var lights = new RenderGBufferLightingBuilder(RenderGBufferLayout.StandardHalf);
         lights.SetLighting(new([sun]));
         var depth = lights.Shadow("sunDepth", shadow);
@@ -33,6 +34,11 @@ public sealed class PostModule : ISkeletonSceneComposition
         var scene = composer.Deferred("geometry", AuthorShaderComposition.SceneId, "main",
             lights.BuildRadiance("meadowLighting", lights.Graph.Add(direct, fill)), 256L * 1024 * 1024,
             guideStorage: RenderDeferredGuideStorage.GBufferImage);
-        return new(scene.Color);
+        var atmosphere = new AtmosphereModel(new()
+        {
+            SunDirection = sunDirection, SolarIrradiance = new(14f), GroundAlbedo = new(.24f)
+        });
+        var sky = AtmosphereSkyAuthoring.Build(composer, scene, scene.Color, "daylight", AtmosphereSky.Create(atmosphere, 64));
+        return new(sky.Output);
     }
 }
