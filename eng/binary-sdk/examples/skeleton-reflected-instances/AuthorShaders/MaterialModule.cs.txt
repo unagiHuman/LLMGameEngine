@@ -1,0 +1,58 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms() => [Posts(), Mirror()];
+
+    private static SkeletonMaterialProgram Posts()
+    {
+        var vertexGraph = new ShaderGraphBuilder();
+        var vertexGlsl = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
+        vertexGlsl.BindInstanceAttribute<ShaderFloat>("lift");
+        var vertex = vertexGraph.BuildVertex(vertexGlsl.CompileVertex("""
+            attribute float lift;
+            void main() {
+                transformed = position + vec3(0.0, (position.y + 1.0) * lift * 0.5, 0.0);
+            }
+            """, displacementBound: 1f));
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        glsl.Bind("tint", graph.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
+        var fragment = glsl.CompileLitMaterial("""
+            void main() {
+                materialBaseColor = tint.rgb;
+                materialRoughness = 0.65;
+            }
+            """, vertexProgram: vertex);
+        return new("ceramic", graph.BuildSurface("ceramic", fragment), vertex);
+    }
+
+    private static SkeletonMaterialProgram Mirror()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        foreach (string name in new[] { "projectX", "projectY", "projectW" })
+            glsl.Bind(name, graph.Uniform<ShaderFloat4>(name));
+        glsl.BindResource("reflectionFeed", graph.Texture2D("reflectionFeed", ShaderSemantic.LinearColor));
+        var rgba = glsl.CompileMaterial("""
+            uniform vec4 projectX;
+            uniform vec4 projectY;
+            uniform vec4 projectW;
+            uniform sampler2D reflectionFeed;
+            void main() {
+                vec4 world = vec4(vWorldPosition, 1.0);
+                float w = dot(projectW, world);
+                vec2 uv = vec2(dot(projectX, world), dot(projectY, world)) / max(w, 0.0001);
+                vec3 reflected = texture(reflectionFeed, clamp(uv, 0.0, 1.0)).rgb;
+                float inside = step(0.0001, w) * step(0.0, uv.x) * step(0.0, uv.y) *
+                    step(uv.x, 1.0) * step(uv.y, 1.0);
+                gl_FragColor = vec4(vec3(0.018, 0.026, 0.038) + reflected * (inside * 0.85), 1.0);
+            }
+            """);
+        return new("mirror", graph.BuildSurface("mirror", GlslOutputs.Material(graph, rgba)));
+    }
+}
