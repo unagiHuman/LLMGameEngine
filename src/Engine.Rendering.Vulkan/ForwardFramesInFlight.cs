@@ -46,6 +46,7 @@ public sealed unsafe partial class ForwardRenderer
         internal double FenceWaitMilliseconds;
         internal int PendingBeforeSubmit;
         internal QueryPool TimingQueries;
+        internal GpuIntervalCommand? IntervalCommands;
         internal int Parameters;
         internal bool Submitted;
         internal bool Local;
@@ -224,7 +225,7 @@ public sealed unsafe partial class ForwardRenderer
             slot.PreviousMeshes.Clear();
             throw;
         }
-        finally { _recordingGpuFrame = null; _command = command; _fence = fence;_overlayVertices=overlayVertices; }
+        finally { _recordingIntervalCommand = null; _recordingGpuFrame = null; _command = command; _fence = fence;_overlayVertices=overlayVertices; }
     }
     private void PrepareGpuFrameOverlay(GpuFrameSlot slot,UiLayer? layer)
     {
@@ -282,11 +283,13 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordGpuFrameUploads()
     {
         var slot = _recordingGpuFrame; if (slot is null) return;
+        MarkGpuInterval("boundary-start");
         var boundary = new MemoryBarrier { SType = StructureType.MemoryBarrier,
             SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
             DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
             0, 1, in boundary, 0, null, 0, null);
+        MarkGpuInterval("boundary-end");
         int first=slot.Uploads.RecordedCount;
         if(first==slot.Uploads.Count)return;
         int count=slot.Uploads.ByteCount;
@@ -315,6 +318,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         finally { _vk.UnmapMemory(_device, slot.Upload.Memory); }
         long uploadBytes=0;
+        MarkGpuInterval("slot-upload-start");
         for(int i=first;i<slot.Uploads.Count;i++)
         {
             var write=slot.Uploads.At(i);ulong offset=(ulong)write.SourceOffset;
@@ -333,6 +337,7 @@ public sealed unsafe partial class ForwardRenderer
             SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
             0, 1, in ready, 0, null, 0, null);
+        MarkGpuInterval("slot-upload-end");
     }
     internal void PollGpuFrames()
     {
@@ -376,6 +381,7 @@ public sealed unsafe partial class ForwardRenderer
         if(slot.OverlayObservation is{} overlayObservation)_overlayObservation=overlayObservation;
         slot.OverlayObservation=null;
         CollectGpuFrameTiming(slot,fenceObserved);
+        CollectLocalGpuInterval(slot);
         if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
         if(slot.MaterialCopies is{} materialCopies)_ownedMaterialCopies!.Commit(materialCopies);
         slot.MeshCopies=null;slot.MaterialCopies=null;
@@ -412,6 +418,7 @@ public sealed unsafe partial class ForwardRenderer
             if (_forwardLightTargets.Remove(slot, out var lights)) FreeForwardLightTarget(lights);
             if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
             if(slot.TimingQueries.Handle!=0){_vk.DestroyQueryPool(_device,slot.TimingQueries,null);Destroyed();}
+            DestroyGpuInterval(slot.IntervalCommands);
             if (slot.Fence.Handle != 0) { _vk.DestroyFence(_device, slot.Fence, null); Destroyed(); }
             if (slot.Pool.Handle != 0) { _vk.DestroyCommandPool(_device, slot.Pool, null); Destroyed(); }
         }
