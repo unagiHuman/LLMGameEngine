@@ -79,11 +79,11 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void RecordDepthOrderedOpaque(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
-        ref int draws, ref int instanceDraws, ColorDepthPhase depthPhase)
+        ref int draws, ref int instanceDraws)
     {
         var scene = input.Scene;
         var camera = scene.Camera;
-        List<(int First, int Count, float Depth, bool Coverage)> ranges = [];
+        List<(int First, int Count, float Depth)> ranges = [];
         for (int first = 0; first < ForwardGeometryVisibleCount;)
         {
             var instance = instances[first];
@@ -103,18 +103,12 @@ public sealed unsafe partial class ForwardRenderer
                 float depth = float.PositiveInfinity;
                 for (int i = first; i < first + count; i++)
                     depth = MathF.Min(depth, Vector3.Dot(camera.Eye - instances[i].World.Translation, camera.ViewDirection));
-                bool coverage = depthPhase == ColorDepthPhase.Prepass &&
-                    _materials[material.Id].Program?.Package.ColorDepthAsset is not null;
-                ranges.Add((first, count, depth, coverage));
+                ranges.Add((first, count, depth));
             }
             first += count;
         }
         ranges.Sort(static (a, b) =>
         {
-            // Establish solid depth first to let the fixed-function test reject covered
-            // fragments before the more expensive masked depth shader runs.
-            int coverage = a.Coverage.CompareTo(b.Coverage);
-            if (coverage != 0) return coverage;
             int order = a.Depth.CompareTo(b.Depth);
             return order != 0 ? order : a.First.CompareTo(b.First);
         });
@@ -122,7 +116,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var range in ranges)
         {
             var instance = instances[range.First];
-            DrawForwardMaterial(scene, target.Set, instance, range.First, range.Count, ref current, ref draws, depthPhase: depthPhase);
+            DrawForwardMaterial(scene, target.Set, instance, range.First, range.Count, ref current, ref draws);
             if (range.Count > 1) instanceDraws += HasTwoFaceDraws(scene.Materials[instance.MaterialIndex]) ? 2 : 1;
         }
     }
