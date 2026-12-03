@@ -15,7 +15,9 @@ internal static class GlslSpirvInlining
     private const uint DontInline = 2;
 
     internal static bool UsesPostShadow(ShaderProgram program, RenderShaderKind kind)
-        => kind == RenderShaderKind.Color && program.IsGlslPass && RenderShadowSampling.IsGeneric(program);
+        // IsGlslPass identifies numerical Compute targets. The view marker belongs
+        // to the GLSL Color entry and survives export and development reloads.
+        => kind == RenderShaderKind.Color && program.UsesGlslPostView && RenderShadowSampling.IsGeneric(program);
 
     internal static void PermitInlining(string binary, int maximumBytes, ShaderProgram program, bool postShadow)
     {
