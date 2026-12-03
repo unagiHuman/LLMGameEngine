@@ -57,7 +57,10 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static RenderContractException VertexDisplacementError(ShaderProgram vertex)
-        => new(ShaderGlslVertexChecks.DisplacementDiagnostic,
-            $"GLSL vertex program '{vertex.GlslVertexSource?.File}' moved a vertex more than its declared local displacementBound ({vertex.DisplacementBound:R}).",
-            vertex.GlslVertexSource, null);
+    {
+        var source = vertex.GlslVertexSource;
+        string detail = $"GLSL vertex program '{source?.File ?? vertex.EntryPoint}' moved a vertex more than its declared local displacementBound ({vertex.DisplacementBound:R}).";
+        return source is null ? new(ShaderGlslVertexChecks.DisplacementDiagnostic, detail)
+            : new(ShaderGlslVertexChecks.DisplacementDiagnostic, detail, source, null);
+    }
 }
