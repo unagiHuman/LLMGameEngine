@@ -35,6 +35,8 @@ if($LASTEXITCODE -eq 0){
 
 For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use `find-api.ps1 -ThreeJs MeshStandardMaterial`.
 
+Register the scene in `SetupScene` and apply changed values in `UpdateScene`. For many static copies, start with `find-api.ps1 -ThreeJs InstancedMesh` and its `RetainedInstanceSet` example. Use `find-api.ps1 -Query 'draw calls'` for the performance guide. Existing rules can keep `Describe` as a compatibility entry point.
+
 Edit GameRules.cs for game logic and scene composition. For local C# edits, resolve the pinned SDK from sdk-path.txt and use its dev-game.ps1 before a full rebuild; see README.md and the SDK docs/fast-edit-and-delivery.md for the session protocol, state transfer, explicit reset and limits. AuthorShaders modules can be exchanged in the development session. build-game and release-game Cook both modules with the Standard profile and include only cooked packages in the product. Regenerate older hosts with the new SDK. Keep normal Build, validation and delivery checks for release.
 
 Root work/ and reference/ are for working and reference files only: game execution, Build and Cook must not read them, and the development session excludes them from inputs.

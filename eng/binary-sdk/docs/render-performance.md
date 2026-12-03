@@ -1,5 +1,57 @@
 # Rendering performance: measure first
 
+## Where to start
+
+<!-- Search terms: rendering performance; frame rate; frame time; fps; optimize; slow -->
+
+Use `dev-game.ps1 stats` to check scene build, renderer preparation, frame percentiles and GPU passes. A 60 FPS target gives each frame about 16.7 ms. Compare the same scene, camera, resolution, device, warmup and sample duration.
+
+1. [Keep static objects registered](#static-objects) in `SetupScene` and update only what changes.
+2. [Use retained instancing](#retained-instancing) for many copies of a mesh. Group trees and other repeated objects by mesh, material and, where useful, visibility or LOD.
+3. [Budget shadow maps](#shadow-map-cost). Use `CoverageProjectedMip` for eligible cutouts and `SelectedCascade` for eligible receivers, then tune distance, layers and filtering.
+4. [Limit planar reflections](#planar-reflection) to the necessary layers and resolution.
+5. [Measure again](fast-edit-and-delivery.md#measure-development-frame-cost) after each change. Check the images as well as the timings.
+
+## Static objects
+
+<!-- Search terms: retained scene; static objects; scene preparation -->
+
+Register meshes, materials and static objects once in `SetupScene`. Keep their handles and change only the affected transforms, materials or camera in `UpdateScene`. See the [retained scene guide](retained-scene.md).
+
+## Retained instancing
+
+<!-- Search terms: instancing; instances; draw calls; instance batching; retained instances -->
+
+Use `AddRetainedInstances` in `SetupScene` when many objects share a mesh and material, such as trees, rocks or tiles. Replace a changed group with `ReplaceRetainedInstances`. For moving rows, register with `AddInstances` once and send changed ranges with `SetInstanceTransforms` in `UpdateScene`.
+
+Use the [static instances skeleton example](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [measure scene preparation](#gpu1-frame-preparation). Place spatial clusters in separate groups when that helps visibility and LOD selection.
+
+## Shadow map cost
+
+<!-- Search terms: shadow performance; shadow map; cascaded shadows; shadow casters; pcf -->
+
+Check shadow cost per map. Use `CoverageProjectedMip` for eligible cutout casters and `SelectedCascade` for named Forward receivers, then tune map resolution, range, caster layers and PCF radius. The generated skeleton selects these two variants. See [cutout depth](#cutout-depth-passes), [receiver details](#color-shadow-receiver), and [view and shadow geometry selection](../examples/shadow-proxy-lod/README.md).
+
+## Planar reflection
+
+<!-- Search terms: reflection; reflection resolution; mirror -->
+
+Use `RenderPlanarReflector.View` with only the layers the mirror needs. Set a fixed or relative extent appropriate to its screen coverage and check shadow cost in the extra view. See the [planar reflector example](../examples/render-views/README.md#平面の鏡) and [color view pipeline statistics](#color-view-pipeline-statistics).
+
+## Image textures
+
+<!-- Search terms: texture; image; image loading; mipmaps -->
+
+Load PNG/JPEG through `draw.Assets.Image` in `SetupScene` and reuse it across materials. Select color space for the data and generate mipmaps for textures likely to be minified. See [asset reload](../QUICKSTART.md#reload-assets-in-a-windows-game-skeleton) and the [texture example](../examples/threejs-discoverability/README.md#texture).
+
+## Antialiasing cost
+
+<!-- Search terms: MSAA; TAA; FXAA; antialiasing; multisampling -->
+
+Compare MSAA and TAA at the same resolution and camera settings. Include the MSAA sample and resolve work or the TAA resolve, history copies and motion preparation. Check fine edges in stills and in motion. See [Forward TAA CPU preparation](#forward-taa-cpu-preparation) and the [MSAA example](../examples/forward-msaa/README.md).
+
+## Measurement details
+
 Use the same scene, camera, resolution, device, warmup and frame count when comparing changes. Record frame-time distribution and input latency as well as GPU time; a faster GPU does not guarantee responsive input. These are diagnostic measurements, not a frame-rate or image-quality guarantee.
 
 1. **Timing:** for the supported local GPU2 presenter set `RenderWindowPresentationOptions.GpuFrameTimingDirectory` to a new directory. It records per-frame GPU timestamps after ordinary fences; `InspectGpuFrameTimingFailure()` reports output failure. The game-skeleton command line does not expose this directory; a custom host can set the option. See [GPU2 timing and limitations](gpu2-local-window.md). Timestamp-only records are not per-pass attribution; unavailable query data stays unavailable.
