@@ -11,24 +11,24 @@ public sealed class PostModule : ISkeletonPostProcessing
 
     public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
     {
-        const int size = 512;
-        var values = new float[size * size * 4];
+        const int size = 1024;
+        var values = new byte[size * size * 4];
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
         {
             int index = 4 * (y * size + x);
-            float light = ((x / 17 + y / 23) & 1) == 0 ? .35f : .78f;
+            byte light = ((x / 17 + y / 23) & 1) == 0 ? (byte)89 : (byte)199;
             values[index] = values[index + 1] = values[index + 2] = light;
-            values[index + 3] = 1;
+            values[index + 3] = 255;
         }
-        var test = targets.DataTexture("testImage", size, size, values, filter: TextureFilter.Linear, address: TextureAddress.Clamp);
+        var test = new Texture2DAsset(size, size, values, TextureColorSpace.Data, TextureFilter.Linear);
         return new SkeletonPostPass(targets.SceneColor, new Dictionary<string, float[]>
         {
             ["uReads"] = [4f], ["uTexture"] = [0f]
         }, new Dictionary<string, ColorSampleBinding>
         {
             ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun"),
-            ["testImage"] = ColorSampleBinding.DataTexture(test)
+            ["testImage"] = ColorSampleBinding.Texture(test)
         });
     }
 
@@ -39,7 +39,7 @@ public sealed class PostModule : ISkeletonPostProcessing
         glsl.Bind("uReads", graph.Uniform<ShaderFloat>("uReads"));
         glsl.Bind("uTexture", graph.Uniform<ShaderFloat>("uTexture"));
         glsl.BindShadow("sunDepth", graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated));
-        glsl.BindResource("testImage", graph.StorageBuffer("testImage"));
+        glsl.BindResource("testImage", graph.PostTexture2D("testImage", ShaderSemantic.None));
         var color = glsl.CompilePost("""
             uniform sampler2D iChannel0;
             uniform sampler2DShadow sunDepth;

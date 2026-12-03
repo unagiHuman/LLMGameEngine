@@ -6,6 +6,8 @@ The SDK examples are starting points for the public API. They do not certify nat
 | --- | --- | --- |
 | Coastal FFT waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamComposition`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts for WindowsDeferred; the water and sky appearance and motion are still being adjusted. |
 | GPU terrain grass and wind | [skeleton-gpu-grass](../examples/skeleton-gpu-grass/README.md) | Deferred main view and one directional shadow map. |
+| Wind bounds and shadow culling | [Vertex displacement bounds](#vertex-displacement-bounds) | Forward GLSL grass, per-view culling and per-light shadow counts. |
+| Shadow in post | [Shadow in post](#shadow-in-post) | Read the Forward sun's depth maps in a GLSL Color pass. |
 | Local diffuse light under vegetation | [skeleton-static-probe](../examples/skeleton-static-probe/README.md) | Startup cube bake and a named GLSL receiver in Forward. |
 | Sky, distance haze and cloud layer | [skeleton-atmosphere-clouds](../examples/skeleton-atmosphere-clouds/README.md) | Same-view depth and shared sun in HDR Forward. |
 | Terrain height in shader | [skeleton-terrain-height](../examples/skeleton-terrain-height/README.md) | Typed height sampled in material and post. |
@@ -113,6 +115,18 @@ Search terms: god rays; godrays; light shafts; volumetric; volumetric light; cre
 Use `find-api.ps1 -ThreeJs 'God rays'` to find the Forward sun binding. A Windows Forward Color pass binds `RenderShaderBuilder.ForwardDirectionalShadow` and evaluates `shadowVisibility` at positions along the view ray. [Shadowed light shafts](../examples/glsl-shadow-visibility/README.md#color-pass)
 
 The stream uses reconstructed position and opaque depth to composite artistic shafts. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
+## Vertex displacement bounds
+
+Search terms: boundingSphere; frustumCulled; shadow culling; wind bounds
+
+Declare the maximum local-space distance in `CompileVertex` and set `ForwardMaterial.CullWithVertexDisplacement`. The Forward renderer expands the bounds before applying the instance transform. The example compares the submitted grass and per-map culled instances in development stats and GPU profiles. [Wind and shadow culling example](../examples/skeleton-shadow-cost/README.md)
+
+## Shadow in post
+
+Search terms: shadow in post; post shadow lookup; cascade shadow rays
+
+Bind `ColorSampleBinding.ForwardDirectionalShadow` to the scene light ID and read its visibility at a world position. The example compares 0, 1, 4 and 8 lookups with ordinary texture reads at the same output resolution. [GLSL post shadow example](../examples/skeleton-shadow-cost/README.md#post-の影)
 
 ## Surface projection
 
