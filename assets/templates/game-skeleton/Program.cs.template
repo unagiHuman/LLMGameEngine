@@ -799,7 +799,7 @@ while (window.IsOpen)
                             game.DevelopmentSetRenderer(retired, nextRenderer); renderer = nextRenderer;
                             developmentRenderWidth = renderWidth; developmentRenderHeight = renderHeight;
 #if SKELETON_DEV
-                            developmentShaders?.AcceptResolution(renderWidth, renderHeight);
+                            developmentShaders?.AcceptResolution(nextRenderer);
 #endif
                             retired.Dispose(); var resources = retired.Resources();
                             if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("GAME_DEV_RENDERER_RETAINED");
