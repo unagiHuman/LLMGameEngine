@@ -24,3 +24,10 @@
 | `TARGET_RENDER_VIEW_BASE_COLOR` | 標準色マップの短縮指定はレイアウトが限定される。 | 材質の map に target を指定できる。独自材質なら sampler を宣言する。 | 標準材質すべてへの拡張には各材質 variant の検査が必要。B-4 の名前付き sampler は既存の契約で動く。 |
 | `TARGET_RENDER_VIEWPORT_MSAA`、`TARGET_RENDER_VIEWPORT_OUTPUT_EXTENT`、`TARGET_RENDER_VIEWPORT_POST_CAMERA` | 出力ビューポートは主色・深度を共有し、共通の後処理へ渡す。 | Viewport と scissor で独立描画できる。カメラごとの後処理には別の target と合成が要る。 | カメラ別の resolve、寸法変換または後処理が必要。B-4 は独立 2D 画像を読む。 |
 | `TARGET_RENDER_VIEW_DEVICE_FORMAT`、`TARGET_RENDER_CUBE_DEVICE_SIZE` | 画像の描画・変換・サンプリングに使う形式や寸法を実デバイスが保証する必要がある。 | WebGL／WebGPU の形式・添付・寸法制限がある。別形式や小さい target は作者が選ぶ。 | 追加形式のレンダーパスと読み取りの互換性を検証する必要がある。B-4 は既存の半解像度 HDR 形式を使う。 |
+| `MATERIAL_FIELD_EXTENT` | 名前付きビュー sampler の追加時に材質を組み直すと、既存 field の寸法予算が失われた。 | アプリが field の texture を渡し、ビューの texture を別 sampler に束縛する。 | B-4 の 64×896 の flow field の実行で再現した。既存の寸法予算と材質 ABI を両方保持するよう修正した。 |
+
+## 検証記録
+
+追加した `render-view-instance-streams` は、2D 画像と出力ビューの主ビュー画素との一致、cube への色と属性の反映、拒否の診断と旧画像の保持、sampler 追加時の field 予算を検査する。SDK の独立作例は `examples/skeleton-reflected-instances` にある。
+
+B-4 の等倍画像、短い移動、計測、既定画像と保存・互換の照合、候補 SDK のレシートは共通ルートの `artifacts/extra-views/e3/report.md` と `verified-candidate.json` を参照する。
