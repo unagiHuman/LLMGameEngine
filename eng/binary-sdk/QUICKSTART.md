@@ -18,7 +18,9 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Register your scene in `GameRules.SetupScene` and edit changed transforms, camera and shader values in `UpdateScene`. Read `SceneDraw.CaptureView` to choose a camera preset. Add `-CaptureTicks '0..3'` to capture four consecutive ticks. See the [retained scene example and dependencies](docs/retained-scene.md) and the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
+Register your scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. For many static copies of one mesh, register a `RetainedInstanceSet` with `AddRetainedInstances` and replace the affected group only when its contents change. Existing rules can keep `Describe` as a compatibility entry point. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
+
+Read `SceneDraw.CaptureView` to choose a camera preset. Add `-CaptureTicks '0..3'` to capture four consecutive ticks. See the [scene capture workflow](docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
 
 The stats command samples the running CoreCLR window after an edit and returns FPS, frame percentiles, CPU sections and GPU time per pass. See the [development measurement workflow](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 
@@ -45,7 +47,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 ## Find your next step
 
 - **Iterate:** use `dev-game.ps1` for local `game-skeleton` C# edits; eligible changes run in process and other supported changes exchange the process while transferring state. `browser-surface` supports Shader authoring Reload and local `-ShaderIteration` Cook; [setup and limits](docs/fast-edit-and-delivery.md).
-- **Render faster:** `game-skeleton` uses GPU1/FIFO by default and accepts `--gpu2` after shader and output paths. Timing, resolution, LOD and present choices depend on the renderer; [performance guide](docs/render-performance.md).
+- **Render faster:** keep fixed scene data in `SetupScene`, then measure with `dev-game.ps1 stats`. See [where to start](docs/render-performance.md#where-to-start) or run `find-api.ps1 -Query 'draw calls'`.
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
 - **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).
 - **Trace shader NaN:** the GLSL skeleton normally checks only final output. A development session automatically re-checks a material that produces a non-finite value. Run `find-api.ps1 -Query "NaN"`.
@@ -79,6 +81,6 @@ Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full d
 
 ## Reload assets in a Windows game-skeleton
 
-Generate a fresh skeleton and put PNG/JPEG, glTF/GLB and Radiance HDR files under `assets/`. Read them in `GameRules.Describe` through `draw.Assets.Image`, `draw.Gltf` and `draw.Assets.Hdr`. Use `dev-game.ps1 update` or start the session with `-Watch` to show asset-only saves in the same window and process. Products copy the assets automatically.
+Generate a fresh skeleton and put PNG/JPEG, glTF/GLB and Radiance HDR files under `assets/`. Register their uses in `GameRules.SetupScene` through `draw.Assets.Image`, `draw.Gltf` and `draw.Assets.Hdr`. Use `dev-game.ps1 update` or start the session with `-Watch` to show asset-only saves in the same window and process. Products copy the assets automatically.
 
-Set `draw.Environment` and `draw.EnvironmentBackground` each frame. The author shader modules already select HDR Forward. Without modules, put `hdr-forward` in `skeleton-render-profile.txt` at the game root. See [development session details](docs/fast-edit-and-delivery.md#reload-assets-in-a-windows-skeleton) and [the generated studio example](examples/skeleton-asset-reload/README.md).
+Set `draw.Environment` and `draw.EnvironmentBackground` in `SetupScene` and change them in `UpdateScene` when the lighting or background changes. The author shader modules already select HDR Forward. Without modules, put `hdr-forward` in `skeleton-render-profile.txt` at the game root. See [development session details](docs/fast-edit-and-delivery.md#reload-assets-in-a-windows-skeleton) and [the generated studio example](examples/skeleton-asset-reload/README.md).

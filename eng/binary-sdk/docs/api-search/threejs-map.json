@@ -308,14 +308,22 @@
     {
       "category": "Geometry and mesh",
       "name": "InstancedMesh",
-      "engine": "RenderSceneBuilder.CreateInstance",
-      "difference": "geometry・material を共有し objectId を分ける。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar g = s.CreateGeometry(ForwardGeometry.Cube());\nvar m = s.CreateOpaqueMaterial(\"mat\", Vector4.One);\ns.CreateInstance(\"a\", g, m, Matrix4x4.Identity, 1);\ns.CreateInstance(\"b\", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);",
+      "engine": "RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances",
+      "difference": "静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。毎フレーム位置が変わる行は AddInstances で一度登録し、SetInstanceTransforms で変更範囲を更新する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\n// Register shared geometry, material and the static group in SetupScene.\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Cube(\"cluster-mesh\"));\nvar material = scene.CreateOpaqueMaterial(\"cluster-material\", Vector4.One);\nvar instances = new RetainedInstanceSet(\"cluster\", mesh.Id, material.Id,\n    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);\nscene.AddRetainedInstances(instances);\n// In UpdateScene, replace the group only when its contents change.",
       "refs": [
-        "T:Engine.Rendering.RenderSceneBuilder",
-        "M:Engine.Rendering.RenderSceneBuilder.CreateInstance(System.String,Engine.Rendering.RenderGeometryHandle,Engine.Rendering.RenderMaterialHandle,System.Numerics.Matrix4x4,System.UInt32,System.Boolean)"
+        "T:Engine.Rendering.RetainedInstanceSet",
+        "M:Engine.Rendering.RenderSceneBuilder.AddRetainedInstances(Engine.Rendering.RetainedInstanceSet)",
+        "M:Engine.Rendering.RenderSceneBuilder.ReplaceRetainedInstances(Engine.Rendering.RetainedInstanceSet)"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/retained-instances/README.md#static-instances-in-the-game-skeleton",
+      "searchTerms": [
+        "InstancedMesh",
+        "static instancing",
+        "RetainedInstanceSet",
+        "AddRetainedInstances"
+      ]
     },
     {
       "category": "Post-processing",
@@ -329,7 +337,7 @@
       ],
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope",
       "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar foam = targets.GlslTarget(\"foam\", 256, 128, previousFrame: \"tPrev\");\ntargets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);\nvar graph = new ShaderGraphBuilder(ShaderCapacity.Standard);\nvar pass = GlslInputs.Pass(graph);\npass.BindResource(\"tPrev\", graph.StorageBuffer(\"tPrev\"));\npass.Bind(\"uTime\", graph.Uniform<ShaderFloat>(\"uTime\"));\npass.Bind(\"uDt\", graph.Uniform<ShaderFloat>(\"uDt\"));\nvar state = pass.CompilePass(\"\"\"\n    uniform sampler2D tPrev;\n    uniform float uTime;\n    uniform float uDt;\n    void main() {\n        vec4 prev = texture(tPrev, vUv);\n        float source = 0.1 * (1.0 + sin(uTime + vUv.x));\n        gl_FragColor = vec4(clamp(prev.r + uDt * (source - prev.r), 0.0, 1.0), 0.0, 0.0, 1.0);\n    }\n    \"\"\", \"foam.glsl\");\nvar program = graph.Build(\"foamStep\", state);\nvoid AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)\n{\n    targets.Compute(\"foam\", cookPass(program), foam,\n        new Dictionary<string, float[]> { [\"uTime\"] = [0f], [\"uDt\"] = [0f] },\n        new Dictionary<string, ColorSampleBinding>\n        { [\"tPrev\"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });\n    targets.HistoryClock(\"user-foam\", \"uTime\");\n    targets.HistoryClock(\"user-foam\", \"uDt\");\n}\n_ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;\n// Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).\n// In GameRules.Describe, update with finite seconds and a nonnegative step.\n// draw.SetShaderValue(\"foam\", \"uTime\", seconds);\n// draw.SetShaderValue(\"foam\", \"uDt\", deltaSeconds);",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar foam = targets.GlslTarget(\"foam\", 256, 128, previousFrame: \"tPrev\");\ntargets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);\nvar graph = new ShaderGraphBuilder(ShaderCapacity.Standard);\nvar pass = GlslInputs.Pass(graph);\npass.BindResource(\"tPrev\", graph.StorageBuffer(\"tPrev\"));\npass.Bind(\"uTime\", graph.Uniform<ShaderFloat>(\"uTime\"));\npass.Bind(\"uDt\", graph.Uniform<ShaderFloat>(\"uDt\"));\nvar state = pass.CompilePass(\"\"\"\n    uniform sampler2D tPrev;\n    uniform float uTime;\n    uniform float uDt;\n    void main() {\n        vec4 prev = texture(tPrev, vUv);\n        float source = 0.1 * (1.0 + sin(uTime + vUv.x));\n        gl_FragColor = vec4(clamp(prev.r + uDt * (source - prev.r), 0.0, 1.0), 0.0, 0.0, 1.0);\n    }\n    \"\"\", \"foam.glsl\");\nvar program = graph.Build(\"foamStep\", state);\nvoid AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)\n{\n    targets.Compute(\"foam\", cookPass(program), foam,\n        new Dictionary<string, float[]> { [\"uTime\"] = [0f], [\"uDt\"] = [0f] },\n        new Dictionary<string, ColorSampleBinding>\n        { [\"tPrev\"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });\n    targets.HistoryClock(\"user-foam\", \"uTime\");\n    targets.HistoryClock(\"user-foam\", \"uDt\");\n}\n_ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;\n// Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).\n// In GameRules.UpdateScene, update with finite seconds and a nonnegative step.\n// draw.SetShaderValue(\"foam\", \"uTime\", seconds);\n// draw.SetShaderValue(\"foam\", \"uDt\", deltaSeconds);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderGlslCompiler",
@@ -738,7 +746,7 @@
       "category": "Import and animation",
       "name": "GLTFLoader",
       "engine": "GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
@@ -902,7 +910,7 @@
       "category": "Environment and post",
       "name": "scene.environment / PMREMGenerator / CubeTexture",
       "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance",
-      "difference": "Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の Describe では draw.Environment と draw.EnvironmentBackground に宣言する。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の SetupScene で draw.Environment と draw.EnvironmentBackground を設定し、変更時は UpdateScene で更新する。[例](../examples/skeleton-asset-reload/README.md)。",
       "refs": [
         "T:Engine.Rendering.ForwardEnvironment",
         "T:Engine.Rendering.EnvironmentLighting",
@@ -1466,7 +1474,7 @@
       "category": "Geometry",
       "name": "InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute",
       "engine": "RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute / RenderSceneFrame.WithShadowInstanceMerging",
-      "difference": "Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。InstancedMesh + castShadow に相当する影の draw は、WithShadowInstanceMerging() でマップごとに mesh・材質・面向きでまとめる。",
+      "difference": "毎フレーム位置が変わる行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更範囲を渡す。行列・線形 RGB・名前付きストリームを使える。既定は4,096個で、DeviceBudget は明示予算に従う。互換入口 Describe では draw.InstancedMesh でフレームごとに宣言できる。WithShadowInstanceMerging() は影マップごとに mesh・材質・面向きでまとめる。",
       "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = ForwardGeometry.Cube(\"box\");\nvar paint = new ForwardMaterial(\"paint\", Vector4.One, 0, .8f, [255,255,255,255], new string('0',64), \"Example\");\nscene.AddMesh(mesh).AddMaterial(paint);\nscene.AddInstances(\"group\", mesh.Id, paint.Id, [Matrix4x4.Identity, Matrix4x4.CreateTranslation(3,0,0)],\n    1, [new(1,.2f,.1f), new(.1f,.3f,1)]);\nvar wave = new ShaderGraphBuilder().InstanceAttribute<ShaderFloat2>(\"wave\");",
       "refs": [
         "M:Engine.Rendering.RenderSceneBuilder.AddInstances(System.String,System.String,System.String,System.ReadOnlySpan{System.Numerics.Matrix4x4},System.UInt32,System.ReadOnlySpan{System.Numerics.Vector3},System.Collections.Generic.IReadOnlyList{Engine.Rendering.ForwardAttribute},System.Boolean)",
@@ -1752,9 +1760,12 @@
       "category": "Renderer",
       "name": "MSAA / WebGLRenderTarget.samples",
       "engine": "RenderPipelineSettings.Msaa / RenderMsaaSamples",
-      "difference": "Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。",
+      "difference": "Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。",
       "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Msaa = RenderMsaaSamples.Four };",
-      "refs": ["P:Engine.Rendering.RenderPipelineSettings.Msaa","T:Engine.Rendering.RenderMsaaSamples"],
+      "refs": [
+        "P:Engine.Rendering.RenderPipelineSettings.Msaa",
+        "T:Engine.Rendering.RenderMsaaSamples"
+      ],
       "noEquivalent": false,
       "searchTerms": [
         "multisample",
@@ -1766,11 +1777,20 @@
       "category": "Post-processing",
       "name": "TAARenderPass",
       "engine": "RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing",
-      "difference": "Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。保持済みの主ビュー選別は非ジッター投影を使い、変形のない行の motion を再利用する。細かい葉の静止画では MSAA＋alpha-to-coverage も比較する。",
+      "difference": "Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。保持済みの主ビュー選別は非ジッター投影を使い、変形のない行の motion を再利用する。細かい葉の静止画では MSAA＋alpha-to-coverage も比較する。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。",
       "example": "using Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardTaa;\nvar post = new SkeletonPostSettings { TemporalAntialiasing = new() };",
-      "refs": ["P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa", "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"],
+      "refs": [
+        "P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardTaa",
+        "T:Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings"
+      ],
       "noEquivalent": true,
-      "searchTerms": ["TAA", "TemporalAA", "TAA history", "material uniform animation", "PreserveOnValueChange"],
+      "searchTerms": [
+        "TAA",
+        "TemporalAA",
+        "TAA history",
+        "material uniform animation",
+        "PreserveOnValueChange"
+      ],
       "examplePath": "examples/taa-render-views/README.md"
     },
     {
@@ -2120,7 +2140,7 @@
       "category": "Renderer",
       "name": "Reflector",
       "engine": "RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput",
-      "difference": "同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
+      "difference": "同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 必要なレイヤーと解像度に絞る。[反射の描画費用](render-performance.md#planar-reflection)。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar plane = new RenderPlanarReflection(1, Vector3.Zero, Vector3.UnitY, .001f);\nvar view = RenderPlanarReflector.View(\"floor\", plane, RenderViewExtent.Fixed(960, 540));\nvar projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);",
       "refs": [
         "T:Engine.Rendering.RenderPlanarReflector",
@@ -2128,7 +2148,13 @@
         "T:Engine.Rendering.RenderViewExtent"
       ],
       "noEquivalent": false,
-      "searchTerms": ["planar reflection", "clipBias", "Reflector.textureWidth", "Reflector.textureHeight", "reflection resolution"],
+      "searchTerms": [
+        "planar reflection",
+        "clipBias",
+        "Reflector.textureWidth",
+        "Reflector.textureHeight",
+        "reflection resolution"
+      ],
       "examplePath": "examples/render-views/README.md#平面の鏡"
     },
     {
@@ -2254,10 +2280,22 @@
       "category": "GLSL inputs",
       "name": "ShaderMaterial.uniforms / ShaderPass.uniforms",
       "engine": "SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue",
-      "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。",
+      "difference": "骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、UpdateScene の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph);\nglsl.BindResource(\"noise\", graph.PostTexture2D(\"noise\", ShaderSemantic.None));\n_ = glsl.CompilePost(\"uniform sampler2D noise; void mainImage(out vec4 c, in vec2 p) { c = textureLod(noise, vUv, 0.0); }\");\nvar noise = new Texture2DAsset(1, 1, [128, 64, 32, 255], TextureColorSpace.Data);\nSystem.Func<ColorPipelineBuilder, SkeletonPostPass> configure = targets => new(targets.SceneColor,\n    Samples: new Dictionary<string, ColorSampleBinding> { [\"noise\"] = ColorSampleBinding.Texture(noise) });\nSystem.Action<AuthorShaderComposition> setGain = composition => composition.QueuePostShaderValue(\"gain\", ShaderValueType.Float, new(0.8f, 0, 0, 0));\n_ = (configure, setGain);",
-      "refs": ["P:Engine.Rendering.Vulkan.SkeletonPostPass.Uniforms", "P:Engine.Rendering.Vulkan.SkeletonPostPass.Samples", "M:Engine.Rendering.ShaderGraphBuilder.PostTexture2D(System.String,Engine.Rendering.ShaderSemantic)", "M:Engine.Rendering.Vulkan.ColorSampleBinding.Texture(Engine.Rendering.Texture2DAsset)", "M:Engine.Rendering.Vulkan.AuthorShaderComposition.QueuePostShaderValue(System.String,Engine.Rendering.ShaderValueType,System.Numerics.Vector4)"],
-      "searchTerms": ["ShaderMaterial.uniforms postprocessing pass", "ShaderPass.uniforms", "final post uniform", "SetPostShaderValue", "per-frame post uniform"],
+      "refs": [
+        "P:Engine.Rendering.Vulkan.SkeletonPostPass.Uniforms",
+        "P:Engine.Rendering.Vulkan.SkeletonPostPass.Samples",
+        "M:Engine.Rendering.ShaderGraphBuilder.PostTexture2D(System.String,Engine.Rendering.ShaderSemantic)",
+        "M:Engine.Rendering.Vulkan.ColorSampleBinding.Texture(Engine.Rendering.Texture2DAsset)",
+        "M:Engine.Rendering.Vulkan.AuthorShaderComposition.QueuePostShaderValue(System.String,Engine.Rendering.ShaderValueType,System.Numerics.Vector4)"
+      ],
+      "searchTerms": [
+        "ShaderMaterial.uniforms postprocessing pass",
+        "ShaderPass.uniforms",
+        "final post uniform",
+        "SetPostShaderValue",
+        "per-frame post uniform"
+      ],
       "noEquivalent": false
     },
     {
@@ -2410,7 +2448,7 @@
       "category": "Geometry",
       "name": "InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD",
       "engine": "RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances",
-      "difference": "可動行を AddInstances で一度登録し、変更した連続範囲を SetInstanceTransforms で渡す。固定集合は AddRetainedInstances で登録し、ReplaceRetainedInstances で集合単位に変える。主・反射・影が同じ行を参照する。",
+      "difference": "固定集合は SetupScene の AddRetainedInstances で登録し、変わった集合だけ ReplaceRetainedInstances で置き換える。可動行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更した連続範囲を渡す。主・反射・影が同じ行を参照する。",
       "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Quad(\"tile\"));\nvar material = scene.CreateOpaqueMaterial(\"paint\", Vector4.One);\nscene.AddInstances(\"tiles\", mesh.Id, material.Id, [Matrix4x4.Identity, Matrix4x4.Identity], 100);\nscene.SetInstanceTransforms(\"tiles\", 1, [Matrix4x4.CreateTranslation(0, 1, 0)]);",
       "refs": [
         "T:Engine.Rendering.RetainedInstanceSet",
@@ -2438,7 +2476,7 @@
         "ReplaceRetainedInstances",
         "retained-scene"
       ],
-      "examplePath": "examples/retained-instances/README.md"
+      "examplePath": "examples/retained-instances/README.md#static-instances-in-the-game-skeleton"
     },
     {
       "category": "Render views",
@@ -2492,8 +2530,8 @@
     {
       "category": "Terrain and vegetation",
       "name": "MeshSurfaceSampler / scatter / grass",
-      "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances",
-      "difference": "骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`SceneDraw.InstancedMesh` で描く。GPU の配置・風は InstancedMesh の草の行を参照。",
+      "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances",
+      "difference": "SetupScene で VegetationPlacement.Scatter を使って高さ場へ決定的に配置し、固定の草は AddRetainedInstances でまとめる。GPU の配置・風は InstancedMesh の草の行を参照。",
       "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);\nvar blades = VegetationMeshBuilder.Cards(\"blades\", 2, .22f);",
       "refs": [
         "T:Engine.Rendering.VegetationPlacement",
@@ -2504,7 +2542,8 @@
         "MeshSurfaceSampler",
         "grass",
         "scatter"
-      ]
+      ],
+      "examplePath": "examples/retained-instances/README.md#static-instances-in-the-game-skeleton"
     },
     {
       "category": "Terrain and vegetation",

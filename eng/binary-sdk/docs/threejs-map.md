@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-20) |
 | `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-21) |
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。Windows Vulkan では静的な頂点・index を既定で VRAM に置き、確保できない場合と毎フレーム CPU が書き換えるものは host-mapped の経路を使う。生成・GPU 変形の経路は個別の宣言に従う。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-22) |
-| `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-23) |
+| `InstancedMesh` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances` | 静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。毎フレーム位置が変わる行は AddInstances で一度登録し、SetInstanceTransforms で変更範囲を更新する。 | [C#](#example-23) |
 | **Post-processing** | | | |
 | `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-24) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-25) |
@@ -68,7 +68,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-49) |
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-50) |
 | **Import and animation** | | | |
-| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
+| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-51) |
 | `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning` | 既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。 | [C#](#example-52) |
 | `SkinnedMesh GPU skinning` | `GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning` | Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。 | [C#](#example-53) |
 | **Texture and geometry** | | | |
@@ -79,7 +79,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `PointsMaterial AdditiveBlending` | `GpuParticleEffectOptions.Blend / GpuParticleEffectAuthoring.Material / ForwardMaterialBlend.Additive` | Windows Forward。共有効果の色に coverage を掛けて HDR に加算する。効果の Blend と描画材質の Blend を揃える。加算ではソートを省略する。 | [C#](#example-58) |
 | `Line / LineBasicMaterial (ribbon)` | `RenderLineDefinition.CreateMesh / Material` | CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。既定 1,024 点。大きな mesh には RenderLineOptions.DeviceBudget と DeviceBudget のシーンが必要。 | [C#](#example-59) |
 | **Environment and post** | | | |
-| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance` | Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の Describe では draw.Environment と draw.EnvironmentBackground に宣言する。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-60) |
+| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance` | Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の SetupScene で draw.Environment と draw.EnvironmentBackground を設定し、変更時は UpdateScene で更新する。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-60) |
 | `RGBELoader / HDRLoader` | `GameAssetCollection.Hdr / EnvironmentImageCooker.Load` | Radiance RGBE/RLE を線形 RGB に読む。EnvironmentImageCooker.Load は PNG/JPEG も sRGB から線形へ変換する。Skeleton の draw.Assets.Hdr は Radiance HDR を Cook してキャッシュし、開発 session で保存時に差し替える。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-61) |
 | `EquirectangularReflectionMapping` | `EnvironmentImage.ToCube` | 北極から南極へ並ぶ 2:1 の線形画像を Vulkan 向きの cube へ変換。 | [C#](#example-62) |
 | `scene.background (image / cube)` | `ForwardEnvironmentBackground / RenderSceneFrame.WithEnvironment` | equirect を cube に変換し、HDR Forward の最遠深度の画素に描く。大気背景との併用は拒否。 | [C#](#example-63) |
@@ -125,7 +125,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-97) |
 | **Geometry** | | | |
 | `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-98) |
-| `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute / RenderSceneFrame.WithShadowInstanceMerging` | Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。InstancedMesh + castShadow に相当する影の draw は、WithShadowInstanceMerging() でマップごとに mesh・材質・面向きでまとめる。 | [C#](#example-99) |
+| `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute / RenderSceneFrame.WithShadowInstanceMerging` | 毎フレーム位置が変わる行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更範囲を渡す。行列・線形 RGB・名前付きストリームを使える。既定は4,096個で、DeviceBudget は明示予算に従う。互換入口 Describe では draw.InstancedMesh でフレームごとに宣言できる。WithShadowInstanceMerging() は影マップごとに mesh・材質・面向きでまとめる。 | [C#](#example-99) |
 | `morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary` | `GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph` | glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。 | [C#](#example-100) |
 | `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-101) |
 | `CircleGeometry` | `PrimitiveFactory.Circle` | XY 平面の円板。正面は +Z。角度と分割を指定できる。 | [C#](#example-102) |
@@ -152,9 +152,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-119) |
 | `alphaTest / discard + castShadow` | `ShaderGlslCompiler.CompileLitMaterial / ShadowDepthMode` | 通常の GLSL 材質で discard を書き、インスタンスの castShadow を有効にする。Coverage は depth 版で coverage と必要な頂点出力だけを評価する。新しいバイナリ骨組みは CoverageProjectedMip も選ぶ。光源の mip で穴の縁が変化する。 | [C#](#example-120) |
 | **Renderer** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 | [C#](#example-121) |
+| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。別の RenderView2D と RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。 | [C#](#example-121) |
 | **Post-processing** | | | |
-| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。保持済みの主ビュー選別は非ジッター投影を使い、変形のない行の motion を再利用する。細かい葉の静止画では MSAA＋alpha-to-coverage も比較する。 | [C#](#example-122) |
+| `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。保持済みの主ビュー選別は非ジッター投影を使い、変形のない行の motion を再利用する。細かい葉の静止画では MSAA＋alpha-to-coverage も比較する。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。 | [C#](#example-122) |
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
@@ -189,7 +189,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。作者の premultiplied GLSL でも BindShadow と shadowVisibility で受光できる。 | [C#](#example-145) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-146) |
 | **Renderer** | | | |
-| `Reflector` | `RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-147) |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 必要なレイヤーと解像度に絞る。[反射の描画費用](render-performance.md#planar-reflection)。 | [C#](#example-147) |
 | `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-148) |
 | **Shaders** | | | |
 | `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-149) |
@@ -202,7 +202,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps / SunLight` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |
 | **GLSL inputs** | | | |
-| `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、Describe の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。 | [C#](#example-156) |
+| `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、UpdateScene の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。 | [C#](#example-156) |
 | `projectionMatrix * viewMatrix in a fragment shader` | `ShaderGlslCompiler.BindMaterialCameraProjection` | Windows Forward の材質で mat4 cameraViewProjection が描画中の view を参照する。GLSL の行列とベクトルの積でワールド座標を clip へ変換する。NDC の深度は 0〜1、上端の NDC y は -1。 | [C#](#example-157) |
 | `WebGLRenderTarget.texture / DepthTexture in a later material` | `GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial` | Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。 | [C#](#example-158) |
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-159) |
@@ -221,7 +221,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Render targets** | | | |
 | `HalfFloatType main render target` | `RenderPipelineSettings.HdrColor / RenderHdrColorFormat / ISkeletonHdrColor` | Windows Vulkan Forward の主 HDR 色とその MSAA 色を RGBA16F にする。既定は RGBA32F。GlslTarget の形式は個別に指定する。Deferred と WebGPU は RENDER_HDR_COLOR_FORMAT_UNSUPPORTED を返す。 | [C#](#example-170) |
 | **Geometry** | | | |
-| `InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD` | `RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances` | 可動行を AddInstances で一度登録し、変更した連続範囲を SetInstanceTransforms で渡す。固定集合は AddRetainedInstances で登録し、ReplaceRetainedInstances で集合単位に変える。主・反射・影が同じ行を参照する。 | [C#](#example-171) |
+| `InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD` | `RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances` | 固定集合は SetupScene の AddRetainedInstances で登録し、変わった集合だけ ReplaceRetainedInstances で置き換える。可動行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更した連続範囲を渡す。主・反射・影が同じ行を参照する。 | [C#](#example-171) |
 | **Render views** | | | |
 | `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward では WithMainLayers と RenderView2D.Layers で色ビューを選ぶ。object ID の色マスク 0 は色から除外、未指定はマスク 1。影の代理は WithInstanceLayers と RenderShadowCascade.Layers で選ぶ。通常の切り抜き材質から ShadowDepthMode で coverage と変形の深度版を生成する。独立した customDepthMaterial 相当を割り当てる用途では、色マスク 0 の別 caster に希望の材質を指定する。 | [C#](#example-172) |
 | **GLSL inputs** | | | |
@@ -230,7 +230,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OrthographicCamera` | `ForwardCamera.Orthographic / ForwardCamera.ViewProjection` | 正射影の `ViewProjection` と `Orthographic = true` を一緒に設定する。クリップ深度は 0〜1、Y は下向き。骨組みでは `SceneDraw.Camera` に渡す。 | [C#](#example-174) |
 | `Raycaster` | `RenderScenePicker / PointerInput.Ray` | `RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。 | [C#](#example-175) |
 | **Terrain and vegetation** | | | |
-| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddInstances` | 骨組みでは `VegetationPlacement.Scatter` で高さ場へ決定的に配置し、`SceneDraw.InstancedMesh` で描く。GPU の配置・風は InstancedMesh の草の行を参照。 | [C#](#example-176) |
+| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances` | SetupScene で VegetationPlacement.Scatter を使って高さ場へ決定的に配置し、固定の草は AddRetainedInstances でまとめる。GPU の配置・風は InstancedMesh の草の行を参照。 | [C#](#example-176) |
 | `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight` | mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。 | [C#](#example-177) |
 | `InstancedMesh / wind grass` | `RenderGrassPopulation / RenderGrassWind` | 骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
 | **Local lighting and atmosphere** | | | |
@@ -491,14 +491,19 @@ var indices = box.Indices;
 
 `InstancedMesh`
 
+[ゲーム側の作例](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton)
+
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var s = new RenderSceneBuilder();
-var g = s.CreateGeometry(ForwardGeometry.Cube());
-var m = s.CreateOpaqueMaterial("mat", Vector4.One);
-s.CreateInstance("a", g, m, Matrix4x4.Identity, 1);
-s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
+// Register shared geometry, material and the static group in SetupScene.
+var scene = new RenderSceneBuilder();
+var mesh = scene.CreateGeometry(ForwardGeometry.Cube("cluster-mesh"));
+var material = scene.CreateOpaqueMaterial("cluster-material", Vector4.One);
+var instances = new RetainedInstanceSet("cluster", mesh.Id, material.Id,
+    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);
+scene.AddRetainedInstances(instances);
+// In UpdateScene, replace the group only when its contents change.
 ```
 
 ## Example 24
@@ -538,7 +543,7 @@ void AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)
 }
 _ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;
 // Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).
-// In GameRules.Describe, update with finite seconds and a nonnegative step.
+// In GameRules.UpdateScene, update with finite seconds and a nonnegative step.
 // draw.SetShaderValue("foam", "uTime", seconds);
 // draw.SetShaderValue("foam", "uDt", deltaSeconds);
 ```
@@ -2372,7 +2377,7 @@ settings.Validate();
 
 `InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD`
 
-[ゲーム側の作例](../examples/retained-instances/README.md)
+[ゲーム側の作例](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton)
 
 ```csharp
 using System.Numerics;
@@ -2439,6 +2444,8 @@ var ray = PointerInput.Ray(ForwardCamera.Game, new Engine.Rendering.PointerSampl
 ## Example 176
 
 `MeshSurfaceSampler / scatter / grass`
+
+[ゲーム側の作例](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton)
 
 ```csharp
 using Engine.Rendering;
