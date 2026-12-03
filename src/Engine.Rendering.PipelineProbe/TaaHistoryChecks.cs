@@ -192,10 +192,10 @@ internal static partial class Program
         {
             NativeDemo.Show(window, 5);
             NativeDemo.Update(window);
-            byte[] Render(bool prepare)
+            byte[] Render(bool prepare, int slots = 1)
             {
                 var renderer = ForwardRenderer.CreatePipeline(paths, settings, effects with { ColorPipeline = plan }, gpuPresentation: true);
-                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(1));
+                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(slots));
                 byte[] image;
                 try
                 {
@@ -208,17 +208,24 @@ internal static partial class Program
                     image = presenter.CaptureDiagnosticRgba();
                     Check("taa-history-shared-motion-" + prepare,
                         renderer.InspectRenderMotion() is { Frames: 6, ReprojectionValid: true }, "Six completed jittered frames.");
-                    if (prepare)
+                    if (prepare && slots == 1)
                         Check("taa-history-shared-prepared", renderer.InspectSharedFramePreparation().EarlyPreparationSkip == "forward-taa-recording",
                             "Uses early CPU preparation while leaving jittered recording after the preceding receipt.");
+                    if (slots == 2)
+                        Check("taa-history-shared-overlapped", presenter.InspectFramePacing() is
+                            { PeakPendingFrames: 2, TemporalResetDrains: 0 },
+                            "Value-only appearance changes preserve the History pair without draining submitted frames.");
                 }
                 finally { presenter.Dispose(); renderer.Dispose(); }
                 Check("taa-history-shared-resources-" + prepare, renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
                     presenter.Resources() is { Live: 0, AllocationBytes: 0 }, "Both owners reclaimed all tracked resources.");
                 return image;
             }
-            Check("taa-history-shared-image", Render(false).AsSpan().SequenceEqual(Render(true)),
+            var reference = Render(false);
+            Check("taa-history-shared-image", reference.AsSpan().SequenceEqual(Render(true)),
                 "Early and synchronous preparation produce exactly the same captured pixels.");
+            Check("taa-history-shared-overlapped-image", reference.AsSpan().SequenceEqual(Render(true, 2)),
+                "Overlapped value changes produce the same captured pixels.");
         }
         finally { NativeDemo.Destroy(window); }
     }
