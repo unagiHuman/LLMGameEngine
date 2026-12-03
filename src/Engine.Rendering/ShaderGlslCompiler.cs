@@ -577,6 +577,10 @@ public sealed partial class ShaderGlslCompiler
         private Slot LookupGlobal(Token name)
         {
             if (functionBody && name.Text == "gl_FragDepth") throw new FunctionResourceException();
+            if (materialFragment && unit.HasDiscard &&
+                (name.Text == "gl_FragCoord" || bindings.TryGetValue(name.Text, out var sceneBinding) && sceneBinding.Scene))
+                throw MaterialShaderAuthoring.DiscardShadowError(name.Text,
+                    MaterialShaderAuthoring.ShadowSceneInputKind(name.Text), name.Span);
             if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
                 throw Error(ShaderGlslPostView.PassDiagnostic,name.Span,ShaderGlslPostView.PassMessage,name.Text);
             if(globals.TryGetValue(name.Text,out var global))

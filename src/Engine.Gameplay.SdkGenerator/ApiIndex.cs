@@ -22,7 +22,7 @@ internal static class ApiIndex
         new(["Engine.Rendering.RenderDirectionalShadow", "Engine.Rendering.RenderShadowCascadeFitting"], ["RENDER_SHADOW_CASCADE_SPLITS"], "docs/render-diagnostics.md#render_shadow_cascade_splits",
             "Custom cascade depth ranges are invalid, or cascade fitting received a map size out of range. G1's 3072 map was rejected here."),
         new(["Engine.Rendering.ShaderGlslCompiler"], ["SHADER_GLSL_DISCARD_SHADOW"], "docs/render-diagnostics.md#shader_glsl_discard_shadow",
-            "Use the shared cutout shadow subset or a separate supported caster."),
+            "Use mesh UVs, linked varyings, and a bound DataTexture or Texture2DAsset in the shared cutout. View inputs follow the light in shadows."),
         new(["Engine.Rendering.Vulkan.SkeletonPostSettings", "Engine.Rendering.Vulkan.RenderTargetProfile", "Engine.Rendering.Vulkan.ForwardTemporalAntialiasingSettings", "Engine.Rendering.Vulkan.ForwardTaaAppearancePolicy", "Engine.Rendering.RenderViews"],
             ["FORWARD_TAA_ADDITIONAL_VIEW_JITTER", "FORWARD_TAA_PROFILE_CONFLICT", "FORWARD_TAA_APPEARANCE_HISTORY"], "examples/taa-render-views/README.md",
             "Windows HDR Forward GPU1 TAA supports main layers and unjittered additional views with MSAA disabled. Select PreserveOnValueChange to animate material uniforms and post time with TAA history."),

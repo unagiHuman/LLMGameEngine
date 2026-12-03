@@ -233,13 +233,15 @@ Example: [skeleton render budget](../examples/skeleton-render-budget/README.md)
 
 ## SHADER_GLSL_DISCARD_SHADOW
 
-The cutout must evaluate the same way in the color and light projections. The diagnostic identifies the offending name and kind, the GLSL file, line and column, and a one-line Hint. A rejected shader update retains the accepted process and frame. Read the development session's diagnostic object for the location and Hint.
+Color and shadow evaluate the same authored cutout in their respective projections. The diagnostic gives the offending name and kind, GLSL file, line, column, and a concrete fix in `hint`. A rejected development update retains the accepted process, scene, and frame.
 
-Fix: Express discard using UVs, mesh data, linked vertex varyings, uniforms, or textureLod with an explicit LOD on a 2D texture. For instanced leaf shadows, bind the phase with BindInstanceAttribute in CompileVertex, assign it to a linked varying, and read that varying in CompileLitMaterial. The light pass uses the same instance stream. Replace screen-space inputs, screen derivatives, and implicit texture LOD in the cutout.
+Fix: Use the material's existing named samplers, including `DataTexture` with or without mips and `Texture2DAsset`. For identical UV and LOD, `textureLod(leafAtlas, vUv, 1.0)` reads the same value in both passes. Implicit `texture()` uses the current pass's footprint. The existing opt-in `CoverageProjectedMip` mode can also promote eligible ordinary image reads at literal LOD zero to the shadow footprint. It leaves explicit DataTexture LODs as authored.
+- `vViewDirection` is a world-space direction toward the raster eye. `vMaterialViewDirection` and `vMaterialViewNormal` use the raster view basis. `vMaterialViewDepth` is linear depth and `vMaterialDeviceDepth` is Vulkan raster depth. In color passes these use the active camera, including an additional color view. In shadows they use that shadow map's light projection. Perspective shadow depth starts at the light eye. Orthographic shadow depth starts at the near plane and its view direction is parallel. `BindMaterialCameraProjection()` exposes the corresponding matrix as `cameraViewProjection`.
+- Use UVs or a linked varying in place of `vScreenUv` or `gl_FragCoord`. Use `textureLod(leafAtlas, vUv, 0.0)` in place of authored screen derivatives for a fixed filter level. For instanced leaf shadows, read the phase with `BindInstanceAttribute` in `CompileVertex` and assign a varying that `CompileLitMaterial` can read. Supply a named material uniform when a value must stay identical in both projections. Keep opaque scene inputs in a separate translucent surface.
 
 API: `Engine.Rendering.ShaderGlslCompiler`
 
-Example: [lit GLSL materials](../examples/glsl-lit-material/README.md), [skeleton cutout shadows](../examples/skeleton-scene-lights/README.md)
+Example: [mipmapped leaf atlas](../examples/skeleton-leaf-atlas/README.md), [skeleton sunlight](../examples/skeleton-scene-lights/README.md)
 
 ## NATIVEAOT_VSWHERE_MISSING
 

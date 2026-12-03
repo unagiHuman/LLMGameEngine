@@ -40,16 +40,29 @@ public static partial class MaterialShaderAuthoring
     internal static bool IsGlslDiscard(ShaderProgram program) =>
         program.SurfaceOutputs is not null && program.EntryPoint.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal);
 
+    private static bool IsShadowViewInput(string name) =>
+        name is "worldViewDirection" or ViewDepthInput or ViewNormalInput or ViewDirectionInput or DeviceDepthInput ||
+        CameraProjectionColumns.Contains(name);
+
+    internal static bool IsShadowMaterialTexture(string kind) => kind is "texture2D" or "textureCube" or "storageBuffer";
+
     internal static string? ShadowInputKind(string name, ShaderValueType type, ShaderSemantic semantic)
     {
-        if (name is "uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver" or MaterialAttributeInputs.FragmentColor)
+        if (name is "uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver" or FrontFacingInput or MaterialAttributeInputs.FragmentColor ||
+            IsShadowViewInput(name))
             return null;
         if (MaterialAttributeInputs.TryAttribute(new(name, type, semantic, "input"), out var attribute))
             return attribute.PerInstance ? "instance attribute" : "vertex attribute";
-        if (name == FrontFacingInput) return "projected face orientation";
         if (name is FlatNormalInput or FlatViewNormalInput) return "derivative-based normal";
-        return "screen-space or view-dependent input";
+        return name == RenderViewInput ? "color-view uniform" : "screen-space input";
     }
+
+    internal static string ShadowSceneInputKind(string name) => name switch
+    {
+        MaterialSceneSampling.Color => "opaque scene color",
+        MaterialSceneSampling.Depth => "opaque scene depth",
+        _ => "screen-space input"
+    };
 
     private static string ShadowInputName(string name) => name switch
     {
@@ -71,8 +84,11 @@ public static partial class MaterialShaderAuthoring
         string hint = kind switch
         {
             "instance attribute" or "vertex attribute" => "Read the attribute in CompileVertex and pass it through a linked varying to CompileLitMaterial.",
-            "implicit texture LOD" or "texture gradient" => "Use textureLod with an explicit LOD shared by color and shadow.",
-            _ => "Replace the input with mesh UVs, a linked vertex varying, a uniform, or an explicit-LOD 2D texture."
+            "screen-space derivative" or "texture gradient" => "Use textureLod(leafAtlas, vUv, 0.0) for explicit filtering, or pass a mesh-space value from CompileVertex through a linked varying.",
+            "derivative-based normal" => "Use GlslInputs.Material for the interpolated mesh normal, or pass a normal from CompileVertex through a linked varying.",
+            "opaque scene color" or "opaque scene depth" => "Use a bound material texture for coverage, for example textureLod(leafAtlas, vUv, 0.0). Keep opaque scene reads in a separate translucent material.",
+            "color-view uniform" => "Bind a material uniform for the value shared by all projections, or use vViewDirection for the active raster eye.",
+            _ => "Use mesh UVs for coverage, for example textureLod(leafAtlas, vUv, 0.0) with a bound DataTexture or Texture2DAsset."
         };
         return ShaderErrors.Fail("SHADER_GLSL_DISCARD_SHADOW", $"'{name}' ({kind}) is unavailable in the shared cutout shadow evaluation.",
             source: source, actual: name, hint: hint);
@@ -94,24 +110,25 @@ public static partial class MaterialShaderAuthoring
     private static void ValidateMaskedShadowInputs(ShaderProgram fragment)
     {
         bool glsl = IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment);
-        var resource = fragment.Resources.FirstOrDefault(r => r.Kind != "texture2D");
+        var resource = fragment.Resources.FirstOrDefault(r => !IsShadowMaterialTexture(r.Kind));
         var input = fragment.Parameters.FirstOrDefault(p => p.Kind == "input"
-            && !(glsl && (p.Name == FrontFacingInput || IsGlslVaryingInput(fragment, p)))
+            && !(glsl && IsGlslVaryingInput(fragment, p))
             && (glsl ? ShadowInputKind(p.Name, p.Type, p.Semantic) is not null
-                : p.Name is not ("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver")));
+                : p.Name is not ("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver") &&
+                  !IsShadowViewInput(p.Name)));
         if (!IsMasked(fragment) || resource is not null || input is not null)
         {
             if (!glsl) throw new RenderContractException("MATERIAL_MASKED_SHADOW_INPUTS");
             string name = resource?.Name ?? input!.Name;
-            string kind = resource?.Kind ?? ShadowInputKind(name, input!.Type, input.Semantic)!;
+            string kind = resource is not null && MaterialSceneSampling.IsResource(resource.Kind)
+                ? ShadowSceneInputKind(resource.Kind) : resource?.Kind ?? ShadowInputKind(name, input!.Type, input.Semantic)!;
             var location = ShadowInputSource(fragment, name);
             throw DiscardShadowError(ShadowInputName(name), kind, location);
         }
     }
 
-    /// <summary>Opt-in caster projection of the exact Surface evaluation. Existing vertex-only packages retain their bytes.
-    /// The explicit surfaceObserver is the primary raster eye in both color and shadow, never the light eye.
-    /// Other view-dependent inputs and lighting/field resources remain excluded.</summary>
+    /// <summary>Evaluate cutout coverage in the light projection using the material's existing textures.
+    /// Built-in view inputs follow the light. The explicit surfaceObserver keeps its color-camera value.</summary>
     public static string WrapMaskedShadow(string source,ShaderProgram fragment)
     {
         ValidateMaskedShadowInputs(fragment);
@@ -119,8 +136,9 @@ public static partial class MaterialShaderAuthoring
         int start=entry<0?-1:source.IndexOf("_engineSurfaceInvalid=false;",entry,StringComparison.Ordinal);
         int end=start<0?-1:source.IndexOf("if(!_engineSurfaceValid(_engineAuthoredSurface))",start,StringComparison.Ordinal);
         if(start<0||end<0)throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
-        return source+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o=vertexMain(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
-            +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+source[start..end]
+        string evaluation = ShadowViewEvaluation(source[start..end], fragment, out string helpers);
+        return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o=vertexMain(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
+            +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+evaluation
             +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
     }
 

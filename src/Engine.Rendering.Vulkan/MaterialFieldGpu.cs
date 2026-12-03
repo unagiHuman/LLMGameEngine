@@ -135,14 +135,20 @@ public sealed unsafe partial class ForwardRenderer
             {
                 Id=group.Key,
                 Vertex=group.Any(input=>VertexReadsField(_materialProgramLibrary!.Package(input.ProgramId),input.SampleName)),
-                Fragment=group.Any(input=>MaterialShaderAuthoring.FieldResources(_materialProgramLibrary!.Package(input.ProgramId).Fragment)
-                    .Any(resource=>resource.Name==input.SampleName))
+                Fragment=group.Any(input=>FragmentReadsField(_materialProgramLibrary!.Package(input.ProgramId),input.SampleName)),
+                ShadowFragment=group.Any(input=>
+                {
+                    var package=_materialProgramLibrary!.Package(input.ProgramId);
+                    return package.Manifest.MaskedShadowVersion==1&&FragmentReadsField(package,input.SampleName);
+                })
             }).ToArray();
         for(int index=0;index<passes.Count;index++)
         {
             var pass=passes[index];
             if(pass.Id is not("forward-pass" or "shadow-pass"))continue;
-            var reads=fields.Where(field=>(pass.Id=="forward-pass"||field.Vertex)&&!pass.Accesses.Any(a=>a.ResourceId==field.Id))
+            // A field produced by Compute must be visible before the first shadow raster.
+            // Later directional maps depend on shadow-pass and use the same field binding.
+            var reads=fields.Where(field=>(pass.Id=="forward-pass"||field.Vertex||field.ShadowFragment)&&!pass.Accesses.Any(a=>a.ResourceId==field.Id))
                 .Select(field=>new GraphAccess(field.Id,field.Vertex?(field.Fragment?"vertex-fragment-read":"vertex-shader-read"):"fragment-read"));
             var accesses=pass.Accesses.Concat(reads).ToArray();
             if(accesses.Length!=pass.Accesses.Length)passes[index]=pass with{Accesses=accesses};
@@ -150,6 +156,9 @@ public sealed unsafe partial class ForwardRenderer
         var prepasses=passes.Where(pass=>IsSourcePrepass(pass.Id)).ToArray();
         passes.RemoveAll(pass=>IsSourcePrepass(pass.Id));passes.InsertRange(0,prepasses);
     }
+
+    private static bool FragmentReadsField(MaterialShaderPackage package,string name)
+        =>MaterialShaderAuthoring.FieldResources(package.Fragment).Any(resource=>resource.Name==name);
 
     private CompiledRenderGraph AddMaterialSourceGraphInputs(CompiledRenderGraph graph)
     {
