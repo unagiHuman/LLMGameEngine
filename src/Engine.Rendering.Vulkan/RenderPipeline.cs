@@ -599,9 +599,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
         var additionalViews = input.Scene.Views;
-        bool anyAdditionalView = additionalViews is not null &&
-            (additionalViews.Views.Count != 0 || additionalViews.CubeCapture is not null || additionalViews.OutputViews.Count != 0);
-        bool streamedViews = anyAdditionalView &&
+        bool streamedViews = HasAdditionalViews(additionalViews) &&
             (Array.Exists(input.Scene.Instances, instance => instance.InstanceAttributes is not null || instance.InstanceColor is not null) ||
                 SceneAttributeLayouts(input.Scene).Any(layout => layout is not null));
         // All source rows follow the visible prefix, including rows culled by the main camera or its layers.

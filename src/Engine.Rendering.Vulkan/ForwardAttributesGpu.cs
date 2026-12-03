@@ -12,6 +12,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, MaterialAttribute[] Instance, bool Color);
     private sealed record RetainedAttributeValidation(ForwardScene Scene, ForwardAttributeLayout?[] Layouts, int Bytes);
+    private sealed record RetainedAttributeUpload(ForwardScene Scene, ForwardAttributeLayout?[] Layouts,
+        AttributeOffsets[] Offsets, Vector4[] Values);
 
     private DescriptorSetLayout _attributeFrameLayout;
     private DescriptorPool _attributeFramePool;
@@ -21,6 +23,7 @@ public sealed unsafe partial class ForwardRenderer
     private Vector4[] _uploadedAttributeStorage = [];
     private AttributeOffsets[] _activeAttributeOffsets = [];
     private RetainedAttributeValidation? _retainedViewAttributeValidation;
+    private RetainedAttributeUpload? _retainedViewAttributeUpload;
 
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
@@ -131,7 +134,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private bool CanReuseRetainedViewAttributes(ForwardScene scene)
-        => !_fullFrameValidation && scene.Views is not null && scene.RetainedVersion is { } retained &&
+        => !_fullFrameValidation && HasAdditionalViews(scene.Views) && scene.RetainedVersion is { } retained &&
             ReferenceEquals(scene.Instances, retained.LayoutRows);
 
     private static bool ReusableAttributeLayout(ForwardScene previous, ForwardAttributeLayout?[] previousLayouts,
@@ -258,7 +261,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances)
+    private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances, bool shareWithViews)
     {
         var layouts = SceneAttributeLayouts(scene);
         int bytes = ValidateForwardAttributeInputs(scene, layouts);
@@ -266,15 +269,30 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (_activeAttributeOffsets.Length != 0) _instancePackingSnapshots.Clear();
             _activeAttributeOffsets = [];
+            _retainedViewAttributeUpload = null;
             return;
         }
         EnsureAttributeStorage(bytes);
-        var offsets = new AttributeOffsets[instances.Count];
+        var retained = shareWithViews && CanReuseRetainedViewAttributes(scene) ? scene.RetainedVersion : null;
+        if (retained is not null && _retainedViewAttributeUpload is { } previous &&
+            ReferenceEquals(previous.Values, _uploadedAttributeStorage) &&
+            ReusableAttributeLayout(previous.Scene, previous.Layouts, scene, layouts) &&
+            ChangedAttributeRows(previous.Scene, scene) is { } changedRows)
+        {
+            // Offsets refer to source order, independent of the order selected by a camera.
+            UpdateRetainedAttributeRows(scene, layouts, previous.Offsets, changedRows);
+            _retainedViewAttributeUpload = previous with { Scene = scene, Layouts = layouts };
+            ApplySharedAttributeOffsets(instances, retained.Layout, previous.Offsets);
+            return;
+        }
+
+        IReadOnlyList<ForwardInstance> source = retained is null ? instances : scene.Instances;
+        var offsets = new AttributeOffsets[source.Count];
         var pairs = new Dictionary<(int Mesh, int Material), AttributeOffsets>();
         var values = new List<Vector4>(bytes / 16);
-        for (int i = 0; i < instances.Count; i++)
+        for (int i = 0; i < source.Count; i++)
         {
-            var instance = instances[i];
+            var instance = source[i];
             var layout = layouts[instance.MaterialIndex];
             if (layout is null) continue;
             var key = (instance.MeshIndex, instance.MaterialIndex);
@@ -303,7 +321,19 @@ public sealed unsafe partial class ForwardRenderer
             offsets[i] = row with { Instance = layout.Instance.Length == 0 ? 0u : first };
         }
         if (values.Count == 0) values.Add(Vector4.One);
-        ReadOnlySpan<Vector4> next = CollectionsMarshal.AsSpan(values);
+        UploadAttributeValues(CollectionsMarshal.AsSpan(values), layouts);
+        _retainedViewAttributeUpload = retained is null ? null : new(scene, layouts, offsets, _uploadedAttributeStorage);
+        if (retained is not null)
+        {
+            ApplySharedAttributeOffsets(instances, retained.Layout, offsets);
+            return;
+        }
+        if (!_activeAttributeOffsets.AsSpan().SequenceEqual(offsets)) _instancePackingSnapshots.Clear();
+        _activeAttributeOffsets = offsets;
+    }
+
+    private void UploadAttributeValues(ReadOnlySpan<Vector4> next, ForwardAttributeLayout?[] layouts)
+    {
         var previousBytes = MemoryMarshal.AsBytes(_uploadedAttributeStorage.AsSpan());
         var followingBytes = MemoryMarshal.AsBytes(next);
         if (!followingBytes.SequenceEqual(previousBytes))
@@ -332,8 +362,42 @@ public sealed unsafe partial class ForwardRenderer
             }
             _uploadedAttributeStorage = next.ToArray();
         }
-        if (!_activeAttributeOffsets.AsSpan().SequenceEqual(offsets)) _instancePackingSnapshots.Clear();
-        _activeAttributeOffsets = offsets;
+    }
+
+    private void UpdateRetainedAttributeRows(ForwardScene scene, ForwardAttributeLayout?[] layouts,
+        AttributeOffsets[] offsets, int[] changedRows)
+    {
+        Span<Vector4> row = stackalloc Vector4[ForwardInstance.MaximumInstanceAttributes];
+        foreach (int index in changedRows)
+        {
+            var instance = scene.Instances[index];
+            if (layouts[instance.MaterialIndex] is not { Instance.Length: > 0 } layout) continue;
+            var values = row[..layout.Instance.Length];
+            for (int i = 0; i < values.Length; i++)
+                values[i] = ResolveInstanceAttribute(instance, scene.Meshes[instance.MeshIndex],
+                    scene.Materials[instance.MaterialIndex], layout.Instance[i]);
+            int offset = checked((int)offsets[index].Instance);
+            var current = _uploadedAttributeStorage.AsSpan(offset, values.Length);
+            var bytes = MemoryMarshal.AsBytes(values);
+            if (bytes.SequenceEqual(MemoryMarshal.AsBytes(current))) continue;
+            Write(_attributeStorage!, bytes, checked((ulong)offset * 16));
+            values.CopyTo(current);
+            _cpuAttributeUploads++;
+            _cpuAttributeUploadBytes += bytes.Length;
+        }
+    }
+
+    private void ApplySharedAttributeOffsets(List<ForwardInstance> instances, RetainedSceneLayout layout, AttributeOffsets[] offsets)
+    {
+        bool changed = _activeAttributeOffsets.Length != instances.Count;
+        if (changed) _activeAttributeOffsets = new AttributeOffsets[instances.Count];
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var offset = offsets[layout.Objects[instances[i].ObjectId]];
+            changed |= offset != _activeAttributeOffsets[i];
+            _activeAttributeOffsets[i] = offset;
+        }
+        if (changed) _instancePackingSnapshots.Clear();
     }
 
     private DescriptorSet AttributeFrame(DescriptorSet frame)
@@ -442,5 +506,6 @@ public sealed unsafe partial class ForwardRenderer
         _uploadedAttributeStorage = [];
         _activeAttributeOffsets = [];
         _retainedViewAttributeValidation = null;
+        _retainedViewAttributeUpload = null;
     }
 }

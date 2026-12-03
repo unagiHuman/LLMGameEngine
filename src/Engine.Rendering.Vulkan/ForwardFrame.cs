@@ -233,7 +233,7 @@ public sealed unsafe partial class ForwardRenderer
     private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false)
     {
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
-        PrepareAttributeUploads(scene, instances);
+        PrepareAttributeUploads(scene, instances, shareWithViews);
         bool partial = instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
         if (ReuseInstancePacking(scene, instances) is { } reused)

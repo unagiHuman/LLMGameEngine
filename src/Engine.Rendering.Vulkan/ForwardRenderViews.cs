@@ -67,6 +67,9 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record RenderViewDrawValidation(ForwardScene Scene, RenderViews Views, bool DrawingCube, bool Split);
     private RenderViewDrawValidation? _renderViewDrawValidation;
 
+    private static bool HasAdditionalViews(RenderViews? views)
+        => views is not null && (views.Views.Count != 0 || views.CubeCapture is not null || views.OutputViews.Count != 0);
+
     /// <summary>Additional views of the last recorded frame and their Vulkan allocation sizes.</summary>
     public ForwardRenderViewInspection[] InspectRenderViews()
     {
@@ -102,7 +105,9 @@ public sealed unsafe partial class ForwardRenderer
             var material = scene.Materials.Single(item => item.Id == input.MaterialId);
             if (!_hardwareSrgbTextures || material.PbrMaps is not null || StandardVertexColors(material)
                 || DeclaredMaterialBinding(material) is not null || scene.Environment is not null)
-                throw new RenderContractException("TARGET_RENDER_VIEW_BASE_COLOR", material.Id);
+                throw new RenderContractException("TARGET_RENDER_VIEW_BASE_COLOR",
+                    $"View '{input.ViewId}', material '{material.Id}': the standard base-color view slot requires an untextured, " +
+                    "standard material without PBR maps, vertex colors or scene environment lighting. Bind a named GLSL sampler for this view.");
         }
         if (_color.Format != Format.R16G16B16A16Sfloat &&
             views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
