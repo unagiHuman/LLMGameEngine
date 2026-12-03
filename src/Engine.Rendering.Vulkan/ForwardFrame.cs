@@ -688,9 +688,10 @@ public sealed unsafe partial class ForwardRenderer
                 DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws, depthPhase: depthPhase);
             return;
         }
-        if (blend == ForwardMaterialBlend.Opaque && _gpuProfileActive && _profileColorExperiment == "front-to-back")
+        if (depthPhase == ColorDepthPhase.Prepass ||
+            blend == ForwardMaterialBlend.Opaque && _gpuProfileActive && _profileColorExperiment == "front-to-back")
         {
-            RecordDepthOrderedOpaque(input, target, instances, ref draws, ref instanceDraws);
+            RecordDepthOrderedOpaque(input, target, instances, ref draws, ref instanceDraws, depthPhase);
             return;
         }
         for(int i=0;i<ForwardGeometryVisibleCount;)
