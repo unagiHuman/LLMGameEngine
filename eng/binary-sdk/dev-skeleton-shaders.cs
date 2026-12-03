@@ -23,6 +23,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private AuthorShaderComposition composition;
     private bool profileInitialization, screenDataRecook;
     private string? pipelineCache;
+    private DevelopmentUpdateTiming? timing;
     public AuthorShaderComposition Composition => composition;
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false, float renderScale = 1f)
@@ -134,7 +135,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         int? outputWidth = null, int? outputHeight = null)
     {
         var renderer = candidate.CreateRenderer(outputWidth ?? settings.OutputWidth, outputHeight ?? settings.OutputHeight, renderScale, presentation: true,
-            development: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
+            development: true, profileInitialization: profileInitialization || timing is not null, pipelineCacheDirectory: pipelineCache);
         if (renderer.DevelopmentNonfiniteMarkers)
             renderer.DevelopmentMaterialNonfinite = (owner, input, fault) =>
             {
@@ -218,9 +219,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         composition.ValidateInitial(renderer);
     }
 
-    public void Begin(string kind, string hash)
+    public void Begin(string kind, string hash, DevelopmentUpdateTiming? timing = null)
     {
         if (materialRequest is not null || postRequest is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
+        this.timing = timing;
         var hashes = hash.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (kind == "material" || kind == "both")
         {
@@ -244,8 +246,16 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             if (materialRequest is not null || postRequest is not null)
             {
                 if (materialRequest is not null && !materialRequest.IsCompleted || postRequest is not null && !postRequest.IsCompleted) return null;
-                if (materialRequest is not null) materialPrepared = materialRequest.GetAwaiter().GetResult();
-                if (postRequest is not null) postPrepared = postRequest.GetAwaiter().GetResult();
+                if (materialRequest is not null)
+                {
+                    materialPrepared = materialRequest.GetAwaiter().GetResult();
+                    if (timing is not null) timing.Material = materialPrepared.Timing;
+                }
+                if (postRequest is not null)
+                {
+                    postPrepared = postRequest.GetAwaiter().GetResult();
+                    if (timing is not null) timing.Post = postPrepared.Timing;
+                }
                 materialRequest = null; postRequest = null;
                 if (materialPrepared is { Prepared: false }) return Reject(Failure(materialPrepared));
                 if (postPrepared is { Prepared: false }) return Reject(Failure(postPrepared));
@@ -276,14 +286,24 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 {
                     if (presenter is null || adopt is null)
                         return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
+                    long checkStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     using var materialSourceLock = OpenSource(materialFile, materialHash);
                     using var postSourceLock = OpenSource(postFile, postHash);
                     var next = CreateComposition(nextMaterial, nextPost);
+                    timing?.Record("compositionCheck", checkStart);
                     string? diagnosticFailure = null;
+                    long rendererStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure);
                     ForwardRenderer? retired = null;
                     try
                     {
+                        timing?.Record("rendererCreation", rendererStart);
+                        if (timing is not null)
+                        {
+                            timing.Renderer = candidateRenderer.InitializationTimings();
+                            timing.PipelineCache = candidateRenderer.DriverPipelineCacheObservation();
+                        }
+                        long bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         ForwardFrameInput candidateFrame;
                         if (bindCombined is not null) candidateFrame = bindCombined(candidateRenderer, next);
                         else
@@ -293,12 +313,22 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                             input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
                             candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
                         }
+                        timing?.Record("candidateFrameBinding", bindStart);
+                        long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        long adoptionStart = 0;
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, owner =>
                         {
-                            next.ValidateFrame(owner, rejectMarkedOutput: bindCombined is not null);
-                            if (diagnosticFailure is not null)
-                                throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
-                            validateCombined?.Invoke();
+                            long validationStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                            timing?.Record("firstFrame", frameStart, validationStart);
+                            try
+                            {
+                                next.ValidateFrame(owner, rejectMarkedOutput: bindCombined is not null);
+                                if (diagnosticFailure is not null)
+                                    throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
+                                validateCombined?.Invoke();
+                            }
+                            finally { timing?.Record("validation", validationStart); }
+                            adoptionStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         });
                         adoptedComposition = true;
                         composition = next;
@@ -307,11 +337,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         acceptedMaterial = nextMaterial;
                         acceptedPost = nextPost;
                         adopt(candidateRenderer, next);
+                        timing?.Record("adoption", adoptionStart);
                     }
                     finally
                     {
                         var release = retired ?? candidateRenderer;
+                        long retiredStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         release.Dispose();
+                        timing?.Record("rendererRetirement", retiredStart);
                         var resources = release.Resources();
                         if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
                             throw new InvalidOperationException("SHADER_DEV_RENDERER_RETAINED");
@@ -401,6 +434,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         Finish(false, false, FormatDiagnostic(diagnostic), diagnostic);
 
     private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
-    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; return (applied, fallback, reason, diagnostic); }
+    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
     public void Dispose() { material.Dispose(); post.Dispose(); }
 }

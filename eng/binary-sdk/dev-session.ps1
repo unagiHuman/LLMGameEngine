@@ -168,6 +168,21 @@ try {
         }
     }
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
+    if($Action -ceq 'update'){
+        $clientTiming=$result.sessionTiming
+        $result.timings=[ordered]@{
+            saveDetectionMs=$result.saveDetectionMs
+            inputScanMs=$result.inputScanMs
+            buildMs=$result.buildMs
+            host=$result.hostTiming
+            captureCommandMs=$result.captureCommandMs
+            capture=$result.captureTiming
+            pngEncodeMs=$result.encodeMs
+            clientSetupMs=$(if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0})
+            requestQueueMs=$(if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0})
+            responseWaitMs=$(if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-$clientTiming.resultReceivedUtcTicks)/10000.0})
+        }
+    }
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
         $meanDelta=100*($sample.meanMs/$productStats.meanMs-1);$p95Delta=100*($sample.p95Ms/$productStats.p95Ms-1)

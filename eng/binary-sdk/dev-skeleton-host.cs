@@ -2,6 +2,45 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
+internal sealed class DevelopmentUpdateTiming
+{
+    private readonly Dictionary<string, (long Start, long End)> stages = new(StringComparer.Ordinal);
+    internal Engine.Rendering.Live.ShaderDevelopmentTiming? Material { get; set; }
+    internal Engine.Rendering.Live.ShaderDevelopmentTiming? Post { get; set; }
+    internal Engine.Rendering.Vulkan.RendererInitializationTiming[]? Renderer { get; set; }
+    internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
+    internal long Started { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    internal void Record(string stage, long start, long end = 0)
+        => stages[stage] = (start, end == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : end);
+
+    internal void Write(System.Text.Json.Utf8JsonWriter writer)
+    {
+        foreach (var (stage, (start, end)) in stages)
+        {
+            writer.WriteStartObject(stage);
+            writer.WriteNumber("startMs", System.Diagnostics.Stopwatch.GetElapsedTime(Started, start).TotalMilliseconds);
+            writer.WriteNumber("durationMs", System.Diagnostics.Stopwatch.GetElapsedTime(start, end).TotalMilliseconds);
+            writer.WriteEndObject();
+        }
+        var options = new System.Text.Json.JsonSerializerOptions
+        {
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+        };
+        if (Material is not null) WriteValue("materialModule", Material);
+        if (Post is not null) WriteValue("postModule", Post);
+        if (Renderer is not null) WriteValue("rendererInitialization", Renderer);
+        if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
+
+        void WriteValue<T>(string name, T value)
+        {
+            writer.WritePropertyName(name);
+            System.Text.Json.JsonSerializer.Serialize(writer, value, options);
+        }
+    }
+}
+
 internal sealed class CombinedShell : IDisposable
 {
     internal GameShell? Value { get; set; }
@@ -119,7 +158,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private readonly Queue<WeakReference> retiredOwners = new();
     private bool disposed;
 
-    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash, object? Delta = null, object? ReferenceSet = null, Dictionary<string, string>? InputHashes = null);
+    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash, object? Delta = null, object? ReferenceSet = null, Dictionary<string, string>? InputHashes = null)
+    {
+        internal long BuildStarted { get; init; }
+        internal long BuildFinished { get; init; }
+    }
     internal sealed record DeltaRecovery(Dictionary<string, string> Sources, Dictionary<string, string> FailedSources, byte[] Checkpoint);
     private DeltaRecovery? recovery;
     private Dictionary<string, string>? quarantinedSources;
@@ -312,7 +355,12 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next))
             throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying");
         var previous = accepted;
-        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes, privateOwner));
+        pending = Task.Run(() =>
+        {
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var prepared = Prepare(previous, next, expectedSourceHashes, privateOwner);
+            return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
+        });
     }
     // The caller must authenticate the package closure and retain its read locks.
     // This prepares a private owner; it never alters the current generation.

@@ -22,6 +22,10 @@ public sealed partial class ShaderDevelopmentCooker
     public int CompilerStarts { get; private set; }
     public double CompilerMilliseconds { get; private set; }
     public double CompilerVerificationMilliseconds { get; private set; }
+    private long spirvPostprocessTicks;
+    /// <summary>Time spent checking and finalizing compiler output, summed across entries.</summary>
+    public double SpirvPostprocessMilliseconds => Stopwatch.GetElapsedTime(0, Interlocked.Read(ref spirvPostprocessTicks)).TotalMilliseconds;
+    private void RecordSpirvPostprocess(long ticks) => Interlocked.Add(ref spirvPostprocessTicks, ticks);
     /// <summary>Validated disk hits. CacheHits retains its existing in-instance memory hit meaning.</summary>
     public int PersistentCacheHits { get; private set; }
     public int PersistentCacheMisses { get; private set; }
