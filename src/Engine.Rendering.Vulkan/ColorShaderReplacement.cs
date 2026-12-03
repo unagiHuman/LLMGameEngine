@@ -41,6 +41,18 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
 public static class ColorShaderReplacement
 {
 #if SHADER_DEVELOPMENT_WORKER
+    private static ColorPipelinePlan WithToneForComparison(ColorPipelinePlan plan, PostShaderPackage tone)
+    {
+        var passes = plan.Passes.Select(pass => pass.Id == "user-target-tone" ? pass with { Shader = tone } : pass).ToArray();
+        ColorPipelinePlan Declaration(RenderCompositionDeclaration? composition) => new(passes, plan.OutputResource,
+            plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images, plan.ResourceProfile,
+            plan.GeometryInputs, plan.MaterialInputs, plan.BudgetPolicy) { Deferred = plan.Deferred, Composition = composition };
+        var target = plan.Composition!;
+        return Declaration(new RenderCompositionDeclaration(target.ForwardId, target.SceneId, target.ViewId, target.Profile,
+            target.CompiledAgainst, target.Requirements, Declaration(null)));
+    }
+#endif
+#if SHADER_DEVELOPMENT_WORKER
     /// <summary>Make a private one-shader candidate from the current exported bindings. All other
     /// declarations and dynamic values remain owned by the accepted plan; Compare still checks it.</summary>
     public static ColorPipelinePlan CreateCandidate(ColorPipelinePlan accepted,string passId,PostShaderPackage shader)
@@ -132,7 +144,17 @@ public static class ColorShaderReplacement
                 shader=>shader.Manifest.CacheKey==after.Shader.Manifest.CacheKey?before.Shader.Manifest.CacheKey:shader.Manifest.CacheKey,
                 sample=>sample.ContentSha256??sample.Resource,
                 deferred=>RenderDeferredPipelineJson.Write(deferred,g=>g.Manifest.CacheKey,l=>l.Manifest.CacheKey,t=>t.ContentSha256));
-            if(Stamp(accepted)!=Stamp(candidate))return Reject("COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED");
+            var comparisonPlan = candidate;
+#if SHADER_DEVELOPMENT_WORKER
+            // Both composition constructors prove the built-in tone IR from the operator
+            // and exposure. Compare every other input, including the target declaration.
+            if (before.Id == "user-target-tone"
+                && accepted.Composition is { ToneMapExposure: not null } oldTone
+                && candidate.Composition is { ToneMapExposure: not null } newTone
+                && oldTone.ToneMapOperator == newTone.ToneMapOperator)
+                comparisonPlan = WithToneForComparison(candidate, before.Shader);
+#endif
+            if(Stamp(accepted)!=Stamp(comparisonPlan))return Reject("COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED");
             foreach(var pair in accepted.Passes.Zip(candidate.Passes))
                 if(pair.First.Uniforms.Count!=pair.Second.Uniforms.Count||pair.First.Uniforms.Any(p=>
                     !pair.Second.Uniforms.TryGetValue(p.Key,out var values)||!p.Value.Select(BitConverter.SingleToInt32Bits)
@@ -228,6 +250,8 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         if(UsesFsr1Upscale||UsesNisUpscale)
             return Unsupported("COLOR_SHADER_REPLACEMENT_SPATIAL_UPSCALE_UNSUPPORTED",id);
+        if (_fusedPostStarts.ContainsKey(id) || _fusedPostEnds.ContainsKey(id))
+            return Unsupported("COLOR_SHADER_REPLACEMENT_FUSED_PASS_UNSUPPORTED", id);
 #endif
         if(_transientBufferIds.Count!=0||_inlineTransientValidationIds.Count!=0)
             return Unsupported("COLOR_SHADER_REPLACEMENT_TRANSIENT_UNSUPPORTED",id);
@@ -502,7 +526,7 @@ public sealed unsafe partial class ForwardRenderer
             byte* entry=stackalloc byte[]{109,97,105,110,0};
             var create=new ComputePipelineCreateInfo{SType=StructureType.ComputePipelineCreateInfo,Layout=layout,BasePipelineIndex=-1,
                 Stage=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.ComputeBit,Module=module,PName=entry}};
-            var result=_vk.CreateComputePipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);
+            var result=CreateDriverCachedComputePipeline(in create,out pipeline);
             if(pipeline.Handle!=0)Created();CandidateCheck(result,"CreateReplacementColorPipeline");return pipeline;
         }
         catch{if(pipeline.Handle!=0&&!_poisoned)FreePipeline(pipeline);throw;}

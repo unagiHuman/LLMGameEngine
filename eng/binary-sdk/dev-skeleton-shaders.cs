@@ -94,7 +94,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private Task<ShaderDevelopmentResult> RequestMaterial(ShaderDevelopmentResult nextPost) =>
         material.RequestSkeletonMaterialAsync(materialFile, nextPost.RequiresSkeletonScreenData, nextPost.SkeletonDeviceBudget);
 
-    private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
+    private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost,
+        MaterialProgramLibrary? unchangedLibrary = null)
     {
         var forward = nextPost.SkeletonDeferredDefault is { } deferredDefault
             ? original with { MaterialPackage = deferredDefault } : original;
@@ -103,8 +104,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             if (!supportsNamedMaterials)
                 throw new RenderContractException("SKELETON_MATERIAL_HOST_REQUIRED", "Regenerate the skeleton host for named material programs.");
             var postProgram = nextPost.Color!;
+            var plan = nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null);
+            var budget = plan.ResourceProfile == RenderResourceProfile.DeviceBudget ? plan.BudgetPolicy : null;
+            if (unchangedLibrary is not null && Equals(unchangedLibrary.DeviceBudget, budget))
+                return AuthorShaderComposition.RestoreNamedMaterials(shaders, forward, postProgram, plan, unchangedLibrary);
             return AuthorShaderComposition.CreateCooked(shaders, forward, null, postProgram,
-                nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null), programs);
+                plan, programs);
         }
         return nextPost.SkeletonTargets is { } plan
             ? AuthorShaderComposition.CreateCooked(shaders, forward, nextMaterial.Material!, nextPost.Color!, plan)
@@ -238,7 +243,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
         Func<bool, RenderSceneFrame>? sceneInOrder = null,
         Func<ForwardRenderer, AuthorShaderComposition, ForwardFrameInput>? bindCombined = null,
-        Action? validateCombined = null)
+        Action? validateCombined = null, string? logicRejection = null)
     {
         bool adoptedComposition = false;
         try
@@ -257,6 +262,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     if (timing is not null) timing.Post = postPrepared.Timing;
                 }
                 materialRequest = null; postRequest = null;
+                if (logicRejection is not null)
+                {
+                    var failed = materialPrepared is { Prepared: false } ? materialPrepared :
+                        postPrepared is { Prepared: false } ? postPrepared : null;
+                    if (failed is null) return Finish(false, false, logicRejection);
+                    var diagnostic = Failure(failed);
+                    return Finish(false, false, logicRejection + " | Shader: " + FormatDiagnostic(diagnostic), diagnostic);
+                }
                 if (materialPrepared is { Prepared: false }) return Reject(Failure(materialPrepared));
                 if (postPrepared is { Prepared: false }) return Reject(Failure(postPrepared));
                 if (materialHash is not null && materialPrepared is null && postPrepared is not null)
@@ -289,8 +302,22 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     long checkStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     using var materialSourceLock = OpenSource(materialFile, materialHash);
                     using var postSourceLock = OpenSource(postFile, postHash);
-                    var next = CreateComposition(nextMaterial, nextPost);
+                    var next = CreateComposition(nextMaterial, nextPost,
+                        ReferenceEquals(nextMaterial, acceptedMaterial) ? paths.MaterialPrograms : null);
                     timing?.Record("compositionCheck", checkStart);
+                    if (bindCombined is null && renderScale == 1 && materialPrepared is null && postPrepared is not null &&
+                        ReferenceEquals(next.Forward.MaterialPrograms, paths.MaterialPrograms) &&
+                        ReferenceEquals(next.Forward.MaterialPackage, paths.MaterialPackage) &&
+                        TryReplaceTone(renderer, next))
+                    {
+                        adoptedComposition = true;
+                        composition = next;
+                        paths = next.Forward;
+                        passId = next.PostPassId;
+                        acceptedPost = nextPost;
+                        adopt(renderer, next);
+                        return Finish(true, false, "SHADER_DEV_APPLIED");
+                    }
                     string? diagnosticFailure = null;
                     long rendererStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure);
@@ -422,6 +449,34 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             return source;
         }
         catch { source.Dispose(); throw; }
+    }
+
+    private bool TryReplaceTone(ForwardRenderer renderer, AuthorShaderComposition next)
+    {
+        var current = renderer.DevelopmentActivePipelinePaths().ColorPipeline!;
+        var candidate = next.Pipeline.ColorPipeline!;
+        var change = ColorShaderReplacement.Compare(current, candidate);
+        if (!change.Compatible || change.PassId != "user-target-tone") return false;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            // Prime the accepted diagnostic on the first use, including marker sessions.
+            // A marked or otherwise unsupported target still uses the complete private trial.
+            if (renderer.InspectPipelineFiniteValidation() is null)
+                renderer.ValidatePipelineFiniteOutputs(validator);
+            var result = renderer.TryReplaceColorShader(candidate, validator, change.PassId, change.CandidateShaderCacheKey!);
+            if (timing is not null)
+            {
+                timing.ReusedPipeline = result;
+                timing.PipelineCache = renderer.DriverPipelineCacheObservation();
+            }
+            return result.Applied;
+        }
+        catch (RenderContractException)
+        {
+            return false;
+        }
+        finally { timing?.Record("residentToneTrial", started); }
     }
 
     private void DiscardReady(ForwardRenderer renderer)

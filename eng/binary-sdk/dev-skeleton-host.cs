@@ -9,6 +9,7 @@ internal sealed class DevelopmentUpdateTiming
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Post { get; set; }
     internal Engine.Rendering.Vulkan.RendererInitializationTiming[]? Renderer { get; set; }
     internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
+    internal Engine.Rendering.Vulkan.ColorShaderReplacementResult? ReusedPipeline { get; set; }
     internal long Started { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
 
     internal void Record(string stage, long start, long end = 0)
@@ -32,6 +33,12 @@ internal sealed class DevelopmentUpdateTiming
         if (Post is not null) WriteValue("postModule", Post);
         if (Renderer is not null) WriteValue("rendererInitialization", Renderer);
         if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
+        if (ReusedPipeline is { } reuse)
+            WriteValue("residentPipeline", new
+            {
+                reuse.Supported, reuse.Applied, reuse.Code, reuse.PassId, reuse.PreparationMilliseconds,
+                reuse.ValidationMilliseconds, reuse.CommitMilliseconds, reuse.ReplayedPasses, reuse.ValidatedResources
+            });
 
         void WriteValue<T>(string name, T value)
         {

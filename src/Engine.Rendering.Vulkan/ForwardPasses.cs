@@ -152,11 +152,7 @@ public sealed unsafe partial class ForwardRenderer
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=resolveGuides?1u:0u,BasePipelineIndex=-1};
             long timing=InitializationStart();
-#if SHADER_DEVELOPMENT_WORKER
-            Result result=CreateBudgetGraphicsPipelines(_device,background?default:_driverPipelineCache,1,in create,null,out pipeline);
-#else
             Result result=CreateBudgetGraphicsPipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);
-#endif
             InitializationEnd("graphics-pipeline",timing,vertex.Sha256+":"+fragment?.Sha256);if(pipeline.Handle!=0)Created();
 #if SHADER_DEVELOPMENT_WORKER
             if(background&&result!=Result.Success)throw new BackgroundMaterialPipelineException(result,"CreateForwardPipeline");

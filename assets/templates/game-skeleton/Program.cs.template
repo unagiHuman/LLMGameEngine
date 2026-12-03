@@ -384,7 +384,8 @@ catch (Engine.Rendering.Live.ShaderDevelopmentRejectedException error) when (dev
 }
 using var developmentShaders = preparedShaders;
 bool developmentShaderPending = false;
-string? combinedShaderRequest = null;
+bool combinedUpdatePending = false;
+string? combinedShaderStartError = null;
 DevelopmentSkeletonHost.Preparation? combinedLogic = null;
 #endif
 #if SKELETON_DEV
@@ -638,7 +639,18 @@ while (window.IsOpen)
                         devTiming = new();
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
                         devTiming.Record("logicInputScan", devTiming.Started);
-                        combinedShaderRequest = shaderRequest; devUpdatePending = true;
+                        combinedUpdatePending = combinedUpdate;
+                        combinedShaderStartError = null;
+                        if (shaderRequest is not null)
+                        {
+                            try
+                            {
+                                int separator = shaderRequest.IndexOf(' ');
+                                developmentShaders!.Begin(shaderRequest[..separator], shaderRequest[(separator + 1)..], devTiming);
+                            }
+                            catch (Exception e) { combinedShaderStartError = "Shader: " + e.Message; }
+                        }
+                        devUpdatePending = true;
                         answer = null; break;
                     case "shader-material":
                     case "shader-post":
@@ -992,24 +1004,18 @@ while (window.IsOpen)
         {
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
-            if (combinedShaderRequest is { } request)
+            if (combinedUpdatePending)
             {
-                combinedShaderRequest = null;
-                if (prepared!.Owner is null) WriteDevUpdate(devControl!, 2, false, "C#: " + prepared.Reason);
+                combinedUpdatePending = false;
+                if (combinedShaderStartError is { } error)
+                {
+                    devReload.Reject(prepared);
+                    WriteDevUpdate(devControl!, 2, false, prepared.Owner is null ? "C#: " + prepared.Reason + " | " + error : error);
+                }
                 else
                 {
-                    try
-                    {
-                        int separator = request.IndexOf(' ');
-                        developmentShaders!.Begin(request[..separator], request[(separator + 1)..], devTiming);
-                        combinedLogic = prepared;
-                        developmentShaderPending = true;
-                    }
-                    catch (Exception e)
-                    {
-                        devReload.Reject(prepared);
-                        WriteDevUpdate(devControl!, 2, false, "Shader: " + e.Message);
-                    }
+                    combinedLogic = prepared;
+                    developmentShaderPending = true;
                 }
             }
             else if (prepared!.Owner is null) WriteDevUpdate(devControl!, prepared.Tier, false, prepared.Reason);
@@ -1162,7 +1168,7 @@ while (window.IsOpen)
                 game.SetAuthorComposition(composition);
                 if (logic is not null) devReload.AcceptPrivateCandidate(logic, game, pendingShell!.Value!);
             }, frame!.Overlay, game.DevelopmentCandidateScene,
-                bindCombined: logic is null ? null : (owner, composition) =>
+                bindCombined: logic?.Owner is null ? null : (owner, composition) =>
                 {
                     try
                     {
@@ -1173,18 +1179,19 @@ while (window.IsOpen)
                     }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },
-                validateCombined: logic is null ? null : () =>
+                validateCombined: logic?.Owner is null ? null : () =>
                 {
                     try { devReload.ValidateDelta(logic); }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
-                });
+                },
+                logicRejection: logic is { Owner: null } ? "C#: " + logic.Reason : null);
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
                 combinedLogic = null;
                 if (logic is not null && !completed.Applied) devReload.Reject(logic);
                 WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
-                    logic is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
+                     logic?.Owner is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
                         ? "Shader: " + completed.Reason : completed.Reason,
                     completed.Applied ? DateTime.UtcNow.Ticks : 0, restored: logic is not null && !completed.Applied,
                     diagnostic: completed.Diagnostic);
