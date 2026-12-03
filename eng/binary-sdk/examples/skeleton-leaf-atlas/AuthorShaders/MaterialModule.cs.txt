@@ -22,6 +22,6 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
                 materialRoughness = 0.82;
             }
             """, "atlas-leaf.frag.glsl");
-        return [new("atlas-leaf", graph.BuildSurface("atlasLeaf", surface))];
+        return [new("atlasLeaf", graph.BuildSurface("atlasLeaf", surface))];
     }
 }

@@ -31,7 +31,7 @@ public sealed class PostModule : ISkeletonPostProcessing
         }
         var atlas = targets.DataTexture("leaf-atlas", width, tile, rgba, filter: TextureFilter.Linear,
             address: TextureAddress.Clamp, mipFilter: TextureMipFilter.Linear);
-        targets.MaterialField("atlas-leaf", "leafAtlas", atlas, TextureFilter.Linear, TextureAddress.Clamp);
+        targets.MaterialField("atlasLeaf", "leafAtlas", atlas, TextureFilter.Linear, TextureAddress.Clamp);
         return new(targets.SceneColor);
     }
 

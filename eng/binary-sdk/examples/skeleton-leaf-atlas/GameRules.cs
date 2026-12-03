@@ -18,11 +18,11 @@ public sealed class GameRules
     private static readonly PrimitiveAsset Ground = PrimitiveFactory.Plane("ground-mesh", Fix64.FromInt64(8), Fix64.FromInt64(8));
     private static readonly PrimitiveAsset Card = PrimitiveFactory.Plane("leaf-card", Fix64.FromInt64(2), Fix64.FromInt64(2));
     private static readonly ForwardMaterial Soil = new("soil", new(.45f, .31f, .20f, 1), 0, .9f, [255, 255, 255, 255], new string('0', 64), nameof(GameRules));
-    private static readonly ForwardMaterial Leaf = Soil with { Id = "atlas-leaf" };
+    private static readonly ForwardMaterial Leaf = Soil with { Id = "atlasLeaf" };
 
     public void Describe(SceneDraw draw)
     {
-        string view = draw.CaptureView;
+        var view = draw.CaptureView;
         float offset = view switch { "move2" => .15f, "move3" => .3f, "move4" => .45f, _ => 0f };
         Vector3 eye = view is "near" or "unshadowed" ? new(2.7f, 3.2f, 3.5f) : new(4.6f + offset, 5.5f, 6.8f);
         var target = new Vector3(.4f, .25f, .2f);
