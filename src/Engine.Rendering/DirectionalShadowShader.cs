@@ -97,11 +97,10 @@ public static partial class MaterialShaderAuthoring
     {
         if(!RenderShadowSampling.IsGeneric(program))return "";
         string source=ShadowHelpers(program);source=source[source.IndexOf("float _engine",StringComparison.Ordinal)..];
-        // GLSL post loops already share their body through structured control flow.
-        // Let the Vulkan compiler optimize the cascade and its reads together with
-        // that body. Keep the existing outlined form for graph-authored midpoint readers.
-        if (!program.IsGlslPass)
-            source=source.Replace("float _engine","[noinline] float _engine",StringComparison.Ordinal);
+        // Repeated midpoint readers share the same visibility/PCF functions. Keep this
+        // new ABI's product bounded rather than cloning every Cascade branch per call.
+        // Existing Material products retain their exact original source and inlining.
+        source=source.Replace("float _engine","[noinline] float _engine",StringComparison.Ordinal);
         int slot=Array.FindIndex(program.Resources,r=>RenderShadowSampling.IsShadow(r.Kind));
         int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0)+RenderIdentitySampling.DescriptorCount(program);
         for(int i=3;i>=0;i--)source=source.Replace("_engineMaterialShadowMap"+i,"sampleResource"+(i==0?slot:extra+i-1),StringComparison.Ordinal);

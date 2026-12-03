@@ -104,7 +104,8 @@ public sealed partial class ShaderDevelopmentCooker
             };
             string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             string generatedAbi = generated.Manifest!.BindingAbi;
-            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, "", program.UsesGlslNoiseLibrary), sourceHash, generatedAbi) { ScalarBuffers = scalar };
+            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, "", program.UsesGlslNoiseLibrary,
+                GlslSpirvInlining.UsesPostShadow(program, kind)), sourceHash, generatedAbi) { ScalarBuffers = scalar };
         });
     }
 
