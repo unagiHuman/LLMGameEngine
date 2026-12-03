@@ -8,7 +8,7 @@ $example = Join-Path $sdk 'examples/skeleton-reflected-instances'
 Copy-Item "$example/GameRules.cs" $game -Force
 Copy-Item "$example/skeleton-render-profile.txt" $game -Force
 New-Item -ItemType Directory "$game/AuthorShaders" -Force
-Copy-Item "$example/AuthorShaders/MaterialModule.cs.txt" "$game/AuthorShaders"
+Copy-Item "$example/AuthorShaders/*.cs.txt" "$game/AuthorShaders"
 & "$sdk/build-game.ps1" -Project $game -OutputDirectory $product
 & "$product/ReflectionPosts.exe" --capture 0 --out "$captures/wide.png"
 ~~~
