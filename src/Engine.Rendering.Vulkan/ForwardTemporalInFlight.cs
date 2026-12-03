@@ -17,6 +17,7 @@ public sealed unsafe partial class ForwardRenderer
     private byte[]? _scheduledTaaAppearanceIdentity;
     private RenderViews? _scheduledTaaViews;
     private RigidMotionFrame? _scheduledRigidMotion;
+    private ForwardCamera? _scheduledTransparentCamera;
     private long _temporalResetDrains;
     private readonly Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> _completedHistoryBuffers=new(StringComparer.Ordinal);
     private RenderMotionFrame? TemporalMotionPrevious=>_scheduledTemporalValid?_scheduledMotionPrevious:_motionPrevious;
@@ -44,15 +45,17 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledTaaAppearanceIdentity=null;
         _scheduledTaaViews=null;
         _scheduledRigidMotion=null;
+        _scheduledTransparentCamera=null;
     }
     private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
         RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,string>? appearanceDetails,
-        byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion)
+        byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion,
+        ForwardCamera camera)
     {
         long history=_scheduledTemporalValid?_scheduledHistoryFrames:_historyFrames;
         long motionFrames=_scheduledTemporalValid?_scheduledMotionFrames:_motionFrames;
         var result=new Dictionary<string,(NativeBuffer Read,NativeBuffer Write)>(StringComparer.Ordinal);
-        if(!_usesMotion&&_colorHistories.Count==0)return result;
+        if(!_usesMotion&&_colorHistories.Count==0&&!UsesTransparentTemporal)return result;
         foreach(var h in _colorHistories.Values)
         {
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
@@ -64,7 +67,9 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledTaaAppearanceIdentity=taaAppearanceIdentity;
         _scheduledTaaViews=taaViews;
         _scheduledRigidMotion=rigidMotion;
-        _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
+        if(UsesTransparentTemporal)_scheduledTransparentCamera=camera;
+        if(_usesMotion||_colorHistories.Count!=0)
+            _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
         _scheduledTemporalValid=true;return result;
     }
     private void CommitScheduledHistories(Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> histories,long frames)

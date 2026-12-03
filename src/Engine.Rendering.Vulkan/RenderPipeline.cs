@@ -751,7 +751,7 @@ public sealed unsafe partial class ForwardRenderer
             var completedSource=deferredFrame;
             var computeReceipt=CaptureComputeReuse();ScheduleComputeReuse(computeReceipt);
             var histories=ScheduleTemporalFrame(motionFrame,input.Binding,appearance,appearanceDetails,taaIdentity,
-                UsesForwardTaa ? viewInput.Scene.Views : null,rigidMotion);
+                UsesForwardTaa ? viewInput.Scene.Views : null,rigidMotion,input.Scene.Camera);
             long historyFrames=_scheduledHistoryFrames;
             if (RecordingLocalFrame) CommitViewInspections();
             pending.Finish=()=>

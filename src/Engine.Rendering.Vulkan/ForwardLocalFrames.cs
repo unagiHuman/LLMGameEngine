@@ -26,18 +26,15 @@ public sealed unsafe partial class ForwardRenderer
             if (Reject("frames-in-flight-synchronous-renderer")) return "frames-in-flight-synchronous-renderer";
         if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null && Reject("frames-in-flight-full-profile"))
             return "frames-in-flight-full-profile";
-        if (UsesTransparentTemporal || plan?.UsesViewHistory == true)
-            if (Reject("frames-in-flight-temporal-completion")) return "frames-in-flight-temporal-completion";
         if ((HasGeneratedGeometry || scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion)) &&
             Reject("frames-in-flight-geometry-validation"))
             return "frames-in-flight-geometry-validation";
         if (_inlineTransientValidationIds.Count != 0 && Reject("frames-in-flight-inline-validation"))
             return "frames-in-flight-inline-validation";
-        if (_directionalShadows.Count != 0 && Reject("frames-in-flight-shadow-bindings"))
-            return "frames-in-flight-shadow-bindings";
-        if (scene.Views is { } views &&
-            (views.OutputViews.Count != 0 || views.PostInputs.Count != 0) && Reject("frames-in-flight-view-bindings"))
-            return "frames-in-flight-view-bindings";
+        if (scene.Views is { OutputViews.Count: > 0 } && Reject("frames-in-flight-output-viewports"))
+            return "frames-in-flight-output-viewports";
+        if (scene.Views is { PostInputs.Count: > 0 } && Reject("frames-in-flight-post-view-bindings"))
+            return "frames-in-flight-post-view-bindings";
         if ((scene.Views?.CubeCapture is { } cube
             ? WillCaptureCube(cube) || scene.Environment?.ViewCaptureId is not null || _forwardCube?.Environment is not null
             : _forwardCube is not null) && Reject("frames-in-flight-cube-update"))
