@@ -45,7 +45,8 @@ public sealed class GameRules
 
     public void Describe(SceneDraw draw)
     {
-        SetCamera(draw, new(2.4f, 1.4f, 3.8f), new(12, 10, 17), Vector3.Zero, Vector3.Normalize(new(-4, 7, 3)));
+        var target = draw.CaptureView == "near" ? Vector3.Zero : new Vector3(0, 4.5f, 0);
+        SetCamera(draw, new(2.4f, 1.4f, 3.8f), new(12, 6, 17), target, Vector3.Normalize(new(-4, 7, 3)));
         draw.Mesh("ground", Terrain, Material("meadowEarth", new(.16f, .13f, .066f, 1)), Matrix4x4.Identity, false);
         draw.GpuGrass(Population, Blades, Grasses);
     }

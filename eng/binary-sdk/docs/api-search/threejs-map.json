@@ -529,7 +529,7 @@
       "category": "Background and fog",
       "name": "scene.background / Sky",
       "engine": "AtmosphereSkyAuthoring.Build",
-      "difference": "骨組みの `ISkeletonSceneComposition.ConfigureScene` で `AtmosphereSkyAuthoring.Build` と同じ HDR Forward の深度を使う。太陽と露出は大気遠近・雲の作例を参照。",
+      "difference": "骨組みの `ISkeletonSceneComposition.ConfigureScene` で同じビューの HDR 色と深度を使う。昼の空は大気遠近・雲の作例のように太陽の方向と `SolarIrradiance` を指定し、露出は雲を合成した後で適用する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar sky = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input, AtmosphereSky a) =>\n    AtmosphereSkyAuthoring.Build(c, v, input, \"sky\", a).Output;",
       "refs": [
         "T:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring",
