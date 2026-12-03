@@ -246,7 +246,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         var release = presenter.Present(draw.Frame);
         double present = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         renderer.AcknowledgeSharedGpuRelease(release);
-        return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes);
+        return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes) { ShadowPasses = draw.ShadowPasses };
     }
     public void Resize(uint width, uint height)
     { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
@@ -302,4 +302,7 @@ public sealed class ForwardWindowPresenter : IDisposable
 
 /// <summary>CPU wall times and available GPU pass timestamps from a measured local-window frame.</summary>
 public sealed record WindowFrameTimings(double ProducerPreparationMs, double ProducerFenceMs,
-    double PresentMs, ForwardPassTiming[] Passes);
+    double PresentMs, ForwardPassTiming[] Passes)
+{
+    public GpuProfileShadowWork[] ShadowPasses { get; init; } = [];
+}

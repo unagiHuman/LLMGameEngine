@@ -89,7 +89,11 @@ public static partial class RenderSceneDocumentJson
                 if (raster) materialFields = [..materialFields, "rasterState"];
                 bool hasShadowRadius = material.TryGetProperty("shadowPcfRadius", out var shadowRadius);
                 if (hasShadowRadius) materialFields = [..materialFields, "shadowPcfRadius"];
+                bool hasDisplacementCulling = material.TryGetProperty("cullWithVertexDisplacement", out var displacementCulling);
+                if (hasDisplacementCulling) materialFields = [..materialFields, "cullWithVertexDisplacement"];
                 Fields(material, materialFields);
+                if (hasDisplacementCulling && displacementCulling.ValueKind != JsonValueKind.True)
+                    throw new RenderContractException("MATERIAL_VERTEX_CULL_DECLARATION", "cullWithVertexDisplacement must be true when present.");
                 int? radius = null;
                 if (hasShadowRadius)
                 {
@@ -107,6 +111,7 @@ public static partial class RenderSceneDocumentJson
                     Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding,
                     RasterState = raster ? ReadRasterState(material.GetProperty("rasterState")) : default,
                     ShadowPcfRadius = radius,
+                    CullWithVertexDisplacement = hasDisplacementCulling,
                     VertexColors = streams && material.GetProperty("vertexColors").GetBoolean(),
                     ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter"),
                     PbrMaps = pbr ? ReadPbrMaps(material.GetProperty("pbr"), budget, extra => bytes = Charge(bytes, extra)) : null,
@@ -215,6 +220,7 @@ public static partial class RenderSceneDocumentJson
             if (streams) writer.WriteBoolean("vertexColors", material.VertexColors);
             if (raster) WriteRasterState(writer, material.RasterState);
             if (material.ShadowPcfRadius is int radius) writer.WriteNumber("shadowPcfRadius", radius);
+            if (material.CullWithVertexDisplacement) writer.WriteBoolean("cullWithVertexDisplacement", true);
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");

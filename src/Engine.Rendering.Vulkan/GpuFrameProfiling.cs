@@ -24,6 +24,9 @@ public sealed record GpuProfileColorStatisticsReport(bool Supported, GpuProfileC
 public sealed record GpuProfileShadowWork(string? LightId, int Face, uint Size, int DrawCalls, int Instances)
 {
     public int CulledInstances { get; init; }
+    /// <summary>Casters excluded by the projection test with an explicit GLSL vertex displacement bound.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DisplacementCulledInstances { get; init; }
     /// <summary>Casters left out by the cascade layer mask (RenderShadowCascade.Layers).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int LayerExcludedInstances { get; init; }
@@ -150,6 +153,7 @@ public sealed unsafe partial class ForwardRenderer
     private GpuProfileInstanceWork? _gpuProfileInstanceStart;
     private int _profileTaaMotionRows;
     private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
+    private bool RecordShadowWork => ProfileSceneWork || _measureWindowDraw && _pipelineSettings is not null && !IsDeferred;
 
     private long BeginSceneProfile() => ProfileSceneWork ? Stopwatch.GetTimestamp() : 0;
 
@@ -309,13 +313,13 @@ public sealed unsafe partial class ForwardRenderer
         if (_gpuProfileActive && sharedPreparation is not null)
             _gpuProfilePhases.Add(new("prepare-before-previous-fence", sharedPreparation.PreparationMilliseconds)
                 { EndQpc = sharedPreparation.PreparationEndQpc });
+        if (RecordShadowWork) _gpuProfileShadows.Clear();
         if (ProfileSceneWork)
         {
             _gpuProfileScenePhases.Clear();
             _gpuProfileInstanceStart = new(_cpuInstanceRowsPacked, _cpuInstancePackingComparedBytes, _cpuInstanceUploads,
                 _cpuInstanceUploadReuses, _cpuAdditionalViewInstanceRowsCopied, _cpuAdditionalViewInstanceUploadReuses,
                 _cpuRetainedInstanceCandidateRows);
-            _gpuProfileShadows.Clear();
             _gpuProfileRasterPasses.Clear();
         }
         _gpuProfileRasterInstances = null;
@@ -388,7 +392,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    internal (SharedGpuFrame Frame, double PreparationMs, double FenceMs, ForwardPassTiming[] Passes) MeasureWindowDraw(
+    internal (SharedGpuFrame Frame, double PreparationMs, double FenceMs, ForwardPassTiming[] Passes, GpuProfileShadowWork[] ShadowPasses) MeasureWindowDraw(
         ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId, long sequence)
     {
         Own();
@@ -402,7 +406,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (phase.Name == "draw-submit-and-fence") break;
                 preparation += phase.Milliseconds;
             }
-            return (frame, preparation, _gpuProfileFenceWaits.Sum(wait => wait.Milliseconds), _gpuProfilePasses);
+            return (frame, preparation, _gpuProfileFenceWaits.Sum(wait => wait.Milliseconds), _gpuProfilePasses,
+                RecordShadowWork ? _gpuProfileShadows.ToArray() : []);
         }
         finally { _measureWindowDraw = false; }
     }

@@ -475,6 +475,7 @@ public sealed partial class RenderSceneBuilder
                 writer.Write("forward-shadow-pcf-radius-v1");
                 writer.Write(radius);
             }
+            if (material.CullWithVertexDisplacement) writer.Write("forward-cull-vertex-displacement-v1");
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }

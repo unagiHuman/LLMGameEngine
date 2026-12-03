@@ -6,6 +6,8 @@ namespace Engine.Rendering;
 // absolute radius, with slack for the rounding in the CPU and GPU matrix products.
 internal readonly record struct ForwardClipBounds(Vector4 Center, Vector4 Radius)
 {
+    internal ForwardClipBounds Expanded(float displacement) => new(Center, Radius + new Vector4(displacement, displacement, displacement, 0));
+
     internal static ForwardClipBounds Capture(ReadOnlySpan<ForwardVertex> vertices)
     {
         var min = new Vector3(float.PositiveInfinity);

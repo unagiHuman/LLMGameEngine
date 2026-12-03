@@ -78,10 +78,33 @@ public sealed class RetainedInstanceSet
 
     internal sealed class GeometryReceipt(RetainedInstanceSet set, ForwardClipBounds? bounds)
     {
+        private StrongBox<float>? displacementScale;
         internal ForwardClipBounds? Bounds { get; } = bounds;
         internal int Count => set.Count;
         internal int IndexOf(uint objectId) => checked((int)(objectId - set.FirstObjectId));
         internal Matrix4x4 Normal(uint objectId) => set.normals[objectId - set.FirstObjectId];
+
+        internal ForwardClipBounds? ExpandedBounds(float displacement)
+        {
+            if (Bounds is not { } box || displacement == 0) return Bounds;
+            var cached = Volatile.Read(ref displacementScale);
+            if (cached is null)
+            {
+                float scale = 0;
+                foreach (var row in set.rows)
+                {
+                    var m = row.World;
+                    float x = MathF.Abs(m.M11) + MathF.Abs(m.M21) + MathF.Abs(m.M31);
+                    float y = MathF.Abs(m.M12) + MathF.Abs(m.M22) + MathF.Abs(m.M32);
+                    float z = MathF.Abs(m.M13) + MathF.Abs(m.M23) + MathF.Abs(m.M33);
+                    scale = MathF.Max(scale, MathF.Max(x, MathF.Max(y, z)));
+                }
+                // An infinity is unprovable in TryProject, so extreme transforms retain all rows.
+                cached = new(scale * 1.00001f);
+                cached = Interlocked.CompareExchange(ref displacementScale, cached, null) ?? cached;
+            }
+            return box.Expanded(displacement * cached.Value);
+        }
     }
 
     internal GeometryReceipt CheckGeometry(ForwardMesh mesh) => geometry.GetValue(mesh, CreateGeometryReceipt);

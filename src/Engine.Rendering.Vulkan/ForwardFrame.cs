@@ -338,10 +338,23 @@ public sealed unsafe partial class ForwardRenderer
             return false;
 
         var receipt = instance.RetainedGeometry;
-        if (receipt is not null && retained?.TryGetValue(receipt, out bool groupOutside) == true && groupOutside)
-            return true;
+        if (receipt is not null && retained?.TryGetValue(receipt, out bool groupOutside) == true && groupOutside) return true;
         var material = scene.Materials[instance.MaterialIndex];
         var package = _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
+        if (material.CullWithVertexDisplacement && package?.Vertex.DisplacementBound is { } displacement)
+        {
+            // The declared radius is in mesh units, before world scaling or shear.
+            // A retained group's rigid bounds do not contain that expanded geometry.
+            if (retained is not null && receipt is not null && !retained.ContainsKey(receipt))
+            {
+                bool excluded = receipt.ExpandedBounds(displacement) is { } expandedGroup &&
+                    expandedGroup.TryProject(projection, out var groupClip) && groupClip.OutsideSides;
+                retained.Add(receipt, excluded);
+                if (excluded) return true;
+            }
+            return bounds.Expanded(displacement).TryProject(world, out var expandedWorld)
+                && expandedWorld.TryProject(projection, out var expandedClip) && expandedClip.OutsideSides;
+        }
         if (package is null || !RenderGrassPopulation.IsIdentityVertex(package.Vertex)) return false;
 
         // Shadow shaders evaluate the world transform and light transform separately.
@@ -360,12 +373,12 @@ public sealed unsafe partial class ForwardRenderer
         string? lightId = null, int face = 0, RenderDirectionalShadow? layered = null, uint layerMask = uint.MaxValue, string? update = null)
     {
         uint size=extent??target.Image.Width;
-        bool profileScene = ProfileSceneWork;
-        int timing = profileScene && _gpuProfileDetailsEnabled
+        bool profileScene = RecordShadowWork;
+        int timing = ProfileSceneWork && _gpuProfileDetailsEnabled
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
         string? workId = RecordingGpuWork ? $"shadow/{lightId ?? "camera"}/{face}" : null;
         int mapWork = workId is null ? -1 : BeginGpuWork(workId);
-        int casterDraws = 0, casterInstances = 0, culled = 0, layerExcluded = 0;
+        int casterDraws = 0, casterInstances = 0, culled = 0, layerExcluded = 0, displacementCulled = 0;
         long casterTriangles = 0;
         int cutoutDraws = 0;
         bool profileWork = profileScene && _gpuProfileWorkRequested;
@@ -416,7 +429,12 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
             if (layered is not null && (layered.ShadowLayersOf(instances[i].ObjectId) & layerMask) == 0) { layerExcluded++; continue; }
-            if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained)) { culled++; continue; }
+            if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained))
+            {
+                culled++;
+                if (profileScene && input.Scene.Materials[instances[i].MaterialIndex].CullWithVertexDisplacement) displacementCulled++;
+                continue;
+            }
             var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
             int count = 1;
@@ -479,7 +497,7 @@ public sealed unsafe partial class ForwardRenderer
         EndGpuProfileDetail(timing);
         if (profileScene) _gpuProfileShadows.Add(new(lightId, face, size, casterDraws, casterInstances)
         {
-            CulledInstances = culled, LayerExcludedInstances = layerExcluded, Update = update,
+            CulledInstances = culled, DisplacementCulledInstances = displacementCulled, LayerExcludedInstances = layerExcluded, Update = update,
             SubmittedTriangles = profileWork ? casterTriangles : null, CutoutDrawCalls = profileWork ? cutoutDraws : null,
             OmittedDrawTimings = drawTimings?.Omitted ?? 0
         });

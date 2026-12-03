@@ -9,6 +9,22 @@ internal static class ShaderGlslVertexChecks
     internal const uint NaN = 0x7fc00000u;
     internal const uint Marker = NaN | 0x15ce01u;
     internal const uint PayloadMask = 0x003fffffu;
+    internal const uint DisplacementSite = PayloadMask;
+    internal const string DisplacementDiagnostic = "SHADER_GLSL_VERTEX_DISPLACEMENT_EXCEEDED";
+
+    internal static string DisplacementAudit(ShaderProgram vertex)
+    {
+        if (vertex.DisplacementBound is not { } bound ||
+            Environment.GetEnvironmentVariable("ENGINE_SHADER_AUDIT_VERTEX_DISPLACEMENT") != "1") return "";
+        return FormattableString.Invariant($$"""
+            if (_engineVertex.fault == 0u) {
+                float3 displacement = _engineVertex.position.xyz - i.position;
+                float limit = {{bound:R}}f;
+                if (limit == 0 ? any(displacement != 0) : length(displacement / limit) > 1.000001f)
+                    _engineVertex.fault = {{DisplacementSite}}u;
+            }
+            """);
+    }
 
     internal static (uint Low,uint High) Signature(ShaderProgram program)
     {

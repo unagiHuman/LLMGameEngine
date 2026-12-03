@@ -88,6 +88,7 @@ public static partial class MaterialShaderAuthoring
 
     private static string GlslVertexLocal(ShaderProgram vertex,string call)
         =>vertex.HasGlslVertex?call.Replace("float4 local=_engineVertex.position;",
+            ShaderGlslVertexChecks.DisplacementAudit(vertex)+
             "if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}float4 local=_engineVertex.position;",StringComparison.Ordinal):call;
 
     private static string GlslVertexInvalidFragment(ShaderProgram vertex)

@@ -476,7 +476,7 @@ public sealed unsafe partial class ForwardRenderer
                 string? update = LocalShadowUpdateReason(layer);
                 if (ReusesLocalShadowLayer(layer))
                 {
-                    if (ProfileSceneWork) _gpuProfileShadows.Add(new(light.Id, face, size, 0, 0) { Update = update });
+                    if (RecordShadowWork) _gpuProfileShadows.Add(new(light.Id, face, size, 0, 0) { Update = update });
                     continue;
                 }
                 RecordShadow(input, target.Layers[layer].Depth, instances, size, light.Id, face,
