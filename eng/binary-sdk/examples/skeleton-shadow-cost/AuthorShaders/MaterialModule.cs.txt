@@ -1,0 +1,35 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        const float windDisplacement = .24f;
+        float amplitude = Environment.GetEnvironmentVariable("SHADOW_COST_AUDIT_FAIL") == "1" ? windDisplacement * 2 : windDisplacement;
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Vertex(graph, graph.Constant(0f));
+        glsl.Bind("uWindTime", graph.Uniform<ShaderFloat>("uWindTime"));
+        var vertex = graph.BuildVertex(glsl.CompileVertex("""
+            uniform float uWindTime;
+            void main() {
+                float tip = clamp(position.y + 0.5, 0.0, 1.0);
+                float bend = WIND_MAX * tip * tip * sin(uWindTime * 2.4 + position.z * 3.0);
+                transformed = position + vec3(bend, 0.0, 0.0);
+            }
+            """.Replace("WIND_MAX", amplitude.ToString("R", CultureInfo.InvariantCulture)),
+            displacementBound: windDisplacement, module: "grass-wind.vert.glsl"));
+        var pixel = new ShaderGraphBuilder();
+        var color = GlslInputs.Material(pixel, pixel.Constant(0f)).CompileMaterial("""
+            void main() {
+                gl_FragColor = vec4(0.11, 0.32, 0.07, 1.0);
+            }
+            """, "grass.frag.glsl", vertex);
+        return [new("wind", pixel.BuildSurface("windColor", GlslOutputs.Material(pixel, color)), vertex)];
+    }
+}
