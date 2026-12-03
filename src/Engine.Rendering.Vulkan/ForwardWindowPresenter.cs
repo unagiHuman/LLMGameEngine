@@ -78,7 +78,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (TryBeginLocalFrame(frame, sceneId, out var fallback)) return;
-        localFrameFallback = fallback;
+        localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         CompleteLocalFrames(captureDiagnostic: false);
         var prepared = pendingPresent && presenter.IsImmediate
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
@@ -108,13 +108,13 @@ public sealed class ForwardWindowPresenter : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (TryBeginLocalFrame(frame, null, out var fallback)) return;
         Present(frame);
-        localFrameFallback = fallback;
+        localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         renderer.RecordLocalFrameFallback(fallback);
     }
 
     private bool TryBeginLocalFrame(RenderSceneFrame frame, string? sceneId, out string? fallback)
     {
-        fallback = "frames-in-flight-limit-one";
+        fallback = null;
         if (pacing.MaxFramesInFlight == 1) return false;
         long started = renderer.LocalFrameTimingClock();
         fallback = renderer.LocalFrameFallback(frame);

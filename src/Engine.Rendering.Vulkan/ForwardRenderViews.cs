@@ -74,7 +74,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
             || UsesTransparentTemporal || (_usesMotion && !UsesForwardTaa)
             || _recordingGpuFrame is not null && !RecordingLocalFrame)
-            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the Windows HDR Forward pass with one GPU frame in flight.");
+            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require a compatible Windows HDR Forward pass. Use the local window presenter for overlapping additional views.");
         if (UsesForwardTaa && (views.Views.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero) ||
             views.OutputViews.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero)))
             throw new RenderContractException("FORWARD_TAA_ADDITIONAL_VIEW_JITTER",

@@ -1106,7 +1106,8 @@ while (window.IsOpen)
     {
         devFrameSample = null;
         QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
-            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode));
+            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode,
+                synchronous.InspectFramePacing()));
     }
 #endif
 }
