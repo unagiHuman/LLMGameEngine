@@ -27,7 +27,7 @@ In a current development `game-skeleton` session, `{"command":"resize","width":8
 
 ### Development render resolution
 
-In the foreground Windows GPU1 skeleton session, send `{"command":"render-resolution","width":1280,"height":720}` on stdin. The host receives `render-resolution W H` and replaces the internal render extent. Use width 960–1920 and height 540–1080 at 16:9. The result reports the current PID and render size. An out-of-range extent reports `GAME_DEV_RENDER_RESOLUTION`. An active author shader module reports `SHADER_DEV_RENDER_RESOLUTION_REQUIRES_RESTART`. For the product's authored DisplaySrgb route, set `GameShell.AuthorRenderScale` before building.
+In the foreground Windows GPU1 skeleton session, send `{"command":"render-resolution","width":1024,"height":768}` on stdin. The host tries the requested output extent with the active declarations before retiring the current renderer. The client size stays independent. Use width 960–1920 and height 540–1080. The result reports the current PID and output size. The host reports `GAME_DEV_RENDER_RESOLUTION` for an out-of-range request and returns the resource or shader diagnostic for a rejected candidate. Either rejection leaves the previous output active.
 
 Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds. The SDK verification target still runs for each candidate using the session's read-locks and receipt. For the exact supported generated project and SDK profile, the host may reuse a successful locked restore after locking the fixed tool and package files and rechecking the restore inputs and outputs; changes or unavailable proof fall back to ordinary restore. The first proof can take substantial time and holds read locks until the session ends. Older SDKs without the server keep their original build path. The server is stopped with the session and is not part of Release or NativeAOT game products.
 
@@ -44,7 +44,7 @@ Run `& "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session` with a current Wi
 
 Start with `-ProductPacing` to sample the product's submission path and allow two frames in flight. This option selects strict initial shader validation and omits the nonfinite visualization during the session. Read `stats.meanMs`, `p95Ms` and `framePacing`. A fallback reason identifies a scene or renderer that required serialized presentation. Use ordinary development mode when you need the synchronous CPU and per-pass GPU timings in `gpuPasses`. Those timings are unavailable in the product pacing sample.
 
-Compare the same camera, render extent and present mode after the scene settles. Pass `-ProductStatsLog <file>` to `stats` to return mean and p95 percentage differences from a product `DISTRIBUTION_STATS` line. The response flags differences beyond 10% and lists possible contributors, including Debug CoreCLR, iteration shaders and any frame pacing fallback. Use the release product's stats for final delivery measurements.
+Compare the same camera, render extent and present mode after the scene settles. Pass `-ProductStatsLog <file>` to `stats` to return mean and p95 percentage differences from a product `GAME_STATS` or `DISTRIBUTION_STATS` line. The response flags differences beyond 10% and lists possible contributors, including Debug CoreCLR, iteration shaders and any frame pacing fallback. Use the release product's stats for final delivery measurements.
 
 Run `dev-game.ps1 pause -SessionDirectory $session` before measuring or capturing a separate product. A successful response confirms that the session drained its pending GPU frames. After the product exits, run `dev-game.ps1 resume -SessionDirectory $session` to continue in the same window.
 
@@ -69,6 +69,31 @@ Use a new directory for each capture. Views accept comma-separated IDs and incre
 Product ticks start at launch. Session offsets start at the current tick, which can be selected at session start with `-FixedTick`. A positive offset advances the open session with empty input. Both hosts render intervening ticks on the same timeline, so History follows the order of views and ticks. Use the product for long sequences that exceed the development command timeout. The existing per-view product command starts an independent renderer and timeline for each image.
 
 Use `-View name -Capture <new.ppm>` or `--capture-view` for the existing single-image workflows. For the foreground development protocol, send `{"command":"update","capture":"C:/path/edit-2","views":"1..9","captureTicks":"0..3"}`. Discover this workflow with `find-api.ps1 -Code scene-capture`.
+
+## Evaluation and distribution launch options
+<!-- Search terms: --view; --stats; --capture; --width; --height; setSize; resolution; window size -->
+
+Run the generated Windows skeleton executable directly. With automatic paths, the standard shaders are in `shaders` beside the EXE. Each launch creates a new directory under `runs` beside the product directory. The existing `<shaders> <new-output>` positionals can also precede the new options.
+
+~~~powershell
+& "$product/MyGame.exe" --view 1 --capture 5 --out 'C:/path/view1.png'
+& "$product/MyGame.exe" --view 1 --capture 5 --frames 2 --out 'C:/path/view1-f2.ppm' --width 1024 --height 768
+& "$product/MyGame.exe" --view 1 --stats 30 --width 1280 --height 720
+~~~
+
+| Requirement | Product and authoring contract |
+| --- | --- |
+| Named camera | Implement `ISkeletonProductOptions` on `GameRules` and declare `public IReadOnlyList<string> ViewNames => ["1", "2", "3"];`. In `SetupScene` or `UpdateScene`, use `SceneDraw.CaptureView` to select its camera. Names are case-sensitive. Use the same names with development `-View` and `-Views`. |
+| Fixed steps | The host renders tick 0, then every tick through `round(seconds × 64) + frames`. It uses empty input and advances History each frame. It writes the final image as PNG or PPM by extension with the same RGB values. The path must be new. |
+| Hide UI | The fixed capture suppresses the host HUD. Use `SceneDraw.IsCapturing` to bypass game-owned UI when describing a fixed capture. |
+| Match pixels | Width 960–1920 and height 540–1080 are independent. The automatic launch defaults to 1920×1080. Output, depth, post, History, and relative-sized targets use the active extent. Absolute targets keep their dimensions. The product fixes the client size for this launch. Restart with new dimensions to resize. |
+| Frame time | `--stats [seconds]` defaults to 30 seconds, with 1–120 accepted. After the first completed Present and at least one second of warmup, the host samples frame submission intervals and reports the measured interval, average, nearest-rank p95, actual present mode and peak unfinished frames in `GAME_STATS`. A configured HUD displays the running and final results. |
+
+The simulation ticks at 64 Hz. To author the capture for a 60 Hz scene clock, declare `public int CaptureTicksPerSecond => 60;` on the same options interface and derive animated scene time from your rule tick divided by `60.0` when `draw.IsCapturing` is true. The requested 5 seconds then selects tick 300, and `--frames 2` selects tick 302. The engine still runs each simulation step at 1/64 second. Clock rates from 1 through 64 are supported, with a total cap of 38,400 capture ticks.
+
+`--capture <seconds>` uses an invariant numeric operand and requires `--out`. The two-argument `--capture <file>` keeps the offscreen PPM path when the operand is nonnumeric. Prefix a numeric filename with a directory component to use that form. The existing `--capture-view`, `--capture-views` and `--release-stats` retain their original timing and output formats.
+
+Product stats prefer Immediate and fall back to Fifo if the surface does not support it. Set `--present fifo|mailbox|immediate` to select an exact mode, `--fps-cap off|display|<Hz>` to control the cap, and `--gpu1` or `--gpu2` to select the existing presenter. HDR and authored shader products require GPU1. The usual window and capture default is Fifo with no extra cap. The authored DisplaySrgb `GameShell.AuthorRenderScale` can still reconstruct a smaller internal render into the selected output.
 
 ## Inspect captures
 <!-- Search terms: capture-image; capture png; crop screenshot; zoom capture; image diff; frame difference; compare screenshots -->

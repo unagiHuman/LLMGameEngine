@@ -44,6 +44,17 @@ For a real-window representative input check use -Script <input.json> -Frames 12
 
 If a workspace supplies a formal self-check, see [workspace self-check](docs/evaluation-workspace.md).
 
+## Evaluation and distribution launch options
+
+| Requirement | Windows game-skeleton product |
+| --- | --- |
+| Choose a named camera | `--view 1` selects a name declared by `ISkeletonProductOptions.ViewNames`. Read it in `SceneDraw.CaptureView`. |
+| Save a still or motion frame | `--view 1 --capture 5 --frames 2 --out still.png` draws from tick 0, advances History and skips the host HUD. |
+| Set window and image dimensions | `--width 1280 --height 720` sets the window and its output pixels at launch. |
+| Measure the running product | `--view 1 --stats` measures 30 seconds after the first Present and warmup, and prints mean, p95, present mode and peak pending frames. |
+
+Run these commands on the built executable. It finds `shaders` beside the executable and creates a fresh run directory beside the product directory. See the [launch contract and scene clock](docs/fast-edit-and-delivery.md#evaluation-and-distribution-launch-options).
+
 ## Find your next step
 
 - **Iterate:** use `dev-game.ps1` for local `game-skeleton` C# edits; eligible changes run in process and other supported changes exchange the process while transferring state. `browser-surface` supports Shader authoring Reload and local `-ShaderIteration` Cook; [setup and limits](docs/fast-edit-and-delivery.md).

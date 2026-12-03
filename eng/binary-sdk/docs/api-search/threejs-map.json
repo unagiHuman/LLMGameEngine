@@ -507,9 +507,9 @@
     {
       "category": "Shader",
       "name": "renderer size / renderer.setSize / setPixelRatio",
-      "searchTerms": ["renderer.setSize","setSize","setPixelRatio","devicePixelRatio","AuthorRenderScale"],
+      "searchTerms": ["renderer.setSize","setSize","setPixelRatio","devicePixelRatio","AuthorRenderScale","window size","resolution"],
       "engine": "RenderPipelineSettings.OutputWidth / OutputHeight",
-      "difference": "明示の offscreen `RenderPipelineSettings` では render と output を個別指定でき、各軸の既定は 256。Windows の骨組みの通常表示は 1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[開発時の解像度](fast-edit-and-delivery.md#development-render-resolution)。",
+      "difference": "Windows の骨組みは起動時の --width と --height で窓・描画出力を指定する。自動起動の既定は1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[評価・配布の起動指定](fast-edit-and-delivery.md#evaluation-and-distribution-launch-options)。",
       "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings();\nint width = settings.OutputWidth, height = settings.OutputHeight;",
       "refs": [
         "T:Engine.Rendering.RenderPipelineSettings",

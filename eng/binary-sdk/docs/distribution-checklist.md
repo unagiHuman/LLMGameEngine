@@ -37,6 +37,16 @@ Each view needs one `{capture}` argument; use `png` or `ppm` and select one or t
 
 The receipt records the full product file inventory and its content hash, the actual checks and optional hook result. Product identity is rechecked before and after validation and packaging; a different product hash never reuses a validation. The standard check covers only the declared captures, short mean/p95, error logs, engine Forward renderer/presenter owner recovery in the launched process, and ZIP checks. It does **not** certify gameplay correctness, image quality, game-owned, subprocess or third-party resources, or long-run 60 FPS. Add the game's own audit and input assertions through the hook.
 
+## Evaluation and distribution launch options
+
+Declare the camera names on `ISkeletonProductOptions` for a Windows game-skeleton product. Use `--view 1 --capture 5 --out <new.png>` to capture a preset at a fixed tick and `--view 1 --stats` for warmed-up 30-second frame statistics. Pass `--width` and `--height` to choose the client and output pixels. The same names apply during development. See the [launch contract](fast-edit-and-delivery.md#evaluation-and-distribution-launch-options).
+
+In a distribution declaration, use `["--stats", "{seconds}"]` with the standard host. This pattern reads the measured duration, mean and p95:
+
+~~~json
+"pattern": "GAME_STATS frames=(?<frames>[0-9]+) requestedSeconds=[0-9.]+ seconds=(?<seconds>[0-9.]+) [^\\r\\n]*meanMs=(?<mean>[0-9.]+) p95Ms=(?<p95>[0-9.]+)"
+~~~
+
 ## Existing custom adapter path
 
 Existing games can continue supplying the two adapters and their own `distribution-validation` receipt. Daily Build/check receipts are insufficient. The full adapter accepts `-ProductDirectory`; the package adapter accepts `-ProductDirectory` and `-OutputZip`.

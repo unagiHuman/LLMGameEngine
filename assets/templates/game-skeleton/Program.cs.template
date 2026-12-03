@@ -1382,7 +1382,9 @@ internal sealed class SkeletonProductOptions
         else
         {
             shaders = Path.Combine(AppContext.BaseDirectory, "shaders");
-            run = Path.Combine(AppContext.BaseDirectory, "runs", "run-" + Guid.NewGuid().ToString("N"));
+            string productDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            string runRoot = Path.GetDirectoryName(productDirectory) ?? productDirectory;
+            run = Path.Combine(runRoot, "runs", "run-" + Guid.NewGuid().ToString("N"));
             options.MatchWindow = true;
         }
         var host = new List<string> { shaders, run };
