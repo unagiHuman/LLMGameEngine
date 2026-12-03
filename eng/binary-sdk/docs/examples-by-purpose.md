@@ -73,11 +73,13 @@ Skeleton GLSL materials normally check only final output. When a development ses
 
 ## Planar reflection
 
-Search terms: reflection; mirror; reflector; planar mirror; planar reflection
+Search terms: reflection; mirror; reflector; planar mirror; planar reflection; instance color; named instance streams
 
 The [render-views mirror example](../examples/render-views/README.md) uses `RenderPlanarReflector.View`, `TextureProjection` and `draw.Views`. Use `find-api.ps1 -ThreeJs Reflector` for the mapping. For water, see the [translucent shader inputs](../examples/glsl-translucent-water/README.md) alongside the mirror example.
 
 Two planar HDR reflections feed lit-by-GLSL translucent water with opaque snapshots. [Skeleton stream techniques](../examples/skeleton-stream-techniques/README.md)
+
+Four posts use per-instance RGB tint and a named vertex stream for height in both the main view and the reflection. [Reflected instances](../examples/skeleton-reflected-instances/README.md)
 
 ## Flow map water
 

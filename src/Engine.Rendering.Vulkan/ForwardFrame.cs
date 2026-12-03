@@ -230,10 +230,10 @@ public sealed unsafe partial class ForwardRenderer
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);Matrix(data,0,input.Scene.Camera.ViewProjection);Matrix(data,16,input.Scene.Camera.LightViewProjection);var c=input.Scene.Camera;
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
-    private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
+    private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false)
     {
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
-        PrepareAttributeUploads(scene, instances);
+        PrepareAttributeUploads(scene, instances, shareWithViews);
         bool partial = instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
         if (ReuseInstancePacking(scene, instances) is { } reused)
@@ -252,7 +252,8 @@ public sealed unsafe partial class ForwardRenderer
         if (_legacyCpuPreparation)
         {
             Write(_instances, bytes); _cpuInstanceUploads++; _cpuInstanceUploadBytes += bytes.Length;
-            return null;
+            return shareWithViews && _activeAttributeOffsets.Length != 0
+                ? RememberInstancePacking(scene, instances, bytes) : null;
         }
         var snapshot = RememberInstancePacking(scene, instances, bytes);
         UploadInstances(snapshot.Bytes, partial);

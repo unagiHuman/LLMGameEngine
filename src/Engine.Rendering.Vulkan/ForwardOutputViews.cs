@@ -39,7 +39,8 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void PrepareOutputViewports(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds)
+    private void PrepareOutputViewports(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
+        InstancePackingSnapshot? packed)
     {
         if (input.Scene.Views is not { OutputViews.Count: > 0 } views)
         {
@@ -65,7 +66,7 @@ public sealed unsafe partial class ForwardRenderer
                 ForwardInstance[] picked = scissor.Width <= 0 || scissor.Height <= 0 ? [] : input.Scene.Instances
                     .Where(instance => views.IncludesOutput(output, instance.ObjectId)).ToArray();
                 var view = new RenderView2D(output.Id, output.Camera, RenderViewExtent.Fixed(rect.Width, rect.Height));
-                PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked);
+                PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked, packed);
                 next.Add(new(target, rect, scissor));
             }
         }

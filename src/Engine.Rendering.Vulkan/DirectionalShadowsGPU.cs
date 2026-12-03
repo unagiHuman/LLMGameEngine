@@ -101,9 +101,9 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void WriteShadowFrameBindings(DescriptorSet set, NativeBuffer buffer, ImageView view)
+    private void WriteShadowFrameBindings(DescriptorSet set, NativeBuffer buffer, ImageView view, ulong uniformBytes = 208)
     {
-        var uniform=new DescriptorBufferInfo(buffer.Handle,0,208);
+        var uniform=new DescriptorBufferInfo(buffer.Handle,0,uniformBytes);
         DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2]{new(){ImageView=view,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal},new(){Sampler=_sampler}};
         WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[3]{
             new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=0,DescriptorType=DescriptorType.UniformBuffer,DescriptorCount=1,PBufferInfo=&uniform},

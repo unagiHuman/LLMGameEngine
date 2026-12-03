@@ -116,3 +116,7 @@ draw.Views = RenderViews.ForOutput([left, right]);
 ```
 
 小窓は、先の viewport に重なる小さい矩形を最後に追加します。`InspectOutputViews()` に viewport と実際の scissor、可視・除外数が出ます。撮影では、重なりの最前面に表示されたカメラの色・深度・ObjectId が得られます。色の後処理は画面共通です。レンダー解像度と出力解像度を一致させ、カメラ座標に依存する後処理と Motion は使いません。UI はすべての viewport の後に合成します。
+
+## Reflections with instance streams
+
+To reflect tinted instances and named GLSL vertex streams, see [Reflected instances](../skeleton-reflected-instances/README.md).
