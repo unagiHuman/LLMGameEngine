@@ -50,6 +50,24 @@ $null=Test-DevShaderModules
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
+$hostTargets=$null
+$hasCombinedUpdate=$hotCapable -and [IO.File]::ReadAllText($program).Contains('case "update-combined"')
+if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -ceq 'before-combined-update'){
+    $hostTargets=Join-Path $session 'development-program.targets'
+    $templateProgram=[Security.SecurityElement]::Escape((Join-Path $template 'Program.cs.template'))
+    [IO.File]::WriteAllText($hostTargets,@"
+<Project>
+  <Target Name="UseCurrentDevelopmentProgram" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Compile Remove="Program.cs" />
+      <Compile Include="$templateProgram" />
+    </ItemGroup>
+  </Target>
+</Project>
+"@)
+    $hasCombinedUpdate=$true
+}
+$shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-DevScannedFiles {
     foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
@@ -187,7 +205,7 @@ function Invoke-ResidentBuild([string]$product,[bool]$hot){
         Write-Host ("GAME_DEV_BUILD_SERVER_STARTED: pid="+$script:buildServer.Id)
     }
     $id=[guid]::NewGuid().ToString('N')
-    $request=@{Id=$id;Command='build';Project=$projectFile;Output=$product;Hot=$hot;HostSource=$(if($hot){Join-Path $tools 'dev-skeleton-host.cs'}else{$null})}|ConvertTo-Json -Compress
+    $request=@{Id=$id;Command='build';Project=$projectFile;Output=$product;Hot=$hot;HostSource=$(if($hot){Join-Path $tools 'dev-skeleton-host.cs'}else{$null});HostTargets=$(if($hot){$hostTargets})}|ConvertTo-Json -Compress
     $script:buildServer.StandardInput.WriteLine($request);$script:buildServer.StandardInput.Flush()
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while($true){
@@ -247,6 +265,7 @@ function Build-Candidate([bool]$hot=$false) {
     if(-not (Invoke-ResidentBuild $product $hot)){
         $build=@('build',$projectFile,'-c','Debug','-r','win-x64','--no-restore','-p:PublishAot=false','-o',$product,'-m:1','-nr:true','-p:UseSharedCompilation=true')
         if($hot){$build+=@('-p:SkeletonDevelopmentHost=true',('-p:SkeletonDevelopmentHostSource='+(Join-Path $tools 'dev-skeleton-host.cs')))}
+        if($hot -and $hostTargets){$build+=('-p:CustomAfterMicrosoftCommonTargets='+$hostTargets)}
         if($env:ENGINE_BUILD_TIMING -eq '1'){$build+='-clp:PerformanceSummary'}
         & $Dotnet @build | Out-Host
         if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
@@ -275,7 +294,10 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $tools 'Engine.SkeletonDevelopment.dll'
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
-        if($shaderEnabled){$start.Environment['SKELETON_DEV_SDK']=$sdk;$start.Environment['SKELETON_DEV_SHADER_WORK']=Join-Path $control 'shader-work'}
+        if($shaderEnabled){
+            $start.Environment['SKELETON_DEV_SDK']=$sdk;$start.Environment['SKELETON_DEV_SHADER_WORK']=Join-Path $control 'shader-work'
+            $start.Environment['SKELETON_DEV_SHADER_CACHE']=$shaderCache
+        }
     }
     $depsLock=$null
     try{
@@ -582,6 +604,31 @@ try{
             if($hasAssets -and $changed -contains 'skeleton-render-profile.txt' -and -not $forceProcess -and $command.command -ceq 'update'){
                 $fallbackReason='GAME_DEV_RENDER_PROFILE_TIER3: HDR Forward is selected at startup.'
                 $forceProcess=$true
+            }
+            $changedShaders=@($shaderFiles|Where-Object {$changed -ccontains $_})
+            $changedLogic=@($changed|Where-Object {Test-DevLogicSource $_})
+            if($hasCombinedUpdate -and $script:active.hot -and $script:active.shaderEnabled -and -not $forceProcess -and
+                $command.command -ceq 'update' -and $changedShaders.Count -gt 0 -and $changedLogic.Count -gt 0 -and
+                $changedShaders.Count+$changedLogic.Count -eq $changed.Count -and
+                @($changedShaders|Where-Object {-not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
+                $attemptTier=2
+                $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
+                $kind=if($changedShaders.Count -eq 2){'both'}elseif($changedShaders[0] -ceq $shaderFiles[0]){'material'}else{'post'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'combined-shader.txt'),($kind+' '+(($changedShaders|ForEach-Object {[string]$next[$_]}) -join ' ')))
+                $applyClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host $script:active 'update-combined' -AsJson;$applyClock.Stop()
+                $captureError=$null;$captureMs=$null
+                if($result.applied){
+                    $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
+                    try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                }
+                $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
+                    elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
+                    sourceHashes=$sourceHashes;shader=$changedShaders;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;
+                    capture=$(if($result.applied -and -not $captureError){$capture});captureError=$captureError}
+                if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic}
+                Add-MaterialDiagnostic $script:active $reply
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
             }
             if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and ($changed.Count -eq 1 -or $hasCombinedShaders) -and @($changed|Where-Object {$shaderFiles -cnotcontains $_ -or -not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=0;$selected=@($shaderFiles|Where-Object {$changed -ccontains $_});$relative=$selected -join ', '

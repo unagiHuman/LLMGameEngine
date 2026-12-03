@@ -37,14 +37,19 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         this.supportsNamedMaterials = supportsNamedMaterials;
         this.renderScale = renderScale;
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
-        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
-        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
+        // Only the compiler's authenticated cache survives a process. Authoring and package
+        // validation still run on every start, including after a cancelled candidate.
+        string cache = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_CACHE") ?? work;
+        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material, worker);
+        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color, worker);
         try
         {
             material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
             var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
+            ReportStartupTiming("PostModule", initialPost.Timing);
             if (!initialPost.Prepared || initialPost.Color is null) throw new ShaderDevelopmentRejectedException(Failure(initialPost));
             var initialMaterial = RequestMaterial(initialPost).GetAwaiter().GetResult();
+            ReportStartupTiming("MaterialModule", initialMaterial.Timing);
             if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null)
                 throw new ShaderDevelopmentRejectedException(Failure(initialMaterial));
             acceptedMaterial = initialMaterial;
@@ -55,6 +60,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             paths = composition.Forward;
         }
         catch { Dispose(); throw; }
+    }
+
+    private static void ReportStartupTiming(string module, ShaderDevelopmentTiming timing)
+    {
+        if (Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+            Console.WriteLine($"GAME_DEV_STARTUP_SHADER {module} {timing}");
     }
 
     private static RenderLiveDiagnostic Failure(ShaderDevelopmentResult result) =>
@@ -209,7 +220,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
     public (bool Applied, bool Fallback, string Reason, RenderLiveDiagnostic? Diagnostic)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
-        Func<bool, RenderSceneFrame>? sceneInOrder = null)
+        Func<bool, RenderSceneFrame>? sceneInOrder = null,
+        Func<ForwardRenderer, AuthorShaderComposition, ForwardFrameInput>? bindCombined = null,
+        Action? validateCombined = null)
     {
         bool adoptedComposition = false;
         try
@@ -244,7 +257,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     materialRequest = RequestMaterial(nextPost);
                     return null;
                 }
-                if (renderer.DevelopmentNonfiniteMarkers || renderScale != 1 || acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
+                if (bindCombined is not null || renderer.DevelopmentNonfiniteMarkers || renderScale != 1 || acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
                     || nextMaterial.SkeletonMaterials is not null || nextMaterial.Material is { } package && AuthorShaderComposition.UsesNamedMaterial(package))
                 {
                     if (presenter is null || adopt is null)
@@ -257,15 +270,21 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     ForwardRenderer? retired = null;
                     try
                     {
-                        var input = (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).ToForwardFrameInput();
-                        string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
-                        input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
-                        var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
+                        ForwardFrameInput candidateFrame;
+                        if (bindCombined is not null) candidateFrame = bindCombined(candidateRenderer, next);
+                        else
+                        {
+                            var input = (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).ToForwardFrameInput();
+                            string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
+                            input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
+                            candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
+                        }
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, owner =>
                         {
                             next.ValidateFrame(owner);
                             if (diagnosticFailure is not null)
                                 throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
+                            validateCombined?.Invoke();
                         });
                         adoptedComposition = true;
                         composition = next;

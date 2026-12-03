@@ -2,6 +2,12 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
+internal sealed class CombinedShell : IDisposable
+{
+    internal GameShell? Value { get; set; }
+    public void Dispose() => Value?.Dispose();
+}
+
 internal sealed class DevelopmentFrameSample(int seconds)
 {
     private sealed class PassSample
@@ -283,7 +289,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes)
+    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -296,7 +302,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next))
             throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying");
         var previous = accepted;
-        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes));
+        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes, privateOwner));
     }
     // The caller must authenticate the package closure and retain its read locks.
     // This prepares a private owner; it never alters the current generation.
@@ -329,7 +335,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
-    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash)
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash, bool privateOwner)
     {
         object? candidate = null;
         try
@@ -337,7 +343,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
             bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
                 (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
-            if (sameFiles && !policyChanged)
+            if (!privateOwner && sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
@@ -400,6 +406,19 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         accepted = preparation.Sources ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
     }
     public void ValidateDelta(Preparation preparation) => ValidateSources(preparation);
+
+    // Called on the window thread after the private renderer has validated and presented
+    // the candidate. Between validation and this call the game cannot advance a tick.
+    public void AcceptPrivateCandidate(Preparation preparation, GameShell game, GameShell candidate)
+    {
+        var retired = owner;
+        game.AdoptDevelopmentLogic(candidate);
+        owner = preparation.Owner!;
+        accepted = preparation.Sources!;
+        GameShell.DevelopmentFactory = Factory(owner);
+        recovery = null;
+        RetireOwner(retired);
+    }
     public bool CanRestoreDelta => recovery is not null;
     public void RestoreDelta(GameShell game)
     {
