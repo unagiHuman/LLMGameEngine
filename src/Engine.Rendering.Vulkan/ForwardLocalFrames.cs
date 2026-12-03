@@ -7,6 +7,9 @@ public sealed unsafe partial class ForwardRenderer
     private bool _preparingLocalFrame;
     private bool _localRecordingRejected;
     private string? _localSlotsUnavailable;
+    private readonly bool _traceLocalFrameFallbacks =
+        Environment.GetEnvironmentVariable("ENGINE_LOCAL_FRAME_FALLBACKS") == "1";
+    private string? _lastLocalFrameFallbackTrace;
     private bool RecordingLocalFrame => _recordingGpuFrame?.Local == true;
     private bool HasLocalSlots => _gpuFrames.Count != 0 && _gpuFrames[0].Local;
 
@@ -15,31 +18,50 @@ public sealed unsafe partial class ForwardRenderer
         CheckOwner();
         var scene = frame.BorrowForRendering().Input.Scene;
         var plan = _pipelinePaths?.ColorPipeline;
-        if (_localSlotsUnavailable is not null) return _localSlotsUnavailable;
-        if (IsDeferred || _pipelineSettings is not null && plan is null) return "frames-in-flight-forward-pipeline";
+        List<string>? reasons = _traceLocalFrameFallbacks ? [] : null;
+        if (_localSlotsUnavailable is not null && Reject(_localSlotsUnavailable)) return _localSlotsUnavailable;
+        if ((IsDeferred || _pipelineSettings is not null && plan is null) &&
+            Reject("frames-in-flight-forward-pipeline")) return "frames-in-flight-forward-pipeline";
         if (DevelopmentNonfiniteMarkers || _legacySharedCopy || _legacyCpuPreparation || _legacyFrameMetadata || _legacyUniformPreparation)
-            return "frames-in-flight-synchronous-renderer";
-        if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null) return "frames-in-flight-full-profile";
+            if (Reject("frames-in-flight-synchronous-renderer")) return "frames-in-flight-synchronous-renderer";
+        if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null && Reject("frames-in-flight-full-profile"))
+            return "frames-in-flight-full-profile";
         if (UsesForwardTaa || UsesTransparentTemporal || plan?.UsesViewHistory == true)
-            return "frames-in-flight-temporal-completion";
-        if (HasGeneratedGeometry ||
-            scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion))
+            if (Reject("frames-in-flight-temporal-completion")) return "frames-in-flight-temporal-completion";
+        if ((HasGeneratedGeometry || scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion)) &&
+            Reject("frames-in-flight-geometry-validation"))
             return "frames-in-flight-geometry-validation";
-        if (_inlineTransientValidationIds.Count != 0) return "frames-in-flight-inline-validation";
-        if (_directionalShadows.Count != 0)
+        if (_inlineTransientValidationIds.Count != 0 && Reject("frames-in-flight-inline-validation"))
+            return "frames-in-flight-inline-validation";
+        if (_directionalShadows.Count != 0 && Reject("frames-in-flight-shadow-bindings"))
             return "frames-in-flight-shadow-bindings";
         if (scene.Views is { } views &&
-            (views.OutputViews.Count != 0 || views.PostInputs.Count != 0))
+            (views.OutputViews.Count != 0 || views.PostInputs.Count != 0) && Reject("frames-in-flight-view-bindings"))
             return "frames-in-flight-view-bindings";
-        if (scene.Views?.CubeCapture is { } cube
+        if ((scene.Views?.CubeCapture is { } cube
             ? WillCaptureCube(cube) || scene.Environment?.ViewCaptureId is not null || _forwardCube?.Environment is not null
-            : _forwardCube is not null)
+            : _forwardCube is not null) && Reject("frames-in-flight-cube-update"))
             return "frames-in-flight-cube-update";
         // Populate persistent meshes, textures and packed rows with the usual first-frame
         // upload. The pump allocates its slots for subsequent updates.
-        if (_pipelineSettings is null ? _lastReadbackObservation is null : !_pipelineFrameAvailable)
+        if ((_pipelineSettings is null ? _lastReadbackObservation is null : !_pipelineFrameAvailable) &&
+            Reject("frames-in-flight-initial-frame"))
             return "frames-in-flight-initial-frame";
-        return null;
+        if (reasons is null) return null;
+        string trace = reasons.Count == 0 ? "none" : string.Join(',', reasons);
+        if (trace != _lastLocalFrameFallbackTrace)
+        {
+            Console.WriteLine($"RENDER_LOCAL_FRAME_FALLBACKS {trace}");
+            _lastLocalFrameFallbackTrace = trace;
+        }
+        return reasons.Count == 0 ? null : reasons[0];
+
+        bool Reject(string reason)
+        {
+            if (reasons is null) return true;
+            reasons.Add(reason);
+            return false;
+        }
     }
 
     internal bool TryCreateLocalFrameSlots()
