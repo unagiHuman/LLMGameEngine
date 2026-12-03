@@ -254,12 +254,20 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 if (materialRequest is not null)
                 {
                     materialPrepared = materialRequest.GetAwaiter().GetResult();
-                    if (timing is not null) timing.Material = materialPrepared.Timing;
+                    if (timing is not null)
+                    {
+                        var prepared = timing.Material = materialPrepared.Timing;
+                        timing.Record("materialPreparation", prepared.StartedTimestamp, prepared.FinishedTimestamp);
+                    }
                 }
                 if (postRequest is not null)
                 {
                     postPrepared = postRequest.GetAwaiter().GetResult();
-                    if (timing is not null) timing.Post = postPrepared.Timing;
+                    if (timing is not null)
+                    {
+                        var prepared = timing.Post = postPrepared.Timing;
+                        timing.Record("postPreparation", prepared.StartedTimestamp, prepared.FinishedTimestamp);
+                    }
                 }
                 materialRequest = null; postRequest = null;
                 if (logicRejection is not null)

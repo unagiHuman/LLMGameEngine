@@ -594,7 +594,7 @@ try{
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 Send-Capture $script:active $capture $view $views $captureTicks
                 $captureClock.Stop()
-                $reply=@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}
+                $reply=@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds;captureTiming=$script:devCaptureTiming;inputScanMs=$inputClock.Elapsed.TotalMilliseconds}
                 Add-MaterialDiagnostic $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
             }
@@ -737,7 +737,10 @@ try{
                         $captureClock=[Diagnostics.Stopwatch]::StartNew()
                         try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
-                    $statsClock=[Diagnostics.Stopwatch]::StartNew();$frameStats=Get-DevFrameStats $script:active;$statsClock.Stop()
+                    $statsClock=[Diagnostics.Stopwatch]::StartNew()
+                    $frameStats=$result.frameStats
+                    if($null -eq $frameStats){$frameStats=Get-DevFrameStats $script:active}
+                    $statsClock.Stop()
                     Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                     continue
                 }

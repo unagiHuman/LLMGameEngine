@@ -88,6 +88,10 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
 {
     public double SpirvPostprocessMilliseconds { get; init; }
     public double CompilerVerificationMilliseconds { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long StartedTimestamp { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long FinishedTimestamp { get; init; }
 }
 
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
@@ -431,6 +435,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
     {
         cancellation.ThrowIfCancellationRequested();
+        long startedTimestamp = Stopwatch.GetTimestamp();
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
         if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
@@ -446,7 +451,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds)
         {
             SpirvPostprocessMilliseconds = cooker.SpirvPostprocessMilliseconds - spirvMs,
-            CompilerVerificationMilliseconds = cooker.CompilerVerificationMilliseconds - compilerVerificationMs
+            CompilerVerificationMilliseconds = cooker.CompilerVerificationMilliseconds - compilerVerificationMs,
+            StartedTimestamp = startedTimestamp,
+            FinishedTimestamp = Stopwatch.GetTimestamp()
         };
         if (!compile.Succeeded || compile.Candidate is null)
             return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
