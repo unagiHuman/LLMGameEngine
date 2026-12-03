@@ -31,15 +31,22 @@ In the foreground Windows GPU1 skeleton session, send `{"command":"render-resolu
 
 Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds. The SDK verification target still runs for each candidate using the session's read-locks and receipt. For the exact supported generated project and SDK profile, the host may reuse a successful locked restore after locking the fixed tool and package files and rechecking the restore inputs and outputs; changes or unavailable proof fall back to ordinary restore. The first proof can take substantial time and holds read locks until the session ends. Older SDKs without the server keep their original build path. The server is stopped with the session and is not part of Release or NativeAOT game products.
 
+Save C# and `AuthorShaders` edits together and use one `update`. The session builds a private C# owner, restores its checkpoint, and tries the new shaders with that scene before presenting and accepting both. The result has `mode: combined` and the original PID. A failed compile, checkpoint restore or renderer trial leaves the accepted generation running. Read `reason` and the shader `diagnostic` for the failing input. Host and display changes that require a process replacement still take that route.
+
+The development Cook uses a game-owned compiler cache keyed by the SDK binding so process replacement can reuse unchanged compiler output. Module authoring and candidate validation run each time. To keep scene construction bounded, register static geometry and retained sets in `SetupScene`, update changing values in `UpdateScene`, and consider shipping repeatable procedural assets as pre-generated content when their construction dominates startup.
+
 In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in `Program.cs` contains `SkeletonProgramPolicy.MapInput`; the `SKELETON_HOT_SHELL_BEGIN` / `END` region in `GameShell.cs` contains `SkeletonShellPolicy.Accumulate` and `Edges`. Editing these input policies uses a tier 2 candidate and the same Save/Load and first-frame trial as other logic. Normal products compile the same policy code. Everything outside these regions must still match the standard generated host, and older generated hosts retain their original restrictions. The markers must be unique; directives and lexical constructs that could escape their enclosing region are rejected.
 
 ## Measure development frame cost
+<!-- Search terms: dev-game stats; product pacing; frame time; pause resume -->
 
 Run `& "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session` with a current Windows GPU1 skeleton session open. Supply a duration from 1 through 60 seconds. The command samples the scene and camera currently shown in the window. Run it after a successful tier 1 update to measure the edited generation in the same CoreCLR process.
 
-Read `stats.fps` and `stats.meanMs`, `p50Ms`, `p95Ms` and `p99Ms` in the result JSON. CPU averages cover scene construction and author binding, producer preparation and GPU fence waits, and window presentation. `gpuPasses` reports the mean GPU time and number of available timestamps for each pass, using the product profiler's pass boundaries. `gpuPassTotalMs` averages sums from frames with a complete set of timestamps. An unavailable timing is `null`.
+Start with `-ProductPacing` to sample the product's submission path and allow two frames in flight. This option selects strict initial shader validation and omits the nonfinite visualization during the session. Read `stats.meanMs`, `p95Ms` and `framePacing`. A fallback reason identifies a scene or renderer that required serialized presentation. Use ordinary development mode when you need the synchronous CPU and per-pass GPU timings in `gpuPasses`. Those timings are unavailable in the product pacing sample.
 
-Compare the same camera, render extent and present mode, using a settled interval. Managed development code, iteration shaders, shader diagnostics and presentation scheduling can affect the numbers. Use the release product's stats for final delivery measurements.
+Compare the same camera, render extent and present mode after the scene settles. Pass `-ProductStatsLog <file>` to `stats` to return mean and p95 percentage differences from a product `DISTRIBUTION_STATS` line. The response flags differences beyond 10% and lists possible contributors, including Debug CoreCLR, iteration shaders and any frame pacing fallback. Use the release product's stats for final delivery measurements.
+
+Run `dev-game.ps1 pause -SessionDirectory $session` before measuring or capturing a separate product. A successful response confirms that the session drained its pending GPU frames. After the product exits, run `dev-game.ps1 resume -SessionDirectory $session` to continue in the same window.
 
 ## Capture scene views and frames
 
@@ -62,6 +69,19 @@ Use a new directory for each capture. Views accept comma-separated IDs and incre
 Product ticks start at launch. Session offsets start at the current tick, which can be selected at session start with `-FixedTick`. A positive offset advances the open session with empty input. Both hosts render intervening ticks on the same timeline, so History follows the order of views and ticks. Use the product for long sequences that exceed the development command timeout. The existing per-view product command starts an independent renderer and timeline for each image.
 
 Use `-View name -Capture <new.ppm>` or `--capture-view` for the existing single-image workflows. For the foreground development protocol, send `{"command":"update","capture":"C:/path/edit-2","views":"1..9","captureTicks":"0..3"}`. Discover this workflow with `find-api.ps1 -Code scene-capture`.
+
+## Inspect captures
+<!-- Search terms: capture-image; capture png; crop screenshot; zoom capture; image diff; frame difference; compare screenshots -->
+
+Capture PNGs from the running development session and open them at 100% scale. Crop an area and enlarge it by an integer factor to inspect individual pixels. Use two captures from the same camera and render extent to check changes across ticks.
+
+~~~powershell
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1,4,9' -CaptureTicks '0..1' -CaptureFormat Png -Capture 'C:/captures/edit-3'
+& "$sdk/capture-image.ps1" crop -InputPath 'C:/captures/edit-3/tick-00000-view-1.png' -Output 'C:/captures/shore-crop.png' -X 680 -Y 510 -Width 160 -Height 90 -Scale 4
+& "$sdk/capture-image.ps1" diff -InputPath 'C:/captures/edit-3/tick-00000-view-1.png' -Second 'C:/captures/edit-3/tick-00001-view-1.png' -Output 'C:/captures/tick-diff.png' -Threshold 3 -Gain 8
+~~~
+
+The diff reports mean absolute difference, maximum and pixels strictly above the threshold for R, G and B on the 0–255 scale. The PNG displays the amplified differences in their corresponding channels. The same tool reads product PPMs and can convert one image with `convert` or a batch with `convert-batch`. Use a new output path for each operation. Find these commands with `find-api.ps1 -Query 'image diff'`.
 
 ### Reload assets in a Windows skeleton
 

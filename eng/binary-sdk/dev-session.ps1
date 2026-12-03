@@ -3,7 +3,8 @@
 param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve','stats','pause','resume')][string]$Action,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
-      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog)
+      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -123,12 +124,20 @@ try {
     while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
+    $pngOutput=$null
     if($Action -ceq 'stats'){$command.seconds=$Seconds}
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
+        if($CaptureFormat -or $Views){$manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json}
+        if($CaptureFormat -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_FORMAT: browser-surface already captures PNG.'}
+        if($CaptureFormat -ieq 'Png'){
+            $pngOutput=$command.capture
+            if([IO.Path]::Exists($pngOutput)){throw 'GAME_DEV_CAPTURE_EXISTS: choose a new capture path.'}
+            if(-not $Views -and [IO.Path]::GetExtension($pngOutput) -ine '.png'){throw 'GAME_DEV_CAPTURE_FORMAT: use a .png file path.'}
+            $command.capture=Join-Path $control ('png-'+$id+$(if(-not $Views){'.ppm'}))
+        }
         if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}
         if($Views){
-            $manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
             if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: use a generated game-skeleton host.'}
             $command.views=$Views
             if($CaptureTicks){$command.captureTicks=$CaptureTicks}
@@ -138,6 +147,16 @@ try {
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
+    if($pngOutput -and $result.capture){
+        $conversion=[Diagnostics.Stopwatch]::StartNew()
+        try{
+            $operation=if($Views){'convert-batch'}else{'convert'}
+            $null=& (Join-Path $PSScriptRoot 'capture-image.ps1') $operation -InputPath $command.capture -Output $pngOutput
+            $result.capture=$pngOutput;$result.captureFormat='png'
+        }catch{
+            $result.capture=$null;$result.captureError=$_.Exception.Message;$result.ppmCapture=$command.capture
+        }finally{$result.encodeMs=$conversion.Elapsed.TotalMilliseconds}
+    }
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
