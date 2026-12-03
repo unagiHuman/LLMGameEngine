@@ -10,6 +10,8 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage? _transparentMotion,_transparentGuide,_transparentCoverage,_transparentColor;
     private NativeBuffer? _transparentPreviousView;
     private ForwardCamera? _transparentPreviousCamera;
+    private ForwardCamera? TemporalTransparentCamera =>
+        _scheduledTemporalValid ? _scheduledTransparentCamera : _transparentPreviousCamera;
     private bool UsesTransparentTemporal=>_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.IsTemporal(d.Fragment)||_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsTemporal(p.Fragment))==true;
     private uint ForwardColorAttachmentCount=>UsesTransparentTemporal?7u:UsesForwardSurfaceData?3u:2u;
     private void CreateTransparentTemporal()
@@ -37,7 +39,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(!UsesTransparentTemporal)return;
         Span<float> data=stackalloc float[28];data.Clear();
-        if(_transparentPreviousCamera is {} camera)
+        if(TemporalTransparentCamera is {} camera)
         {
             var view=RenderViewInputs.Create(camera);var center=view.Sample(new(.5f,.5f),.5f).WorldPosition;
             var right=Vector3.Normalize(view.Sample(new(.75f,.5f),.5f).WorldPosition-center);

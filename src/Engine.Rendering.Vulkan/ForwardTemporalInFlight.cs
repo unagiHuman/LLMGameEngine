@@ -15,6 +15,10 @@ public sealed unsafe partial class ForwardRenderer
     private CompletedTemporalBinding? _scheduledTemporalBinding;
     private byte[]? _scheduledAppearance;
     private byte[]? _scheduledTaaAppearanceIdentity;
+    private RenderViews? _scheduledTaaViews;
+    private RigidMotionFrame? _scheduledRigidMotion;
+    private ForwardCamera? _scheduledTransparentCamera;
+    private long _temporalResetDrains;
     private readonly Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> _completedHistoryBuffers=new(StringComparer.Ordinal);
     private RenderMotionFrame? TemporalMotionPrevious=>_scheduledTemporalValid?_scheduledMotionPrevious:_motionPrevious;
     private CompletedTemporalBinding? TemporalBindingPrevious=>_scheduledTemporalValid?_scheduledTemporalBinding:_completedTemporalBinding;
@@ -39,15 +43,19 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledTemporalValid=false;_scheduledHistoryFrames=0;_scheduledMotionFrames=0;_scheduledHistoryParity=false;
         _scheduledMotionPrevious=null;_scheduledTemporalBinding=null;_scheduledAppearance=null;_scheduledAppearanceDetails=null;
         _scheduledTaaAppearanceIdentity=null;
+        _scheduledTaaViews=null;
+        _scheduledRigidMotion=null;
+        _scheduledTransparentCamera=null;
     }
     private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
         RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,string>? appearanceDetails,
-        byte[]? taaAppearanceIdentity)
+        byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion,
+        ForwardCamera camera)
     {
         long history=_scheduledTemporalValid?_scheduledHistoryFrames:_historyFrames;
         long motionFrames=_scheduledTemporalValid?_scheduledMotionFrames:_motionFrames;
         var result=new Dictionary<string,(NativeBuffer Read,NativeBuffer Write)>(StringComparer.Ordinal);
-        if(!_usesMotion&&_colorHistories.Count==0)return result;
+        if(!_usesMotion&&_colorHistories.Count==0&&!UsesTransparentTemporal)return result;
         foreach(var h in _colorHistories.Values)
         {
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
@@ -57,7 +65,11 @@ public sealed unsafe partial class ForwardRenderer
         if(_colorHistories.Count!=0)_scheduledHistoryParity=!_scheduledHistoryParity;
         _scheduledMotionPrevious=motion;_scheduledAppearance=appearance;_scheduledAppearanceDetails=appearanceDetails;
         _scheduledTaaAppearanceIdentity=taaAppearanceIdentity;
-        _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
+        _scheduledTaaViews=taaViews;
+        _scheduledRigidMotion=rigidMotion;
+        if(UsesTransparentTemporal)_scheduledTransparentCamera=camera;
+        if(_usesMotion||_colorHistories.Count!=0)
+            _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
         _scheduledTemporalValid=true;return result;
     }
     private void CommitScheduledHistories(Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> histories,long frames)
@@ -70,6 +82,12 @@ public sealed unsafe partial class ForwardRenderer
     private void ResetFrameTemporalHistory(string reason,bool viewOnly=false,bool appearanceOnly=false,
         bool preserveTaa=false,bool taaOnly=false)
     {
+        // Value-only changes can preserve every History and all motion. There is
+        // no GPU clear or camera state to protect in this case.
+        if(RecordingLocalFrame&&preserveTaa&&!UsesTransparentTemporal&&
+            !_colorHistories.Values.Any(history=>ShouldResetColorHistory(history,viewOnly,appearanceOnly,preserveTaa,taaOnly)))
+            return;
+
         void Reset()
         {
             if((appearanceOnly||taaOnly)&&_colorHistories.Count>0)
@@ -80,7 +98,12 @@ public sealed unsafe partial class ForwardRenderer
         if(_recordingGpuFrame is null){Reset();return;}
         var slot=_recordingGpuFrame;var command=_command;var fence=_fence;
         _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
-        try{DrainGpuFrames();Reset();}
+        try
+        {
+            if(HasPendingGpuFrames)_temporalResetDrains++;
+            DrainGpuFrames();
+            Reset();
+        }
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
     }
 }

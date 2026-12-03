@@ -800,7 +800,8 @@ while (window.IsOpen)
                             frames = intervals.Length,
                             meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
                             p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1],
-                            presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode
+                            presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode,
+                            framePacing = synchronous?.InspectFramePacing()
                         }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
                         break;
 #endif
@@ -1105,12 +1106,14 @@ while (window.IsOpen)
     {
         devFrameSample = null;
         QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
-            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode));
+            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode,
+                synchronous.InspectFramePacing()));
     }
 #endif
 }
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
 string actualPresentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode;
+var releaseFramePacing = releaseSeconds > 0 ? synchronous?.InspectFramePacing() : null;
 threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
 var native = threaded?.ConsumerRetirement ?? synchronous!.Resources(); var gpu = threaded?.Retirement?.Resources ?? renderer!.Resources();
 if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed || gpu.Live != 0 || gpu.AllocationBytes != 0) throw new Exception("SKELETON_PRESENTER_RETAINED");
@@ -1120,6 +1123,8 @@ if (releaseSeconds > 0)
     if (releaseFrames.Count == 0 || releaseLast-releaseStart < releaseSeconds) throw new InvalidOperationException("DISTRIBUTION_STATS_INCOMPLETE");
     releaseFrames.Sort(); double mean = releaseFrames.Average(); double p95 = releaseFrames[(int)Math.Ceiling(releaseFrames.Count*.95)-1];
     Console.WriteLine(System.FormattableString.Invariant($"DISTRIBUTION_STATS frames={releaseFrames.Count} seconds={releaseLast-releaseStart:F6} meanMs={mean:F6} p95Ms={p95:F6} presentMode={actualPresentMode}"));
+    if (releaseFramePacing is { } pacing)
+        Console.WriteLine($"DISTRIBUTION_FRAME_PACING max={pacing.MaxFramesInFlight} fallback={pacing.FallbackReason ?? "none"} submitted={pacing.SubmittedFrames} peakPending={pacing.PeakPendingFrames} ownerFenceWaits={pacing.OwnerFenceWaits} temporalResetDrains={pacing.TemporalResetDrains}");
     Console.WriteLine("DISTRIBUTION_RESOURCES_RELEASED renderer=0 presenter=0 handles=0");
 }
 }

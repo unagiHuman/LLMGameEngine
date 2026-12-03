@@ -138,6 +138,7 @@ internal static partial class Program
                 renderer.Resources().ToString());
         }
         TaaHistorySharedPreparation(job, setup, paths, effects);
+        TaaHistoryLocalResets(job, setup, paths, effects);
         TaaRetainedMotionRanges(job, setup, paths, effects);
         foreach (var check in Checks) Console.WriteLine(check);
         return 0;
@@ -191,10 +192,10 @@ internal static partial class Program
         {
             NativeDemo.Show(window, 5);
             NativeDemo.Update(window);
-            byte[] Render(bool prepare)
+            byte[] Render(bool prepare, int slots = 1)
             {
                 var renderer = ForwardRenderer.CreatePipeline(paths, settings, effects with { ColorPipeline = plan }, gpuPresentation: true);
-                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(slots));
                 byte[] image;
                 try
                 {
@@ -207,17 +208,101 @@ internal static partial class Program
                     image = presenter.CaptureDiagnosticRgba();
                     Check("taa-history-shared-motion-" + prepare,
                         renderer.InspectRenderMotion() is { Frames: 6, ReprojectionValid: true }, "Six completed jittered frames.");
-                    if (prepare)
+                    if (prepare && slots == 1)
                         Check("taa-history-shared-prepared", renderer.InspectSharedFramePreparation().EarlyPreparationSkip == "forward-taa-recording",
                             "Uses early CPU preparation while leaving jittered recording after the preceding receipt.");
+                    if (slots == 2)
+                        Check("taa-history-shared-overlapped", presenter.InspectFramePacing() is
+                            { PeakPendingFrames: 2, TemporalResetDrains: 0 },
+                            "Value-only appearance changes preserve the History pair without draining submitted frames.");
                 }
                 finally { presenter.Dispose(); renderer.Dispose(); }
                 Check("taa-history-shared-resources-" + prepare, renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
                     presenter.Resources() is { Live: 0, AllocationBytes: 0 }, "Both owners reclaimed all tracked resources.");
                 return image;
             }
-            Check("taa-history-shared-image", Render(false).AsSpan().SequenceEqual(Render(true)),
+            var reference = Render(false);
+            Check("taa-history-shared-image", reference.AsSpan().SequenceEqual(Render(true)),
                 "Early and synchronous preparation produce exactly the same captured pixels.");
+            Check("taa-history-shared-overlapped-image", reference.AsSpan().SequenceEqual(Render(true, 2)),
+                "Overlapped value changes produce the same captured pixels.");
+        }
+        finally { NativeDemo.Destroy(window); }
+    }
+
+    private static void TaaHistoryLocalResets(RenderAuthoringJob job, PipelineDevelopmentSession setup,
+        ForwardShaderPaths paths, RenderPipelineShaderPaths effects)
+    {
+        var plan = job.Build(c => c.TemporalAntialiasing("taa", c.Forward("geometry", "world", "view").Color),
+            RenderTargetProfile.WindowsForwardTaa, setup.Capabilities).RequirePlan();
+        var camera = SfxCamera(true);
+        var mirror = RenderPlanarReflector.View("mirror", new(1, Vector3.Zero, Vector3.UnitZ),
+            RenderViewExtent.Fixed(160, 96));
+        var scene = new RenderSceneBuilder().AddMesh(ForwardGeometry.Cube("block"))
+            .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1))
+            .AddInstance("block", "block", "paint", Matrix4x4.CreateTranslation(0, 0, .4f), 1, false)
+            .AddCamera("view", camera).BuildFrame(Input(Hash("taa-local-resets"u8)).Binding, "view", shadowEnabled: false)
+            .WithViews(new RenderViews([mirror]));
+        var jumpedCamera = camera with { ViewProjection = camera.ViewProjection * Matrix4x4.CreateTranslation(.25f, 0, 0) };
+        var jumped = scene.WithCamera(jumpedCamera);
+        var changedAppearance = jumped.WithCamera(jumpedCamera with { Ambient = jumpedCamera.Ambient + .2f });
+        var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080);
+        nint window = NativeDemo.Create(0, "STATIC", "TAA local frame resets", 0x10cf0000, 0, 0, 640, 360,
+            0, 0, NativeDemo.Module(null), 0);
+        if (window == 0) throw new InvalidOperationException("LOCAL_FRAMES_WINDOW_CREATE");
+        try
+        {
+            NativeDemo.Show(window, 5);
+            NativeDemo.Update(window);
+            var reference = Run(1);
+            var overlapped = Run(2);
+            for (int i = 0; i < reference.Length; i++)
+                Check("taa-local-reset-image-" + i, reference[i].AsSpan().SequenceEqual(overlapped[i]),
+                    "Completed one-slot and two-slot captures agree byte for byte.");
+
+            byte[][] Run(int slots)
+            {
+                var renderer = ForwardRenderer.CreatePipeline(paths, settings,
+                    effects with { ColorPipeline = plan }, gpuPresentation: true);
+                var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(slots));
+                var captures = new List<byte[]>();
+                try
+                {
+                    presenter.BeginPresent(scene, "world");
+                    presenter.BeginPresent(scene, "world");
+                    presenter.BeginPresent(scene, "world");
+                    if (slots == 2)
+                        Check("taa-local-queued", presenter.InspectFramePacing().PeakPendingFrames == 2,
+                            "Two TAA submissions admitted with an additional view.");
+                    Capture("created", 3);
+
+                    presenter.BeginPresent(scene, "world");
+                    presenter.BeginPresent(jumped.WithTemporalReset("camera-cut"), "world");
+                    Capture("camera-cut", 1);
+
+                    presenter.BeginPresent(jumped, "world");
+                    presenter.BeginPresent(changedAppearance, "world");
+                    Capture("appearance-change", 1);
+                    var pacing = presenter.InspectFramePacing();
+                    Check("taa-local-reset-drains-" + slots, pacing.TemporalResetDrains == (slots == 2 ? 2 : 0),
+                        $"Observed {pacing.TemporalResetDrains} drains for explicit camera and appearance resets.");
+                }
+                finally { presenter.Dispose(); renderer.Dispose(); }
+                var resources = presenter.Resources();
+                Check("taa-local-reset-teardown-" + slots, renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
+                    resources is { Live: 0, AllocationBytes: 0 } && resources.NtHandlesOpened == resources.NtHandlesClosed,
+                    "Renderer, presenter and imported handles reclaimed.");
+                return captures.ToArray();
+
+                void Capture(string reason, int count)
+                {
+                    presenter.EndPresent(captureDiagnostic: true);
+                    captures.Add(presenter.CaptureDiagnosticRgba());
+                    Check($"taa-local-history-{slots}-{reason}", renderer.InspectColorHistory().All(history =>
+                        history.Valid && history.Frames == count && history.ResetReason == reason),
+                        $"Completed History has {count} frame(s), reset reason {reason}.");
+                }
+            }
         }
         finally { NativeDemo.Destroy(window); }
     }

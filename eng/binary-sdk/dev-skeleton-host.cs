@@ -51,7 +51,7 @@ internal sealed class DevelopmentFrameSample(int seconds)
         }
     }
 
-    internal byte[] Response(int width, int height, string presentMode)
+    internal byte[] Response(int width, int height, string presentMode, Engine.Rendering.Vulkan.LocalFramePacingObservation? framePacing = null)
     {
         int count = intervals.Count;
         if (count == 0)
@@ -61,7 +61,7 @@ internal sealed class DevelopmentFrameSample(int seconds)
         return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             requestedSeconds = seconds, seconds = lastMs / 1000, frames = count,
-            width, height, presentMode, fps = count * 1000 / lastMs,
+            width, height, presentMode, framePacing, fps = count * 1000 / lastMs,
             meanMs = lastMs / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
             cpu = new
             {

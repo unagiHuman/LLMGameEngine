@@ -193,7 +193,7 @@ public sealed unsafe partial class ForwardRenderer
         if(input.TemporalResetReason is {} reason)return reason;
         if(!scoped&&TemporalBindingDiscontinuity(input) is {} bindingReason)return bindingReason;
         if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic
-            ||scoped&&_transparentPreviousCamera is {} previousCamera&&input.Scene.Camera.Orthographic!=previousCamera.Orthographic)
+            ||scoped&&TemporalTransparentCamera is {} previousCamera&&input.Scene.Camera.Orthographic!=previousCamera.Orthographic)
             return "projection-mode-change";
         if(!scoped&&TemporalGeometryDiscontinuity(input) is {} geometryReason)return geometryReason;
         if(taaViewReset is not null)return taaViewReset;

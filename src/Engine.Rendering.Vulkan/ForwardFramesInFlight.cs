@@ -68,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
         if (!local && !IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED",
             "Forward material fields require one GPU frame in flight. Use GPU1 for materials that sample a DataTexture or GlslTarget field.");
-        if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
+        if(!local && UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
         if (!_gpuPresentation || (!local && _pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled && (!local || _gpuFrameTimingDirectory is null))
             throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
@@ -157,11 +157,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();
         if(_pipelineSettings is null && (parameters.Count!=0 || uniforms.Count!=0))throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
-        // View-scoped reset must keep the last accepted two-surface History
-        // intact until the prior frame's GPU guards succeed.  A second write
-        // could overwrite it, so complete that frame before recording the next.
-        // Shared-only histories retain the ordinary two-submission pipeline.
-        if (_pipelinePaths?.ColorPipeline?.UsesViewHistory == true && _pendingGpuFrames.Count != 0) DrainGpuFrames();
+        // The threaded route accepts GPU geometry/validation guards and must
+        // preserve the accepted View history until the earlier guard succeeds.
+        // The local window route excludes those guards before admitting a frame.
+        if (!HasLocalSlots && _pipelinePaths?.ColorPipeline?.UsesViewHistory == true && HasPendingGpuFrames)
+            DrainGpuFrames();
         // A caller may configure three CPU admission slots with two native slots.
         // Backpressure the owner instead of rejecting an already accepted frame.
         if (_gpuFrames.All(s => s.Completion is not null)) WaitForOldestGpuFrame();
@@ -211,6 +211,7 @@ public sealed unsafe partial class ForwardRenderer
         catch (Exception error)
         {
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
+            _uploadedRigidMotion = null;
             _uploadedAttributeStorage = [];
             foreach(var material in _materials.Values)material.ValueHash="";
             slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;slot.MaterialCopies=null;

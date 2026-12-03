@@ -12,15 +12,19 @@ public sealed unsafe partial class ForwardRenderer
         int[]? SceneRows, float[] Values);
 
     private RigidMotionFrame? _completedRigidMotion, _uploadedRigidMotion;
+    private RigidMotionFrame? TemporalRigidMotion => _scheduledTemporalValid ? _scheduledRigidMotion : _completedRigidMotion;
+    private bool[]? _stagedRigidValidity;
+    private int _stagedRigidMatchedObjects;
 
     private RigidMotionFrame? PrepareRigidMotionFrame(ForwardFrameInput input, RenderSceneFrame.RenderInput? owned)
     {
-        if (!UsesForwardTaa || _fullFrameValidation || owned?.BorrowsSnapshot != true || _gpuFrames.Count != 0 ||
+        if (!UsesForwardTaa || _fullFrameValidation || owned?.BorrowsSnapshot != true ||
+            _recordingGpuFrame is { Local: false } ||
             _usesPreviousViewRay || HasGeneratedGeometry || _gpuSkins.Count != 0 ||
             Array.Exists(input.Scene.Meshes, mesh => mesh.FixedTopologyMotion || mesh.UsesGpuDeformation)) return null;
 
         var scene = input.Scene;
-        var previous = _completedRigidMotion;
+        var previous = TemporalRigidMotion;
         var changes = previous is null ? null : RigidMotionChanges(previous.Scene, scene);
         var sources = previous is not null && previous.DevelopmentEpoch == _developmentEpoch &&
             ReferenceEquals(previous.Scene.Meshes, scene.Meshes) && ReferenceEquals(previous.Scene.Materials, scene.Materials)
@@ -65,13 +69,14 @@ public sealed unsafe partial class ForwardRenderer
 
     private RigidMotionUpload? PrepareRigidMotionUpload(RigidMotionFrame? current, bool allowPrevious)
     {
-        if (current?.Changes is not { } changes || _completedRigidMotion is not { } previous ||
+        if (current?.Changes is not { } changes || TemporalRigidMotion is not { } previous ||
             !ReferenceEquals(previous.Frame, TemporalMotionPrevious)) return null;
         var table = RenderMotionTable.CreateRigidHeader(current.Frame, previous.Frame, (int)_renderWidth,
             (int)_renderHeight, allowPrevious, current.SceneRowByObjectOrder.Length);
         if (!table.Valid) return null;
 
         bool reuse = ReferenceEquals(_uploadedRigidMotion, previous) &&
+            (!RecordingLocalFrame || _stagedRigidValidity is not null) &&
             (ReferenceEquals(current.Sources, previous.Sources) ||
                 SameHashes(current.Sources.Vertices, previous.Sources.Vertices) &&
                 (ConsecutiveRetainedDelta(previous.Scene, current.Scene) is not null ||
@@ -81,7 +86,7 @@ public sealed unsafe partial class ForwardRenderer
             previous.Changes is not { Length: > 0 } oldChanges ? changes : changes.Union(oldChanges).ToArray() : null;
         int count = rows?.Length ?? table.ObjectCount;
         var values = count == 0 ? [] : new float[checked(count * RenderMotionTable.ObjectFloatCount)];
-        int matched = reuse ? _motionObservation!.MatchedObjects : 0;
+        int matched = reuse ? (RecordingLocalFrame ? _stagedRigidMatchedObjects : _motionObservation!.MatchedObjects) : 0;
         for (int i = 0; i < count; i++)
         {
             int row = rows is null ? current.SceneRowByObjectOrder[i] : rows[i];
@@ -110,7 +115,34 @@ public sealed unsafe partial class ForwardRenderer
         int headerBytes = RenderMotionTable.HeaderFloatCount * sizeof(float);
         int rowBytes = RenderMotionTable.ObjectFloatCount * sizeof(float);
         var buffer = MotionBuffer(checked(headerBytes + upload.Table.ObjectCount * rowBytes));
-        if (upload.SceneRows is not { Length: > 0 } rows)
+        if (RecordingLocalFrame)
+        {
+            // The shared motion table is updated by ordered GPU copies. Track sparse
+            // validity on the CPU, since mapped bytes may still belong to an older draw.
+            Write(buffer, MemoryMarshal.AsBytes(upload.Table.Data));
+            if (upload.SceneRows is { } stagedRows)
+            {
+                var validity = _stagedRigidValidity!;
+                for (int i = 0; i < stagedRows.Length; i++)
+                {
+                    int row = upload.Current.ObjectOrderBySceneRow[stagedRows[i]];
+                    var values = upload.Values.AsSpan(i * RenderMotionTable.ObjectFloatCount, RenderMotionTable.ObjectFloatCount);
+                    if (validity[row]) upload.Table.RigidMatchedObjects--;
+                    validity[row] = values[1] == 1;
+                    Write(buffer, MemoryMarshal.AsBytes(values), (ulong)(headerBytes + row * rowBytes));
+                }
+            }
+            else
+            {
+                Write(buffer, MemoryMarshal.AsBytes(upload.Values.AsSpan()), (ulong)headerBytes);
+                if (_stagedRigidValidity?.Length != upload.Table.ObjectCount)
+                    _stagedRigidValidity = new bool[upload.Table.ObjectCount];
+                for (int i = 0; i < _stagedRigidValidity.Length; i++)
+                    _stagedRigidValidity[i] = upload.Values[i * RenderMotionTable.ObjectFloatCount + 1] == 1;
+            }
+            _stagedRigidMatchedObjects = upload.Table.MatchedObjects;
+        }
+        else if (upload.SceneRows is not { Length: > 0 } rows)
         {
             Write(buffer, MemoryMarshal.AsBytes(upload.Table.Data));
             if (upload.SceneRows is null) Write(buffer, MemoryMarshal.AsBytes(upload.Values.AsSpan()), (ulong)headerBytes);
@@ -135,6 +167,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             finally { _vk.UnmapMemory(_device, buffer.Memory); }
         }
+        if (!RecordingLocalFrame) _stagedRigidValidity = null;
         _uploadedRigidMotion = upload.Current;
     }
 }

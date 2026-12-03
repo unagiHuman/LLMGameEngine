@@ -10,6 +10,10 @@ public sealed record RenderFramePacing(int MaxFramesInFlight = 2)
         Environment.GetEnvironmentVariable("ENGINE_MAX_FRAMES_IN_FLIGHT") == "1" ? new(1) : new();
 }
 
+/// <summary>Local producer pacing counters and the reason the last frame used a single submission.</summary>
+public sealed record LocalFramePacingObservation(int MaxFramesInFlight, string? FallbackReason,
+    long SubmittedFrames, int PeakPendingFrames, long OwnerFenceWaits, long TemporalResetDrains);
+
 public sealed unsafe partial class ForwardRenderer
 {
     /// <summary>Attaches one caller-owned Win32 window to this owner-thread renderer. Dispose the presenter before the renderer/window.
@@ -62,6 +66,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     private readonly Queue<Task<RenderFrameCompletion>> localFrames = new(2);
     private long sequence;
     private bool disposed, pendingPresent;
+    private string? localFrameFallback;
     private readonly bool distributionAuditRegistered;
     internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing)
     { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
@@ -73,6 +78,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (TryBeginLocalFrame(frame, sceneId, out var fallback)) return;
+        localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         CompleteLocalFrames(captureDiagnostic: false);
         var prepared = pendingPresent && presenter.IsImmediate
             ? renderer.PrepareNextSharedViewFrame(frame, sceneId)
@@ -102,6 +108,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (TryBeginLocalFrame(frame, null, out var fallback)) return;
         Present(frame);
+        localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         renderer.RecordLocalFrameFallback(fallback);
     }
 
@@ -147,6 +154,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         var completion = renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started);
         if (completion is null) return false;
+        localFrameFallback = null;
         sequence++;
         localFrames.Enqueue(completion);
         return true;
@@ -188,6 +196,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
+        localFrameFallback = "frames-in-flight-explicit-present";
         var publication = renderer.DrawSharedGpuFrame(frame, sceneId, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
@@ -197,6 +206,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
+        localFrameFallback = "frames-in-flight-explicit-present";
         var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
@@ -204,6 +214,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     public SharedGpuPresentObservation Present(ForwardFrameInput frame, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
+        localFrameFallback = "frames-in-flight-explicit-present";
         var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
@@ -221,6 +232,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         EndPresent();
+        localFrameFallback = "frames-in-flight-synchronous-stats";
         var draw = renderer.MeasureWindowDraw(input, scene, sceneId, ++sequence);
         long start = Stopwatch.GetTimestamp();
         var release = presenter.Present(draw.Frame);
@@ -259,6 +271,9 @@ public sealed class ForwardWindowPresenter : IDisposable
     }
     public SharedGpuResources Resources() => presenter.Resources();
     public SharedGpuPresentObservation Observation() => presenter.Observation();
+    /// <summary>Observe pacing without waiting for the next frame's fence.</summary>
+    public LocalFramePacingObservation InspectFramePacing()
+        => renderer.InspectLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
     /// <summary>Optional CPU wall-time observations of presenter initialization.</summary>
     public RendererInitializationTiming[] InitializationTimings() => presenter.InitializationTimings();
     public SharedGpuDiagnosticObservation DiagnosticObservation() => presenter.DiagnosticObservation();
@@ -267,7 +282,11 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        try { EndPresent(); }
+        try
+        {
+            EndPresent();
+            renderer.TraceLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
+        }
         finally { presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true; }
         if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }

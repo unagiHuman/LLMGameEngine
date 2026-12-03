@@ -68,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_legacyOwnedMeshCopies) return "legacy-owned-mesh-copies";
         if (_gpuFrames.Count != 0 && !_preparingLocalFrame) return "gpu-frames-in-flight";
         if (_pipelinePaths?.ColorPipeline is null) return "no-color-pipeline";
-        if (UsesForwardTaa && !PreservesTaaAppearance) return "forward-taa";
+        if (!_preparingLocalFrame && UsesForwardTaa && !PreservesTaaAppearance) return "forward-taa";
         var views = scene?.PrivateViews;
         if (views?.OutputViews.Count > 0) return "output-views";
         if (views?.Views.Count > RenderViews.DefaultViewCount) return "view-count";
