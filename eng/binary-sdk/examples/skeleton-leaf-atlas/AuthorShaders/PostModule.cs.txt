@@ -29,7 +29,7 @@ public sealed class PostModule : ISkeletonPostProcessing
             rgba[i + 2] = .06f;
             rgba[i + 3] = blade && !notch && !hole ? 1f : 0f;
         }
-        var atlas = targets.DataTexture("leaf-atlas", width, tile, rgba, TextureFilter.Linear,
+        var atlas = targets.DataTexture("leaf-atlas", width, tile, rgba, filter: TextureFilter.Linear,
             address: TextureAddress.Clamp, mipFilter: TextureMipFilter.Linear);
         targets.MaterialField("atlas-leaf", "leafAtlas", atlas, TextureFilter.Linear, TextureAddress.Clamp);
         return new(targets.SceneColor);
