@@ -101,8 +101,8 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                             var fields = body.Descendants().OfType<IAssignmentOperation>().SelectMany(assignment => StaticTargets(assignment.Target))
                                 .Where(field => SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, compilation.Assembly))
                                 .Distinct(SymbolEqualityComparer.Default).ToArray();
-                            foreach (var target in fields.Length == 0 ? [initializer.ContainingType] : fields)
-                                yield return new(target, initializer, body, null);
+                            foreach (var writtenField in fields.Length == 0 ? [initializer.ContainingType] : fields)
+                                yield return new(writtenField, initializer, body, null);
                         }
                         break;
                     case VariableDeclaratorSyntax { Initializer.Value: { } value, Parent.Parent: FieldDeclarationSyntax field }
@@ -410,17 +410,22 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private void CheckDispose(IOperation resources, bool asynchronous)
     {
-        IEnumerable<ITypeSymbol?> types = resources is IVariableDeclarationGroupOperation declarations
+        IEnumerable<ITypeSymbol> types = resources is IVariableDeclarationGroupOperation declarations
             ? declarations.Declarations.SelectMany(declaration => declaration.Declarators.Select(variable => variable.Symbol.Type))
-            : [resources.Type];
+            : resources.Type is { } resourceType ? [resourceType] : [];
+        if (asynchronous || resources is not IVariableDeclarationGroupOperation && resources.Type is null)
+        {
+            uncertain ??= $"{current!.ToDisplayString()} -> dispose";
+            return;
+        }
         var contract = compilation.GetSpecialType(SpecialType.System_IDisposable);
         var dispose = contract.GetMembers("Dispose").SingleOrDefault();
         foreach (var type in types)
         {
-            if (!asynchronous && type is INamedTypeSymbol named && (named.IsSealed || named.IsValueType) &&
+            if (type is INamedTypeSymbol named && (named.IsSealed || named.IsValueType) &&
                 dispose is not null && named.FindImplementationForInterfaceMember(dispose) is IMethodSymbol method)
                 Add(method);
-            else uncertain ??= $"{current!.ToDisplayString()} -> dispose {type?.ToDisplayString()}";
+            else uncertain ??= $"{current!.ToDisplayString()} -> dispose {type.ToDisplayString()}";
         }
     }
 }
