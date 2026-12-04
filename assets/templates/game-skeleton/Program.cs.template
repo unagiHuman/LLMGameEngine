@@ -61,6 +61,7 @@ bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
 DevelopmentUpdateTiming? devTiming = null;
 bool? devSetupSceneRan = null;
+string? devSetupDecision = null, devSetupReason = null;
 string[]? devUpdateCapture = null;
 Func<string, string, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
@@ -86,6 +87,8 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
         writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
         if (devSetupSceneRan is { } setup) writer.WriteBoolean("setupSceneRan", setup);
+        if (devSetupDecision is not null) writer.WriteString("setupDecision", devSetupDecision);
+        if (devSetupReason is not null) writer.WriteString("setupReason", devSetupReason);
         writer.WriteString("sceneRebuildCommand", "dev-game.ps1 update -RebuildScene -Capture <path>");
         if (captureTiming is not null)
         {
@@ -743,6 +746,7 @@ while (window.IsOpen)
                         string? shaderRequest = combinedUpdate ? File.ReadAllText(Path.Combine(devControl, "combined-shader.txt")) : null;
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
+                        devSetupDecision = null; devSetupReason = null; devSetupSceneRan = null;
                         devUpdateCapture = TakeUpdateCapture(devControl);
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
                         devTiming.Record("logicInputScan", devTiming.Started);
@@ -765,6 +769,7 @@ while (window.IsOpen)
                         if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
+                        devSetupDecision = "unaffected"; devSetupReason = "No C# changes"; devSetupSceneRan = null;
                         devUpdateCapture = TakeUpdateCapture(devControl);
                         developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim(), devTiming);
                         developmentShaderPending = true; answer = null; break;
@@ -1092,6 +1097,7 @@ while (window.IsOpen)
         if (devUpdatePending && devReload.TryTake(out prepared))
         {
             devSetupSceneRan = false;
+            devSetupDecision = prepared!.SetupDecision; devSetupReason = prepared.SetupReason;
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
             if (combinedUpdatePending)
@@ -1127,7 +1133,8 @@ while (window.IsOpen)
                     {
                         byte[] checkpoint = game.Save();
                         candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
-                        if (prepared.InputHashes is null) candidateShell.ForkDevelopmentScene(game, game);
+                        candidateShell.InheritDevelopmentSceneInputs(game);
+                        if (prepared.PreserveSetup && prepared.InputHashes is null) candidateShell.ForkDevelopmentScene(game, game);
                         candidateFrame = candidateShell.DevelopmentFrame(game, FrameWidth(), FrameHeight());
                         devSetupSceneRan = candidateShell.DevelopmentSetupCount != 0;
                         WaitDevelopmentTestGate();
@@ -1269,7 +1276,8 @@ while (window.IsOpen)
                         var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
                         devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
-                        shell.ForkDevelopmentScene(game, shell);
+                        shell.InheritDevelopmentSceneInputs(game);
+                        if (logic.PreserveSetup) shell.ForkDevelopmentScene(game, shell);
                         started = Stopwatch.GetTimestamp();
                         var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
                         devSetupSceneRan = shell.DevelopmentSetupCount != 0;

@@ -173,6 +173,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         internal long BuildStarted { get; init; }
         internal long BuildFinished { get; init; }
+        internal string SetupDecision { get; init; } = "unknown";
+        internal string SetupReason { get; init; } = "C# compilation or reference set unavailable";
+        internal bool PreserveSetup => SetupDecision == "unaffected";
     }
     internal sealed record DeltaRecovery(Dictionary<string, string> Sources, Dictionary<string, string> FailedSources, byte[] Checkpoint);
     private DeltaRecovery? recovery;
@@ -407,12 +410,21 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash, bool privateOwner)
     {
         object? candidate = null;
+        string decision = "unknown", setupReason = "C# source set or host policy changed";
         try
         {
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
             bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
                 (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
-            if (!privateOwner && sameFiles && !policyChanged)
+            if (sameFiles && !policyChanged)
+            {
+                var setup = ownerType.GetMethod("AnalyzeSetupScene")!.Invoke(owner, [next])!;
+                decision = (string)setup.GetType().GetProperty("Decision")!.GetValue(setup)!;
+                setupReason = (string)setup.GetType().GetProperty("Reason")!.GetValue(setup)!;
+            }
+            // Setup may depend on initialized statics. Only a fresh owner can
+            // rebuild those values as well as the registrations.
+            if (!privateOwner && decision == "unaffected" && sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
@@ -423,13 +435,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                     RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
                 if (classification == "method-body")
-                {
-                    return new(owner, next, 1, "method-body delta", ruleHash, prepared);
-                }
+                    return new(owner, next, 1, "method-body delta", ruleHash, prepared) { SetupDecision = decision, SetupReason = setupReason };
                 if (classification == "unchanged") { RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED", ruleHash); }
             }
             RetireCandidate(ref candidate); candidate = CreateOwner(next);
-            return new(candidate, next, 2, "logic assembly replacement", ruleHash);
+            return new(candidate, next, 2, "logic assembly replacement", ruleHash) { SetupDecision = decision, SetupReason = setupReason };
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }

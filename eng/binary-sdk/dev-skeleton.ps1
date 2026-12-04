@@ -709,7 +709,7 @@ try{
                 }
                 $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
                     elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
-                    sourceHashes=$sourceHashes;shader=$changedShaders;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
+                    sourceHashes=$sourceHashes;shader=$changedShaders;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
                     applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;
                     inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;
                     captureTiming=$shot.timing;
@@ -731,7 +731,7 @@ try{
                         $accepted=$next;$recovered=$false
                         $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                     }
-                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;captureTiming=$shot.timing;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;shader=$relative;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}
+                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;captureTiming=$shot.timing;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;setupDecision=$result.setupDecision;setupReason=$result.setupReason;shader=$relative;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}
                     if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic;$reply.retainedPrevious=$true}
                     Add-MaterialDiagnostic $script:active $reply
                     Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
@@ -791,7 +791,7 @@ try{
                     $frameStats=$result.frameStats
                     if($null -eq $frameStats){$frameStats=Get-DevFrameStats $script:active}
                     $statsClock.Stop()
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$shot.timing;frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}|ConvertTo-Json -Depth 12 -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$shot.timing;frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}|ConvertTo-Json -Depth 12 -Compress))
                     continue
                 }
                 $fallbackReason=[string]$result.reason
@@ -854,7 +854,7 @@ try{
             if(-not $old.process.HasExited){throw 'GAME_DEV_RETIRE_FAILED: old process did not exit.'}
             $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked;$recovered=$false
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
-            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
+            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;setupDecision='unknown';setupReason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
         }catch{
             if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
             $message=$_.Exception.Message;$diagnostic=$null

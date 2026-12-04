@@ -125,6 +125,35 @@ public sealed class DevelopmentDelta : IDisposable
         return new("method-body", diagnostics, image.ToArray(), symbols.ToArray(), md.ToArray(), il.ToArray(), pdb.ToArray(), candidate, delta.Baseline, generation, owner);
     }
 
+    /// <summary>Determines whether changed game code can affect retained scene construction.</summary>
+    public DevelopmentSetupDecision AnalyzeSetupScene(IReadOnlyDictionary<string, string> sources)
+    {
+        EnsureUsable();
+        var candidate = CompileCandidate(sources);
+        var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var structural = new List<string>();
+        bool sameShape = SameMethodShapes(compilation, candidate);
+        foreach (var (before, after) in compilation.SyntaxTrees.Zip(candidate.SyntaxTrees))
+        {
+            if (ReferenceEquals(before, after)) continue;
+            if (!sameShape)
+            {
+                DevelopmentSetupAnalysis.CollectDeclarationChanges(compilation, candidate, before, after, changed, structural);
+                continue;
+            }
+            var model = compilation.GetSemanticModel(before);
+            foreach (var (oldNode, newNode) in BodyDeclarations(before.GetRoot()).Zip(BodyDeclarations(after.GetRoot())))
+            {
+                var (oldBody, oldExpression) = Bodies(oldNode);
+                var (newBody, newExpression) = Bodies(newNode);
+                if (SyntaxFactory.AreEquivalent(oldBody, newBody) && SyntaxFactory.AreEquivalent(oldExpression, newExpression)) continue;
+                if (MethodSymbol(model, oldNode) is { } method) changed[method] = method.ToDisplayString();
+                else structural.Add(oldNode.ToString());
+            }
+        }
+        return DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
+    }
+
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
     public void CommitMethod(DevelopmentDeltaPreparation prepared)
     {

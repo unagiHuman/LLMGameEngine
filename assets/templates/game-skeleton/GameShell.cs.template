@@ -245,8 +245,7 @@ public sealed class GameShell : IDisposable
         RestoreDevelopmentLogic(candidate);
         // An update can render a private fork of the accepted Scene. Publish the
         // exact registrations that passed validation with the new rules owner.
-        if (candidate.retainedDraw is not null && ReferenceEquals(candidate.sceneComposition, authorComposition)
-            && candidate.developmentForkedScene)
+        if (candidate.retainedDraw is not null && ReferenceEquals(candidate.sceneComposition, authorComposition))
         {
             sceneBuilder = candidate.sceneBuilder;
             sceneBudget = candidate.sceneBudget;
@@ -260,6 +259,10 @@ public sealed class GameShell : IDisposable
             DevelopmentLastScene = candidate.DevelopmentLastScene;
             developmentLastBuilder = candidate.developmentLastBuilder;
             developmentLastAuthorOrder = candidate.developmentLastAuthorOrder;
+            probeSource = candidate.probeSource;
+            probeRecipe = candidate.probeRecipe;
+            bakedProbe = candidate.bakedProbe;
+            probeActive = candidate.probeActive;
         }
     }
     public void RestoreDevelopmentLogic(GameShell candidate)
@@ -273,14 +276,21 @@ public sealed class GameShell : IDisposable
     }
 
     internal int DevelopmentSetupCount { get; private set; }
-    private bool developmentForkedScene;
+
+    internal void InheritDevelopmentSceneInputs(GameShell source)
+    {
+        assetCollection = source.Assets;
+        DevelopmentCaptureView = source.DevelopmentCaptureView;
+        IsFixedCapture = source.IsFixedCapture;
+        HideCaptureOverlay = source.HideCaptureOverlay;
+    }
 
     internal void ForkDevelopmentScene(GameShell source, GameShell shaderOwner)
     {
         if (source.retainedDraw is null || Rules.RetainedScene is null) return;
         if (source.physicsBinding is not null || source.probeActive ||
             !Equals(source.sceneBudget, shaderOwner.RenderBudget))
-            throw new InvalidOperationException("GAME_DEV_SCENE_REBUILD_REQUIRED: use update -RebuildScene.");
+            return;
 
         sceneBuilder = source.sceneBuilder!.ForkForDevelopment();
         sceneBudget = source.sceneBudget;
@@ -290,7 +300,6 @@ public sealed class GameShell : IDisposable
         assetCollection = source.Assets;
         retainedDraw = source.retainedDraw.ForkForDevelopment(sceneBuilder);
         retainedDrawKey = source.retainedDrawKey;
-        developmentForkedScene = true;
     }
 #endif
     public string Inspect()
