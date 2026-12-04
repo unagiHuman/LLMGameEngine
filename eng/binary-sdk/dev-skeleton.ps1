@@ -422,7 +422,7 @@ function Send-Capture($hostInfo,[string]$path,[string]$view,[string]$views,[stri
     $script:devCaptureTiming=$null
     if($views){
         [IO.File]::WriteAllLines((Join-Path $hostInfo.control 'capture-batch.txt'),[string[]]@($path,$views,$ticks))
-        Send-Host $hostInfo 'capture-batch'
+        $script:devCaptureTiming=Send-Host $hostInfo 'capture-batch' -CaptureTiming
         return
     }
     [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-view.txt'),$view)

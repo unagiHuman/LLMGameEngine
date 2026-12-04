@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="RenderLiveContracts.cs" />
+    <Compile Include="../Engine.Reload.CoreClr/DevelopmentSetupAnalysis.cs" Link="DevelopmentSetupAnalysis.cs" />
     <ProjectReference Include="../Engine.Rendering.Live.Contracts/Engine.Rendering.Live.Contracts.csproj" />
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
     <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>

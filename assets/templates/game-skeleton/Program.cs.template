@@ -995,6 +995,8 @@ while (window.IsOpen)
                         var batch = SkeletonCaptureBatch.Parse(captureRequest[0], captureRequest[1], captureRequest[2]);
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                         using var receipt = batch.Open();
+                        var captureStages = new List<object>();
+                        long batchStarted = Stopwatch.GetTimestamp();
                         long startTick = game.Tick;
                         string acceptedView = game.DevelopmentCaptureView;
                         try
@@ -1006,15 +1008,33 @@ while (window.IsOpen)
                                 game.ValidateProductView(batch.View, allowUndeclared: true);
                                 game.DevelopmentCaptureView = batch.View;
                                 bool shot = game.Tick - startTick == batch.Tick;
+                                int setupCount = game.DevelopmentSetupCount;
+                                long sceneStarted = Stopwatch.GetTimestamp(), sceneReady;
                                 if (devFixedTick >= 0 && game.UsesHdrForward)
-                                    synchronous.Present(game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight())),
-                                        AuthorShaderComposition.SceneId, captureDiagnostic: shot);
+                                {
+                                    var scene = game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight()));
+                                    sceneReady = Stopwatch.GetTimestamp();
+                                    synchronous.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: shot);
+                                }
                                 else
-                                    synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: shot);
+                                {
+                                    var captureFrame = game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight()));
+                                    sceneReady = Stopwatch.GetTimestamp();
+                                    synchronous.Present(captureFrame, captureDiagnostic: shot);
+                                }
                                 game.ValidateAuthorFrame(renderer!);
                                 if (shot)
                                 {
+                                    long readbackStarted = Stopwatch.GetTimestamp();
                                     batch.Write(synchronous.DiagnosticObservation(), synchronous.CaptureDiagnosticRgba());
+                                    captureStages.Add(new
+                                    {
+                                        view = batch.View, tick = game.Tick,
+                                        setupSceneRan = game.DevelopmentSetupCount != setupCount,
+                                        captureSceneMs = Stopwatch.GetElapsedTime(sceneStarted, sceneReady).TotalMilliseconds,
+                                        renderPresentMs = Stopwatch.GetElapsedTime(sceneReady, readbackStarted).TotalMilliseconds,
+                                        readbackAndWriteMs = Stopwatch.GetElapsedTime(readbackStarted).TotalMilliseconds
+                                    });
                                     if (!batch.MoveNext()) break;
                                     if (game.Tick - startTick == batch.Tick) continue;
                                 }
@@ -1027,7 +1047,9 @@ while (window.IsOpen)
                             game.DevelopmentCaptureView = acceptedView;
                             debt = 0; last = clock.Elapsed.TotalSeconds;
                         }
-                        answer = "OK"; break;
+                        answer = System.Text.Json.JsonSerializer.Serialize(new { totalMs = Stopwatch.GetElapsedTime(batchStarted).TotalMilliseconds, views = captureStages },
+                            new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                        break;
                     }
                     // SKELETON_DEV_FRAME_SAMPLE_V1: timed profiling of the active CoreCLR window.
                     case string sample when sample.StartsWith("sample-frames ", StringComparison.Ordinal):
@@ -1127,6 +1149,7 @@ while (window.IsOpen)
             devSetupPath = prepared.SetupPath; devSetupPathReason = prepared.SetupPathReason;
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
+            if (prepared.AnalysisStarted != 0) devTiming?.Record("csharpDependencies", prepared.AnalysisStarted, prepared.AnalysisFinished);
             if (combinedUpdatePending)
             {
                 combinedUpdatePending = false;
@@ -1161,11 +1184,15 @@ while (window.IsOpen)
                     }
                     else
                     {
+                        long started = Stopwatch.GetTimestamp();
                         byte[] checkpoint = game.Save();
                         candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
+                        devTiming?.Record("candidateCheckpoint", started);
+                        started = Stopwatch.GetTimestamp();
                         candidateShell.InheritDevelopmentSceneInputs(game);
                         if (prepared.PreserveSetup && prepared.InputHashes is null) candidateShell.ForkDevelopmentScene(game, game);
                         candidateFrame = candidateShell.DevelopmentFrame(game, FrameWidth(), FrameHeight());
+                        devTiming?.Record("candidateSceneBuild", started);
                         devSetupSceneRan = candidateShell.DevelopmentSetupCount != 0;
                         WaitDevelopmentTestGate();
                         transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);

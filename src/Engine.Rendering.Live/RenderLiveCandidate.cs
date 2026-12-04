@@ -20,6 +20,8 @@ public sealed class RenderLiveCandidate : IDisposable
     public WeakReference LoadContextWeakReference { get; }
     public string SourceSha256 { get; }
     public string ModuleVersionId { get; }
+    internal byte[] Symbols => symbols ?? throw new ObjectDisposedException(nameof(RenderLiveCandidate));
+    internal bool Owns(MethodInfo method) => method.Module.Assembly == assembly;
 
     internal RenderLiveCandidate(AssemblyLoadContext context, Assembly assembly, object instance,
         byte[] image, byte[] symbols, string sourceSha256)

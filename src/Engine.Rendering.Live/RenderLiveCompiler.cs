@@ -82,6 +82,16 @@ public sealed partial class RenderLiveCompiler : IDisposable
     public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
     internal bool RequireStableSourceRead { get; set; }
 
+    internal CSharpCompilation GetCompiledSource(string sourceSha256)
+    {
+        lock (gate)
+        {
+            if (emission is not { Succeeded: true } current || current.SourceSha256 != sourceSha256)
+                throw new InvalidOperationException("LIVE_EMISSION_UNAVAILABLE");
+            return compilation!;
+        }
+    }
+
     // A ready candidate can wait while the author saves again. Re-read and hash the
     // same bounded inputs immediately before installation; file timestamps are not proof.
     internal bool MatchesCurrentSources(string expected)

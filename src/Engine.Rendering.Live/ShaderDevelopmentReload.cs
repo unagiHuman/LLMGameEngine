@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
@@ -95,6 +96,7 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
     [System.Text.Json.Serialization.JsonIgnore]
     public long FinishedTimestamp { get; init; }
     public int ReusedStaticDataTextures { get; init; }
+    public IReadOnlyDictionary<string, string> RebuiltStaticDataTextures { get; init; } = new Dictionary<string, string>();
     public double ConfigurePostMilliseconds { get; init; }
 }
 
@@ -132,6 +134,8 @@ public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diag
 /// candidate API; preparation alone never replaces the accepted generation.</summary>
 public sealed class ShaderDevelopmentReload : IDisposable
 {
+    // A rejected candidate never replaces the proof attached to the accepted plan.
+    private readonly ConditionalWeakTable<ColorPipelinePlan, Dictionary<string, string?>> staticTextureProofs = new();
     private abstract record Request
     {
         internal abstract void Fail(Exception error);
@@ -482,6 +486,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
         WeakReference? retired = compile.RejectedLoadContext;
         int reusedStaticDataTextures = 0;
+        var rebuiltStaticDataTextures = new Dictionary<string, string>(StringComparer.Ordinal);
         double configurePostMs = 0;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
             authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
@@ -494,6 +499,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             StartedTimestamp = startedTimestamp,
             FinishedTimestamp = Stopwatch.GetTimestamp(),
             ReusedStaticDataTextures = reusedStaticDataTextures,
+            RebuiltStaticDataTextures = rebuiltStaticDataTextures,
             ConfigurePostMilliseconds = configurePostMs
         };
         if (!compile.Succeeded || compile.Candidate is null)
@@ -602,13 +608,37 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 targets = AuthorShaderComposition.BuildScenePostPlan(color!, cooker, sceneComposition.PostSettings,
                     sceneComposition.ConfigureScene, budget, enableFxaa, msaa, hdrColor);
             else if (module is ISkeletonPostProcessing postProcessing)
+            {
+                StaticTextureFactoryAnalysis? factories = null;
+                var nextProofs = new Dictionary<string, string?>(StringComparer.Ordinal);
+                Dictionary<string, string?>? previousProofs = null;
+                if (acceptedPost is not null) staticTextureProofs.TryGetValue(acceptedPost, out previousProofs);
+                bool ApproveReuse(string texture, Func<float[]> factory, bool declarationMatches)
+                {
+                    factories ??= new(live.GetCompiledSource(compile.SourceSha256), candidate);
+                    var proof = factories.Inspect(factory);
+                    nextProofs[texture] = proof.Hash;
+                    if (previousProofs is null || !previousProofs.TryGetValue(texture, out string? previousHash))
+                    {
+                        if (declarationMatches) rebuiltStaticDataTextures[texture] = "Accepted factory dependencies unavailable";
+                        return false;
+                    }
+                    if (declarationMatches && proof.Hash is not null && proof.Hash == previousHash) return true;
+                    rebuiltStaticDataTextures[texture] = !declarationMatches ? "Construction key or texture declaration changed"
+                        : proof.Hash is null ? $"Factory dependencies unresolved: {proof.Reason}"
+                        : previousHash is null ? "Accepted factory dependencies unresolved"
+                        : $"Factory dependencies changed: {proof.Reason}";
+                    return false;
+                }
                 targets = AuthorShaderComposition.BuildDevelopmentPostPlan(color!, cooker, postProcessing.PostSettings,
                     colors =>
                     {
                         long started = Stopwatch.GetTimestamp();
                         try { return postProcessing.ConfigurePost(colors, cooker); }
                         finally { configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds; }
-                    }, budget, enableFxaa, msaa, hdrColor, acceptedPost, out reusedStaticDataTextures);
+                    }, budget, enableFxaa, msaa, hdrColor, acceptedPost, ApproveReuse, out reusedStaticDataTextures);
+                if (nextProofs.Count != 0) staticTextureProofs.Add(targets, nextProofs);
+            }
             else if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
