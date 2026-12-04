@@ -34,6 +34,8 @@ internal sealed class StaticTextureFactoryAnalysis(CSharpCompilation compilation
     private (string? Hash, string Reason) Analyze(Func<float[]> factory)
     {
         var method = factory.Method;
+        // A source declaration alone cannot identify the closed runtime instantiation.
+        if (method.IsGenericMethod || method.DeclaringType?.IsGenericType == true) return Unknown();
         using var symbols = MetadataReaderProvider.FromPortablePdbImage(ImmutableArray.Create(candidate.Symbols));
         var reader = symbols.GetMetadataReader();
         var handle = MetadataTokens.EntityHandle(method.MetadataToken);
