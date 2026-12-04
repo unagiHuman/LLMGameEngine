@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -46,13 +47,17 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
     }
 
     internal static string? StaticStateChange(CSharpCompilation before, CSharpCompilation after,
-        IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods)
+        IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods, string? timing)
     {
         if (oldMethods.Count == 0) return null;
         var previous = new DevelopmentSetupAnalysis(before);
         var candidate = new DevelopmentSetupAnalysis(after);
-        var oldWrites = previous.StaticWrites().ToArray();
-        var newWrites = candidate.StaticWrites().ToArray();
+        long started = timing is null ? 0 : Stopwatch.GetTimestamp();
+        bool full = timing == "full";
+        var oldWrites = previous.StaticWrites(full).ToArray();
+        var newWrites = candidate.StaticWrites(full).ToArray();
+        if (started != 0)
+            Console.WriteLine(FormattableString.Invariant($"GAME_DEV_DEPENDENCY_TIMING static-writes ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3} old={oldWrites.Length} new={newWrites.Length} full={full}"));
         foreach (var (old, next) in oldWrites.Zip(newWrites))
         {
             if (old.Target.ToDisplayString() != next.Target.ToDisplayString() ||
@@ -91,12 +96,34 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private sealed record StaticWrite(ISymbol Target, ISymbol Writer, IOperation Value, string? Unknown);
 
-    private IEnumerable<StaticWrite> StaticWrites()
+    private IEnumerable<StaticWrite> StaticWrites(bool full = false)
     {
-        foreach (var tree in compilation.SyntaxTrees)
+        // A reference to source static state must name a source member, or
+        // reach one through a receiver (for example, a field of a static struct).
+        // Keep other syntax conservative, including the contextual `field`
+        // expression, and let Roslyn decide what it binds to.
+        var roots = compilation.SyntaxTrees.Select(tree => tree.GetRoot()).ToArray();
+        var memberNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+            foreach (var node in root.DescendantNodes(descendIntoChildren: node =>
+                node is not (BlockSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax)))
+                switch (node)
+                {
+                    case VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } field:
+                        memberNames.Add(field.Identifier.ValueText);
+                        break;
+                    case PropertyDeclarationSyntax property:
+                        memberNames.Add(property.Identifier.ValueText);
+                        break;
+                    case EnumMemberDeclarationSyntax member:
+                        memberNames.Add(member.Identifier.ValueText);
+                        break;
+                }
+
+        foreach (var root in roots)
         {
-            var model = Model(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            var model = Model(root.SyntaxTree);
+            foreach (var node in root.DescendantNodes())
             {
                 switch (node)
                 {
@@ -121,6 +148,15 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                     case AssignmentExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } or RefExpressionSyntax:
                     case PrefixUnaryExpressionSyntax prefix when prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression:
                     case PostfixUnaryExpressionSyntax postfix when postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression:
+                        if (!full && !MayTargetSourceMember(node switch
+                        {
+                            AssignmentExpressionSyntax assignment => assignment.Left,
+                            ArgumentSyntax argument => argument.Expression,
+                            RefExpressionSyntax reference => reference.Expression,
+                            PrefixUnaryExpressionSyntax unary => unary.Operand,
+                            PostfixUnaryExpressionSyntax unary => unary.Operand,
+                            _ => throw new InvalidOperationException("Expected a writable expression")
+                        })) break;
                         var operation = model.GetOperation(node);
                         var (target, input, alias) = operation switch
                         {
@@ -144,6 +180,16 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                 }
             }
         }
+
+        bool MayTargetSourceMember(ExpressionSyntax expression) => expression switch
+        {
+            IdentifierNameSyntax name => memberNames.Contains(name.Identifier.ValueText),
+            MemberAccessExpressionSyntax access => memberNames.Contains(access.Name.Identifier.ValueText) || MayTargetSourceMember(access.Expression),
+            ParenthesizedExpressionSyntax parentheses => MayTargetSourceMember(parentheses.Expression),
+            TupleExpressionSyntax tuple => tuple.Arguments.Any(argument => MayTargetSourceMember(argument.Expression)),
+            ThisExpressionSyntax or BaseExpressionSyntax or DeclarationExpressionSyntax => false,
+            _ => true
+        };
     }
 
     private static IEnumerable<ISymbol> StaticTargets(IOperation target) => target switch

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
@@ -166,6 +167,8 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentSetupDecision AnalyzeSetupScene(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
+        string? timing = Environment.GetEnvironmentVariable("ENGINE_DEV_DEPENDENCY_TIMING");
+        long started = timing is null ? 0 : Stopwatch.GetTimestamp();
         analyzedCandidate = null;
         var candidate = CompileCandidate(sources);
         var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
@@ -192,14 +195,18 @@ public sealed class DevelopmentDelta : IDisposable
                 if (MethodSymbol(nextModel, newNode) is { } nextMethod) nextMethods[nextMethod] = nextMethod.ToDisplayString();
             }
         }
+        long compareStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
         var (decision, reason) = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
+        long staticStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
         var result = new DevelopmentSetupDecision(decision, reason)
         {
             DeclarationShapeChanged = !sameShape,
             StaticStateReason = sameShape
-                ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods)
+                ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods, timing)
                 : null
         };
+        if (started != 0)
+            Console.WriteLine(FormattableString.Invariant($"GAME_DEV_DEPENDENCY_TIMING analysis changedMethodsMs={Stopwatch.GetElapsedTime(started, compareStarted).TotalMilliseconds:F3} setupWalkMs={Stopwatch.GetElapsedTime(compareStarted, staticStarted).TotalMilliseconds:F3} staticStateMs={Stopwatch.GetElapsedTime(staticStarted).TotalMilliseconds:F3}"));
         analyzedCandidate = (compilation, candidate);
         return result;
     }
