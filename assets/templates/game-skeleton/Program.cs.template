@@ -1194,10 +1194,17 @@ while (window.IsOpen)
                 {
                     try
                     {
+                        long started = Stopwatch.GetTimestamp();
                         var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
+                        devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
-                        var candidate = shell.DevelopmentFrame(shell, FrameWidth(), FrameHeight());
-                        return shell.ApplyAuthorFrame(owner, candidate);
+                        started = Stopwatch.GetTimestamp();
+                        var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
+                        devTiming?.Record("candidateSceneBuild", started);
+                        started = Stopwatch.GetTimestamp();
+                        var bound = shell.ApplyAuthorScene(owner, candidate);
+                        devTiming?.Record("candidateShaderBinding", started);
+                        return bound;
                     }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },

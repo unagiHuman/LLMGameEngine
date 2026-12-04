@@ -32,6 +32,13 @@ public sealed unsafe partial class ForwardRenderer
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
         var tangentData = MemoryMarshal.AsBytes(mesh.TangentData);
         _meshes.TryGetValue(mesh.Id,out var old);
+#if SHADER_DEVELOPMENT_WORKER
+        if (old is null && BorrowDevelopmentMesh(mesh, vertexData, indexData) is { } reused)
+        {
+            _meshes.Add(mesh.Id, reused);
+            return;
+        }
+#endif
         bool reuseStorage = old is not null && !MeshStorageMustChange(mesh, old);
         bool sameTangents = old is not null && tangentData.SequenceEqual(old.TangentBytes);
         bool sameStreams = old is not null && SameVertexStreams(mesh, old);

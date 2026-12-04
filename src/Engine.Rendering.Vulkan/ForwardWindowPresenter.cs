@@ -261,7 +261,24 @@ public sealed class ForwardWindowPresenter : IDisposable
     /// <summary>Validate the candidate's first rendered frame before publishing or committing its connection.</summary>
     public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, ForwardFrameInput frame, Action<ForwardRenderer>? validateCandidate)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(frame);
+        return ReplaceRendererCore(candidate, frame.Binding, owner => owner.DrawSharedGpuFrame(frame, 1), validateCandidate);
+    }
+
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Try the same transaction using the immutable Scene's existing validation receipts.</summary>
+    public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, RenderSceneFrame scene, string sceneId,
+        Action<ForwardRenderer>? validateCandidate)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        return ReplaceRendererCore(candidate, scene.Binding, owner => owner.DrawSharedGpuFrame(scene, sceneId, 1), validateCandidate);
+    }
+#endif
+
+    private ForwardRenderer ReplaceRendererCore(ForwardRenderer candidate, ForwardBinding binding,
+        Func<ForwardRenderer, SharedGpuFrame> draw, Action<ForwardRenderer>? validateCandidate)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);
         if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
         EndPresent();
         presenter.AssertCanPrepareLocal();
@@ -281,10 +298,19 @@ public sealed class ForwardWindowPresenter : IDisposable
 #endif
                 presenter.PrepareLocalConnection(connection);
             prepared = true;
-            var publication=candidate.DrawSharedGpuFrame(frame,1);
+#if SHADER_DEVELOPMENT_WORKER
+            candidate.CopyDevelopmentHistories(binding);
+#endif
+            var publication = draw(candidate);
             validateCandidate?.Invoke(candidate);
+#if SHADER_DEVELOPMENT_WORKER
+            candidate.PrepareDevelopmentAssetTransfer(renderer);
+#endif
             var release=presenter.PresentPreparedLocal(publication);candidate.AcknowledgeSharedGpuRelease(release);
             presenter.CommitPreparedConnection();committed=true;
+#if SHADER_DEVELOPMENT_WORKER
+            candidate.AdoptDevelopmentAssets(renderer);
+#endif
             var previous=renderer;renderer=candidate;sequence=1;return previous;
         }
         catch{if(prepared&&!committed)presenter.CancelPreparedConnection();throw;}

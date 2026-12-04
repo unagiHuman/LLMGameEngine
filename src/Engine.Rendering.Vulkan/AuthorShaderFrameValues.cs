@@ -209,6 +209,16 @@ public sealed partial class AuthorShaderComposition
         return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);
     }
 
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Bind a validated candidate Scene under this composition's temporal identity.</summary>
+    public RenderSceneFrame BindDevelopmentCandidateFrame(ForwardRenderer renderer, RenderSceneFrame scene)
+    {
+        var identity = Pipeline.ColorPipeline!.Composition!.Identity;
+        return BindFrame(renderer, scene.Binding.Tick,
+            scene.WithRetainedBinding(scene.Binding with { BuildHash = identity, AssetHash = identity }));
+    }
+#endif
+
     private static bool EqualUniformBits(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
         => System.Runtime.InteropServices.MemoryMarshal.AsBytes(left).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(right));
 }

@@ -175,7 +175,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
-    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent)
+    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent
+#if SHADER_DEVELOPMENT_WORKER
+        , ForwardRenderer? developmentDonor = null
+#endif
+        )
     {
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
@@ -301,11 +305,27 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(paths.InitialForwardFragmentPayload is{} initialFragment){if(settings is not null)throw new RenderContractException("GPU_PRESENT_FRAGMENT_PIPELINE_CONFLICT");var decoded=ForwardReloadPayload.DecodeFragment(initialFragment.ToArray(),paths.InitialForwardFragmentSourceSha256??"");_fragment=SpirvAsset.Decode(Convert.FromBase64String(decoded.SpirvBase64),4,"initial-known-forward-fragment");}
         ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(System.Text.Encoding.UTF8.GetByteCount(ShaderLayoutJson)>(paths.MaterialPackage is {} reflectionMaterial?ShaderProductLimits.For(reflectionMaterial.Fragment,reflectionMaterial.Vertex):1048576))throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
         InitializationStage("validation-shader-assets",ref initializationStage);
-        _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
+#if SHADER_DEVELOPMENT_WORKER
+        if (developmentDonor is not null)
+        {
+            _borrowsDevelopmentContext = true;
+            _context = developmentDonor._context;
+            _vk = developmentDonor._vk;
+        }
+        else
+#endif
+        {
+            _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
+        }
         InitializationStage("vulkan-loader",ref initializationStage);
         try
         {
-            CreateDevice();ValidateMsaaDevice();ValidateInitialDeviceBudget(pipelinePaths?.ColorPipeline);pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+#if SHADER_DEVELOPMENT_WORKER
+            if (developmentDonor is not null) BorrowDevelopmentDevice(developmentDonor);
+            else
+#endif
+                CreateDevice();
+            ValidateMsaaDevice();ValidateInitialDeviceBudget(pipelinePaths?.ColorPipeline);pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
             if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
             if(pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&!Capabilities.Supports(ColorPipelinePlan.ScopedHistoryCapability))throw new RenderContractException("SCOPED_HISTORY_DEVICE_UNSUPPORTED");
@@ -476,9 +496,18 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
-    {if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
+    {
+#if SHADER_DEVELOPMENT_WORKER
+        if (_developmentBorrowedBuffers.Remove(buffer)) return;
+#endif
+        if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
-    {if(image.AttachmentView.Handle!=0&&image.AttachmentView.Handle!=image.View.Handle){_vk.DestroyImageView(_device,image.AttachmentView,null);Destroyed();}image.AttachmentView=default;if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
+    {
+#if SHADER_DEVELOPMENT_WORKER
+        _developmentSampledImages.Remove(image);
+        if (_developmentBorrowedImages.Remove(image)) return;
+#endif
+        if(image.AttachmentView.Handle!=0&&image.AttachmentView.Handle!=image.View.Handle){_vk.DestroyImageView(_device,image.AttachmentView,null);Destroyed();}image.AttachmentView=default;if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
     private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
     {
         if(offset>buffer.Bytes||(ulong)bytes.Length>buffer.Bytes-offset)throw new RenderContractException("GPU_BUFFER_BOUNDS");
@@ -579,6 +608,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public void Dispose()
     {
 #if SHADER_DEVELOPMENT_WORKER
+        if (_developmentTrialPending) throw new RenderContractException("SHADER_DEV_CANDIDATE_PENDING");
         DisposeBackgroundColorPipeline();
         DisposeBackgroundMaterialPipeline();
         DisposeBackgroundBoundMaterialPipeline();
@@ -624,9 +654,32 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_sampler.Handle!=0){_vk.DestroySampler(_device,_sampler,null);Destroyed();}
             if(_queries.Handle!=0){_vk.DestroyQueryPool(_device,_queries,null);Destroyed();}
             if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_commandPool.Handle!=0){_vk.DestroyCommandPool(_device,_commandPool,null);Destroyed();}
-            foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);DestroyDriverPipelineCache();_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
+            foreach(var buffer in _buffers.ToArray())Free(buffer);
+            foreach(var image in _images.ToArray())Free(image);
+            DestroyDriverPipelineCache();
+#if SHADER_DEVELOPMENT_WORKER
+            if (_developmentDevice is null)
+#endif
+            {
+                _vk.DestroyDevice(_device,null);
+                _developmentDeviceDestroyed=true;
+            }
+            Destroyed();
+            _assetRegistry.ClearActive();
         }
-        if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
+#if SHADER_DEVELOPMENT_WORKER
+        ReleaseDevelopmentDonor();
+        if (_developmentDevice is { } lease)
+        {
+            _developmentDeviceDestroyed = lease.Release();
+            Destroyed(); // renderer's instance reference
+        }
+        else if (!_borrowsDevelopmentContext)
+#endif
+        {
+            if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}
+            _vk.Dispose();_context.Dispose();
+        }
 #if SHADER_DEVELOPMENT_WORKER
         DisposeDevelopmentMaterialProof();
 #endif

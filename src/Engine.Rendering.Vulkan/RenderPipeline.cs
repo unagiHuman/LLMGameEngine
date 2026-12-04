@@ -175,7 +175,19 @@ public sealed unsafe partial class ForwardRenderer
             _spatialPipeline=ComputePipeline(asset,_effectLayout);
         }
         if(_pipelinePaths.AuthoredPost is not null)_authoredPostPipeline=ComputePipeline(_pipelinePaths.AuthoredPost.Asset(),_effectLayout);
-        foreach(var step in _effectSteps.Where(p=>p.Custom?.Shader is not null))_colorPipelines.Add(step.Id,ComputePipeline(step.Custom!.Shader!.Asset(),_colorLayouts.GetValueOrDefault(step.Id,_effectLayout)));
+        foreach (var step in _effectSteps.Where(p => p.Custom?.Shader is not null))
+        {
+            var shader = step.Custom!.Shader!.Asset();
+            var layout = _colorLayouts.GetValueOrDefault(step.Id, _effectLayout);
+#if SHADER_DEVELOPMENT_WORKER
+            if (BorrowDevelopmentColorPipeline(step.Id, shader, layout) is { } borrowed)
+            {
+                _colorPipelines.Add(step.Id, borrowed);
+                continue;
+            }
+#endif
+            _colorPipelines.Add(step.Id, ComputePipeline(shader, layout));
+        }
         if(_neuralModel is not null){var neuralShader=SpirvAsset.Read(_pipelinePaths.NeuralCompute!,5);_neuralShaderHash=neuralShader.Sha256;_neuralPipeline=ComputePipeline(neuralShader,_effectLayout);}
         InitializeDevelopmentNonfinite();
         WritePipelineStatistics();
@@ -1122,7 +1134,15 @@ public sealed unsafe partial class ForwardRenderer
         _materialSourceGraphs.Clear();
         DestroyDevelopmentNonfinite();
         DestroyFiniteValidationResources();
-        foreach(var pipeline in _colorPipelines.Values){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}_colorPipelines.Clear();
+        foreach (var (id, pipeline) in _colorPipelines)
+        {
+#if SHADER_DEVELOPMENT_WORKER
+            if (_developmentBorrowedColorPipelines.Contains(id)) continue;
+#endif
+            _vk.DestroyPipeline(_device, pipeline, null);
+            Destroyed();
+        }
+        _colorPipelines.Clear();
         foreach(var layout in _colorLayouts.Values){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}_colorLayouts.Clear();
         foreach(var layout in _colorDescriptorLayouts.Values){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}_colorDescriptorLayouts.Clear();
         if(_effectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,_effectPool,null);Destroyed();foreach(var set in _effectSets.Values)if(set.Handle!=0)Destroyed();}
