@@ -498,14 +498,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Free(NativeBuffer buffer)
     {
 #if SHADER_DEVELOPMENT_WORKER
-        if (_developmentBorrowedBuffers.Remove(buffer)) return;
+        if (_developmentBorrowedBuffers.Remove(buffer) || _developmentTransferredBuffers.Contains(buffer)) return;
 #endif
         if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
     {
 #if SHADER_DEVELOPMENT_WORKER
         _developmentSampledImages.Remove(image);
-        if (_developmentBorrowedImages.Remove(image)) return;
+        if (_developmentBorrowedImages.Remove(image) || _developmentTransferredImages.Contains(image)) return;
 #endif
         if(image.AttachmentView.Handle!=0&&image.AttachmentView.Handle!=image.View.Handle){_vk.DestroyImageView(_device,image.AttachmentView,null);Destroyed();}image.AttachmentView=default;if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
     private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)

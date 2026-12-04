@@ -32,6 +32,10 @@ public sealed unsafe partial class ForwardRenderer
     private int _developmentReusedColorPipelines;
     private readonly HashSet<NativeBuffer> _developmentBorrowedBuffers = [];
     private readonly HashSet<NativeImage> _developmentBorrowedImages = [];
+    // Retiring material descriptors can still reference an image whose native
+    // ownership moved to the accepted candidate. Those descriptors own no image.
+    private readonly HashSet<NativeBuffer> _developmentTransferredBuffers = [];
+    private readonly HashSet<NativeImage> _developmentTransferredImages = [];
     private readonly Dictionary<NativeImage, (string Hash, Format Format)> _developmentSampledImages = [];
     private int _developmentReusedMeshes, _developmentReusedTextures;
     private string[] _developmentInheritedHistories = [], _developmentResetHistories = [];
@@ -213,6 +217,8 @@ public sealed unsafe partial class ForwardRenderer
         _buffers.EnsureCapacity(_buffers.Count + _developmentBorrowedBuffers.Count);
         _images.EnsureCapacity(_images.Count + _developmentBorrowedImages.Count);
         _budgetAllocations.EnsureCapacity(_budgetAllocations.Count + _developmentBorrowedBuffers.Count + _developmentBorrowedImages.Count);
+        previous._developmentTransferredBuffers.EnsureCapacity(_developmentBorrowedBuffers.Count);
+        previous._developmentTransferredImages.EnsureCapacity(_developmentBorrowedImages.Count);
     }
 
     internal void AdoptDevelopmentAssets(ForwardRenderer previous)
@@ -221,6 +227,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var buffer in _developmentBorrowedBuffers)
         {
             previous._buffers.Remove(buffer);
+            previous._developmentTransferredBuffers.Add(buffer);
             _buffers.Add(buffer);
             TransferAllocation(previous, buffer.Memory, buffer.Allocation, handles: 2);
         }
@@ -228,6 +235,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             previous._developmentSampledImages.Remove(image);
             previous._images.Remove(image);
+            previous._developmentTransferredImages.Add(image);
             _images.Add(image);
             TransferAllocation(previous, image.Memory, image.Allocation, handles: 3);
         }

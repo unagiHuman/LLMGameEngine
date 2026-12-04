@@ -341,10 +341,11 @@ function Read-ShaderRejection($hostInfo){
 }
 function Wait-Prepared($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'prepared.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before preparation."}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: preparation was not observed.'};Start-Sleep -Milliseconds 5
+        if($clock.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: preparation was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevTiming 'wait-prepared' $timing
 }
@@ -364,10 +365,11 @@ function Invoke-ControlIo([scriptblock]$Operation){
 }
 function Wait-Ready($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'ready.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before Present."}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
+        if($clock.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevTiming 'wait-first-present-receipt' $timing
 }

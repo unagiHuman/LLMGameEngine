@@ -392,7 +392,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         timing?.Record("rendererRetirement", retiredStart);
                         var resources = release.Resources();
                         if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
-                            throw new InvalidOperationException("SHADER_DEV_RENDERER_RETAINED");
+                            throw new InvalidOperationException($"SHADER_DEV_RENDERER_RETAINED: created={resources.Created} destroyed={resources.Destroyed} live={resources.Live} bytes={resources.AllocationBytes}");
                         Console.WriteLine($"SHADER_DEV_RENDERER_RETIRED created={resources.Created} destroyed={resources.Destroyed} live={resources.Live} bytes={resources.AllocationBytes}");
                     }
                     return Finish(true, false, "SHADER_DEV_APPLIED");
