@@ -556,6 +556,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private NativeImage UploadImageTexture(Texture2DAsset texture, Format format)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        if (BorrowDevelopmentTexture(texture, format) is { } reused) return reused;
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TextureUpload);
+#endif
         var image=Image((uint)texture.Width,(uint)texture.Height,format,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
         var bytes=new byte[texture.LogicalBytes];var copies=new BufferImageCopy[texture.MipCount];int offset=0;
         for(int level=0;level<texture.MipCount;level++){var mip=texture.Mip(level);mip.CopyTo(bytes.AsSpan(offset));var(w,h)=texture.Extent(level);copies[level]=new(){BufferOffset=(ulong)offset,ImageSubresource=new(ImageAspectFlags.ColorBit,(uint)level,0,1),ImageExtent=new((uint)w,(uint)h,1)};offset+=mip.Length;}
@@ -565,7 +569,13 @@ public sealed unsafe partial class ForwardRenderer
             staging=Buffer((ulong)bytes.Length,BufferUsageFlags.TransferSrcBit);Write(staging,bytes);Begin();
             Transition(image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
             fixed(BufferImageCopy* copy=copies)_vk.CmdCopyBufferToImage(_command,staging.Handle,image.Handle,ImageLayout.TransferDstOptimal,(uint)copies.Length,copy);
-            Transition(image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();Free(staging);return image;
+            Transition(image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);
+            Submit();
+            Free(staging);
+#if SHADER_DEVELOPMENT_WORKER
+            RegisterDevelopmentTexture(image, texture, format);
+#endif
+            return image;
         }
         catch{if(!_poisoned){if(staging is not null)Free(staging);Free(image);}throw;}
     }

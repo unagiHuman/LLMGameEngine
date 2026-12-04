@@ -343,7 +343,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         try
         {
             return CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, CompilerForJob(), original.HasScreenData,
-                CompilerStarted, CompilerCompleted, ReflectionEncoding, ShaderCookProfile.Iteration, developmentCompiler,
+                CompilerStarted, CompilerCompleted, ReflectionEncoding,
+                Profile == ShaderCookProfile.ProductParityIteration ? Profile : ShaderCookProfile.Iteration, developmentCompiler,
                 facing: original.Manifest.FacingSourceSha256 is not null, sceneLights: original.HasSceneLights,
                 localShadows: original.HasLocalShadows, receiver: original.Manifest.ColorShadowReceiver,
                 colorDepth: original.ColorDepthAsset is not null);
@@ -578,7 +579,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                     if(new FileInfo(product).Length is <=0||new FileInfo(product).Length>productMaximum)throw new RenderContractException("SHADER_PRODUCT_BUDGET");
                 if (program is not null && (program.UsesGlslNoiseLibrary || postShadowInlining))
                     GlslSpirvInlining.PermitInlining(binary, productMaximum, program, postShadowInlining);
-                if(profile==ShaderCookProfile.Iteration)
+                if (profile != ShaderCookProfile.Standard)
                 {
                     byte[] marked=ShaderIterationMarker.Mark(File.ReadAllBytes(binary));
                     if(marked.Length>productMaximum)throw new RenderContractException("SHADER_PRODUCT_BUDGET");

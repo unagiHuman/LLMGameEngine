@@ -32,7 +32,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
-        string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
+        // Use the product's verified Slang executable and optimization options.
+        // The low-optimization resident worker remains available to other authoring tools.
         shaders = Path.Combine(sdk, "shaders");
         this.original = original with { DefaultFxaaCompute = null };
         this.supportsNamedMaterials = supportsNamedMaterials;
@@ -41,8 +42,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         // Only the compiler's authenticated cache survives a process. Authoring and package
         // validation still run on every start, including after a cancelled candidate.
         string cache = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_CACHE") ?? work;
-        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material, worker);
-        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color, worker);
+        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material,
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
+        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color,
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
         try
         {
             material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
@@ -137,10 +140,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate, Action<string>? rejectDiagnosticFailure = null,
-        int? outputWidth = null, int? outputHeight = null)
+        int? outputWidth = null, int? outputHeight = null, ForwardRenderer? previous = null)
     {
-        var renderer = candidate.CreateRenderer(outputWidth ?? settings.OutputWidth, outputHeight ?? settings.OutputHeight, renderScale, presentation: true,
-            development: true, profileInitialization: profileInitialization || timing is not null, pipelineCacheDirectory: pipelineCache);
+        int width = outputWidth ?? settings.OutputWidth, height = outputHeight ?? settings.OutputHeight;
+        bool profile = profileInitialization || timing is not null;
+        var renderer = previous is null
+            ? candidate.CreateRenderer(width, height, renderScale, presentation: true, development: true,
+                profileInitialization: profile, pipelineCacheDirectory: pipelineCache)
+            : candidate.CreateDevelopmentCandidate(previous, width, height, renderScale, profile, pipelineCache);
         if (renderer.DevelopmentNonfiniteMarkers)
             renderer.DevelopmentMaterialNonfinite = (owner, input, fault) =>
             {
@@ -242,7 +249,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     public (bool Applied, bool Fallback, string Reason, RenderLiveDiagnostic? Diagnostic)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
         Func<bool, RenderSceneFrame>? sceneInOrder = null,
-        Func<ForwardRenderer, AuthorShaderComposition, ForwardFrameInput>? bindCombined = null,
+        Func<ForwardRenderer, AuthorShaderComposition, RenderSceneFrame>? bindCombined = null,
         Action? validateCombined = null, string? logicRejection = null)
     {
         bool adoptedComposition = false;
@@ -328,8 +335,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     }
                     string? diagnosticFailure = null;
                     long rendererStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure);
+                    presenter.EndPresent();
+                    var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure, previous: renderer);
                     ForwardRenderer? retired = null;
+                    var firstFrameTiming = timing is null ? null : candidateRenderer.ObserveDevelopmentFirstFrame();
                     try
                     {
                         timing?.Record("rendererCreation", rendererStart);
@@ -339,19 +348,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                             timing.PipelineCache = candidateRenderer.DriverPipelineCacheObservation();
                         }
                         long bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                        ForwardFrameInput candidateFrame;
-                        if (bindCombined is not null) candidateFrame = bindCombined(candidateRenderer, next);
-                        else
-                        {
-                            var input = (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).ToForwardFrameInput();
-                            string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
-                            input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
-                            candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
-                        }
+                        var candidateFrame = bindCombined is not null
+                            ? bindCombined(candidateRenderer, next)
+                            : next.BindDevelopmentCandidateFrame(candidateRenderer,
+                                (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).WithOverlay(overlay));
                         timing?.Record("candidateFrameBinding", bindStart);
                         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         long adoptionStart = 0;
-                        retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, owner =>
+                        retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, AuthorShaderComposition.SceneId, owner =>
                         {
                             long validationStart = System.Diagnostics.Stopwatch.GetTimestamp();
                             timing?.Record("firstFrame", frameStart, validationStart);
@@ -376,13 +380,19 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     }
                     finally
                     {
+                        if (firstFrameTiming is not null)
+                        {
+                            timing!.CandidateFirstFrame = firstFrameTiming.Snapshot();
+                            timing.CandidateReuse = candidateRenderer.InspectDevelopmentCandidateReuse();
+                            firstFrameTiming.Dispose();
+                        }
                         var release = retired ?? candidateRenderer;
                         long retiredStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         release.Dispose();
                         timing?.Record("rendererRetirement", retiredStart);
                         var resources = release.Resources();
                         if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
-                            throw new InvalidOperationException("SHADER_DEV_RENDERER_RETAINED");
+                            throw new InvalidOperationException($"SHADER_DEV_RENDERER_RETAINED: created={resources.Created} destroyed={resources.Destroyed} live={resources.Live} bytes={resources.AllocationBytes}");
                         Console.WriteLine($"SHADER_DEV_RENDERER_RETIRED created={resources.Created} destroyed={resources.Destroyed} live={resources.Live} bytes={resources.AllocationBytes}");
                     }
                     return Finish(true, false, "SHADER_DEV_APPLIED");

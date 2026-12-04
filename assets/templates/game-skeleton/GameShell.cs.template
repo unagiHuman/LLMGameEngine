@@ -243,6 +243,24 @@ public sealed class GameShell : IDisposable
         if (Tick != candidate.Tick || previous != candidate.previous || Pending != candidate.Pending)
             throw new InvalidOperationException("GAME_DEV_STALE_CHECKPOINT");
         RestoreDevelopmentLogic(candidate);
+        // A combined update may already have built a private retained Scene, including
+        // the physics binding. Publish that exact Scene with its validated rules owner.
+        if (candidate.retainedDraw is not null && ReferenceEquals(candidate.sceneComposition, authorComposition)
+            && !probeActive && !candidate.probeActive)
+        {
+            sceneBuilder = candidate.sceneBuilder;
+            sceneBudget = candidate.sceneBudget;
+            sceneComposition = candidate.sceneComposition;
+            sceneRules = Rules;
+            scenePhysics = Rules.Physics;
+            physicsBinding = candidate.physicsBinding;
+            retainedDraw = candidate.retainedDraw;
+            retainedDrawKey = candidate.retainedDrawKey;
+            assetCollection = candidate.assetCollection;
+            DevelopmentLastScene = candidate.DevelopmentLastScene;
+            developmentLastBuilder = candidate.developmentLastBuilder;
+            developmentLastAuthorOrder = candidate.developmentLastAuthorOrder;
+        }
     }
     public void RestoreDevelopmentLogic(GameShell candidate)
     {

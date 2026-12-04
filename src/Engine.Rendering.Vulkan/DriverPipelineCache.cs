@@ -28,6 +28,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private Result CreateDriverCachedComputePipeline(in ComputePipelineCreateInfo create, out Pipeline pipeline)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.ComputePipeline);
+#endif
         if (_driverPipelineCache.Handle == 0)
             return _vk.CreateComputePipelines(_device, default, 1, in create, null, out pipeline);
         lock (_driverPipelineCacheAccess)

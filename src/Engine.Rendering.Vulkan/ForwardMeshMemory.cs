@@ -20,6 +20,9 @@ public sealed unsafe partial class ForwardRenderer
     private MeshTarget CreateMeshTarget(ForwardMesh mesh, string hash, byte[] vertices, byte[] indices,
         bool mutable, bool reload = false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.MeshUpload);
+#endif
         var target = new MeshTarget
         {
             Hash = hash,
@@ -145,8 +148,14 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.ResetFences(_device, 1, in fence), "ResetMeshUploadFence");
             CommandBuffer command = _command;
             var submit = new SubmitInfo { SType = StructureType.SubmitInfo, CommandBufferCount = 1, PCommandBuffers = &command };
-            Check(_vk.QueueSubmit(_queue, 1, in submit, fence), "SubmitMeshUpload");
-            Check(_vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000), "WaitMeshUploadFence");
+#if SHADER_DEVELOPMENT_WORKER
+            using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.QueueSubmit))
+#endif
+                Check(_vk.QueueSubmit(_queue, 1, in submit, fence), "SubmitMeshUpload");
+#if SHADER_DEVELOPMENT_WORKER
+            using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.FenceWait))
+#endif
+                Check(_vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000), "WaitMeshUploadFence");
         }
         finally { if (!_poisoned) Free(staging); }
 

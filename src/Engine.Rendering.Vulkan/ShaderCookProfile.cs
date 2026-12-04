@@ -5,7 +5,13 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Explicit iteration products are for local trials and are not releasable.</summary>
-public enum ShaderCookProfile { Standard, Iteration }
+public enum ShaderCookProfile
+{
+    Standard,
+    Iteration,
+    /// <summary>Local Windows skeleton products with the same compiler optimization as Standard.</summary>
+    ProductParityIteration
+}
 
 internal static class ShaderIterationMarker
 {

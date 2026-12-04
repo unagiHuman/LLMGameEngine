@@ -868,7 +868,13 @@ while (window.IsOpen)
                         {
                             if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                             long captureFrameStart = Stopwatch.GetTimestamp();
-                            synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: true);
+                            if (devFixedTick >= 0 && renderer is { HasColorHistory: true })
+                                renderer.ResetColorHistory("fixed-tick-capture");
+                            if (devFixedTick >= 0)
+                                synchronous.Present(game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight())),
+                                    AuthorShaderComposition.SceneId, captureDiagnostic: true);
+                            else
+                                synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: true);
                             long readbackStart = Stopwatch.GetTimestamp();
                             var shaderCaptureInfo = synchronous.DiagnosticObservation(); var shaderRgba = synchronous.CaptureDiagnosticRgba();
                             long writeStart = Stopwatch.GetTimestamp();
@@ -908,12 +914,18 @@ while (window.IsOpen)
                         long startTick = game.Tick;
                         try
                         {
+                            if (devFixedTick >= 0 && renderer is { HasColorHistory: true })
+                                renderer.ResetColorHistory("fixed-tick-capture");
                             while (true)
                             {
                                 game.ValidateProductView(batch.View, allowUndeclared: true);
                                 game.DevelopmentCaptureView = batch.View;
                                 bool shot = game.Tick - startTick == batch.Tick;
-                                synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: shot);
+                                if (devFixedTick >= 0 && game.UsesHdrForward)
+                                    synchronous.Present(game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight())),
+                                        AuthorShaderComposition.SceneId, captureDiagnostic: shot);
+                                else
+                                    synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: shot);
                                 game.ValidateAuthorFrame(renderer!);
                                 if (shot)
                                 {
@@ -1194,10 +1206,17 @@ while (window.IsOpen)
                 {
                     try
                     {
+                        long started = Stopwatch.GetTimestamp();
                         var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
+                        devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
-                        var candidate = shell.DevelopmentFrame(shell, FrameWidth(), FrameHeight());
-                        return shell.ApplyAuthorFrame(owner, candidate);
+                        started = Stopwatch.GetTimestamp();
+                        var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
+                        devTiming?.Record("candidateSceneBuild", started);
+                        started = Stopwatch.GetTimestamp();
+                        var bound = shell.ApplyAuthorScene(owner, candidate);
+                        devTiming?.Record("candidateShaderBinding", started);
+                        return bound;
                     }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },

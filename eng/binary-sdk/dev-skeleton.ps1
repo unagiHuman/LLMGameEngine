@@ -82,27 +82,39 @@ if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -c
 $shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
 if($ProductPacing -and -not $hasCombinedUpdate){throw 'GAME_DEV_PRODUCT_PACING: start with the current Windows game-skeleton host.'}
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
-function Get-DevScannedFiles {
-    foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
-        $rel=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
-        if($rel -notmatch '^(work|reference)/' -and $rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
-        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
-        [pscustomobject]@{Relative=$rel;File=$file}
+function Get-DevScannedFiles([switch]$Ignored) {
+    $pending=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($game))
+    while($pending.Count){
+        foreach($entry in $pending.Pop().EnumerateFileSystemInfos()){
+            $relative=[IO.Path]::GetRelativePath($game,$entry.FullName).Replace('\','/')
+            $attributes=$entry.Attributes
+            $isDirectory=($attributes -band [IO.FileAttributes]::Directory) -ne 0
+            $isIgnored=$relative -match '^(work|reference)/' -or ($isDirectory -and $relative -match '^(work|reference)$')
+            if($isIgnored -ne $Ignored.IsPresent){continue}
+            if(-not $isIgnored -and $entry.Name -match '\A(bin|obj|\.git|\.build|\.runs|\.cache)\z'){continue}
+            if($attributes -band [IO.FileAttributes]::ReparsePoint){throw "GAME_PRODUCT_SOURCE_LINK: $relative"}
+            if($isDirectory){$pending.Push($entry)}
+            else{[pscustomobject]@{Relative=$relative;Path=$entry.FullName}}
+        }
     }
+}
+function Get-DevInputHash($Entry) {
+    try{$stream=[IO.File]::Open($Entry.Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
+    catch [IO.IOException]{throw "GAME_DEV_INPUT_CHANGED: finish saving $($Entry.Relative) before updating."}
+    try{[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}
+    finally{$stream.Dispose()}
 }
 function Get-Inputs {
     Assert-SkeletonFixedShaders $game $sdk $template
     Assert-SkeletonFixedHost $game $sdk $template
     Assert-DevSkeletonFixedBuildInputs $game
-    $files=@{};foreach($entry in Get-DevScannedFiles){
-        if($entry.Relative -match '^(work|reference)/'){continue}
-        $files[$entry.Relative]=(Get-FileHash -LiteralPath $entry.File.FullName -Algorithm SHA256).Hash
-    };return $files
+    $files=@{};foreach($entry in Get-DevScannedFiles){$files[$entry.Relative]=Get-DevInputHash $entry}
+    return $files
 }
 function Get-IgnoredInputs {
-    $files=@{};foreach($entry in Get-DevScannedFiles){
-        if($entry.Relative -match '^(work|reference)/'){$files[$entry.Relative]=(Get-FileHash -LiteralPath $entry.File.FullName -Algorithm SHA256).Hash}
-    };return $files
+    $files=@{};foreach($entry in Get-DevScannedFiles -Ignored){$files[$entry.Relative]=Get-DevInputHash $entry}
+    return $files
 }
 function Changed($before,$after){@((@($before.Keys)+@($after.Keys))|Select-Object -Unique|Where-Object {$before[$_] -cne $after[$_]})}
 function Write-DevTiming([string]$name,[long]$start){
@@ -329,10 +341,11 @@ function Read-ShaderRejection($hostInfo){
 }
 function Wait-Prepared($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'prepared.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before preparation."}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: preparation was not observed.'};Start-Sleep -Milliseconds 5
+        if($clock.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: preparation was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevTiming 'wait-prepared' $timing
 }
@@ -352,10 +365,11 @@ function Invoke-ControlIo([scriptblock]$Operation){
 }
 function Wait-Ready($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'ready.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before Present."}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
+        if($clock.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevTiming 'wait-first-present-receipt' $timing
 }

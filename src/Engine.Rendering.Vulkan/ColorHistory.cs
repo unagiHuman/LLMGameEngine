@@ -66,6 +66,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ResetColorHistories(string reason,bool viewOnly,bool appearanceOnly=false,bool preserveTaa=false,bool taaOnly=false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.History);
+#endif
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
         if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
         var selected=_colorHistories.Values.Where(h=>ShouldResetColorHistory(h,viewOnly,appearanceOnly,preserveTaa,taaOnly)).ToArray();

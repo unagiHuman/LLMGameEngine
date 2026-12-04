@@ -324,6 +324,24 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Build Forward at an explicit scale, with linear HDR reconstructed before the custom DisplaySrgb output.</summary>
     public ForwardRenderer CreateRenderer(int width, int height, float renderScale = 1, bool presentation = false,
         bool development = false, bool profileInitialization = false, string? pipelineCacheDirectory = null)
+        => CreateRendererCore(width, height, renderScale, presentation, development, profileInitialization, pipelineCacheDirectory);
+
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Prepare a drawing candidate with its own targets on the accepted window's logical device.</summary>
+    public ForwardRenderer CreateDevelopmentCandidate(ForwardRenderer accepted, int width, int height,
+        float renderScale, bool profileInitialization, string? pipelineCacheDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+        return CreateRendererCore(width, height, renderScale, true, true, profileInitialization, pipelineCacheDirectory, accepted);
+    }
+#endif
+
+    private ForwardRenderer CreateRendererCore(int width, int height, float renderScale, bool presentation,
+        bool development, bool profileInitialization, string? pipelineCacheDirectory
+#if SHADER_DEVELOPMENT_WORKER
+        , ForwardRenderer? developmentDonor = null
+#endif
+        )
     {
         if (!float.IsFinite(renderScale) || renderScale < 0.5f || renderScale > 1)
             throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "AuthorRenderScale must be between 0.5 and 1.");
@@ -338,6 +356,21 @@ public sealed partial class AuthorShaderComposition
             };
             paths = paths with { UpscaleBeforeDisplay = true, PresentationUpscale = presentation ? RenderSpatialUpscale.Bilinear : null };
         }
+#if SHADER_DEVELOPMENT_WORKER
+        if (developmentDonor is not null)
+        {
+            try
+            {
+                (int Width, int Height)? extent = (width, height) == (1920, 1080) ? null : (width, height);
+                return new ForwardRenderer(Forward, settings, paths, null, true, profileInitialization,
+                    pipelineCacheDirectory, null, extent, developmentDonor);
+            }
+            catch (RenderContractException error) when (error.Code == "SHADER_DEV_SHARED_DEVICE_PROFILE")
+            {
+                // An incompatible device profile uses the established private renderer.
+            }
+        }
+#endif
         if (presentation && (width != 1920 || height != 1080))
             return ForwardRenderer.CreateWindowPipeline(Forward, settings, paths, profileInitialization, pipelineCacheDirectory);
         return ForwardRenderer.CreatePipeline(Forward, settings, paths, gpuPresentation: presentation,

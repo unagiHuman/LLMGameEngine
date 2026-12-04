@@ -78,6 +78,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private Result CreateBudgetGraphicsPipelines(Device device,PipelineCache cache,uint count,in GraphicsPipelineCreateInfo info,AllocationCallbacks* callbacks,out Pipeline pipeline)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.GraphicsPipeline);
+#endif
         if(count!=1)throw new RenderContractException("DEVICE_PIPELINE_BATCH_UNSUPPORTED");
         uint colors=info.PColorBlendState is null?0:info.PColorBlendState->AttachmentCount;
         if(colors>_deviceLimits.MaxColorAttachments||colors>_deviceLimits.MaxFragmentOutputAttachments)throw new RenderContractException("DEVICE_COLOR_ATTACHMENTS");
