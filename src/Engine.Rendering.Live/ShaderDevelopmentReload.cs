@@ -94,6 +94,8 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
     public long StartedTimestamp { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public long FinishedTimestamp { get; init; }
+    public int ReusedStaticDataTextures { get; init; }
+    public double ConfigurePostMilliseconds { get; init; }
 }
 
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
@@ -135,7 +137,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         internal abstract void Fail(Exception error);
     }
     private sealed record SourceRequest(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
-        CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget) : Request
+        CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget, ColorPipelinePlan? AcceptedPost) : Request
     {
         internal override void Fail(Exception error)
         {
@@ -208,6 +210,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
     public Task<ShaderDevelopmentResult> RequestAsync(string changedFile, CancellationToken cancellation = default)
         => Enqueue(changedFile, cancellation, false, null);
 
+    /// <summary>Prepare a skeleton post edit using only the caller's accepted plan for static data reuse.</summary>
+    public Task<ShaderDevelopmentResult> RequestSkeletonPostAsync(string changedFile, ColorPipelinePlan? acceptedPost, CancellationToken cancellation = default)
+    {
+        if (kind != ShaderDevelopmentKind.Color) throw new RenderContractException("SKELETON_POST_MODULE");
+        return Enqueue(changedFile, cancellation, false, null, acceptedPost);
+    }
+
     /// <summary>Cook the same MaterialModule with the additional Forward screen-data output.</summary>
     public Task<ShaderDevelopmentResult> RequestMaterialWithScreenDataAsync(string changedFile, CancellationToken cancellation = default)
     {
@@ -222,7 +231,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         return Enqueue(changedFile, cancellation, screenData, budget);
     }
 
-    private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? budget)
+    private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData,
+        RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
@@ -236,7 +246,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -392,7 +402,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
-                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget);
+                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -437,7 +447,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 "In skeleton-color-shadow-receiver.txt, select Legacy or SelectedCascade.")
         };
 
-    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation,
+        bool screenData, RenderBudgetPolicy? materialBudget, ColorPipelinePlan? acceptedPost)
     {
         cancellation.ThrowIfCancellationRequested();
         long startedTimestamp = Stopwatch.GetTimestamp();
@@ -470,6 +481,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         long previousCompilerCount = cooker.CompilerCompletions;
 #endif
         WeakReference? retired = compile.RejectedLoadContext;
+        int reusedStaticDataTextures = 0;
+        double configurePostMs = 0;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
             authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
             cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds)
@@ -479,7 +492,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
             InputReadAndHashMilliseconds = compile.InputMilliseconds,
             CookStagesMilliseconds = CookStages(),
             StartedTimestamp = startedTimestamp,
-            FinishedTimestamp = Stopwatch.GetTimestamp()
+            FinishedTimestamp = Stopwatch.GetTimestamp(),
+            ReusedStaticDataTextures = reusedStaticDataTextures,
+            ConfigurePostMilliseconds = configurePostMs
         };
         if (!compile.Succeeded || compile.Candidate is null)
             return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
@@ -587,8 +602,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 targets = AuthorShaderComposition.BuildScenePostPlan(color!, cooker, sceneComposition.PostSettings,
                     sceneComposition.ConfigureScene, budget, enableFxaa, msaa, hdrColor);
             else if (module is ISkeletonPostProcessing postProcessing)
-                targets = AuthorShaderComposition.BuildPostPlan(color!, cooker, postProcessing.PostSettings,
-                    colors => postProcessing.ConfigurePost(colors, cooker), budget, enableFxaa, msaa, hdrColor);
+                targets = AuthorShaderComposition.BuildDevelopmentPostPlan(color!, cooker, postProcessing.PostSettings,
+                    colors =>
+                    {
+                        long started = Stopwatch.GetTimestamp();
+                        try { return postProcessing.ConfigurePost(colors, cooker); }
+                        finally { configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds; }
+                    }, budget, enableFxaa, msaa, hdrColor, acceptedPost, out reusedStaticDataTextures);
             else if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");

@@ -241,7 +241,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             materialHash = hashes[0];
             if (kind == "material") materialRequest = RequestMaterial(acceptedPost);
         }
-        if (kind == "post" || kind == "both") { postHash = hashes[kind == "both" ? 1 : 0]; postRequest = post.RequestAsync(postFile); }
+        if (kind == "post" || kind == "both")
+        {
+            postHash = hashes[kind == "both" ? 1 : 0];
+            postRequest = post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets);
+        }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
     }
 

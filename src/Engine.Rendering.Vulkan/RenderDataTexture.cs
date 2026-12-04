@@ -23,6 +23,7 @@ internal sealed class RenderDataTextureDefinition
     internal ReadOnlySpan<byte> Payload => half ? Encoded.AsSpan(0, ValueCount * 2) :
         Encoded is not null ? Encoded.AsSpan(0, ValueCount * 4) : MemoryMarshal.AsBytes(initial.AsSpan());
     internal string ContentSha256 { get; }
+    internal string? ConstructionInputs { get; init; }
 
     internal RenderDataTextureDefinition(TextureFilter filter, TextureAddress address, float[] values,
         int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter)
@@ -67,6 +68,9 @@ internal sealed class RenderDataTextureDefinition
 
 public sealed partial class ColorPipelineBuilder
 {
+    internal ColorPipelinePlan? PreviousStaticDataTextures { get; set; }
+    internal int StaticDataTextureHits { get; private set; }
+
     /// <summary>Declare a fixed retained numerical texture initialized by the CPU. The values are copied into the composition.</summary>
     public RenderStorageBuffer DataTexture(string id, int width, int height, float[] values,
         TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp,
@@ -79,6 +83,25 @@ public sealed partial class ColorPipelineBuilder
         RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
     {
         ArgumentNullException.ThrowIfNull(values);
+        return DeclareDataTexture(id, width, height, mipFilter, filter, address, format, values, null, null);
+    }
+
+    /// <summary>Declare immutable procedural texels. The ordinal input key must cover every value and algorithm version used by the factory.
+    /// A development update can reuse the previous accepted texels when the ID, input key and full declaration match.</summary>
+    public RenderStorageBuffer StaticDataTexture(string id, int width, int height, string constructionInputs, Func<float[]> build,
+        TextureMipFilter mipFilter = TextureMipFilter.None, TextureFilter filter = TextureFilter.Linear,
+        TextureAddress address = TextureAddress.Clamp, RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(constructionInputs);
+        ArgumentNullException.ThrowIfNull(build);
+        if (constructionInputs.Length > 1024) throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS");
+        return DeclareDataTexture(id, width, height, mipFilter, filter, address, format, null, constructionInputs, build);
+    }
+
+    private RenderStorageBuffer DeclareDataTexture(string id, int width, int height, TextureMipFilter mipFilter,
+        TextureFilter filter, TextureAddress address, RenderBufferFormat format, float[]? values,
+        string? constructionInputs, Func<float[]>? build)
+    {
         if (format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
             throw new RenderContractException("DATA_TEXTURE_FORMAT", "CPU data textures use RGBA32F or RGBA16F.");
         if (!Enum.IsDefined(filter) || !Enum.IsDefined(address) || !Enum.IsDefined(mipFilter)) throw new RenderContractException("DATA_TEXTURE_SAMPLER");
@@ -89,7 +112,15 @@ public sealed partial class ColorPipelineBuilder
             StorageTexelBytes = format == RenderBufferFormat.Rgba16Float ? 8 : 0
         };
         extent.Validate();
-        RenderDataTextureDefinition.ValidateValues(width, height, values, format);
+        var accepted = constructionInputs is null ? null : PreviousStaticDataTextures?.Buffers.FirstOrDefault(buffer =>
+            buffer.Id == id && buffer.Extent.Width == width && buffer.Extent.Height == height && buffer.Format == format &&
+            buffer.MipFilter == mipFilter && buffer.DataTexture is { } data &&
+            data.ConstructionInputs == constructionInputs && data.Filter == filter && data.Address == address)?.DataTexture;
+        if (accepted is null)
+        {
+            values ??= build!() ?? throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS", "The factory must supply texels.");
+            RenderDataTextureDefinition.ValidateValues(width, height, values, format);
+        }
         long bytes = NumericTextureStorage.Bytes(width,height,format,mipFilter);
         ChargeDeclaration(id, bytes);
         if (buffers.Count >= BufferCapacity) throw new RenderContractException("RENDER_BUFFER_CAPACITY");
@@ -98,9 +129,11 @@ public sealed partial class ColorPipelineBuilder
             RenderResourceLifetime.Retained, format)
         {
             MipFilter = mipFilter,
-            DataTexture = new(filter, address, values, width, height, format, mipFilter)
+            DataTexture = accepted ?? new RenderDataTextureDefinition(filter, address, values!, width, height, format, mipFilter)
+                { ConstructionInputs = constructionInputs }
         };
         buffers.Add(id, texture);
+        if (accepted is not null) StaticDataTextureHits++;
         return texture;
     }
 }
