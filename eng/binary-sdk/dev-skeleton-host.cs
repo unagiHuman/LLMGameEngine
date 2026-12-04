@@ -1,6 +1,25 @@
 // Compiled only into the development host; normal game products do not include it.
+using System.Diagnostics;
 using System.Reflection;
+using System.Runtime;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+
+internal static class DevelopmentStartupTiming
+{
+    private static readonly bool Enabled = Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1";
+
+    [ModuleInitializer]
+    internal static void Enter() => Mark("module-initializer");
+
+    internal static void Mark(string phase)
+    {
+        if (!Enabled) return;
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine(FormattableString.Invariant(
+            $"GAME_DEV_MANAGED_STARTUP {phase} timestamp={Stopwatch.GetTimestamp()} cpuMs={process.TotalProcessorTime.TotalMilliseconds:F3} jitMs={JitInfo.GetCompilationTime().TotalMilliseconds:F3} jitMethods={JitInfo.GetCompiledMethodCount()} assemblies={AppDomain.CurrentDomain.GetAssemblies().Length}"));
+    }
+}
 
 internal sealed class DevelopmentUpdateTiming
 {
@@ -197,6 +216,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
 
     public DevelopmentSkeletonHost(string game, string adapter, string compiler, string standardRules)
     {
+        DevelopmentStartupTiming.Mark("rules-compiler-entry");
         if (Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is not null || Environment.GetEnvironmentVariable("LLM_GAME_SMOKE_FRAMES") is not null)
             throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: scripted window host is not supported by the development input queue");
         this.game = Path.GetFullPath(game); this.adapter = Path.GetFullPath(adapter);
@@ -212,9 +232,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         referenceSet = ownerType.GetMethod("CreateReferenceSet")!.Invoke(null, [referencePaths])!;
+        DevelopmentStartupTiming.Mark("rules-compiler-references");
         accepted = ReadSources(out _);
         owner = CreateOwner(accepted);
         GameShell.DevelopmentFactory = Factory(owner);
+        DevelopmentStartupTiming.Mark("rules-compiler-ready");
     }
 
     private Dictionary<string, string> ReadSources(out Dictionary<string, string> hashes)

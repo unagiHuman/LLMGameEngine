@@ -28,6 +28,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false, float renderScale = 1f)
     {
+        DevelopmentStartupTiming.Mark("shader-modules-entry");
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
@@ -61,6 +62,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             catch (RenderContractException error) { throw new ShaderDevelopmentRejectedException(ContractFailure(error, materialFile)); }
             passId = composition.PostPassId;
             paths = composition.Forward;
+            DevelopmentStartupTiming.Mark("shader-modules-ready");
         }
         catch { Dispose(); throw; }
     }

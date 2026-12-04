@@ -645,13 +645,30 @@ public sealed class ShaderDevelopmentReload : IDisposable
                         : $"Factory dependencies changed: {proof.Reason}";
                     return false;
                 }
+                StaticTextureStartupCache? startupTextures = null;
+                if (id == 1 && profile == ShaderCookProfile.ProductParityIteration &&
+                    Environment.GetEnvironmentVariable("SKELETON_DEV_DATA_TEXTURE_CACHE") is { Length: > 0 } textureDirectory &&
+                    Environment.GetEnvironmentVariable("SKELETON_DEV_SDK_ID") is { Length: 64 } sdkId)
+                    startupTextures = new(textureDirectory, Path.Combine(output, "validated-texels"), sdkId);
                 targets = AuthorShaderComposition.BuildDevelopmentPostPlan(color!, cooker, postProcessing.PostSettings,
                     colors =>
                     {
+                        if (startupTextures is not null)
+                            colors.LoadStaticDataTexture = (request, factory) =>
+                            {
+                                factories ??= new(live.GetCompiledSource(compile.SourceSha256), candidate);
+                                return startupTextures.Restore(request, factory, factories.Inspect(factory).Hash);
+                            };
                         long started = Stopwatch.GetTimestamp();
                         try { return postProcessing.ConfigurePost(colors, cooker); }
-                        finally { configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds; }
+                        finally
+                        {
+                            colors.LoadStaticDataTexture = null;
+                            configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        }
                     }, budget, enableFxaa, msaa, hdrColor, acceptedPost, ApproveReuse, out reusedStaticDataTextures);
+                if (startupTextures is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+                    Console.WriteLine(FormattableString.Invariant($"GAME_DEV_STARTUP_DATA_TEXTURE hits={startupTextures.Hits} generated={startupTextures.Generated} factoryMs={startupTextures.FactoryMilliseconds:F3}"));
                 if (nextProofs.Count != 0) staticTextureProofs.Add(targets, nextProofs);
             }
             else if (module is ISkeletonShaderTargets skeleton)

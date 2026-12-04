@@ -72,6 +72,7 @@ public sealed partial class ColorPipelineBuilder
 {
     internal ColorPipelinePlan? PreviousStaticDataTextures { get; set; }
     internal Func<string, Func<float[]>, bool, bool>? ApproveStaticTextureReuse { get; set; }
+    internal Func<StaticDataTextureRequest, Func<float[]>, float[]>? LoadStaticDataTexture { get; set; }
     internal int StaticDataTextureHits { get; private set; }
 
     /// <summary>Declare a fixed retained numerical texture initialized by the CPU. The values are copied into the composition.</summary>
@@ -123,6 +124,11 @@ public sealed partial class ColorPipelineBuilder
             accepted = null;
         if (accepted is null)
         {
+            if (build is not null && LoadStaticDataTexture is { } load)
+            {
+                var request = new StaticDataTextureRequest(id, width, height, constructionInputs!, mipFilter, filter, address, format);
+                values = load(request, build);
+            }
             values ??= build!() ?? throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS", "The factory must supply texels.");
             RenderDataTextureDefinition.ValidateValues(width, height, values, format);
         }
@@ -142,3 +148,6 @@ public sealed partial class ColorPipelineBuilder
         return texture;
     }
 }
+
+internal readonly record struct StaticDataTextureRequest(string Id, int Width, int Height, string ConstructionInputs,
+    TextureMipFilter MipFilter, TextureFilter Filter, TextureAddress Address, RenderBufferFormat Format);
