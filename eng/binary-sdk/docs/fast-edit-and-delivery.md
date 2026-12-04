@@ -33,11 +33,19 @@ Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds
 
 Save C# and `AuthorShaders` edits together and use one `update`. The session prepares the rules and changed shaders in parallel and validates the candidate before accepting both in the same process. C# updates use the same Setup analysis with or without shader edits. Read `setupDecision` and `setupReason` in the result.
 
-- `affected` means the named change is reachable from `SetupScene`. The session builds a new scene from the current checkpoint.
+- `affected` means the named change is reachable from `SetupScene`. The session runs Setup again at the current tick.
 - `unknown` means the session could not establish independence. It also builds a new scene when the update compiles.
 - `unaffected` means the C# edit is outside the observed Setup dependencies, or the update changed only shaders. The session can retain the scene when its construction inputs still match.
 
 `setupSceneRan` records whether the adopter ran `SetupScene`. Use `update -RebuildScene -Capture <new-path>` to force a process replacement from the current checkpoint. A failed compile, checkpoint restore or renderer trial keeps the accepted generation active. Read `reason` and `diagnostic` for the failing input.
+
+Read `setupPath` with `setupPathReason` to see how the session handled the edit.
+
+- `retained` reuses the accepted scene registrations when the construction inputs match.
+- `inPlace` applies a method-body delta to the running rules assembly, keeps its initialized static data, and runs `SetupScene` again.
+- `newOwner` builds a fresh rules assembly, restores the checkpoint, and initializes the candidate's static data and scene. Declaration and initializer changes use this path, as do edits that require an assembly replacement or whose Setup dependencies are unknown.
+
+For a combined delta, the session prepares the shaders before applying the C# delta. The private scene and renderer must pass validation together. If that trial fails, the session restores the accepted C# code before resuming the old scene.
 
 Use `start -FixedTick 0 -FixedView name` and then `update -View name -Capture <new-path>` to use the same view for adoption and capture. `captureTiming.reusedRetainedScene` identifies a fixed capture that used the accepted registrations at the same tick, dimensions and construction inputs. It still initializes History and runs the frame update before rendering. A capture at another view uses that view's scene construction.
 

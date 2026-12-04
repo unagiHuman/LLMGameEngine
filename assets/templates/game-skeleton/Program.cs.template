@@ -66,6 +66,7 @@ string? devSetupPath = null, devSetupPathReason = null;
 string[]? devUpdateCapture = null;
 Func<string, string, bool, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
+bool devIncludeUpdateStats = false;
 DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
 DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
 GameShell? devPackageShell = null;
@@ -103,7 +104,7 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         }
         if (captureError is not null) writer.WriteString("captureError", captureError);
         if (diagnostic is not null) { writer.WritePropertyName("diagnostic"); DevelopmentSkeletonShaders.WriteDiagnostic(writer, diagnostic); }
-        if (tier == 1 && devFrameStatsSnapshot is not null)
+        if (devIncludeUpdateStats && devFrameStatsSnapshot is not null)
         {
             writer.WritePropertyName("frameStats");
             System.Text.Json.JsonSerializer.Serialize(writer, devFrameStatsSnapshot(), new System.Text.Json.JsonSerializerOptions
@@ -760,6 +761,7 @@ while (window.IsOpen)
                     case "update-combined":
                         if (devPaused || devUpdatePending || developmentShaderPending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         bool combinedUpdate = command == "update-combined";
+                        devIncludeUpdateStats = !combinedUpdate;
                         if (combinedUpdate && (developmentShaders is null || synchronous is null))
                             throw new InvalidOperationException("GAME_DEV_COMBINED_UNAVAILABLE");
                         string? shaderRequest = combinedUpdate ? File.ReadAllText(Path.Combine(devControl, "combined-shader.txt")) : null;
@@ -787,6 +789,7 @@ while (window.IsOpen)
                     case "shader-post":
                     case "shader-both":
                         if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
+                        devIncludeUpdateStats = false;
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
                         devSetupDecision = "unaffected"; devSetupReason = "No C# changes"; devSetupSceneRan = null;
@@ -796,6 +799,7 @@ while (window.IsOpen)
                         developmentShaderPending = true; answer = null; break;
                     case "update-packages":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        devIncludeUpdateStats = false;
                         string packagePath = Path.Combine(devControl,"package-assemblies.json");
                         string packageInputs = Path.Combine(devControl,"package-inputs.json");
                         if (new FileInfo(packagePath).Length > 1_048_576 || new FileInfo(packageInputs).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
