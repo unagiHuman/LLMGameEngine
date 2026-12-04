@@ -159,6 +159,12 @@ function Write-DevTiming([string]$name,[long]$start){
 }
 . (Join-Path $PSScriptRoot 'dev-restore-proof.ps1')
 . (Join-Path $PSScriptRoot 'dev-managed-packages.ps1')
+. (Join-Path $PSScriptRoot 'dev-host-cache.ps1')
+$textureCache=$null
+if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DISABLE -ne '1'){
+    $textureRoot=Get-DevCacheDirectory 'ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY' '.cache/dev-data-texture-v1'
+    $textureCache=Join-Path $textureRoot (Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$manifest.binarySdk.manifestSha256)).Substring(0,24)
+}
 function Get-DevSharedPackageVersions($hostInfo) {
     $path=Join-Path $hostInfo.product ($manifest.gameName+'.deps.json')
     if(-not $hostInfo.depsLock -or -not $hostInfo.depsLock.CanRead -or
@@ -339,7 +345,7 @@ function Build-Candidate([bool]$hot=$false) {
     return $product
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
-function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false){
+function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false,[bool]$initialStartup=$false){
     $shaderEnabled=Test-DevShaderModules
     if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
@@ -363,6 +369,10 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         if($shaderEnabled){
             $start.Environment['SKELETON_DEV_SDK']=$sdk;$start.Environment['SKELETON_DEV_SHADER_WORK']=Join-Path $control 'shader-work'
             $start.Environment['SKELETON_DEV_SHADER_CACHE']=$shaderCache
+            if($initialStartup -and $textureCache){
+                $start.Environment['SKELETON_DEV_DATA_TEXTURE_CACHE']=$textureCache
+                $start.Environment['SKELETON_DEV_SDK_ID']=$manifest.binarySdk.manifestSha256
+            }
         }
     }
     $depsLock=$null
@@ -497,12 +507,21 @@ try{
         }finally{Close-DevManagedPackageEvidence $packageEvidence}
     }
     $lockMissing=-not $initial.ContainsKey($lock)
-    $product=Build-Candidate $hotCapable;$after=Get-Inputs
+    $key=$null;$product=$null
+    if(!$initialPackages.Count){
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+        $key=Get-DevHostCacheKey $initial
+        $product=Restore-DevHostProduct $key
+        Write-DevTiming 'host-cache-lookup' $timing
+    }
+    $builtHost=!$product
+    if($builtHost){$product=Build-Candidate $hotCapable}
+    $after=Get-Inputs
     if($lockMissing -and $after.ContainsKey($lock)){$after.Remove($lock)}
     if(@(Changed $initial $after).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     $accepted=Get-Inputs;$ignored=Get-IgnoredInputs;$checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
-    $script:active=Start-Candidate $product $null $hotCapable
+    $script:active=Start-Candidate $product $null $hotCapable -initialStartup $true
     try{Wait-Ready $script:active}catch{
         $diagnostic=Read-ShaderRejection $script:active
         if($diagnostic){
@@ -510,10 +529,13 @@ try{
         }
         if(-not $hotCapable -or $_.Exception.Message -notmatch 'GAME_DEV_TIER3_REQUIRED'){throw}
         Stop-Host $script:active;$product=Build-Candidate $false;$script:active=Start-Candidate $product $null $false;Wait-Ready $script:active
+        $builtHost=$false
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
+    Publish-DevStaticTextures $textureCache (Join-Path $script:active.control 'shader-work/post-cook/validated-texels')
+    if($builtHost -and $key -and $key -ceq (Get-DevHostCacheKey $accepted)){Publish-DevHostProduct $key $product}
     $recovered=$false;$measurementPaused=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$fallbackReason=$null;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}

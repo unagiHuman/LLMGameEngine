@@ -44,21 +44,25 @@ internal static class BinarySdkReceipt
         { return false; }
     }
 
-    private static BinarySdkReceiptFile[] Snapshot(string root)
+    internal static BinarySdkReceiptFile[] Snapshot(string root)
     {
+        for (var directory = new DirectoryInfo(root); directory is not null; directory = directory.Parent)
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("SDK_BINARY_RECEIPT_PATH");
         var files = new List<BinarySdkReceiptFile>();
-        var pending = new Stack<string>(); pending.Push(root);
+        var pending = new Stack<DirectoryInfo>(); pending.Push(new DirectoryInfo(root));
+        int entries = 0;
         while (pending.Count != 0)
         {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
+            foreach (var entry in pending.Pop().EnumerateFileSystemInfos())
             {
-                string relative = Path.GetRelativePath(root, entry).Replace('\\', '/');
+                if (++entries > 16384) throw new InvalidOperationException("SDK_BINARY_RECEIPT_BOUNDS");
+                string relative = Path.GetRelativePath(root, entry.FullName).Replace('\\', '/');
                 if (relative.Equals("sources", StringComparison.OrdinalIgnoreCase)) continue;
                 BinarySdkBinding.RejectBuildSyntax(relative);
-                string safe = Engine.Gameplay.AssetCache.SafePath(root, relative);
-                var attributes = File.GetAttributes(safe);
-                if ((attributes & FileAttributes.Directory) != 0) { pending.Push(safe); continue; }
-                var info = new FileInfo(safe);
+                if (relative.Length > 256 || relative.Contains(':') || (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("SDK_BINARY_RECEIPT_PATH");
+                if (entry is DirectoryInfo child) { pending.Push(child); continue; }
+                var info = (FileInfo)entry;
                 files.Add(new(relative, info.Length, info.LastWriteTimeUtc.Ticks));
                 if (files.Count > 4097) throw new InvalidOperationException("SDK_BINARY_RECEIPT_BOUNDS");
             }

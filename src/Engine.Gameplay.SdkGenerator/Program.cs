@@ -45,18 +45,25 @@ public static class Program
             }
             if(args.Contains("--verify-binary-sdk",StringComparer.Ordinal))
             {
-                ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256","--write-receipt","--use-receipt"]);
+                ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256","--write-receipt","--use-receipt","--development-cache"]);
                 string root=Arg(args,"--verify-binary-sdk");
                 string? profile=OptionalArg(args,"--profile"), hash=OptionalArg(args,"--manifest-sha256"), receipt=OptionalArg(args,"--write-receipt");
                 string? useReceipt=OptionalArg(args,"--use-receipt");
-                if(useReceipt is not (null or "1") || (receipt is not null && useReceipt is not null)) throw new GameException("SDK_ARGUMENT");
+                string? developmentCache=OptionalArg(args,"--development-cache");
+                if(useReceipt is not (null or "1") || (receipt is not null && useReceipt is not null) ||
+                    (developmentCache is not null && (receipt is null || profile is null || hash is null))) throw new GameException("SDK_ARGUMENT");
                 if(receipt is null && useReceipt == "1" && BinarySdkReceipt.Matches(root,profile,hash))
                     Console.WriteLine("SDK_BINARY_RECEIPT_MATCH");
                 else
                 {
-                    var binding=BinarySdkBinding.Load(root,profile,hash);
-                    Console.WriteLine("SDK_BINARY_FULL_VERIFICATION");
-                    if(receipt is not null) BinarySdkReceipt.Write(receipt,binding.Root,binding.ManifestSha256,profile);
+                    if (developmentCache is not null && OperatingSystem.IsWindows())
+                        BinarySdkDevelopmentVerification.Verify(root, profile!, hash!, receipt!, developmentCache);
+                    else
+                    {
+                        var binding=BinarySdkBinding.Load(root,profile,hash);
+                        Console.WriteLine("SDK_BINARY_FULL_VERIFICATION");
+                        if(receipt is not null) BinarySdkReceipt.Write(receipt,binding.Root,binding.ManifestSha256,profile);
+                    }
                 }
                 return 0;
             }

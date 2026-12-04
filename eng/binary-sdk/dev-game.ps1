@@ -52,7 +52,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
     if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
     $json=ConvertTo-Json -InputObject $devArgs -Compress
-    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $PSScriptRoot 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet
+    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $PSScriptRoot 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet -DevelopmentVerificationCache
     exit $LASTEXITCODE
 }
 if($ProductPacing){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}
