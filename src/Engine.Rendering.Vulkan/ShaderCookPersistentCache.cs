@@ -40,11 +40,7 @@ public sealed partial class ShaderDevelopmentCooker
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
 
-#if SHADER_DEVELOPMENT_WORKER
     private void CompilerStarted() { lock (compilerTimings) CompilerStarts++; }
-#else
-    private void CompilerStarted() => CompilerStarts++;
-#endif
     private readonly List<ShaderCookCompilerTiming> compilerTimings = [];
 #if SHADER_DEVELOPMENT_WORKER
     public long CompilerCompletions { get; private set; }
@@ -53,27 +49,19 @@ public sealed partial class ShaderDevelopmentCooker
     public ShaderCookCompilerTiming[] InspectCompilerTimings()
     {
         Own();
-#if SHADER_DEVELOPMENT_WORKER
         lock (compilerTimings) return compilerTimings.ToArray();
-#else
-        return compilerTimings.ToArray();
-#endif
     }
     private void CompilerCompleted(double milliseconds,string entry,string stage,string source)
     {
-#if SHADER_DEVELOPMENT_WORKER
         lock (compilerTimings)
         {
             CompilerMilliseconds += milliseconds;
+#if SHADER_DEVELOPMENT_WORKER
             CompilerCompletions++;
+#endif
             if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
             compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
         }
-#else
-        CompilerMilliseconds += milliseconds;
-        if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
-        compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
-#endif
     }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the
@@ -117,7 +105,13 @@ public sealed partial class ShaderDevelopmentCooker
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
         {
             PersistentCacheMisses++; PersistentCacheRejected++;
-            PersistentCacheLastDiagnostic = error is RenderContractException ? error.Message : "AUTHORING_PERSISTENT_CACHE_READ";
+            PersistentCacheLastDiagnostic = error switch
+            {
+                RenderContractException => error.Message,
+                FileNotFoundException or DirectoryNotFoundException or EndOfStreamException => "AUTHORING_PERSISTENT_CACHE_INCOMPLETE",
+                JsonException => "AUTHORING_PERSISTENT_CACHE_SCHEMA",
+                _ => "AUTHORING_PERSISTENT_CACHE_READ: " + error.GetType().Name
+            };
             return false;
         }
         finally { PersistentCacheReadMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }

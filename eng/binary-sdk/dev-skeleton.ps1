@@ -79,7 +79,19 @@ if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -c
 "@)
     $hasCombinedUpdate=$true
 }
-$shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
+function Get-DevCacheDirectory([string]$Variable,[string]$DefaultPath) {
+    $override=[Environment]::GetEnvironmentVariable($Variable)
+    if(!$override){return Join-Path $game $DefaultPath}
+    if(![IO.Path]::IsPathFullyQualified($override)){throw "GAME_DEV_CACHE_DIRECTORY: $Variable requires an absolute path."}
+    $path=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($override))
+    $sdkPrefix=$sdk+[IO.Path]::DirectorySeparatorChar
+    if($path -ieq $sdk -or $path.StartsWith($sdkPrefix,[StringComparison]::OrdinalIgnoreCase)){
+        throw "GAME_DEV_CACHE_DIRECTORY: $Variable must be outside the SDK."
+    }
+    return $path
+}
+$shaderCache=Join-Path (Get-DevCacheDirectory 'ENGINE_DEV_COOK_CACHE_DIRECTORY' '.cache/dev-shader-cook-v1') $manifest.binarySdk.manifestSha256
+$pipelineCache=Get-DevCacheDirectory 'ENGINE_DEV_PIPELINE_CACHE_DIRECTORY' '.cache/dev-pipeline'
 $hasMergedUpdateCapture=$null -ne $FixedTick -and
     ($null -ne $hostTargets -or [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_UPDATE_CAPTURE_V1'))
 if($FixedView -and ($null -eq $FixedTick -or ($null -eq $hostTargets -and -not [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FIXED_VIEW_V1')))){
@@ -332,7 +344,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
-    $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
+    $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=$pipelineCache
     if($FixedView){$start.Environment['SKELETON_DEV_FIXED_VIEW']=$FixedView}
     else{$null=$start.Environment.Remove('SKELETON_DEV_FIXED_VIEW')}
     if($ProductPacing){
