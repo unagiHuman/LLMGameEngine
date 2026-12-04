@@ -62,6 +62,7 @@ Stopwatch? devUpdateClock = null;
 DevelopmentUpdateTiming? devTiming = null;
 bool? devSetupSceneRan = null;
 string? devSetupDecision = null, devSetupReason = null;
+string? devSetupPath = null, devSetupPathReason = null;
 string[]? devUpdateCapture = null;
 Func<string, string, bool, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
@@ -89,6 +90,11 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         if (devSetupSceneRan is { } setup) writer.WriteBoolean("setupSceneRan", setup);
         if (devSetupDecision is not null) writer.WriteString("setupDecision", devSetupDecision);
         if (devSetupReason is not null) writer.WriteString("setupReason", devSetupReason);
+        if (devSetupPath is not null)
+        {
+            writer.WriteString("setupPath", devSetupPath);
+            writer.WriteString("setupPathReason", devSetupPathReason);
+        }
         writer.WriteString("sceneRebuildCommand", "dev-game.ps1 update -RebuildScene -Capture <path>");
         if (captureTiming is not null)
         {
@@ -760,8 +766,9 @@ while (window.IsOpen)
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
                         devSetupDecision = null; devSetupReason = null; devSetupSceneRan = null;
+                        devSetupPath = null; devSetupPathReason = null;
                         devUpdateCapture = TakeUpdateCapture(devControl);
-                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
+                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), supportsSetupDelta: true);
                         devTiming.Record("logicInputScan", devTiming.Started);
                         combinedUpdatePending = combinedUpdate;
                         combinedShaderStartError = null;
@@ -783,6 +790,7 @@ while (window.IsOpen)
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
                         devSetupDecision = "unaffected"; devSetupReason = "No C# changes"; devSetupSceneRan = null;
+                        devSetupPath = "retained"; devSetupPathReason = "No C# changes";
                         devUpdateCapture = TakeUpdateCapture(devControl);
                         developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim(), devTiming);
                         developmentShaderPending = true; answer = null; break;
@@ -1112,6 +1120,7 @@ while (window.IsOpen)
         {
             devSetupSceneRan = false;
             devSetupDecision = prepared!.SetupDecision; devSetupReason = prepared.SetupReason;
+            devSetupPath = prepared.SetupPath; devSetupPathReason = prepared.SetupPathReason;
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
             if (combinedUpdatePending)
@@ -1137,9 +1146,12 @@ while (window.IsOpen)
                     if (prepared.Tier == 1)
                     {
                         WaitDevelopmentTestGate();
-                        devReload.ApplyDelta(prepared, game); deltaApplied = true;
+                        devReload.ApplyDelta(prepared, game, game.Save()); deltaApplied = true;
+                        if (!prepared.PreserveSetup) game.ResetRetainedScene();
                         int setupCount = game.DevelopmentSetupCount;
+                        long started = Stopwatch.GetTimestamp();
                         candidateFrame = game.Frame(FrameWidth(), FrameHeight());
+                        devTiming?.Record("candidateSceneBuild", started);
                         devSetupSceneRan = game.DevelopmentSetupCount != setupCount;
                         devReload.ValidateDelta(prepared);
                     }
@@ -1275,6 +1287,8 @@ while (window.IsOpen)
         {
             var logic = combinedLogic;
             using var pendingShell = logic is null ? null : new CombinedShell();
+            bool combinedDeltaApplied = false;
+            DevelopmentSkeletonHost.DeltaRecovery? previousRecovery = null;
             var shaderResult = developmentShaders!.Poll(renderer, shaderScene, synchronous, (next, composition) =>
             {
                 game.DevelopmentSetRenderer(renderer!, next);
@@ -1287,7 +1301,13 @@ while (window.IsOpen)
                     try
                     {
                         long started = Stopwatch.GetTimestamp();
-                        var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
+                        var checkpoint = game.Save();
+                        if (logic.Delta is not null)
+                        {
+                            previousRecovery = devReload.ApplyDelta(logic, game, checkpoint);
+                            combinedDeltaApplied = true;
+                        }
+                        var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, checkpoint);
                         devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
                         shell.InheritDevelopmentSceneInputs(game);
@@ -1314,7 +1334,11 @@ while (window.IsOpen)
             {
                 developmentShaderPending = false;
                 combinedLogic = null;
-                if (logic is not null && !completed.Applied) devReload.Reject(logic);
+                if (logic is not null && !completed.Applied)
+                {
+                    if (combinedDeltaApplied) devReload.RejectCombinedDelta(game, previousRecovery);
+                    devReload.Reject(logic);
+                }
                 WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
                      logic?.Owner is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
                         ? "Shader: " + completed.Reason : completed.Reason,
