@@ -63,7 +63,7 @@ DevelopmentUpdateTiming? devTiming = null;
 bool? devSetupSceneRan = null;
 string? devSetupDecision = null, devSetupReason = null;
 string[]? devUpdateCapture = null;
-Func<string, string, string>? devCaptureOne = null;
+Func<string, string, bool, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
 DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
 DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
@@ -77,7 +77,7 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
     devUpdateCapture = null;
     if (applied && capture is not null)
     {
-        try { captureTiming = devCaptureOne!(capture[0], capture[1]); }
+        try { captureTiming = devCaptureOne!(capture[0], capture[1], devSetupDecision == "unaffected"); }
         catch (Exception error) { captureError = error.GetType().Name + ": " + error.Message; }
     }
     using var stream = new MemoryStream();
@@ -368,6 +368,14 @@ catch (ArgumentException error) { Console.Error.WriteLine(error.Message); Enviro
 game.ReleaseCaptureView = releaseCaptureView ?? product?.View ?? "";
 game.IsFixedCapture = releaseCaptureView is not null;
 game.HideCaptureOverlay = product?.CapturePath is not null;
+#if SKELETON_DEV
+// SKELETON_DEV_FIXED_VIEW_V1
+if (devControl is not null && devFixedTick >= 0 && Environment.GetEnvironmentVariable("SKELETON_DEV_FIXED_VIEW") is { Length: > 0 } fixedView)
+{
+    game.ValidateProductView(fixedView, allowUndeclared: true);
+    game.DevelopmentCaptureView = fixedView;
+}
+#endif
 LoadAuthorShaders(game); window.InspectState = game.Inspect;
 if (!useGpu1 && game.UsesHdrForward) throw new InvalidOperationException(
     "GAME_SHADER_AUTHOR_PACKAGE: HDR Forward requires GPU1. Its HDR, author shader and post resources use the single-submission Forward path. " +
@@ -573,8 +581,9 @@ try
 {
 #if SKELETON_DEV
 // SKELETON_DEV_UPDATE_CAPTURE_V1
-string CaptureOne(string path, string view)
+string CaptureOne(string path, string view, bool preserveSetup = false)
 {
+    string acceptedView = game.DevelopmentCaptureView;
     game.DevelopmentCaptureView = view;
     try
     {
@@ -592,9 +601,13 @@ string CaptureOne(string path, string view)
             renderer.ResetColorHistory("fixed-tick-capture");
         long sceneStart = Stopwatch.GetTimestamp(), presentStart;
         int captureSetupCount = game.DevelopmentSetupCount;
+        int width = FrameWidth(), height = FrameHeight();
+        bool reusedRetainedScene = preserveSetup && devFixedTick >= 0 && game.CanReuseFixedCaptureScene(width, height, view);
         if (devFixedTick >= 0)
         {
-            var scene = game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight()));
+            // Even when borrowing the accepted registrations, collect current frame
+            // values in the same order and present after resetting capture History.
+            var scene = game.ApplyAuthorScene(renderer, game.SceneFrame(width, height));
             presentStart = Stopwatch.GetTimestamp();
             synchronous.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: true);
         }
@@ -621,9 +634,9 @@ string CaptureOne(string path, string view)
             image.Write(rgb);
         }
         long finished = Stopwatch.GetTimestamp();
-        return FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(started, readbackStart).TotalMilliseconds:R},\"historyResetMs\":{Stopwatch.GetElapsedTime(started, sceneStart).TotalMilliseconds:R},\"captureSceneMs\":{Stopwatch.GetElapsedTime(sceneStart, presentStart).TotalMilliseconds:R},\"renderPresentMs\":{Stopwatch.GetElapsedTime(presentStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{Stopwatch.GetElapsedTime(writeStart, finished).TotalMilliseconds:R},\"totalMs\":{Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds:R},\"frames\":1,\"setupSceneRan\":{(game.DevelopmentSetupCount != captureSetupCount ? "true" : "false")}}}");
+        return FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(started, readbackStart).TotalMilliseconds:R},\"historyResetMs\":{Stopwatch.GetElapsedTime(started, sceneStart).TotalMilliseconds:R},\"captureSceneMs\":{Stopwatch.GetElapsedTime(sceneStart, presentStart).TotalMilliseconds:R},\"renderPresentMs\":{Stopwatch.GetElapsedTime(presentStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{Stopwatch.GetElapsedTime(writeStart, finished).TotalMilliseconds:R},\"totalMs\":{Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds:R},\"frames\":1,\"setupSceneRan\":{(game.DevelopmentSetupCount != captureSetupCount ? "true" : "false")},\"reusedRetainedScene\":{(reusedRetainedScene ? "true" : "false")}}}");
     }
-    finally { game.DevelopmentCaptureView = ""; }
+    finally { game.DevelopmentCaptureView = acceptedView; }
 }
 
 string[]? TakeUpdateCapture(string control)
@@ -971,6 +984,7 @@ while (window.IsOpen)
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                         using var receipt = batch.Open();
                         long startTick = game.Tick;
+                        string acceptedView = game.DevelopmentCaptureView;
                         try
                         {
                             if (devFixedTick >= 0 && renderer is { HasColorHistory: true })
@@ -998,7 +1012,7 @@ while (window.IsOpen)
                         }
                         finally
                         {
-                            game.DevelopmentCaptureView = "";
+                            game.DevelopmentCaptureView = acceptedView;
                             debt = 0; last = clock.Elapsed.TotalSeconds;
                         }
                         answer = "OK"; break;

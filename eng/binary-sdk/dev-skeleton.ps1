@@ -1,6 +1,6 @@
 #Requires -Version 7
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$SessionDirectory,[Parameter(Mandatory)][string]$Dotnet,[Nullable[long]]$FixedTick,[switch]$ProductPacing,
+param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$SessionDirectory,[Parameter(Mandatory)][string]$Dotnet,[Nullable[long]]$FixedTick,[switch]$ProductPacing,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
@@ -82,6 +82,9 @@ if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -c
 $shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
 $hasMergedUpdateCapture=$null -ne $FixedTick -and
     ($null -ne $hostTargets -or [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_UPDATE_CAPTURE_V1'))
+if($FixedView -and ($null -eq $FixedTick -or ($null -eq $hostTargets -and -not [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FIXED_VIEW_V1')))){
+    throw 'GAME_DEV_FIXED_VIEW: a current game-skeleton host and -FixedTick are required.'
+}
 if($ProductPacing -and -not $hasCombinedUpdate){throw 'GAME_DEV_PRODUCT_PACING: start with the current Windows game-skeleton host.'}
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-DevScannedFiles([switch]$Ignored) {
@@ -330,6 +333,8 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
+    if($FixedView){$start.Environment['SKELETON_DEV_FIXED_VIEW']=$FixedView}
+    else{$null=$start.Environment.Remove('SKELETON_DEV_FIXED_VIEW')}
     if($ProductPacing){
         $start.Environment['SKELETON_DEV_PRODUCT_PACING']='1'
         $start.Environment['ENGINE_DEV_NONFINITE']='reject'

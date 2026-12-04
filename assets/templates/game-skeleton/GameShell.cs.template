@@ -255,6 +255,7 @@ public sealed class GameShell : IDisposable
             physicsBinding = candidate.physicsBinding;
             retainedDraw = candidate.retainedDraw;
             retainedDrawKey = candidate.retainedDrawKey;
+            developmentRetainedTick = candidate.developmentRetainedTick;
             assetCollection = candidate.assetCollection;
             DevelopmentLastScene = candidate.DevelopmentLastScene;
             developmentLastBuilder = candidate.developmentLastBuilder;
@@ -276,6 +277,13 @@ public sealed class GameShell : IDisposable
     }
 
     internal int DevelopmentSetupCount { get; private set; }
+    private long developmentRetainedTick = -1;
+
+    internal bool CanReuseFixedCaptureScene(int width, int height, string view)
+        => retainedDraw is not null && developmentRetainedTick == Tick &&
+           retainedDrawKey == (width, height, view, IsFixedCapture || view.Length != 0, Assets) &&
+           ReferenceEquals(sceneComposition, authorComposition) && ReferenceEquals(sceneRules, Rules) &&
+           ReferenceEquals(scenePhysics, Rules.Physics) && Equals(sceneBudget, RenderBudget);
 
     internal void InheritDevelopmentSceneInputs(GameShell source)
     {
@@ -624,6 +632,7 @@ public sealed class GameShell : IDisposable
             if (retained is not null) { retainedDraw = draw; retainedDrawKey = key; }
         }
 #if SKELETON_DEV
+        if (assetCandidate is null && retained is not null) developmentRetainedTick = Tick;
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;
         developmentLastAuthorOrder = authorOrder;
