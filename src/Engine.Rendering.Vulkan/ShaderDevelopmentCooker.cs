@@ -138,7 +138,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             p => p.ExportFiles(), out PostShaderPackage? reused))
             return Product(reused!, key, true);
         Capacity(); cancellation.ThrowIfCancellationRequested();
-        if (TryPersistent("post", key, PostShaderPackage.LoadFiles,
+        if (TryPersistent("post", key, files => Profile == ShaderCookProfile.ProductParityIteration
+                ? PostShaderPackage.LoadFilesForCook(files, program, dependency) : PostShaderPackage.LoadFiles(files),
             p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
             out PostShaderPackage? restored, ProductCacheFileBytes(program)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(postCache, key, files); RetainCookPackage("post", key, restored!, files); return Product(restored!, key, true); }
@@ -425,16 +426,31 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         }
         MaterialShaderProduct CompileMainEntry((string name, string entry, string stage) item)
             => CompileEntry(item, item.name == "shadow" ? shadowVertexPath : null);
+        bool parallelEntries = profile == ShaderCookProfile.ProductParityIteration;
 #if SHADER_DEVELOPMENT_WORKER
-        if (developmentCompiler is IParallelShaderDevelopmentCompiler)
-        {
-            // Wait for every independent entry, including after failure, before returning or disposing the transport.
-            var tasks = entries.Select(entry => Task.Run(() => CompileMainEntry(entry))).ToArray();
-            products.AddRange(Task.WhenAll(tasks).GetAwaiter().GetResult());
-        }
-        else
+        parallelEntries |= developmentCompiler is IParallelShaderDevelopmentCompiler;
 #endif
-            foreach (var entry in entries) products.Add(CompileMainEntry(entry));
+        void AddEntries(int count, Func<int, MaterialShaderProduct> compile)
+        {
+            if (!parallelEntries)
+            {
+                for (int i = 0; i < count; i++) products.Add(compile(i));
+                return;
+            }
+
+            var completed = new MaterialShaderProduct[count];
+            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[count];
+            // Slang jobs write independent files. Wait for all jobs before disposing the compiler
+            // or publishing a package, and keep the same product and diagnostic order.
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+            {
+                try { completed[i] = compile(i); }
+                catch (Exception error) { errors[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
+            });
+            foreach (var error in errors) error?.Throw();
+            products.AddRange(completed);
+        }
+        AddEntries(entries.Length, i => CompileMainEntry(entries[i]));
         string? surfaceHash=null;
         if(screenData)
         {
@@ -470,14 +486,15 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             string facingPath = Path.Combine(output, "facing.slang");
             File.WriteAllText(facingPath, facingSource, new UTF8Encoding(false));
             facingHash = HashFile(facingPath);
-            products.Add(CompileEntry(("fragment-facing", "fragmentMain", "fragment"), facingPath));
-            products.Add(CompileEntry(("hdr-facing", "fragmentHdrMain", "fragment"), facingPath));
+            AddEntries(2, i => CompileEntry(i == 0
+                ? ("fragment-facing", "fragmentMain", "fragment")
+                : ("hdr-facing", "fragmentHdrMain", "fragment"), facingPath));
         }
         string[]? lightHashes = null;
         if (sceneLights)
         {
             lightHashes = new string[localShadows ? 4 : 2];
-            for (int i = 0; i < lightHashes.Length; i++)
+            AddEntries(lightHashes.Length, i =>
             {
                 bool orient = (i & 1) != 0, shadows = i >= 2;
                 string name = MaterialShaderPackage.SceneLightProductName(orient, shadows);
@@ -487,8 +504,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 string lightPath = Path.Combine(output, name + ".slang");
                 File.WriteAllText(lightPath, lightSource, new UTF8Encoding(false));
                 lightHashes[i] = HashFile(lightPath);
-                products.Add(CompileEntry((name, "fragmentHdrMain", "fragment"), lightPath));
-            }
+                return CompileEntry((name, "fragmentHdrMain", "fragment"), lightPath);
+            });
         }
         string? colorDepthHash = null;
         if (colorDepth)

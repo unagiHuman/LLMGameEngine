@@ -63,6 +63,7 @@ internal sealed class BinarySdkBinding
                 (value.SourceFingerprint is not null && !ValidHash(value.SourceFingerprint)) || value.FixedShaderContract is < 0 or > 2)
                 throw new GameException("SDK_BINARY_MANIFEST_SCHEMA");
             var inventory = new Dictionary<string, BinarySdkFile>(StringComparer.OrdinalIgnoreCase);
+            var largeFiles = new List<(FileStream Stream, string Sha256)>();
             long total = 0;
             foreach (var file in value.Files)
             {
@@ -79,9 +80,26 @@ internal sealed class BinarySdkBinding
                 total = checked(total + file.Bytes);
                 if (total > 2_147_483_648L) throw new GameException("SDK_BINARY_PAYLOAD_BOUNDS");
                 var stream = File.Open(payload, FileMode.Open, FileAccess.Read, FileShare.Read); streams.Add(stream);
-                if (stream.Length != file.Bytes ||
-                    Convert.ToHexStringLower(SHA256.HashData(stream)) != file.Sha256)
+                if (stream.Length != file.Bytes) throw new GameException("SDK_BINARY_FILE_HASH");
+                if (file.Bytes >= 1024 * 1024) largeFiles.Add((stream, file.Sha256));
+                else if (Convert.ToHexStringLower(SHA256.HashData(stream)) != file.Sha256)
                     throw new GameException("SDK_BINARY_FILE_HASH");
+            }
+            // These are independent read-locked streams. Verify the largest files first to
+            // bound the tail while retaining full inventory and content verification.
+            var hashing = largeFiles.OrderByDescending(file => file.Stream.Length).ToArray();
+            var mismatches = new bool[hashing.Length];
+            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[hashing.Length];
+            Parallel.For(0, hashing.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+            {
+                var (stream, expected) = hashing[i];
+                try { mismatches[i] = Convert.ToHexStringLower(SHA256.HashData(stream)) != expected; }
+                catch (IOException error) { errors[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
+            });
+            for (int i = 0; i < hashing.Length; i++)
+            {
+                errors[i]?.Throw();
+                if (mismatches[i]) throw new GameException("SDK_BINARY_FILE_HASH");
             }
             if (value.FixedShaderContract >= 1)
                 foreach (string required in RequiredFixedShaders)
