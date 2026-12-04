@@ -173,6 +173,8 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         internal long BuildStarted { get; init; }
         internal long BuildFinished { get; init; }
+        internal long AnalysisStarted { get; init; }
+        internal long AnalysisFinished { get; init; }
         internal string SetupDecision { get; init; } = "unknown";
         internal string SetupReason { get; init; } = "C# compilation or reference set unavailable";
         internal bool LegacyPreserveSetup { get; init; }
@@ -416,6 +418,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         object? candidate = null;
         string decision = "unknown", setupReason = "C# source set or host policy changed";
         string pathReason = setupReason;
+        string? staticStateReason = null;
+        bool declarationsChanged = false;
+        long analysisStarted = 0, analysisFinished = 0;
         try
         {
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
@@ -423,11 +428,17 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
             if (sameFiles && !policyChanged)
             {
+                analysisStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 var setup = ownerType.GetMethod("AnalyzeSetupScene")!.Invoke(owner, [next])!;
+                analysisFinished = System.Diagnostics.Stopwatch.GetTimestamp();
                 decision = (string)setup.GetType().GetProperty("Decision")!.GetValue(setup)!;
                 setupReason = (string)setup.GetType().GetProperty("Reason")!.GetValue(setup)!;
+                staticStateReason = (string?)setup.GetType().GetProperty("StaticStateReason")?.GetValue(setup);
+                declarationsChanged = (bool?)setup.GetType().GetProperty("DeclarationShapeChanged")?.GetValue(setup) == true;
             }
-            if (sameFiles && !policyChanged)
+            if (staticStateReason is not null) pathReason = staticStateReason;
+            else if (declarationsChanged) pathReason = "C# declarations or static initializers require an assembly replacement";
+            else if (sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
@@ -437,10 +448,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                     string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
                     RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
-                if (classification == "method-body" && !privateOwner && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
+                if (classification == "method-body" && staticStateReason is null && !privateOwner && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
                     return new(owner, next, 1, "method-body delta", ruleHash, prepared)
                     {
                         SetupDecision = decision, SetupReason = setupReason,
+                        AnalysisStarted = analysisStarted, AnalysisFinished = analysisFinished,
                         SetupPathReason = decision == "affected" ? "Method-body delta requires SetupScene" : "SetupScene is independent of the method-body delta"
                     };
                 if (classification == "unchanged") { RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED", ruleHash); }
@@ -454,7 +466,10 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             }
             RetireCandidate(ref candidate); candidate = CreateOwner(next);
             return new(candidate, next, 2, "logic assembly replacement", ruleHash)
-            { SetupDecision = decision, SetupReason = setupReason, SetupPathReason = pathReason, LegacyPreserveSetup = !supportsSetupDelta };
+            {
+                SetupDecision = decision, SetupReason = setupReason, SetupPathReason = pathReason, LegacyPreserveSetup = !supportsSetupDelta,
+                AnalysisStarted = analysisStarted, AnalysisFinished = analysisFinished
+            };
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }

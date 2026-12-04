@@ -131,13 +131,26 @@ public sealed partial class AuthorShaderComposition
         SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
         RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor,
         ColorPipelinePlan? accepted, out int reusedStaticDataTextures)
+        => BuildDevelopmentPostPlan(post, cooker, settings, configurePost, deviceBudget, enableFxaa, msaa, hdrColor,
+            accepted, null, out reusedStaticDataTextures);
+
+    internal static ColorPipelinePlan BuildDevelopmentPostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
+        SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor,
+        ColorPipelinePlan? accepted, Func<string, Func<float[]>, bool, bool>? approveReuse, out int reusedStaticDataTextures)
     {
         int hits = 0;
         var plan = BuildPostPlan(post, cooker, settings, colors =>
         {
             colors.PreviousStaticDataTextures = accepted;
+            colors.ApproveStaticTextureReuse = approveReuse;
             try { return configurePost(colors); }
-            finally { hits = colors.StaticDataTextureHits; colors.PreviousStaticDataTextures = null; }
+            finally
+            {
+                hits = colors.StaticDataTextureHits;
+                colors.PreviousStaticDataTextures = null;
+                colors.ApproveStaticTextureReuse = null;
+            }
         }, deviceBudget, enableFxaa, msaa, hdrColor);
         reusedStaticDataTextures = hits;
         return plan;

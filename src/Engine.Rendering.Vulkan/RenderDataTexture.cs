@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Rendering.Live")]
+
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Initial RGBA32F texels and sampler settings for an authored CPU data texture.</summary>
@@ -69,6 +71,7 @@ internal sealed class RenderDataTextureDefinition
 public sealed partial class ColorPipelineBuilder
 {
     internal ColorPipelinePlan? PreviousStaticDataTextures { get; set; }
+    internal Func<string, Func<float[]>, bool, bool>? ApproveStaticTextureReuse { get; set; }
     internal int StaticDataTextureHits { get; private set; }
 
     /// <summary>Declare a fixed retained numerical texture initialized by the CPU. The values are copied into the composition.</summary>
@@ -116,6 +119,8 @@ public sealed partial class ColorPipelineBuilder
             buffer.Id == id && buffer.Extent.Width == width && buffer.Extent.Height == height && buffer.Format == format &&
             buffer.MipFilter == mipFilter && buffer.DataTexture is { } data &&
             data.ConstructionInputs == constructionInputs && data.Filter == filter && data.Address == address)?.DataTexture;
+        if (build is not null && ApproveStaticTextureReuse?.Invoke(id, build, accepted is not null) == false)
+            accepted = null;
         if (accepted is null)
         {
             values ??= build!() ?? throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS", "The factory must supply texels.");

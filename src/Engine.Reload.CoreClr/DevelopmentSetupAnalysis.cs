@@ -2,17 +2,154 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Engine.Reload.CoreClr;
 
-public sealed record DevelopmentSetupDecision(string Decision, string Reason);
+public sealed record DevelopmentSetupDecision(string Decision, string Reason)
+{
+    public string? StaticStateReason { get; init; }
+    public bool DeclarationShapeChanged { get; init; }
+}
 
-internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : OperationWalker
+internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bool fingerprint = false) : OperationWalker
 {
     private readonly Queue<ISymbol> pending = new();
     private readonly HashSet<ISymbol> seen = new(SymbolEqualityComparer.Default);
     private string? uncertain;
     private ISymbol? current;
+    private readonly Dictionary<SyntaxTree, SemanticModel> models = new();
+    private readonly SortedSet<string> dependencies = new(StringComparer.Ordinal);
+    private ILookup<ISymbol, StaticWrite>? writesByTarget;
+
+    internal SemanticModel Model(SyntaxTree tree)
+    {
+        if (!models.TryGetValue(tree, out var model)) models.Add(tree, model = compilation.GetSemanticModel(tree));
+        return model;
+    }
+
+    internal (string? Hash, string Reason) Fingerprint(IMethodSymbol method)
+    {
+        seen.Clear(); dependencies.Clear(); uncertain = null;
+        Add(method);
+        while (pending.TryDequeue(out var symbol)) Scan(symbol);
+        if (uncertain is { } reason) return (null, reason);
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', dependencies))));
+        return (hash, method.ToDisplayString());
+    }
+
+    internal static string? StaticStateChange(CSharpCompilation before, CSharpCompilation after,
+        IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods)
+    {
+        if (oldMethods.Count == 0) return null;
+        var previous = new DevelopmentSetupAnalysis(before);
+        var candidate = new DevelopmentSetupAnalysis(after);
+        var oldWrites = previous.StaticWrites().ToArray();
+        var newWrites = candidate.StaticWrites().ToArray();
+        foreach (var (old, next) in oldWrites.Zip(newWrites))
+        {
+            if (old.Target.ToDisplayString() != next.Target.ToDisplayString() ||
+                !SyntaxFactory.AreEquivalent(old.Value.Syntax, next.Value.Syntax))
+                return $"Static state write changed: {old.Target.ToDisplayString()} in {old.Writer.ToDisplayString()}";
+        }
+        if (oldWrites.Length != newWrites.Length)
+        {
+            var changed = oldWrites.Length > newWrites.Length ? oldWrites[newWrites.Length] : newWrites[oldWrites.Length];
+            return $"Static state write changed: {changed.Target.ToDisplayString()} in {changed.Writer.ToDisplayString()}";
+        }
+
+        string? reason = null;
+        return Check(previous, oldWrites, oldMethods) ?? Check(candidate, newWrites, newMethods) ?? reason;
+
+        string? Check(DevelopmentSetupAnalysis analysis, StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
+        {
+            foreach (var write in writes)
+            {
+                analysis.pending.Clear();
+                analysis.seen.Clear();
+                analysis.current = write.Writer;
+                analysis.uncertain = write.Unknown;
+                analysis.Visit(write.Value);
+                while (analysis.pending.TryDequeue(out var symbol))
+                {
+                    if (changes.TryGetValue(symbol, out string? name))
+                        return $"Static state {write.Target.ToDisplayString()} depends on {name}";
+                    analysis.Scan(symbol);
+                }
+                if (analysis.uncertain is { } detail)
+                    reason ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
+            }
+            return null;
+        }
+    }
+
+    private sealed record StaticWrite(ISymbol Target, ISymbol Writer, IOperation Value, string? Unknown);
+
+    private IEnumerable<StaticWrite> StaticWrites()
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var model = Model(tree);
+            foreach (var node in tree.GetRoot().DescendantNodes())
+            {
+                switch (node)
+                {
+                    case ConstructorDeclarationSyntax constructor when constructor.Modifiers.Any(SyntaxKind.StaticKeyword):
+                        if (model.GetDeclaredSymbol(constructor) is IMethodSymbol initializer && model.GetOperation(constructor) is { } body)
+                        {
+                            var fields = body.Descendants().OfType<IAssignmentOperation>().SelectMany(assignment => StaticTargets(assignment.Target))
+                                .Where(field => SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, compilation.Assembly))
+                                .Distinct(SymbolEqualityComparer.Default).ToArray();
+                            foreach (var target in fields.Length == 0 ? [initializer.ContainingType] : fields)
+                                yield return new(target, initializer, body, null);
+                        }
+                        break;
+                    case VariableDeclaratorSyntax { Initializer.Value: { } value, Parent.Parent: FieldDeclarationSyntax field }
+                        when field.Modifiers.Any(SyntaxKind.StaticKeyword) && model.GetDeclaredSymbol(node) is IFieldSymbol { IsConst: false } declared:
+                        if (model.GetOperation(value) is { } fieldValue) yield return new(declared, declared, fieldValue, null);
+                        break;
+                    case PropertyDeclarationSyntax { Initializer.Value: { } value } property when property.Modifiers.Any(SyntaxKind.StaticKeyword):
+                        if (model.GetDeclaredSymbol(property) is { } member && model.GetOperation(value) is { } initial)
+                            yield return new(member, member, initial, null);
+                        break;
+                    case AssignmentExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } or RefExpressionSyntax:
+                    case PrefixUnaryExpressionSyntax prefix when prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression:
+                    case PostfixUnaryExpressionSyntax postfix when postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression:
+                        var operation = model.GetOperation(node);
+                        var (target, input, alias) = operation switch
+                        {
+                            IAssignmentOperation assignment => (assignment.Target, assignment.Value, false),
+                            IIncrementOrDecrementOperation increment => (increment.Target, operation, false),
+                            IArgumentOperation argument when argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out => (argument.Value, operation, true),
+                            _ when node is RefExpressionSyntax reference => (model.GetOperation(reference.Expression), operation, true),
+                            _ => (null, null, false)
+                        };
+                        if (target is null || model.GetEnclosingSymbol(node.SpanStart) is not { } writer) break;
+                        foreach (var destination in StaticTargets(target))
+                        {
+                            if (!SymbolEqualityComparer.Default.Equals(destination.ContainingAssembly, compilation.Assembly)) continue;
+                            var writtenValue = input ?? target;
+                            string? unknown = alias ? "Static state escapes by reference" :
+                                writtenValue.DescendantsAndSelf().Any(op => op is ILocalReferenceOperation or IParameterReferenceOperation)
+                                    ? "Written value depends on a local or a parameter" : null;
+                            yield return new(destination, writer, writtenValue, unknown);
+                        }
+                        break;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<ISymbol> StaticTargets(IOperation target) => target switch
+    {
+        IFieldReferenceOperation { Field.IsStatic: true } field => [field.Field],
+        IPropertyReferenceOperation { Property.IsStatic: true } property => [property.Property],
+        IFieldReferenceOperation { Instance: { Type.IsValueType: true } receiver } => StaticTargets(receiver),
+        ITupleOperation tuple => tuple.Elements.SelectMany(StaticTargets),
+        IConversionOperation conversion => StaticTargets(conversion.Operand),
+        _ => []
+    };
 
     internal static DevelopmentSetupDecision Compare(CSharpCompilation compilation, IReadOnlyDictionary<ISymbol, string> changed,
         IReadOnlyList<string> structural, bool sameShape)
@@ -87,15 +224,30 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : 
     private void Add(ISymbol? symbol)
     {
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced }) symbol = reduced;
-        if (symbol is null || !SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly)) return;
+        if (symbol is null) return;
+        if (fingerprint) dependencies.Add(SymbolIdentity(symbol));
+        if (!SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly)) return;
         symbol = symbol.OriginalDefinition;
         if (seen.Add(symbol)) pending.Enqueue(symbol);
     }
+
+    private static string SymbolIdentity(ISymbol symbol)
+        => $"{symbol.ContainingAssembly?.Identity}|{symbol.Kind}|{symbol.GetDocumentationCommentId()}|{symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}";
 
     private void Scan(ISymbol symbol)
     {
         current = symbol;
         Add(symbol.ContainingType);
+        if (fingerprint && symbol.IsStatic && symbol is IFieldSymbol or IPropertySymbol)
+        {
+            writesByTarget ??= StaticWrites().ToLookup(write => write.Target.OriginalDefinition, SymbolEqualityComparer.Default);
+            foreach (var write in writesByTarget[symbol])
+            {
+                uncertain ??= write.Unknown;
+                dependencies.Add("write|" + TokenIdentity(write.Value.Syntax));
+                Visit(write.Value);
+            }
+        }
         if (symbol is INamedTypeSymbol type)
         {
             Add(type.BaseType);
@@ -113,7 +265,13 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : 
         foreach (var reference in symbol.DeclaringSyntaxReferences)
         {
             var declaration = reference.GetSyntax();
-            var model = compilation.GetSemanticModel(reference.SyntaxTree);
+            var model = Model(reference.SyntaxTree);
+            if (fingerprint)
+            {
+                var syntax = declaration is TypeDeclarationSyntax typeSyntax && symbol is INamedTypeSymbol
+                    ? typeSyntax.WithMembers(default) : declaration;
+                dependencies.Add(SymbolIdentity(symbol) + "|" + TokenIdentity(syntax));
+            }
             switch (declaration)
             {
                 case BaseMethodDeclarationSyntax method:
@@ -131,13 +289,26 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : 
                 case VariableDeclaratorSyntax { Initializer.Value: { } value }:
                     Visit(model.GetOperation(value));
                     break;
-                case TypeDeclarationSyntax { ParameterList: not null } when symbol is IMethodSymbol:
-                    // A primary constructor's explicit base call is outside a method body.
-                    uncertain ??= symbol.ToDisplayString();
+                case AnonymousFunctionExpressionSyntax lambda when fingerprint:
+                    Visit(model.GetOperation(lambda));
+                    break;
+                case LocalFunctionStatementSyntax local when fingerprint:
+                    Visit(model.GetOperation(local));
+                    break;
+                case TypeDeclarationSyntax { ParameterList: not null, BaseList: { } bases } when symbol is IMethodSymbol:
+                    foreach (var baseCall in bases.Types.OfType<PrimaryConstructorBaseTypeSyntax>())
+                    {
+                        if (model.GetOperation(baseCall) is { } call) Visit(call);
+                        else uncertain ??= symbol.ToDisplayString();
+                    }
                     break;
             }
         }
     }
+
+    // Length prefixes preserve token boundaries, including inside raw strings.
+    private static string TokenIdentity(SyntaxNode syntax) => string.Concat(syntax.DescendantTokens()
+        .Select(token => $"{token.RawKind}:{token.Text.Length}:{token.Text}"));
 
     private void Call(IMethodSymbol? method, bool virtualCall, ITypeSymbol? receiver)
     {
@@ -167,6 +338,9 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : 
                 break;
             case IFieldReferenceOperation field:
                 Add(field.Field);
+                if (fingerprint && !field.Field.IsStatic && field.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    && current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
+                    uncertain ??= $"Captured instance field {field.Field.ToDisplayString()}";
                 break;
             case IPropertyReferenceOperation property:
                 Add(property.Property);
@@ -195,18 +369,58 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation) : 
                 Call(compound.OutConversion.MethodSymbol, false, null);
                 break;
             case IForEachLoopOperation { Syntax: CommonForEachStatementSyntax loop }:
-                var info = compilation.GetSemanticModel(loop.SyntaxTree).GetForEachStatementInfo(loop);
+                var info = Model(loop.SyntaxTree).GetForEachStatementInfo(loop);
                 Call(info.GetEnumeratorMethod, false, null);
                 Call(info.MoveNextMethod, false, null);
                 Call(info.CurrentProperty?.GetMethod, false, null);
                 Call(info.DisposeMethod, false, null);
                 Call(info.ElementConversion.MethodSymbol, false, null);
                 break;
+            case IUsingOperation usingScope:
+                CheckDispose(usingScope.Resources, usingScope.IsAsynchronous);
+                break;
+            case IUsingDeclarationOperation usingDeclaration:
+                CheckDispose(usingDeclaration.DeclarationGroup, usingDeclaration.IsAsynchronous);
+                break;
+            case IDeconstructionAssignmentOperation { Syntax: AssignmentExpressionSyntax assignment }:
+                FollowDeconstruction(Model(assignment.SyntaxTree).GetDeconstructionInfo(assignment));
+                break;
             case IInvalidOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation
-                or IFunctionPointerInvocationOperation or IUsingOperation or IUsingDeclarationOperation or IAwaitOperation or IDeconstructionAssignmentOperation:
+                or IFunctionPointerInvocationOperation or IAwaitOperation or IDeconstructionAssignmentOperation:
                 uncertain ??= current!.ToDisplayString();
+                break;
+            case ILocalReferenceOperation local when fingerprint && local.Local.ContainingSymbol is IMethodSymbol owner &&
+                !SymbolEqualityComparer.Default.Equals(owner, Model(local.Syntax.SyntaxTree).GetEnclosingSymbol(local.Syntax.SpanStart)):
+                uncertain ??= $"Captured local {local.Local.Name}";
+                break;
+            case IParameterReferenceOperation parameter when fingerprint && parameter.Parameter.ContainingSymbol is IMethodSymbol owner &&
+                !SymbolEqualityComparer.Default.Equals(owner, Model(parameter.Syntax.SyntaxTree).GetEnclosingSymbol(parameter.Syntax.SpanStart)):
+                uncertain ??= $"Captured parameter {parameter.Parameter.Name}";
                 break;
         }
         base.Visit(operation);
+    }
+
+    private void FollowDeconstruction(DeconstructionInfo info)
+    {
+        Call(info.Method, true, info.Method?.ContainingType);
+        Call(info.Conversion?.MethodSymbol, false, null);
+        foreach (var nested in info.Nested) FollowDeconstruction(nested);
+    }
+
+    private void CheckDispose(IOperation resources, bool asynchronous)
+    {
+        var types = resources is IVariableDeclarationGroupOperation declarations
+            ? declarations.Declarations.SelectMany(declaration => declaration.Declarators.Select(variable => variable.Symbol.Type))
+            : [resources.Type];
+        var contract = compilation.GetSpecialType(SpecialType.System_IDisposable);
+        var dispose = contract.GetMembers("Dispose").SingleOrDefault();
+        foreach (var type in types)
+        {
+            if (!asynchronous && type is INamedTypeSymbol named && (named.IsSealed || named.IsValueType) &&
+                dispose is not null && named.FindImplementationForInterfaceMember(dispose) is IMethodSymbol method)
+                Add(method);
+            else uncertain ??= $"{current!.ToDisplayString()} -> dispose {type?.ToDisplayString()}";
+        }
     }
 }

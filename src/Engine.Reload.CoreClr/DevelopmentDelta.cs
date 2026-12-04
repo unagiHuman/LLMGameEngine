@@ -20,6 +20,7 @@ namespace Engine.Reload.CoreClr;
 /// </summary>
 public sealed class DevelopmentDelta : IDisposable
 {
+    private const int MaximumSourceFiles = 512;
     private readonly MetadataReference[] references;
     private readonly DevelopmentReferenceSet referenceSet;
     private readonly string assemblyName;
@@ -65,7 +66,7 @@ public sealed class DevelopmentDelta : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(referenceSet);
-        if (sources.Count is < 1 or > 32) throw new ArgumentException("LIVE_SOURCE_COUNT");
+        if (sources.Count is < 1 or > MaximumSourceFiles) throw new ArgumentException("LIVE_SOURCE_COUNT");
         this.assemblyName = assemblyName;
         paths = sources.Keys.Order(StringComparer.Ordinal).ToArray();
         this.referenceSet = referenceSet;
@@ -151,6 +152,7 @@ public sealed class DevelopmentDelta : IDisposable
         EnsureUsable();
         var candidate = CompileCandidate(sources);
         var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var nextMethods = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var structural = new List<string>();
         bool sameShape = SameMethodShapes(compilation, candidate);
         foreach (var (before, after) in compilation.SyntaxTrees.Zip(candidate.SyntaxTrees))
@@ -162,6 +164,7 @@ public sealed class DevelopmentDelta : IDisposable
                 continue;
             }
             var model = compilation.GetSemanticModel(before);
+            var nextModel = candidate.GetSemanticModel(after);
             foreach (var (oldNode, newNode) in BodyDeclarations(before.GetRoot()).Zip(BodyDeclarations(after.GetRoot())))
             {
                 var (oldBody, oldExpression) = Bodies(oldNode);
@@ -169,9 +172,13 @@ public sealed class DevelopmentDelta : IDisposable
                 if (SyntaxFactory.AreEquivalent(oldBody, newBody) && SyntaxFactory.AreEquivalent(oldExpression, newExpression)) continue;
                 if (MethodSymbol(model, oldNode) is { } method) changed[method] = method.ToDisplayString();
                 else structural.Add(oldNode.ToString());
+                if (MethodSymbol(nextModel, newNode) is { } nextMethod) nextMethods[nextMethod] = nextMethod.ToDisplayString();
             }
         }
-        return DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
+        var setup = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape) with { DeclarationShapeChanged = !sameShape };
+        return sameShape && setup.Decision != "unknown"
+            ? setup with { StaticStateReason = DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods) }
+            : setup;
     }
 
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
@@ -253,6 +260,7 @@ public sealed class DevelopmentDelta : IDisposable
         if (oldTrees.Length != newTrees.Length) return false;
         for (int i = 0; i < oldTrees.Length; i++)
         {
+            if (ReferenceEquals(oldTrees[i], newTrees[i])) continue;
             var a = oldTrees[i].GetRoot(); var b = newTrees[i].GetRoot();
             var am = BodyDeclarations(a); var bm = BodyDeclarations(b);
             if (am.Length != bm.Length) return false;

@@ -1127,6 +1127,7 @@ while (window.IsOpen)
             devSetupPath = prepared.SetupPath; devSetupPathReason = prepared.SetupPathReason;
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
+            if (prepared.AnalysisStarted != 0) devTiming?.Record("csharpDependencies", prepared.AnalysisStarted, prepared.AnalysisFinished);
             if (combinedUpdatePending)
             {
                 combinedUpdatePending = false;
@@ -1161,11 +1162,15 @@ while (window.IsOpen)
                     }
                     else
                     {
+                        long started = Stopwatch.GetTimestamp();
                         byte[] checkpoint = game.Save();
                         candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
+                        devTiming?.Record("candidateCheckpoint", started);
+                        started = Stopwatch.GetTimestamp();
                         candidateShell.InheritDevelopmentSceneInputs(game);
                         if (prepared.PreserveSetup && prepared.InputHashes is null) candidateShell.ForkDevelopmentScene(game, game);
                         candidateFrame = candidateShell.DevelopmentFrame(game, FrameWidth(), FrameHeight());
+                        devTiming?.Record("candidateSceneBuild", started);
                         devSetupSceneRan = candidateShell.DevelopmentSetupCount != 0;
                         WaitDevelopmentTestGate();
                         transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
