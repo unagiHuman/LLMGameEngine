@@ -178,15 +178,15 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var step in _effectSteps.Where(p => p.Custom?.Shader is not null))
         {
             var shader = step.Custom!.Shader!.Asset();
-            var layout = _colorLayouts.GetValueOrDefault(step.Id, _effectLayout);
+            var stepLayout = _colorLayouts.GetValueOrDefault(step.Id, _effectLayout);
 #if SHADER_DEVELOPMENT_WORKER
-            if (BorrowDevelopmentColorPipeline(step.Id, shader, layout) is { } borrowed)
+            if (step.Custom.Kind == "shader" && BorrowDevelopmentColorPipeline(step.Id, shader, stepLayout) is { } borrowed)
             {
                 _colorPipelines.Add(step.Id, borrowed);
                 continue;
             }
 #endif
-            _colorPipelines.Add(step.Id, ComputePipeline(shader, layout));
+            _colorPipelines.Add(step.Id, ComputePipeline(shader, stepLayout));
         }
         if(_neuralModel is not null){var neuralShader=SpirvAsset.Read(_pipelinePaths.NeuralCompute!,5);_neuralShaderHash=neuralShader.Sha256;_neuralPipeline=ComputePipeline(neuralShader,_effectLayout);}
         InitializeDevelopmentNonfinite();

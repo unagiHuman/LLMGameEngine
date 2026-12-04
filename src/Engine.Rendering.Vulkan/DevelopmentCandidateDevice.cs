@@ -208,7 +208,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!ReferenceEquals(previous, _developmentDonor) ||
             _developmentBorrowedBuffers.Any(buffer => !previous._buffers.Contains(buffer)) ||
             _developmentBorrowedImages.Any(image => !previous._images.Contains(image)) ||
-            _developmentBorrowedColorPipelines.Any(id => previous._colorPipelines.GetValueOrDefault(id) != _colorPipelines[id]))
+            _developmentBorrowedColorPipelines.Any(id => previous._colorPipelines.GetValueOrDefault(id).Handle != _colorPipelines[id].Handle))
             throw new RenderContractException("SHADER_DEV_CANDIDATE_ASSET_OWNER");
         _buffers.EnsureCapacity(_buffers.Count + _developmentBorrowedBuffers.Count);
         _images.EnsureCapacity(_images.Count + _developmentBorrowedImages.Count);
