@@ -80,6 +80,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
 
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
     public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
+    internal bool RequireStableSourceRead { get; set; }
 
     // A ready candidate can wait while the author saves again. Re-read and hash the
     // same bounded inputs immediately before installation; file timestamps are not proof.
@@ -111,6 +112,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             var clock = Stopwatch.StartNew(); string sourceSha256 = "";
+            double inputMilliseconds = 0;
             try
             {
                 int totalSourceBytes=0;
@@ -123,6 +125,9 @@ public sealed partial class RenderLiveCompiler : IDisposable
                     return source;
                 }).ToArray();
                 sourceSha256 = SourceHash(input);
+                string? rawSha256 = RequireStableSourceRead && input.Length == 1
+                    ? Convert.ToHexString(SHA256.HashData(input[0].Bytes)) : null;
+                inputMilliseconds = clock.Elapsed.TotalMilliseconds;
                 bool reused = emission?.SourceSha256 == sourceSha256;
                 if (!reused)
                 {
@@ -158,15 +163,18 @@ public sealed partial class RenderLiveCompiler : IDisposable
                 }
                 clock.Stop();
                 var current = emission!;
-                if (!current.Succeeded) return new(false, current.Diagnostics.ToArray(), clock.Elapsed.TotalMilliseconds, sourceSha256, null, reused);
-                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused, requireBackgroundHandoff);
+                if (!current.Succeeded) return new(false, current.Diagnostics.ToArray(), clock.Elapsed.TotalMilliseconds, sourceSha256, null, reused)
+                    { InputMilliseconds = inputMilliseconds, SingleSourceBytesSha256 = rawSha256 };
+                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused, requireBackgroundHandoff)
+                    with { InputMilliseconds = inputMilliseconds, SingleSourceBytesSha256 = rawSha256 };
             }
             catch (Exception error) when (Recoverable(error))
             {
                 clock.Stop();
                 string code = error is SourceException source ? source.Code : "LIVE_COMPILER_FAILURE";
                 string? file = error is SourceException input ? input.SourcePath : null;
-                return new(false, [Failure(code, error.Message, file)], clock.Elapsed.TotalMilliseconds, sourceSha256, null, false);
+                return new(false, [Failure(code, error.Message, file)], clock.Elapsed.TotalMilliseconds, sourceSha256, null, false)
+                    { InputMilliseconds = inputMilliseconds };
             }
         }
     }
@@ -246,11 +254,12 @@ public sealed partial class RenderLiveCompiler : IDisposable
         }
     }
 
-    private static SourceInput ReadSource(string path)
+    private SourceInput ReadSource(string path)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                RequireStableSourceRead ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete);
             if (stream.Length > MaximumSourceBytes) throw new SourceException("LIVE_SOURCE_SIZE", path, "Each source file must be at most 1MiB.");
             byte[] bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
             if (stream.ReadByte() != -1) throw new SourceException("LIVE_SOURCE_CHANGED", path, "The source grew during its bounded read; retry the saved version.");

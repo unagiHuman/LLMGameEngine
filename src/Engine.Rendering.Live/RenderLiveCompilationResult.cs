@@ -5,6 +5,8 @@ public sealed record RenderLiveCompilationResult(bool Succeeded, RenderLiveDiagn
     double CompileMilliseconds, string SourceSha256, RenderLiveCandidate? Candidate, bool EmitReused,
     double InstantiationMilliseconds = 0, WeakReference? RejectedLoadContext = null)
 {
+    public double InputMilliseconds { get; init; }
+    internal string? SingleSourceBytesSha256 { get; init; }
     /// <summary>Current private candidate loading only. Constructor invocation includes authored
     /// initialization and its JIT; dependency resolution is nested within the other stages.</summary>
     public RenderLiveModuleLoadTiming? ModuleLoadTiming { get; init; }

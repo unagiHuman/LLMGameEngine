@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
-      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,
+      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
@@ -12,10 +12,12 @@ if(($Views -or $CaptureTicks) -and ($Command -cne 'update' -or -not $Views -or $
 if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LOG: pass -ProductStatsLog to stats.'}
 if($ProductPacing -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRODUCT_PACING: pass -ProductPacing to start.'}
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
+if($RebuildScene -and $Command -cne 'update'){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update.'}
+if($FixedView -and (($Command -and $Command -cne 'start') -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start -FixedTick <tick> -FixedView <name>.'}
 if($Command){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
-    foreach($name in @('Capture','View','Views','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    foreach($name in @('Capture','View','Views','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }
@@ -44,6 +46,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
     $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
     if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
+    if($FixedView){$devArgs+=@('-FixedView',$FixedView)}
     if($ProductPacing){$devArgs+='-ProductPacing'}
     if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
     if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
@@ -53,6 +56,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
     exit $LASTEXITCODE
 }
 if($ProductPacing){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}
+if($FixedView){throw 'GAME_DEV_FIXED_VIEW: use a Windows game-skeleton session.'}
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
 $desktop=Join-Path $game 'Desktop.cs'
 if(-not [IO.File]::Exists($desktop) -or -not [IO.File]::ReadAllText($desktop).Contains('"--dev-control"')){throw 'GAME_DEV_HOST_UNSUPPORTED: this game needs a game-owned explicit Reload and restart adapter.'}

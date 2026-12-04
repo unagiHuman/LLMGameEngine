@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
@@ -27,6 +28,7 @@ public sealed class DevelopmentDelta : IDisposable
     private ModuleMetadata metadata;
     private MemoryStream peStream;
     private PEReader peReader;
+    private readonly MetadataReaderProvider pdbReader;
     private EmitBaseline baseline;
     private AssemblyLoadContext? context;
     private Assembly? assembly;
@@ -36,6 +38,9 @@ public sealed class DevelopmentDelta : IDisposable
     private readonly object owner = new();
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp14);
+    // Portable PDB custom debug information used by Roslyn's EnC baseline.
+    private static readonly Guid EncLocalSlots = new("755F52A8-91C5-45BE-B4B8-209571E552BD");
+    private static readonly Guid EncClosures = new("A643004C-0240-496F-A783-30D64F4979DE");
 
     public Assembly Assembly
     {
@@ -77,10 +82,25 @@ public sealed class DevelopmentDelta : IDisposable
         metadata = ModuleMetadata.CreateFromImage(image);
         peStream = new MemoryStream(image, false);
         peReader = new PEReader(peStream);
+        pdbReader = MetadataReaderProvider.FromPortablePdbImage(ImmutableArray.Create(symbols));
         var reader = peReader.GetMetadataReader();
-        baseline = EmitBaseline.CreateInitialBaseline(compilation, metadata, _ => default,
+        baseline = EmitBaseline.CreateInitialBaseline(compilation, metadata, ReadMethodDebugInformation,
             method => { var rva = reader.GetMethodDefinition(method).RelativeVirtualAddress; return rva == 0 ? default : peReader.GetMethodBody(rva).LocalSignature; },
             hasPortableDebugInformation: true);
+    }
+
+    private EditAndContinueMethodDebugInformation ReadMethodDebugInformation(MethodDefinitionHandle method)
+    {
+        var reader = pdbReader.GetMetadataReader();
+        ImmutableArray<byte> slots = default, closures = default;
+        foreach (var handle in reader.GetCustomDebugInformation(method))
+        {
+            var entry = reader.GetCustomDebugInformation(handle);
+            var kind = reader.GetGuid(entry.Kind);
+            if (kind == EncLocalSlots) slots = ImmutableArray.Create(reader.GetBlobBytes(entry.Value));
+            if (kind == EncClosures) closures = ImmutableArray.Create(reader.GetBlobBytes(entry.Value));
+        }
+        return EditAndContinueMethodDebugInformation.Create(slots, closures);
     }
 
     /// <summary>Prepares a method-only delta or returns the emitted full candidate for a separate ALC swap.</summary>
@@ -104,17 +124,17 @@ public sealed class DevelopmentDelta : IDisposable
             {
                 var oldBody = Bodies(oldNodes[j]); var newBody = Bodies(newNodes[j]);
                 if (SyntaxFactory.AreEquivalent(oldBody.Body, newBody.Body) && SyntaxFactory.AreEquivalent(oldBody.Expression, newBody.Expression)) continue;
-                // Sequential deltas involving synthesized state machines or
-                // closures need a complete EnC syntax/debug map. Without it a
-                // successfully emitted delta can crash the runtime; use a full
-                // collectible candidate until that map is available.
                 var oldModel = compilation.GetSemanticModel(before); var newModel = candidate.GetSemanticModel(after);
-                if (HasSynthesizedBody(oldNodes[j], oldModel) || HasSynthesizedBody(newNodes[j], newModel))
+                if (HasUnsupportedSynthesis(oldNodes[j], oldModel) || HasUnsupportedSynthesis(newNodes[j], newModel) ||
+                    !TryMapUnchangedLambdas(oldNodes[j], newNodes[j], oldModel, newModel, out var syntaxMap))
                     return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
                 var oldMethod = MethodSymbol(oldModel, oldNodes[j]);
                 var newMethod = MethodSymbol(newModel, newNodes[j]);
                 if (oldMethod is null || newMethod is null) return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
-                edits.Add(new SemanticEdit(SemanticEditKind.Update, oldMethod, newMethod, syntaxMap: null, runtimeRudeEdit: null));
+                // Updating a constructor does not reinitialize existing objects or statics.
+                if (oldMethod.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor)
+                    return new("initialization-changed", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
+                edits.Add(new SemanticEdit(SemanticEditKind.Update, oldMethod, newMethod, syntaxMap, runtimeRudeEdit: null));
             }
         }
         if (edits.Count == 0) return new("unchanged", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
@@ -123,6 +143,35 @@ public sealed class DevelopmentDelta : IDisposable
         if (!delta.Success || delta.Baseline is null)
             return new("assembly-swap-required", delta.Diagnostics.Select(Diagnostic).ToArray(), image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
         return new("method-body", diagnostics, image.ToArray(), symbols.ToArray(), md.ToArray(), il.ToArray(), pdb.ToArray(), candidate, delta.Baseline, generation, owner);
+    }
+
+    /// <summary>Determines whether changed game code can affect retained scene construction.</summary>
+    public DevelopmentSetupDecision AnalyzeSetupScene(IReadOnlyDictionary<string, string> sources)
+    {
+        EnsureUsable();
+        var candidate = CompileCandidate(sources);
+        var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var structural = new List<string>();
+        bool sameShape = SameMethodShapes(compilation, candidate);
+        foreach (var (before, after) in compilation.SyntaxTrees.Zip(candidate.SyntaxTrees))
+        {
+            if (ReferenceEquals(before, after)) continue;
+            if (!sameShape)
+            {
+                DevelopmentSetupAnalysis.CollectDeclarationChanges(compilation, candidate, before, after, changed, structural);
+                continue;
+            }
+            var model = compilation.GetSemanticModel(before);
+            foreach (var (oldNode, newNode) in BodyDeclarations(before.GetRoot()).Zip(BodyDeclarations(after.GetRoot())))
+            {
+                var (oldBody, oldExpression) = Bodies(oldNode);
+                var (newBody, newExpression) = Bodies(newNode);
+                if (SyntaxFactory.AreEquivalent(oldBody, newBody) && SyntaxFactory.AreEquivalent(oldExpression, newExpression)) continue;
+                if (MethodSymbol(model, oldNode) is { } method) changed[method] = method.ToDisplayString();
+                else structural.Add(oldNode.ToString());
+            }
+        }
+        return DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
     }
 
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
@@ -243,12 +292,65 @@ public sealed class DevelopmentDelta : IDisposable
         _ => null
     };
 
-    private static bool HasSynthesizedBody(SyntaxNode node, SemanticModel model)
+    private static bool HasUnsupportedSynthesis(SyntaxNode node, SemanticModel model)
     {
-        if (node.DescendantNodes().Any(child => child is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or AwaitExpressionSyntax or YieldStatementSyntax))
+        if (node.DescendantNodes().Any(child => child is LocalFunctionStatementSyntax or AwaitExpressionSyntax or YieldStatementSyntax or QueryExpressionSyntax))
             return true;
         return node.DescendantNodes().OfType<ExpressionSyntax>().Any(expression =>
-            model.GetOperation(expression) is IDelegateCreationOperation or IMethodReferenceOperation { Parent: IDelegateCreationOperation });
+            model.GetOperation(expression) is IDelegateCreationOperation { Target: IMethodReferenceOperation } or IMethodReferenceOperation { Parent: IDelegateCreationOperation });
+    }
+
+    private static bool TryMapUnchangedLambdas(SyntaxNode before, SyntaxNode after, SemanticModel oldModel, SemanticModel newModel,
+        out Func<SyntaxNode, SyntaxNode?>? syntaxMap)
+    {
+        syntaxMap = null;
+        var oldLambdas = before.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().ToArray();
+        var newLambdas = after.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().ToArray();
+        if (oldLambdas.Length != newLambdas.Length) return false;
+        if (oldLambdas.Length == 0) return true;
+
+        var map = new Dictionary<SyntaxNode, SyntaxNode>();
+        Match(before, after);
+        foreach (var lambda in newLambdas)
+        {
+            if (lambda.AsyncKeyword != default || !map.TryGetValue(lambda, out var old) || !SyntaxFactory.AreEquivalent(old, lambda) ||
+                !EquivalentClosure(old, lambda, oldModel, newModel)) return false;
+        }
+        syntaxMap = node => map.GetValueOrDefault(node);
+        return true;
+
+        void Match(SyntaxNode old, SyntaxNode next)
+        {
+            if (old.RawKind != next.RawKind) return;
+            map.Add(next, old);
+            var left = old.ChildNodes().ToArray();
+            var right = next.ChildNodes().ToArray();
+            int start = 0, leftEnd = left.Length, rightEnd = right.Length;
+            while (start < leftEnd && start < rightEnd && SyntaxFactory.AreEquivalent(left[start], right[start]))
+            {
+                Match(left[start], right[start]);
+                start++;
+            }
+            while (leftEnd > start && rightEnd > start && SyntaxFactory.AreEquivalent(left[leftEnd - 1], right[rightEnd - 1]))
+                Match(left[--leftEnd], right[--rightEnd]);
+            if (leftEnd == rightEnd)
+                for (int i = start; i < leftEnd; i++) Match(left[i], right[i]);
+        }
+    }
+
+    private static bool EquivalentClosure(SyntaxNode before, SyntaxNode after, SemanticModel oldModel, SemanticModel newModel)
+    {
+        var oldFlow = oldModel.AnalyzeDataFlow(before);
+        var newFlow = newModel.AnalyzeDataFlow(after);
+        if (oldFlow is not { Succeeded: true } || newFlow is not { Succeeded: true }) return false;
+        return oldFlow.CapturedInside.Select(Capture).SequenceEqual(newFlow.CapturedInside.Select(Capture));
+
+        static string Capture(ISymbol symbol) => symbol.Kind + ":" + symbol.Name + ":" + (symbol switch
+        {
+            ILocalSymbol local => local.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            IParameterSymbol parameter => parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            _ => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+        });
     }
 
     private static DevelopmentDeltaDiagnostic Diagnostic(Diagnostic d)
@@ -262,7 +364,7 @@ public sealed class DevelopmentDelta : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; assembly = null; metadata.Dispose(); peReader.Dispose(); peStream.Dispose();
+        disposed = true; assembly = null; metadata.Dispose(); peReader.Dispose(); peStream.Dispose(); pdbReader.Dispose();
         context?.Unload(); context = null;
     }
 }

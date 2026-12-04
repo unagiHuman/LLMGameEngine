@@ -126,6 +126,23 @@ public sealed partial class AuthorShaderComposition
         return BuildPlanCore(post, null, null, deviceBudget, enableFxaa, msaa, hdrColor, cooker, settings, configurePost);
     }
 
+    /// <summary>Prepare a post plan against the last accepted plan's explicitly keyed immutable data.</summary>
+    public static ColorPipelinePlan BuildDevelopmentPostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
+        SkeletonPostSettings settings, Func<ColorPipelineBuilder, SkeletonPostPass> configurePost,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa, RenderHdrColorFormat hdrColor,
+        ColorPipelinePlan? accepted, out int reusedStaticDataTextures)
+    {
+        int hits = 0;
+        var plan = BuildPostPlan(post, cooker, settings, colors =>
+        {
+            colors.PreviousStaticDataTextures = accepted;
+            try { return configurePost(colors); }
+            finally { hits = colors.StaticDataTextureHits; colors.PreviousStaticDataTextures = null; }
+        }, deviceBudget, enableFxaa, msaa, hdrColor);
+        reusedStaticDataTextures = hits;
+        return plan;
+    }
+
     /// <summary>Cook an explicitly authored skeleton geometry producer and post chain.</summary>
     public static ColorPipelinePlan BuildScenePostPlan(PostShaderPackage post, ShaderDevelopmentCooker cooker,
         SkeletonPostSettings settings, Func<RenderAuthoringComposer, SkeletonPostPass> configureScene,

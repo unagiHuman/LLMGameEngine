@@ -102,11 +102,14 @@ public sealed partial class ShaderDevelopmentCooker
         long start = Stopwatch.GetTimestamp();
         try
         {
-            var files = persistentCache.Read(family, key, fileBytes);
+            Dictionary<string, byte[]>? files;
+            using (MeasureCpu(CookCpuStage.DiskLookup))
+                files = persistentCache.Read(family, key, fileBytes);
             if (files is null) { PersistentCacheMisses++; return false; }
             // A hit is an owned cooked product, so it does not execute the installed compiler.
             // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
             // this request's exact identity. A miss/rejection returns to CompilerForJob before Cook.
+            using var validation = MeasureCpu(CookCpuStage.DiskValidation);
             T owned = load(files);
             if (!matchesRequest(owned)) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_DEPENDENCY");
             package = owned; PersistentCacheHits++; return true;

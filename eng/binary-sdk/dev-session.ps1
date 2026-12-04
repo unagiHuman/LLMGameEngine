@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat)
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -14,12 +14,17 @@ function Write-Atomic([string]$path,[string]$value) {
     [IO.File]::Move($tmp,$path,$true)
 }
 function Read-State {
-    $path=Join-Path $control 'state.json'
+    $path=[IO.Path]::Combine($control,'state.json')
     if(-not [IO.File]::Exists($path)){throw 'GAME_DEV_SESSION_NOT_FOUND'}
-    Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))
 }
 function Is-Alive($state) {
-    try {$p=Get-Process -Id ([int]$state.pid) -ErrorAction Stop; return $p.StartTime.ToUniversalTime().Ticks -eq [long]$state.startTicks} catch {return $false}
+    $process=$null
+    try {
+        $process=[Diagnostics.Process]::GetProcessById([int]$state.pid)
+        return $process.StartTime.ToUniversalTime().Ticks -eq [long]$state.startTicks
+    } catch {return $false}
+    finally {if($process){$process.Dispose()}}
 }
 function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawCapture,[bool]$batch) {
     if($pngOutput -and $result.capture){
@@ -48,7 +53,7 @@ if($Action -ceq 'start') {
     $null=[IO.Directory]::CreateDirectory($control)
     $reservation=[IO.File]::Open((Join-Path $control 'reservation'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$reservation.Dispose()
     $args=@('-NoProfile','-File',$PSCommandPath,'-Action','serve','-SessionDirectory',$session,'-Project',[IO.Path]::GetFullPath($Project))
-    foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
+    foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
     if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
     if($Watch){$args+='-Watch'}
     if($ProductPacing){$args+='-ProductPacing'}
@@ -64,7 +69,9 @@ if($Action -ceq 'serve') {
     $self=Get-Process -Id $PID
     $policyRoot=if($SdkRoot){[IO.Path]::GetFullPath($SdkRoot)}else{$PSScriptRoot}
     $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
-    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=[IO.Path]::GetFullPath($Project);session=$session;reloadPolicy=$policy}
+    $gamePath=[IO.Path]::GetFullPath($Project)
+    $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $gamePath 'game-sdk-manifest.json')))
+    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=$gamePath;session=$session;reloadPolicy=$policy;templateId=$manifest.templateId}
     $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
     $child=$null;$pending=$null;$pendingPng=$null;$pendingRaw=$null;$pendingBatch=$false;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     $program=Join-Path $state.project 'Program.cs'
@@ -73,7 +80,7 @@ if($Action -ceq 'serve') {
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=(Get-Command pwsh -CommandType Application).Source;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
         $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
         foreach($arg in @('-NoProfile','-File',(Join-Path $PSScriptRoot 'dev-game.ps1'),'-Project',$state.project,'-SessionDirectory',$session)){$null=$start.ArgumentList.Add($arg)}
-        foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
+        foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
         if($null -ne $FixedTick){$null=$start.ArgumentList.Add('-FixedTick');$null=$start.ArgumentList.Add($FixedTick.ToString())}
         if($ProductPacing){$null=$start.ArgumentList.Add('-ProductPacing')}
         $child=[Diagnostics.Process]::Start($start);$stdout=$child.StandardOutput.ReadLineAsync();$stderr=$child.StandardError.ReadLineAsync()
@@ -121,7 +128,8 @@ if($Action -ceq 'serve') {
                 $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks
                 if($request.command.command -ceq 'stop'){$state.state='stopping';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
             }
-            Start-Sleep -Milliseconds 25
+            if($pending){[Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($stdout,$stderr),25)|Out-Null}
+            else{[Threading.Thread]::Sleep(10)}
         }
         if($pending -and $state.state -ceq 'stopping' -and $child.ExitCode -eq 0){Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) (@{mode='stopped'}|ConvertTo-Json -Compress);$pending=$null}
         $state.state=if($child.ExitCode -eq 0){'stopped'}else{'failed'};$state.exitCode=$child.ExitCode
@@ -151,8 +159,15 @@ try {
     if($Action -ceq 'stats'){$command.seconds=$Seconds}
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
-        if($CaptureFormat -or $Views){$manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json}
-        if($CaptureFormat -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_FORMAT: browser-surface already captures PNG.'}
+        $templateId=$state.templateId
+        if(-not $templateId -and ($CaptureFormat -or $Views -or $RebuildScene)){
+            $templateId=(ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $state.project 'game-sdk-manifest.json')))).templateId
+        }
+        if($RebuildScene){
+            if($templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_SCENE_REBUILD_UNSUPPORTED: use a Windows game-skeleton session.'}
+            $command.forceProcess=$true
+        }
+        if($CaptureFormat -and $templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_FORMAT: browser-surface already captures PNG.'}
         if($CaptureFormat -ieq 'Png'){
             $pngOutput=$command.capture
             if([IO.Path]::Exists($pngOutput)){throw 'GAME_DEV_CAPTURE_EXISTS: choose a new capture path.'}
@@ -161,14 +176,23 @@ try {
         }
         if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}
         if($Views){
-            if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: use a generated game-skeleton host.'}
+            if($templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: use a generated game-skeleton host.'}
             $command.views=$Views
             if($CaptureTicks){$command.captureTicks=$CaptureTicks}
         }
     }
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command;pngOutput=$pngOutput}|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
-    while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
+    $nextAliveCheck=0
+    while(-not [IO.File]::Exists($response)){
+        $elapsed=$clock.ElapsedMilliseconds
+        if($elapsed -ge $nextAliveCheck){
+            if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'}
+            if($elapsed -gt 300000){throw 'GAME_DEV_COMMAND_TIMEOUT'}
+            $nextAliveCheck=$elapsed+250
+        }
+        [Threading.Thread]::Sleep(10)
+    }
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
@@ -183,7 +207,9 @@ try {
             capture=$result.captureTiming
             pngEncodeMs=$result.encodeMs
             clientSetupMs=$(if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0})
+            saveToClientEntryMs=$(if($result.inputTiming.savedUtcTicks -gt 0 -and $clientTiming.clientEntryUtcTicks -ge $result.inputTiming.savedUtcTicks){($clientTiming.clientEntryUtcTicks-$result.inputTiming.savedUtcTicks)/10000.0})
             requestQueueMs=$(if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0})
+            dispatchToDetectionMs=$(if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0})
             responseWaitMs=$(if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0})
         }
     }

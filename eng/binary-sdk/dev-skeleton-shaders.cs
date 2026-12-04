@@ -241,7 +241,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             materialHash = hashes[0];
             if (kind == "material") materialRequest = RequestMaterial(acceptedPost);
         }
-        if (kind == "post" || kind == "both") { postHash = hashes[kind == "both" ? 1 : 0]; postRequest = post.RequestAsync(postFile); }
+        if (kind == "post" || kind == "both")
+        {
+            postHash = hashes[kind == "both" ? 1 : 0];
+            postRequest = post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets);
+        }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
     }
 
@@ -294,6 +298,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 }
                 if (screenDataRecook && materialPrepared!.SourceSha256 != acceptedMaterial.SourceSha256)
                     return Finish(false, false, "SHADER_DEV_SOURCE_CHANGED");
+                VerifyPreparedSource(materialPrepared, materialHash);
+                VerifyPreparedSource(postPrepared, postHash);
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
                 if (nextPost.RequiresSkeletonScreenData && nextMaterial.Material is { HasScreenData: false })
@@ -463,10 +469,16 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         try
         {
             if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)), expected))
-                throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED");
+                throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED", Path.GetFileName(path));
             return source;
         }
         catch { source.Dispose(); throw; }
+    }
+
+    private static void VerifyPreparedSource(ShaderDevelopmentResult? prepared, string? expected)
+    {
+        if (prepared is not null && !StringComparer.OrdinalIgnoreCase.Equals(prepared.SourceBytesSha256, expected))
+            throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED", Path.GetFileName(prepared.File));
     }
 
     private bool TryReplaceTone(ForwardRenderer renderer, AuthorShaderComposition next)

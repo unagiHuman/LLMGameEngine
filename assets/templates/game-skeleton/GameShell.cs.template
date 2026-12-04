@@ -243,10 +243,9 @@ public sealed class GameShell : IDisposable
         if (Tick != candidate.Tick || previous != candidate.previous || Pending != candidate.Pending)
             throw new InvalidOperationException("GAME_DEV_STALE_CHECKPOINT");
         RestoreDevelopmentLogic(candidate);
-        // A combined update may already have built a private retained Scene, including
-        // the physics binding. Publish that exact Scene with its validated rules owner.
-        if (candidate.retainedDraw is not null && ReferenceEquals(candidate.sceneComposition, authorComposition)
-            && !probeActive && !candidate.probeActive)
+        // An update can render a private fork of the accepted Scene. Publish the
+        // exact registrations that passed validation with the new rules owner.
+        if (candidate.retainedDraw is not null && ReferenceEquals(candidate.sceneComposition, authorComposition))
         {
             sceneBuilder = candidate.sceneBuilder;
             sceneBudget = candidate.sceneBudget;
@@ -256,10 +255,15 @@ public sealed class GameShell : IDisposable
             physicsBinding = candidate.physicsBinding;
             retainedDraw = candidate.retainedDraw;
             retainedDrawKey = candidate.retainedDrawKey;
+            developmentRetainedTick = candidate.developmentRetainedTick;
             assetCollection = candidate.assetCollection;
             DevelopmentLastScene = candidate.DevelopmentLastScene;
             developmentLastBuilder = candidate.developmentLastBuilder;
             developmentLastAuthorOrder = candidate.developmentLastAuthorOrder;
+            probeSource = candidate.probeSource;
+            probeRecipe = candidate.probeRecipe;
+            bakedProbe = candidate.bakedProbe;
+            probeActive = candidate.probeActive;
         }
     }
     public void RestoreDevelopmentLogic(GameShell candidate)
@@ -270,6 +274,40 @@ public sealed class GameShell : IDisposable
         if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
         rulesFactory = candidate.rulesFactory; Rules = candidate.Rules;
         Tick = candidate.Tick; previous = candidate.previous; Pending = candidate.Pending;
+    }
+
+    internal int DevelopmentSetupCount { get; private set; }
+    private long developmentRetainedTick = -1;
+
+    internal bool CanReuseFixedCaptureScene(int width, int height, string view)
+        => retainedDraw is not null && developmentRetainedTick == Tick &&
+           retainedDrawKey == (width, height, view, IsFixedCapture || view.Length != 0, Assets) &&
+           ReferenceEquals(sceneComposition, authorComposition) && ReferenceEquals(sceneRules, Rules) &&
+           ReferenceEquals(scenePhysics, Rules.Physics) && Equals(sceneBudget, RenderBudget);
+
+    internal void InheritDevelopmentSceneInputs(GameShell source)
+    {
+        assetCollection = source.Assets;
+        DevelopmentCaptureView = source.DevelopmentCaptureView;
+        IsFixedCapture = source.IsFixedCapture;
+        HideCaptureOverlay = source.HideCaptureOverlay;
+    }
+
+    internal void ForkDevelopmentScene(GameShell source, GameShell shaderOwner)
+    {
+        if (source.retainedDraw is null || Rules.RetainedScene is null) return;
+        if (source.physicsBinding is not null || source.probeActive ||
+            !Equals(source.sceneBudget, shaderOwner.RenderBudget))
+            return;
+
+        sceneBuilder = source.sceneBuilder!.ForkForDevelopment();
+        sceneBudget = source.sceneBudget;
+        sceneComposition = shaderOwner.authorComposition;
+        sceneRules = Rules;
+        scenePhysics = Rules.Physics;
+        assetCollection = source.Assets;
+        retainedDraw = source.retainedDraw.ForkForDevelopment(sceneBuilder);
+        retainedDrawKey = source.retainedDrawKey;
     }
 #endif
     public string Inspect()
@@ -545,6 +583,9 @@ public sealed class GameShell : IDisposable
             {
                 if (setup)
                 {
+#if SKELETON_DEV
+                    DevelopmentSetupCount++;
+#endif
                     retained.SetupScene(draw);
                     builder.AddCamera("main", draw.Camera);
                 }
@@ -591,6 +632,7 @@ public sealed class GameShell : IDisposable
             if (retained is not null) { retainedDraw = draw; retainedDrawKey = key; }
         }
 #if SKELETON_DEV
+        if (assetCandidate is null && retained is not null) developmentRetainedTick = Tick;
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;
         developmentLastAuthorOrder = authorOrder;

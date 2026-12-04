@@ -173,6 +173,12 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         internal long BuildStarted { get; init; }
         internal long BuildFinished { get; init; }
+        internal string SetupDecision { get; init; } = "unknown";
+        internal string SetupReason { get; init; } = "C# compilation or reference set unavailable";
+        internal bool LegacyPreserveSetup { get; init; }
+        internal bool PreserveSetup => SetupDecision == "unaffected" && (Delta is not null || LegacyPreserveSetup);
+        internal string? SetupPath => Owner is null ? null : Delta is null ? "newOwner" : PreserveSetup ? "retained" : "inPlace";
+        internal string SetupPathReason { get; init; } = "A different reference set requires a new rules owner";
     }
     internal sealed record DeltaRecovery(Dictionary<string, string> Sources, Dictionary<string, string> FailedSources, byte[] Checkpoint);
     private DeltaRecovery? recovery;
@@ -353,7 +359,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false)
+    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false, bool supportsSetupDelta = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -369,7 +375,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         pending = Task.Run(() =>
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var prepared = Prepare(previous, next, expectedSourceHashes, privateOwner);
+            var prepared = Prepare(previous, next, expectedSourceHashes, privateOwner, supportsSetupDelta);
             return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
         });
     }
@@ -404,15 +410,24 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
-    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash, bool privateOwner)
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash,
+        bool privateOwner, bool supportsSetupDelta)
     {
         object? candidate = null;
+        string decision = "unknown", setupReason = "C# source set or host policy changed";
+        string pathReason = setupReason;
         try
         {
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
             bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
                 (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
-            if (!privateOwner && sameFiles && !policyChanged)
+            if (sameFiles && !policyChanged)
+            {
+                var setup = ownerType.GetMethod("AnalyzeSetupScene")!.Invoke(owner, [next])!;
+                decision = (string)setup.GetType().GetProperty("Decision")!.GetValue(setup)!;
+                setupReason = (string)setup.GetType().GetProperty("Reason")!.GetValue(setup)!;
+            }
+            if (sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
@@ -422,14 +437,24 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                     string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
                     RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
-                if (classification == "method-body")
-                {
-                    return new(owner, next, 1, "method-body delta", ruleHash, prepared);
-                }
+                if (classification == "method-body" && !privateOwner && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
+                    return new(owner, next, 1, "method-body delta", ruleHash, prepared)
+                    {
+                        SetupDecision = decision, SetupReason = setupReason,
+                        SetupPathReason = decision == "affected" ? "Method-body delta requires SetupScene" : "SetupScene is independent of the method-body delta"
+                    };
                 if (classification == "unchanged") { RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED", ruleHash); }
+                pathReason = classification switch
+                {
+                    "method-body" when decision == "unknown" => "SetupScene dependencies could not be determined",
+                    "method-body" => "The development host requires a private rules owner",
+                    "initialization-changed" => "Constructor body changed",
+                    _ => "C# declarations or method bodies require an assembly replacement"
+                };
             }
             RetireCandidate(ref candidate); candidate = CreateOwner(next);
-            return new(candidate, next, 2, "logic assembly replacement", ruleHash);
+            return new(candidate, next, 2, "logic assembly replacement", ruleHash)
+            { SetupDecision = decision, SetupReason = setupReason, SetupPathReason = pathReason, LegacyPreserveSetup = !supportsSetupDelta };
         }
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
@@ -461,14 +486,17 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
         if (preparation.InputHashes is not null && !HashesEqual(preparation.InputHashes, ReadInputs())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
     }
-    public void ApplyDelta(Preparation preparation, GameShell game)
+    public void ApplyDelta(Preparation preparation, GameShell game) => ApplyDelta(preparation, game, game.Save());
+
+    public DeltaRecovery? ApplyDelta(Preparation preparation, GameShell game, byte[] checkpoint)
     {
         if (preparation.Delta is null || !ReferenceEquals(preparation.Owner, owner)) throw new InvalidOperationException("GAME_DEV_DELTA_STALE");
         ValidateSources(preparation);
-        byte[] checkpoint = game.Save();
+        var previousRecovery = recovery;
         recovery = new DeltaRecovery(accepted, preparation.Sources!, checkpoint);
         try { ownerType.GetMethod("CommitMethod")!.Invoke(owner, [preparation.Delta]); }
         catch (Exception e) { RestoreDelta(game); throw new InvalidOperationException("GAME_DEV_DELTA_RESTORED: " + Unwrap(e), e); }
+        return previousRecovery;
     }
     public void CompleteDelta(Preparation preparation)
     {
@@ -476,10 +504,29 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     }
     public void ValidateDelta(Preparation preparation) => ValidateSources(preparation);
 
+    // The combined candidate used a private shell and renderer. Restore code in
+    // the accepted owner before the live rules instance can run another callback.
+    public void RejectCombinedDelta(GameShell game, DeltaRecovery? previousRecovery)
+    {
+        try
+        {
+            var reverse = ownerType.GetMethod("Prepare")!.Invoke(owner, [accepted]);
+            ownerType.GetMethod("CommitMethod")!.Invoke(owner, [reverse]);
+            recovery = previousRecovery;
+        }
+        catch (Exception) { RestoreDelta(game); }
+    }
+
     // Called on the window thread after the private renderer has validated and presented
     // the candidate. Between validation and this call the game cannot advance a tick.
     public void AcceptPrivateCandidate(Preparation preparation, GameShell game, GameShell candidate)
     {
+        if (preparation.Delta is not null)
+        {
+            game.AdoptDevelopmentLogic(candidate);
+            CompleteDelta(preparation);
+            return;
+        }
         var retired = owner;
         game.AdoptDevelopmentLogic(candidate);
         owner = preparation.Owner!;
