@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Engine.Rendering;
@@ -40,11 +41,7 @@ public sealed partial class ShaderDevelopmentCooker
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
 
-#if SHADER_DEVELOPMENT_WORKER
     private void CompilerStarted() { lock (compilerTimings) CompilerStarts++; }
-#else
-    private void CompilerStarted() => CompilerStarts++;
-#endif
     private readonly List<ShaderCookCompilerTiming> compilerTimings = [];
 #if SHADER_DEVELOPMENT_WORKER
     public long CompilerCompletions { get; private set; }
@@ -53,27 +50,19 @@ public sealed partial class ShaderDevelopmentCooker
     public ShaderCookCompilerTiming[] InspectCompilerTimings()
     {
         Own();
-#if SHADER_DEVELOPMENT_WORKER
         lock (compilerTimings) return compilerTimings.ToArray();
-#else
-        return compilerTimings.ToArray();
-#endif
     }
     private void CompilerCompleted(double milliseconds,string entry,string stage,string source)
     {
-#if SHADER_DEVELOPMENT_WORKER
         lock (compilerTimings)
         {
             CompilerMilliseconds += milliseconds;
+#if SHADER_DEVELOPMENT_WORKER
             CompilerCompletions++;
+#endif
             if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
             compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
         }
-#else
-        CompilerMilliseconds += milliseconds;
-        if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
-        compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
-#endif
     }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the
@@ -102,22 +91,38 @@ public sealed partial class ShaderDevelopmentCooker
         long start = Stopwatch.GetTimestamp();
         try
         {
+            bool rememberMaterial = family == "material" && Profile == ShaderCookProfile.ProductParityIteration &&
+                Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") != "1";
             Dictionary<string, byte[]>? files;
+            string? materialStamp;
             using (MeasureCpu(CookCpuStage.DiskLookup))
-                files = persistentCache.Read(family, key, fileBytes);
+                files = persistentCache.Read(family, key, fileBytes, rememberMaterial, out materialStamp);
             if (files is null) { PersistentCacheMisses++; return false; }
             // A hit is an owned cooked product, so it does not execute the installed compiler.
             // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
             // this request's exact identity. A miss/rejection returns to CompilerForJob before Cook.
             using var validation = MeasureCpu(CookCpuStage.DiskValidation);
-            T owned = load(files);
+            T owned;
+            bool? rectAreaLights = materialStamp is null ? null : persistentCache.ReadMaterialValidation(key, materialStamp);
+            if (rectAreaLights is { } lights)
+                owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights);
+            else
+                owned = load(files);
             if (!matchesRequest(owned)) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_DEPENDENCY");
+            if (materialStamp is not null && rectAreaLights is null && owned is MaterialShaderPackage validated)
+                persistentCache.RememberMaterialValidation(key, materialStamp, validated.HasRectAreaLights);
             package = owned; PersistentCacheHits++; return true;
         }
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
         {
             PersistentCacheMisses++; PersistentCacheRejected++;
-            PersistentCacheLastDiagnostic = error is RenderContractException ? error.Message : "AUTHORING_PERSISTENT_CACHE_READ";
+            PersistentCacheLastDiagnostic = error switch
+            {
+                RenderContractException => error.Message,
+                FileNotFoundException or DirectoryNotFoundException or EndOfStreamException => "AUTHORING_PERSISTENT_CACHE_INCOMPLETE",
+                JsonException => "AUTHORING_PERSISTENT_CACHE_SCHEMA",
+                _ => "AUTHORING_PERSISTENT_CACHE_READ: " + error.GetType().Name
+            };
             return false;
         }
         finally { PersistentCacheReadMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
@@ -202,6 +207,7 @@ internal sealed record ShaderCookCacheManifest(int SchemaVersion, string Family,
 /// <summary>Optional development acceleration. A hit restores owned packages; Shipping does not consult this directory.</summary>
 internal sealed class ShaderCookDiskCache
 {
+    private const string MaterialValidationFile = "material-validation-v1";
     internal const string Recipe = "authoring-cook-v3-O2-persistent-v1";
     internal const int MaximumPersistentEntries = 256;
     internal const long MaximumPersistentBytes = 256L * 1024 * 1024;
@@ -239,7 +245,7 @@ internal sealed class ShaderCookDiskCache
     }
     private static void NoReparseAncestors(string path)
     { for (string? p = Path.GetFullPath(path); p is not null; p = Path.GetDirectoryName(p)) NoReparse(p); }
-    private static bool FileName(string? name) => name is { Length: > 0 and <= 100 } && name != "cache.json" &&
+    private static bool FileName(string? name) => name is { Length: > 0 and <= 100 } && name is not ("cache.json" or MaterialValidationFile) &&
         name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-') &&
         name is not ("." or "..") && !name.Contains("..", StringComparison.Ordinal) && Path.GetFileName(name) == name;
     private static byte[] ReadBounded(string path, int maximum)
@@ -251,8 +257,10 @@ internal sealed class ShaderCookDiskCache
         if (stream.ReadByte() != -1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
         return bytes;
     }
-    internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes)
+    internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes,
+        bool stampMaterial, out string? materialStamp)
     {
+        materialStamp = null;
         NoReparseAncestors(root); string entry = Entry(family, key); NoReparse(entry);
         if (!Directory.Exists(entry)) return null;
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
@@ -271,10 +279,64 @@ internal sealed class ShaderCookDiskCache
             files.Add(file.Name, value);
         }
         // Restrict the entry to the declared owned files; a junction or undeclared payload is never followed.
-        if (Directory.EnumerateDirectories(entry).Any() || Directory.EnumerateFiles(entry).Take(MaximumFiles + 2).Count() != files.Count + 1 || !files.ContainsKey("package.json"))
+        int expectedFiles = files.Count + 1;
+        if (family == "material" && File.Exists(Path.Combine(entry, MaterialValidationFile))) expectedFiles++;
+        if (Directory.EnumerateDirectories(entry).Any() || Directory.EnumerateFiles(entry).Take(MaximumFiles + 3).Count() != expectedFiles || !files.ContainsKey("package.json"))
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
+        if (stampMaterial) materialStamp = MaterialValidationStamp(manifest.Files);
         return files;
     }
+
+    private static string MaterialValidationStamp(ShaderCookCacheFile[] files)
+    {
+        // Include both validation implementations and the file digests already
+        // checked against the bytes in this read.
+        var stamp = new StringBuilder()
+            .Append(typeof(MaterialShaderPackage).Module.ModuleVersionId).Append('\n')
+            .Append(typeof(ShaderProgram).Module.ModuleVersionId).Append('\n');
+        foreach (var file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
+            stamp.Append(file.Name).Append(':').Append(file.Sha256).Append('\n');
+        return PostShaderPackage.Hash(Encoding.UTF8.GetBytes(stamp.ToString()));
+    }
+
+    internal bool? ReadMaterialValidation(string key, string stamp)
+    {
+        try
+        {
+            string path = Path.Combine(Entry("material", key), MaterialValidationFile);
+            if (!File.Exists(path)) return null;
+            string value = Encoding.ASCII.GetString(ReadBounded(path, 64));
+            return value == MaterialValidationResult(stamp, true) ? true :
+                value == MaterialValidationResult(stamp, false) ? false : null;
+        }
+        catch (Exception error) when (CacheFailure(error)) { return null; }
+    }
+
+    internal void RememberMaterialValidation(string key, string stamp, bool rectAreaLights)
+    {
+        string entry = Entry("material", key);
+        string pending = Path.Combine(root, ".validation-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string lockPath = Path.Combine(root, "cache.lock");
+            NoReparseAncestors(lockPath);
+            using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            NoReparseAncestors(entry);
+            string destination = Path.Combine(entry, MaterialValidationFile);
+            NoReparse(destination);
+            using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                output.Write(Encoding.ASCII.GetBytes(MaterialValidationResult(stamp, rectAreaLights)));
+            File.Move(pending, destination, overwrite: true);
+        }
+        catch (Exception error) when (CacheFailure(error)) { }
+        finally
+        {
+            try { File.Delete(pending); }
+            catch (Exception error) when (CacheFailure(error)) { }
+        }
+    }
+    private static string MaterialValidationResult(string stamp, bool rectAreaLights)
+        => PostShaderPackage.Hash(Encoding.ASCII.GetBytes(stamp + (rectAreaLights ? "1" : "0")));
     internal void Publish(string family, string key, Dictionary<string, byte[]> files, int fileBytes)
     {
         NoReparseAncestors(root); string entry = Entry(family, key);
@@ -293,8 +355,8 @@ internal sealed class ShaderCookDiskCache
         {
             NoReparse(folder);
             if (Directory.EnumerateDirectories(folder).Any()) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
-            var entries = Directory.EnumerateFiles(folder).Take(MaximumFiles + 2).ToArray();
-            if (entries.Length > MaximumFiles + 1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+            var entries = Directory.EnumerateFiles(folder).Take(MaximumFiles + 3).ToArray();
+            if (entries.Length > MaximumFiles + 2) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
             foreach (string file in entries) { NoReparse(file); retained = checked(retained+new FileInfo(file).Length); }
         }
         long replacing = Directory.Exists(entry) ? Directory.EnumerateFiles(entry).Sum(p => new FileInfo(p).Length) : 0;
@@ -335,8 +397,8 @@ internal sealed class ShaderCookDiskCache
         // Only this publication's fresh GUID paths directly below the configured cache are removed, without recursion.
         if (Path.GetDirectoryName(entry) != root || !Directory.Exists(entry)) return;
         NoReparseAncestors(entry); if (Directory.EnumerateDirectories(entry).Any()) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
-        string[] files = Directory.EnumerateFiles(entry).Take(MaximumFiles + 2).ToArray();
-        if (files.Length > MaximumFiles + 1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        string[] files = Directory.EnumerateFiles(entry).Take(MaximumFiles + 3).ToArray();
+        if (files.Length > MaximumFiles + 2) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
         foreach (string file in files) NoReparse(file);
         foreach (string file in files) File.Delete(file);
         Directory.Delete(entry, recursive: false);

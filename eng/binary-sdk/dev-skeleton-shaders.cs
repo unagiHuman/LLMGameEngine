@@ -28,6 +28,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false, float renderScale = 1f)
     {
+        DevelopmentStartupTiming.Mark("shader-modules-entry");
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
@@ -39,8 +40,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         this.supportsNamedMaterials = supportsNamedMaterials;
         this.renderScale = renderScale;
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
-        // Only the compiler's authenticated cache survives a process. Authoring and package
-        // validation still run on every start, including after a cancelled candidate.
+        // Persistent packages are checked against the current authoring declarations.
         string cache = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_CACHE") ?? work;
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material,
             residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
@@ -62,6 +62,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             catch (RenderContractException error) { throw new ShaderDevelopmentRejectedException(ContractFailure(error, materialFile)); }
             passId = composition.PostPassId;
             paths = composition.Forward;
+            DevelopmentStartupTiming.Mark("shader-modules-ready");
         }
         catch { Dispose(); throw; }
     }
@@ -69,7 +70,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private static void ReportStartupTiming(string module, ShaderDevelopmentTiming timing)
     {
         if (Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+        {
             Console.WriteLine($"GAME_DEV_STARTUP_SHADER {module} {timing}");
+            if (timing.CookStagesMilliseconds is { } stages)
+                foreach (var (stage, milliseconds) in stages)
+                    Console.WriteLine(FormattableString.Invariant($"GAME_DEV_STARTUP_COOK_STAGE {module} {stage} {milliseconds:F3}ms"));
+        }
+        if (timing.DiskDiagnostic is { } diagnostic)
+            Console.WriteLine($"GAME_DEV_STARTUP_CACHE {module} rejected={timing.DiskRejected} writeFailures={timing.DiskWriteFailures} {diagnostic}");
     }
 
     private static RenderLiveDiagnostic Failure(ShaderDevelopmentResult result) =>
@@ -123,7 +131,13 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         profileInitialization = timing;
         pipelineCache = cache;
-        return CreateRenderer(composition);
+        var renderer = CreateRenderer(composition);
+        if (timing)
+        {
+            var observation = renderer.DriverPipelineCacheObservation();
+            Console.WriteLine($"GAME_DEV_STARTUP_PIPELINE_CACHE loadedBytes={observation.LoadedBytes} savedBytes={observation.SavedBytes} rejected={observation.Rejected} diagnostic={observation.Diagnostic}");
+        }
+        return renderer;
     }
 
     internal ForwardRenderer CreateResolutionRenderer(int width, int height)

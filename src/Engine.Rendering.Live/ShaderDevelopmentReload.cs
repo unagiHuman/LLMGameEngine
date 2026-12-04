@@ -90,6 +90,11 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
     public double SpirvPostprocessMilliseconds { get; init; }
     public double CompilerVerificationMilliseconds { get; init; }
     public double InputReadAndHashMilliseconds { get; init; }
+    public int DiskMisses { get; init; }
+    public int DiskRejected { get; init; }
+    public int DiskWrites { get; init; }
+    public int DiskWriteFailures { get; init; }
+    public string? DiskDiagnostic { get; init; }
     public IReadOnlyDictionary<string, double>? CookStagesMilliseconds { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public long StartedTimestamp { get; init; }
@@ -207,7 +212,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         if (ExecutionContext.IsFlowSuppressed()) worker.Start(); else { using (ExecutionContext.SuppressFlow()) worker.Start(); }
     }
 
-    /// <summary>Completes after the worker has verified the fixed compiler. A failed warmup is observable.</summary>
+    /// <summary>Completes when the worker is ready to receive requests. Product-parity Cook verifies its
+    /// compiler on the first cache miss, before starting any compilation.</summary>
     public Task Ready => ready.Task;
 
     /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
@@ -385,7 +391,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 CookColorDepthCoverage = SkeletonMaterialSetting("skeleton-depth-prepass.txt") is "Main"
             };
             compiler = live;
-            cooker.PrepareCompilerForDevelopment();
+            if (profile != ShaderCookProfile.ProductParityIteration)
+                cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER
             using var resident = residentWorkerPath is null ? null : new ResidentShaderCompilerPool(root,
                 Path.Combine(root, ".tools/slang-2026.19/bin/slangc.exe"), residentWorkerPath);
@@ -459,6 +466,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
         if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
+        int misses = cooker.PersistentCacheMisses, rejected = cooker.PersistentCacheRejected;
+        int writes = cooker.PersistentCacheWrites, writeFailures = cooker.PersistentCacheWriteFailures;
         double compilerMs = cooker.CompilerMilliseconds;
         double spirvMs = cooker.SpirvPostprocessMilliseconds;
         double compilerVerificationMs = cooker.CompilerVerificationMilliseconds;
@@ -495,6 +504,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
             SpirvPostprocessMilliseconds = cooker.SpirvPostprocessMilliseconds - spirvMs,
             CompilerVerificationMilliseconds = cooker.CompilerVerificationMilliseconds - compilerVerificationMs,
             InputReadAndHashMilliseconds = compile.InputMilliseconds,
+            DiskMisses = cooker.PersistentCacheMisses - misses,
+            DiskRejected = cooker.PersistentCacheRejected - rejected,
+            DiskWrites = cooker.PersistentCacheWrites - writes,
+            DiskWriteFailures = cooker.PersistentCacheWriteFailures - writeFailures,
+            DiskDiagnostic = cooker.PersistentCacheRejected != rejected || cooker.PersistentCacheWriteFailures != writeFailures
+                ? cooker.PersistentCacheLastDiagnostic : null,
             CookStagesMilliseconds = CookStages(),
             StartedTimestamp = startedTimestamp,
             FinishedTimestamp = Stopwatch.GetTimestamp(),
@@ -630,13 +645,30 @@ public sealed class ShaderDevelopmentReload : IDisposable
                         : $"Factory dependencies changed: {proof.Reason}";
                     return false;
                 }
+                StaticTextureStartupCache? startupTextures = null;
+                if (id == 1 && profile == ShaderCookProfile.ProductParityIteration &&
+                    Environment.GetEnvironmentVariable("SKELETON_DEV_DATA_TEXTURE_CACHE") is { Length: > 0 } textureDirectory &&
+                    Environment.GetEnvironmentVariable("SKELETON_DEV_SDK_ID") is { Length: 64 } sdkId)
+                    startupTextures = new(textureDirectory, Path.Combine(output, "validated-texels"), sdkId);
                 targets = AuthorShaderComposition.BuildDevelopmentPostPlan(color!, cooker, postProcessing.PostSettings,
                     colors =>
                     {
+                        if (startupTextures is not null)
+                            colors.LoadStaticDataTexture = (request, factory) =>
+                            {
+                                factories ??= new(live.GetCompiledSource(compile.SourceSha256), candidate);
+                                return startupTextures.Restore(request, factory, factories.Inspect(factory).Hash);
+                            };
                         long started = Stopwatch.GetTimestamp();
                         try { return postProcessing.ConfigurePost(colors, cooker); }
-                        finally { configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds; }
+                        finally
+                        {
+                            colors.LoadStaticDataTexture = null;
+                            configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        }
                     }, budget, enableFxaa, msaa, hdrColor, acceptedPost, ApproveReuse, out reusedStaticDataTextures);
+                if (startupTextures is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+                    Console.WriteLine(FormattableString.Invariant($"GAME_DEV_STARTUP_DATA_TEXTURE hits={startupTextures.Hits} generated={startupTextures.Generated} factoryMs={startupTextures.FactoryMilliseconds:F3}"));
                 if (nextProofs.Count != 0) staticTextureProofs.Add(targets, nextProofs);
             }
             else if (module is ISkeletonShaderTargets skeleton)

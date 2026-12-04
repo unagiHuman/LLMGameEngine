@@ -34,7 +34,11 @@ public sealed class PostShaderPackage
     }
     public static PostShaderPackage Load(string manifestPath)=>LoadCore(manifestPath,null);
     internal static PostShaderPackage LoadFiles(IReadOnlyDictionary<string,byte[]> files)=>LoadCore("portable-post/package.json",files);
-    private static PostShaderPackage LoadCore(string manifestPath,IReadOnlyDictionary<string,byte[]>? files)
+    internal static PostShaderPackage LoadFilesForCook(IReadOnlyDictionary<string,byte[]> files,
+        ShaderProgram program, ShaderCookDependencyReceipt dependency)
+        => LoadCore("portable-post/package.json", files, program, dependency);
+    private static PostShaderPackage LoadCore(string manifestPath,IReadOnlyDictionary<string,byte[]>? files,
+        ShaderProgram? requestedProgram = null, ShaderCookDependencyReceipt? dependency = null)
     {
         string path=Path.GetFullPath(manifestPath),folder=Path.GetDirectoryName(path)!;
         var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);
@@ -51,19 +55,29 @@ public sealed class PostShaderPackage
         foreach(string value in new[]{m.CompilerSha256,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256,m.CacheKey})if(value is null||value.Length!=64||value.Any(c=>c is not(>= '0' and <= '9') and not(>= 'a' and <= 'f')))throw new RenderContractException("POST_PACKAGE_HASH");
         byte[] ir=ReadOwned(Path.Combine(folder,"program.ir.json"),ShaderProductLimits.MaximumIrBytes);
         if(Hash(ir)!=m.IrSha256)throw new RenderContractException("POST_PACKAGE_HASH");
-        var program=ShaderProgram.ParseJson(System.Text.Encoding.UTF8.GetString(ir));
+        var program=requestedProgram??ShaderProgram.ParseJson(System.Text.Encoding.UTF8.GetString(ir));
         int limit=ShaderProductLimits.For(program);ShaderProductLimits.Check(ir.Length,program);
         byte[] source=ReadOwned(Path.Combine(folder,"post.slang"),limit),binary=ReadOwned(Path.Combine(folder,"post.comp.spv"),limit),reflection=ReadOwned(Path.Combine(folder,"post.comp.spv.reflection.json"),limit);
         if(Hash(ir)!=m.IrSha256||Hash(source)!=m.SourceSha256||Hash(binary)!=m.BinarySha256||Hash(reflection)!=m.ReflectionSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("POST_PACKAGE_HASH");
         bool color=m.BindingAbi!=Abi,storageCompute=ComputeShaderAuthoring.IsBindingAbi(m.BindingAbi);
         bool packedBuffers=ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi);
-        var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
-        if(program.IrSha256!=m.IrSha256||!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
-        string savedSource=System.Text.Encoding.UTF8.GetString(source);
-        string ExpectedSource(bool scalarBuffers)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers):PostShaderAuthoring.Wrap(program,generated);
-        // Retain the exact previous scalar-buffer wrapper and the exact vector-buffer
-        // wrapper. Validation must not depend on the Cook-only comparison environment.
-        if(ExpectedSource(false)!=savedSource&&ExpectedSource(true)!=savedSource)throw new RenderContractException("POST_PACKAGE_SOURCE");
+        if(program.IrSha256!=m.IrSha256||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
+        if (dependency is not null)
+        {
+            // The current Cook already generated and validated the wrapper, or reused an
+            // in-process receipt for the exact request. The saved source bytes were hashed above.
+            if (dependency.SourceSha256 != m.SourceSha256 || dependency.BindingAbi != m.BindingAbi)
+                throw new RenderContractException("POST_PACKAGE_SOURCE");
+        }
+        else
+        {
+            var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
+            if(!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi)throw new RenderContractException("POST_PACKAGE_SOURCE");
+            string savedSource=System.Text.Encoding.UTF8.GetString(source);
+            string ExpectedSource(bool scalarBuffers)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers):PostShaderAuthoring.Wrap(program,generated);
+            // Retain the previous scalar and vector wrappers for portable product loading.
+            if(ExpectedSource(false)!=savedSource&&ExpectedSource(true)!=savedSource)throw new RenderContractException("POST_PACKAGE_SOURCE");
+        }
         ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit,
             program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program));
         var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned);

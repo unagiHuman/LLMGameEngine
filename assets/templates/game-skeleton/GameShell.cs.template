@@ -555,6 +555,10 @@ public sealed class GameShell : IDisposable
     }
     private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null)
     {
+#if SKELETON_DEV
+        bool startup = DevelopmentStartupTiming.MeasureScene;
+        long startupStage = startup ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+#endif
         var builder = SceneBuilder(shaderOwner);
         string captureView = ReleaseCaptureView;
         bool isCapturing = IsFixedCapture;
@@ -575,6 +579,13 @@ public sealed class GameShell : IDisposable
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;
         draw.ShaderRejection = shaderOwner.shaderRejection;
+#if SKELETON_DEV
+        if (startup)
+        {
+            DevelopmentStartupTiming.Scene("scene-create", startupStage);
+            startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+#endif
         try
         {
             if (retained is null)
@@ -589,18 +600,39 @@ public sealed class GameShell : IDisposable
                     retained.SetupScene(draw);
                     builder.AddCamera("main", draw.Camera);
                 }
+#if SKELETON_DEV
+                if (startup)
+                {
+                    DevelopmentStartupTiming.Scene("setup-scene", startupStage);
+                    startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
+                }
+#endif
                 var camera = draw.Camera;
                 retained.UpdateScene(draw);
                 if (camera != draw.Camera) builder.SetCamera("main", draw.Camera);
             }
         }
         finally { draw.Builder = builder; draw.ShaderComposition = null; draw.ShaderRejection = null; }
+#if SKELETON_DEV
+        if (startup)
+        {
+            DevelopmentStartupTiming.Scene(retained is null ? "describe-scene" : "update-scene", startupStage);
+            startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+#endif
         var candidatePhysics = ReferenceEquals(sceneBuilder, builder) ? physicsBinding : null;
         if (Rules.Physics is { } physicsScene)
         {
             candidatePhysics ??= physicsScene.Bind(builder, "physics", 2048);
             candidatePhysics.Synchronize();
         }
+#if SKELETON_DEV
+        if (startup)
+        {
+            DevelopmentStartupTiming.Scene("physics-binding", startupStage);
+            startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+#endif
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         // Simulation state changes every tick. History uses the accepted render declaration's identity.
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
@@ -608,6 +640,13 @@ public sealed class GameShell : IDisposable
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
         var frame = retained is null ? BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled)
             : builder.BuildRetainedFrame(binding, "main", shadowEnabled: draw.ShadowsEnabled, authorOrder: authorOrder);
+#if SKELETON_DEV
+        if (startup)
+        {
+            DevelopmentStartupTiming.Scene("build-validated-frame", startupStage);
+            startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+#endif
         if (draw.GrassPopulation is { } population)
         {
             if (draw.Views is not null)
@@ -636,6 +675,9 @@ public sealed class GameShell : IDisposable
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;
         developmentLastAuthorOrder = authorOrder;
+#endif
+#if SKELETON_DEV
+        if (startup) DevelopmentStartupTiming.Scene("frame-attachments", startupStage);
 #endif
         if (HideCaptureOverlay) return frame;
         var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();

@@ -66,6 +66,7 @@ if($Action -ceq 'start') {
     exit 0
 }
 if($Action -ceq 'serve') {
+    $serveStarted=[Diagnostics.Stopwatch]::GetTimestamp()
     $self=Get-Process -Id $PID
     $policyRoot=if($SdkRoot){[IO.Path]::GetFullPath($SdkRoot)}else{$PSScriptRoot}
     $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
@@ -85,6 +86,11 @@ if($Action -ceq 'serve') {
         if($ProductPacing){$null=$start.ArgumentList.Add('-ProductPacing')}
         $child=[Diagnostics.Process]::Start($start);$stdout=$child.StandardOutput.ReadLineAsync();$stderr=$child.StandardError.ReadLineAsync()
         $requestPath=Join-Path $control 'request.json';$log=Join-Path $control 'session.log'
+        if($env:ENGINE_BUILD_TIMING -eq '1'){
+            $serveLaunched=[Diagnostics.Stopwatch]::GetTimestamp()
+            [IO.File]::AppendAllText($log,('GAME_DEV_TIMING supervisor-before-wrapper start={0} end={1} frequency={2} utcTicks={3}' -f
+                $serveStarted,$serveLaunched,[Diagnostics.Stopwatch]::Frequency,[DateTime]::UtcNow.Ticks)+[Environment]::NewLine)
+        }
         if($Watch){
             $watcher=[IO.FileSystemWatcher]::new($state.project);$watcher.IncludeSubdirectories=$true
             $watcher.NotifyFilter=[IO.NotifyFilters]'FileName,LastWrite,Size,CreationTime'

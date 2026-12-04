@@ -1,12 +1,16 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$Script,
-      [string]$ScriptArgumentsJson='[]',[string]$SdkRoot=$PSScriptRoot,[string]$Dotnet,[Nullable[int]]$ShaderCacheFileBytes)
+      [string]$ScriptArgumentsJson='[]',[string]$SdkRoot=$PSScriptRoot,[string]$Dotnet,[Nullable[int]]$ShaderCacheFileBytes,
+      [switch]$DevelopmentVerificationCache,[hashtable]$DevelopmentArguments)
 $ErrorActionPreference='Stop'
 $sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot));$game=[IO.Path]::GetFullPath($Project);$scriptPath=[IO.Path]::GetFullPath($Script)
 if(-not [IO.File]::Exists($scriptPath) -or [IO.Path]::GetExtension($scriptPath) -ine '.ps1'){throw 'SDK_FLOW_SCRIPT: an existing PowerShell script is required.'}
 $arguments=ConvertFrom-Json -InputObject $ScriptArgumentsJson -NoEnumerate
 if($arguments -isnot [array] -or @($arguments|Where-Object {$_ -isnot [string]}).Count){throw 'SDK_FLOW_ARGUMENTS: supply a JSON array of strings.'}
+if($DevelopmentArguments -and (-not $DevelopmentVerificationCache -or $scriptPath -ine (Join-Path $sdk 'dev-skeleton.ps1'))){
+    throw 'SDK_FLOW_ARGUMENTS: named development arguments require the SDK skeleton script.'
+}
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $game $binding.sdkRoot)) -ine $sdk){throw 'SDK_FLOW_BINDING: select the SDK pinned by the game.'}
@@ -39,9 +43,18 @@ try{
     else{try{$handles=Open-SdkReadLocks $sdk}catch{Write-Warning 'SDK_FLOW_LOCK_UNAVAILABLE: using the original full verification for each build.'}}
     if($null -ne $handles){
         $env:ENGINE_BINARY_SDK_RECEIPT=$receipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N')
-        Write-Host "SDK_FLOW_READ_LOCKED: $($handles.Count) files; full verification follows."
+        Write-Host "SDK_FLOW_READ_LOCKED: $($handles.Count) files."
         if($env:ENGINE_BUILD_TIMING -eq '1'){Write-Host ('SDK_FLOW_LOCK_MS {0:F3}' -f $clock.Elapsed.TotalMilliseconds)};$clock.Restart()
-        & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
+        $verification=@('--verify-binary-sdk',$sdk,'--profile',$binding.profileId,'--manifest-sha256',$binding.manifestSha256,'--write-receipt',$receipt)
+        if($DevelopmentVerificationCache){
+            $cache=$env:ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY
+            if(!$cache){
+                $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+                if($local){$cache=Join-Path $local 'LLMGameEngine/dev-sdk-verification-v1'}
+            }
+            if($cache){$verification+=@('--development-cache',$cache)}
+        }
+        & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') @verification
         if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
         $receiptOwned=$true
         if($env:ENGINE_BUILD_TIMING -eq '1'){Write-Host ('SDK_FLOW_VERIFY_MS {0:F3}' -f $clock.Elapsed.TotalMilliseconds)}
@@ -49,9 +62,17 @@ try{
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256
         if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
     }
-    $pwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
-    & $pwsh -NoProfile -File $scriptPath @arguments
-    $exitCode=$LASTEXITCODE
+    if($DevelopmentArguments){
+        # The development supervisor already started a dedicated PowerShell
+        # child with redirected stdin and stdout. Run the verified host script
+        # there so opening a session does not create a second PowerShell host.
+        & $scriptPath @DevelopmentArguments
+        $exitCode=0
+    }else{
+        $pwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
+        & $pwsh -NoProfile -File $scriptPath @arguments
+        $exitCode=$LASTEXITCODE
+    }
 }finally{
     if($null -ne $handles){foreach($handle in $handles){$handle.Dispose()}}
     if($receiptOwned -and (Test-Path -LiteralPath $receipt)){

@@ -44,15 +44,26 @@ if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkD
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
-    $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
-    if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
-    if($FixedView){$devArgs+=@('-FixedView',$FixedView)}
-    if($ProductPacing){$devArgs+='-ProductPacing'}
-    if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
-    if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
-    if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
-    $json=ConvertTo-Json -InputObject $devArgs -Compress
-    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $PSScriptRoot 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet
+    $verify=Join-Path $sdk 'invoke-verified-sdk.ps1'
+    $hostScript=Join-Path $PSScriptRoot 'dev-skeleton.ps1'
+    if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
+        # Checkout integration can use a pinned SDK with an older verification wrapper.
+        $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
+        if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
+        if($FixedView){$devArgs+=@('-FixedView',$FixedView)}
+        if($ProductPacing){$devArgs+='-ProductPacing'}
+        if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
+        if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
+        if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
+        $json=ConvertTo-Json -InputObject $devArgs -Compress
+        & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $json -Dotnet $Dotnet
+    }else{
+        $development=@{Project=$game;SessionDirectory=$session;Dotnet=$Dotnet}
+        if($null -ne $FixedTick){$development.FixedTick=$FixedTick}
+        if($FixedView){$development.FixedView=$FixedView}
+        if($ProductPacing){$development.ProductPacing=$true}
+        & $verify -Project $game -Script $hostScript -Dotnet $Dotnet -DevelopmentVerificationCache -DevelopmentArguments $development
+    }
     exit $LASTEXITCODE
 }
 if($ProductPacing){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}

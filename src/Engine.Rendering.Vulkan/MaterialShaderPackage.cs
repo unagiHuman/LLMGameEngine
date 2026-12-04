@@ -95,11 +95,13 @@ public sealed class MaterialShaderPackage
         try{return LoadCore("portable-material/package.json",files);}
         catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException){throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");}
     }
+    internal static MaterialShaderPackage LoadPreviouslyValidatedFiles(IReadOnlyDictionary<string, byte[]> files, bool hasRectAreaLights)
+        => LoadCore("portable-material/package.json", files, verifiedRectAreaLights: hasRectAreaLights);
     internal static MaterialShaderPackage LoadDevelopmentDiagnostic(string path, ShaderProgram fragment, ShaderProgram vertex)
         => LoadCore(path, null, fragment, vertex);
 
     private static MaterialShaderPackage LoadCore(string path,IReadOnlyDictionary<string,byte[]>? files,
-        ShaderProgram? diagnosticFragment = null, ShaderProgram? diagnosticVertex = null)
+        ShaderProgram? diagnosticFragment = null, ShaderProgram? diagnosticVertex = null, bool? verifiedRectAreaLights = null)
     {
         path=Path.GetFullPath(path);string folder=Path.GetDirectoryName(path)!;
         var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);int productLimit=1048576;
@@ -133,14 +135,14 @@ public sealed class MaterialShaderPackage
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||
+        if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||verifiedRectAreaLights is null &&
             !MatchesMaterialSource(m, fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource),
                 Encoding.UTF8.GetString(source)))
             throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         if(m.BaseSchema is 2 or 4)
         {
             byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"));
-            if(PostShaderPackage.Hash(surface)!=m.SurfaceSourceSha256||Encoding.UTF8.GetString(surface)!=MaterialSource(m,MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+            if(PostShaderPackage.Hash(surface)!=m.SurfaceSourceSha256||verifiedRectAreaLights is null && Encoding.UTF8.GetString(surface)!=MaterialSource(m,MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         }
         var assets=new Dictionary<string,SpirvAsset>(StringComparer.Ordinal);string reflection="";
         var expected=new[]{("vertex","vertexMain","vertex",0u),("fragment","fragmentMain","fragment",4u),("shadow",m.MaskedShadowVersion==1?"maskedShadowMain":"shadowMain","vertex",0u),("hdr","fragmentHdrMain","fragment",4u)};
@@ -151,12 +153,12 @@ public sealed class MaterialShaderPackage
             if (!MaterialShaderAuthoring.IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             var facingSource = ReadOwned(Path.Combine(folder, "facing.slang"), productLimit);
             if (PostShaderPackage.Hash(facingSource) != facingHash ||
-                Encoding.UTF8.GetString(facingSource) != FacingSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource)))
+                verifiedRectAreaLights is null && Encoding.UTF8.GetString(facingSource) != FacingSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource)))
                 throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
             expected = [.. expected, ("fragment-facing", "fragmentMain", "fragment", 4u),
                 ("hdr-facing", "fragmentHdrMain", "fragment", 4u)];
         }
-        bool hasRectArea = false, hasShadowGather = false, hasShadowCompare = false;
+        bool hasRectArea = verifiedRectAreaLights ?? false, hasShadowGather = false, hasShadowCompare = false;
         if (m.SceneLightSourceSha256 is { } sceneLighting)
         {
             if (!MaterialShaderAuthoring.IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
@@ -165,6 +167,10 @@ public sealed class MaterialShaderPackage
                 bool facing = (i & 1) != 0, shadows = i >= 2;
                 string name = SceneLightProductName(facing, shadows);
                 var lightSource = ReadOwned(Path.Combine(folder, name + ".slang"), productLimit);
+                if (PostShaderPackage.Hash(lightSource) != sceneLighting[i])
+                    throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+                expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
+                if (verifiedRectAreaLights is not null) continue;
                 string actual = Encoding.UTF8.GetString(lightSource);
                 string forward = Encoding.UTF8.GetString(fixedSource), hdr = Encoding.UTF8.GetString(hdrSource);
                 if (i == 0) hasRectArea = actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows);
@@ -175,12 +181,10 @@ public sealed class MaterialShaderPackage
                         receiver: m.ColorShadowReceiver);
                     hasShadowGather = hasShadowCompare || hasRectArea && actual == SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, true, true, false);
                 }
-                if (PostShaderPackage.Hash(lightSource) != sceneLighting[i] ||
-                    actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea, hasShadowGather, hasShadowCompare,
+                if (actual != SceneLightSource(fragment, vertex, forward, hdr, facing, shadows, hasRectArea, hasShadowGather, hasShadowCompare,
                         m.ColorShadowReceiver) ||
                     shadows && m.ColorShadowReceiver == ColorShadowReceiver.SelectedCascade && !hasShadowCompare)
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
-                expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
             }
         }
         if (m.ColorDepthSourceSha256 is { } depthHash)
@@ -188,7 +192,7 @@ public sealed class MaterialShaderPackage
             if (!MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             byte[] depthSource = ReadOwned(Path.Combine(folder, "color-depth.slang"), productLimit);
             if (PostShaderPackage.Hash(depthSource) != depthHash ||
-                Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(Encoding.UTF8.GetString(source), fragment))
+                verifiedRectAreaLights is null && Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(Encoding.UTF8.GetString(source), fragment))
                 throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
             expected = [.. expected, ("color-depth", "colorDepthCoverageMain", "fragment", 4u)];
         }
@@ -200,9 +204,10 @@ public sealed class MaterialShaderPackage
             if(PostShaderPackage.Hash(binary)!=product.BinarySha256||PostShaderPackage.Hash(layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
             string layoutText=Encoding.UTF8.GetString(layout);
             bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
-            MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
-                ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex,
-                m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
+            if (verifiedRectAreaLights is null)
+                MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
+                    ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex,
+                    m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
             assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit));if(name=="fragment")reflection=layoutText;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
@@ -32,6 +33,7 @@ public sealed class DevelopmentDelta : IDisposable
     private readonly string assemblyName;
     private readonly string[] paths;
     private CSharpCompilation compilation;
+    private (CSharpCompilation Baseline, CSharpCompilation Candidate)? analyzedCandidate;
     private ModuleMetadata metadata;
     private MemoryStream peStream;
     private PEReader peReader;
@@ -114,7 +116,15 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentDeltaPreparation Prepare(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
-        var candidate = CompileCandidate(sources);
+        var analyzed = analyzedCandidate;
+        analyzedCandidate = null;
+        // The host analyzes Setup before it attempts a method-only delta. Reuse
+        // that compilation and its bound symbols for the same accepted baseline
+        // and exact candidate source. Emit and all delta checks still run.
+        var candidate = analyzed is { } previous && ReferenceEquals(previous.Baseline, compilation) &&
+            sources.Count == paths.Length && previous.Candidate.SyntaxTrees.All(tree =>
+                sources.TryGetValue(tree.FilePath, out string? source) && tree.GetText().ToString() == source)
+            ? previous.Candidate : CompileCandidate(sources);
         using var image = new MemoryStream(); using var symbols = new MemoryStream();
         var full = candidate.Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
         var diagnostics = full.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Diagnostic).ToArray();
@@ -157,7 +167,12 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentSetupDecision AnalyzeSetupScene(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
+        string? timing = Environment.GetEnvironmentVariable("ENGINE_DEV_DEPENDENCY_TIMING");
+        long started = timing is null ? 0 : Stopwatch.GetTimestamp();
+        analyzedCandidate = null;
         var candidate = CompileCandidate(sources);
+        var previousSetup = new DevelopmentSetupAnalysis(compilation);
+        var candidateSetup = new DevelopmentSetupAnalysis(candidate);
         var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var nextMethods = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var structural = new List<string>();
@@ -170,8 +185,8 @@ public sealed class DevelopmentDelta : IDisposable
                 DevelopmentSetupAnalysis.CollectDeclarationChanges(compilation, candidate, before, after, changed, structural);
                 continue;
             }
-            var model = compilation.GetSemanticModel(before);
-            var nextModel = candidate.GetSemanticModel(after);
+            var model = previousSetup.Model(before);
+            var nextModel = candidateSetup.Model(after);
             foreach (var (oldNode, newNode) in BodyDeclarations(before.GetRoot()).Zip(BodyDeclarations(after.GetRoot())))
             {
                 var (oldBody, oldExpression) = Bodies(oldNode);
@@ -182,14 +197,20 @@ public sealed class DevelopmentDelta : IDisposable
                 if (MethodSymbol(nextModel, newNode) is { } nextMethod) nextMethods[nextMethod] = nextMethod.ToDisplayString();
             }
         }
-        var (decision, reason) = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
-        return new(decision, reason)
+        long compareStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
+        var (decision, reason) = previousSetup.Compare(changed, structural, sameShape);
+        long staticStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
+        var result = new DevelopmentSetupDecision(decision, reason)
         {
             DeclarationShapeChanged = !sameShape,
             StaticStateReason = sameShape
-                ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods)
+                ? previousSetup.StaticStateChange(candidateSetup, changed, nextMethods, timing)
                 : null
         };
+        if (started != 0)
+            Console.WriteLine(FormattableString.Invariant($"GAME_DEV_DEPENDENCY_TIMING analysis changedMethodsMs={Stopwatch.GetElapsedTime(started, compareStarted).TotalMilliseconds:F3} setupWalkMs={Stopwatch.GetElapsedTime(compareStarted, staticStarted).TotalMilliseconds:F3} staticStateMs={Stopwatch.GetElapsedTime(staticStarted).TotalMilliseconds:F3}"));
+        analyzedCandidate = (compilation, candidate);
+        return result;
     }
 
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
@@ -203,7 +224,7 @@ public sealed class DevelopmentDelta : IDisposable
         // not let this owner issue further updates to an uncertain generation.
         quarantined = true;
         System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(assembly!, prepared.MetadataDelta, prepared.IlDelta, prepared.PdbDelta);
-        compilation = prepared.Compilation; baseline = prepared.Baseline; generation++;
+        compilation = prepared.Compilation; analyzedCandidate = null; baseline = prepared.Baseline; generation++;
         quarantined = false;
     }
 

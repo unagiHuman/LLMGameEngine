@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -14,6 +15,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
     private string? uncertain;
     private ISymbol? current;
     private readonly Dictionary<SyntaxTree, SemanticModel> models = new();
+    private readonly Dictionary<INamespaceSymbol, bool> reflectionNamespaces = new(SymbolEqualityComparer.Default);
     private readonly SortedSet<string> dependencies = new(StringComparer.Ordinal);
     private ILookup<ISymbol, StaticWrite>? writesByTarget;
     private readonly Dictionary<IParameterSymbol, List<DelegateSource>> delegateArguments = new(SymbolEqualityComparer.Default);
@@ -25,7 +27,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private void ResetWalk()
     {
-        seen.Clear(); dependencies.Clear(); uncertain = null;
+        pending.Clear(); seen.Clear(); dependencies.Clear(); uncertain = null;
         delegateArguments.Clear(); delegateCalls.Clear(); unresolvedParameters.Clear();
     }
 
@@ -45,14 +47,19 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         return (hash, method.ToDisplayString());
     }
 
-    internal static string? StaticStateChange(CSharpCompilation before, CSharpCompilation after,
-        IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods)
+    internal string? StaticStateChange(DevelopmentSetupAnalysis candidate,
+        IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods, string? timing)
     {
         if (oldMethods.Count == 0) return null;
-        var previous = new DevelopmentSetupAnalysis(before);
-        var candidate = new DevelopmentSetupAnalysis(after);
-        var oldWrites = previous.StaticWrites().ToArray();
-        var newWrites = candidate.StaticWrites().ToArray();
+        long started = timing is null ? 0 : Stopwatch.GetTimestamp();
+        bool full = timing == "full";
+        StaticWrite[] oldWrites = [], newWrites = [];
+        // Both compilations are immutable and each analysis owns its semantic
+        // models. Join before comparing writes in their original source order.
+        Parallel.Invoke(() => oldWrites = StaticWrites(full).ToArray(),
+            () => newWrites = candidate.StaticWrites(full).ToArray());
+        if (started != 0)
+            Console.WriteLine(FormattableString.Invariant($"GAME_DEV_DEPENDENCY_TIMING static-writes ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3} old={oldWrites.Length} new={newWrites.Length} full={full}"));
         foreach (var (old, next) in oldWrites.Zip(newWrites))
         {
             if (old.Target.ToDisplayString() != next.Target.ToDisplayString() ||
@@ -65,11 +72,17 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             return $"Static state write changed: {changed.Target.ToDisplayString()} in {changed.Writer.ToDisplayString()}";
         }
 
-        string? reason = null;
-        return Check(previous, oldWrites, oldMethods) ?? Check(candidate, newWrites, newMethods) ?? reason;
+        // The diagnostic still prefers a concrete dependency on either side,
+        // then the old side's first unresolved write.
+        (string? Match, string? Unresolved) oldResult = default, newResult = default;
+        Parallel.Invoke(() => oldResult = Check(this, oldWrites, oldMethods),
+            () => newResult = Check(candidate, newWrites, newMethods));
+        return oldResult.Match ?? newResult.Match ?? oldResult.Unresolved ?? newResult.Unresolved;
 
-        string? Check(DevelopmentSetupAnalysis analysis, StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
+        static (string? Match, string? Unresolved) Check(DevelopmentSetupAnalysis analysis,
+            StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
         {
+            string? unresolved = null;
             foreach (var write in writes)
             {
                 analysis.ResetWalk();
@@ -79,24 +92,50 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                 while (analysis.pending.TryDequeue(out var symbol))
                 {
                     if (changes.TryGetValue(symbol, out string? name))
-                        return $"Static state {write.Target.ToDisplayString()} depends on {name}";
+                        return ($"Static state {write.Target.ToDisplayString()} depends on {name}", unresolved);
                     analysis.Scan(symbol);
                 }
                 if (analysis.UnresolvedDependency() is { } detail)
-                    reason ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
+                    unresolved ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
             }
-            return null;
+            return (null, unresolved);
         }
     }
 
     private sealed record StaticWrite(ISymbol Target, ISymbol Writer, IOperation Value, string? Unknown);
 
-    private IEnumerable<StaticWrite> StaticWrites()
+    private IEnumerable<StaticWrite> StaticWrites(bool full = true)
     {
-        foreach (var tree in compilation.SyntaxTrees)
+        // A reference to source static state must name a source member, or
+        // reach one through a receiver (for example, a field of a static struct).
+        // Keep other syntax conservative, including the contextual `field`
+        // expression, and let Roslyn decide what it binds to.
+        var roots = compilation.SyntaxTrees.Select(tree => tree.GetRoot()).ToArray();
+        var memberNames = new HashSet<string>(StringComparer.Ordinal);
+        if (!full)
         {
-            var model = Model(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            foreach (var root in roots)
+                foreach (var node in root.DescendantNodes(descendIntoChildren: node =>
+                    node is not (BlockSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax)))
+                    switch (node)
+                    {
+                        case VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax field } variable
+                            when field.Modifiers.Any(SyntaxKind.StaticKeyword) || field.Modifiers.Any(SyntaxKind.ConstKeyword):
+                            memberNames.Add(variable.Identifier.ValueText);
+                            break;
+                        case PropertyDeclarationSyntax property when property.Modifiers.Any(SyntaxKind.StaticKeyword):
+                            memberNames.Add(property.Identifier.ValueText);
+                            break;
+                        case EnumMemberDeclarationSyntax member:
+                            memberNames.Add(member.Identifier.ValueText);
+                            break;
+                    }
+        }
+
+        foreach (var root in roots)
+        {
+            var model = Model(root.SyntaxTree);
+            foreach (var node in root.DescendantNodes())
             {
                 switch (node)
                 {
@@ -121,6 +160,15 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                     case AssignmentExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } or RefExpressionSyntax:
                     case PrefixUnaryExpressionSyntax prefix when prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression:
                     case PostfixUnaryExpressionSyntax postfix when postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression:
+                        if (!full && !MayTargetSourceMember(node switch
+                        {
+                            AssignmentExpressionSyntax assignment => assignment.Left,
+                            ArgumentSyntax argument => argument.Expression,
+                            RefExpressionSyntax reference => reference.Expression,
+                            PrefixUnaryExpressionSyntax unary => unary.Operand,
+                            PostfixUnaryExpressionSyntax unary => unary.Operand,
+                            _ => throw new InvalidOperationException("Expected a writable expression")
+                        })) break;
                         var operation = model.GetOperation(node);
                         var (target, input, alias) = operation switch
                         {
@@ -144,6 +192,16 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                 }
             }
         }
+
+        bool MayTargetSourceMember(ExpressionSyntax expression) => expression switch
+        {
+            IdentifierNameSyntax name => memberNames.Contains(name.Identifier.ValueText),
+            MemberAccessExpressionSyntax access => memberNames.Contains(access.Name.Identifier.ValueText) || MayTargetSourceMember(access.Expression),
+            ParenthesizedExpressionSyntax parentheses => MayTargetSourceMember(parentheses.Expression),
+            TupleExpressionSyntax tuple => tuple.Arguments.Any(argument => MayTargetSourceMember(argument.Expression)),
+            ThisExpressionSyntax or BaseExpressionSyntax or DeclarationExpressionSyntax => false,
+            _ => true
+        };
     }
 
     private static IEnumerable<ISymbol> StaticTargets(IOperation target) => target switch
@@ -156,7 +214,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         _ => []
     };
 
-    internal static (string Decision, string Reason) Compare(CSharpCompilation compilation, IReadOnlyDictionary<ISymbol, string> changed,
+    internal (string Decision, string Reason) Compare(IReadOnlyDictionary<ISymbol, string> changed,
         IReadOnlyList<string> structural, bool sameShape)
     {
         var rules = compilation.GetTypeByMetadataName("GameRules");
@@ -169,18 +227,18 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             return new("unknown", "IRetainedSceneRules.SetupScene");
         if (changed.Count == 0 && sameShape && structural.Count == 0) return new("unaffected", "No changed method bodies");
 
-        var analysis = new DevelopmentSetupAnalysis(compilation);
-        analysis.Add(root);
+        ResetWalk();
+        Add(root);
         // Instance initialization can supply values subsequently read by SetupScene.
         foreach (var constructor in rules.InstanceConstructors)
-            analysis.Add(constructor);
-        while (analysis.pending.TryDequeue(out var symbol))
+            Add(constructor);
+        while (pending.TryDequeue(out var symbol))
         {
             if (changed.TryGetValue(symbol, out string? name)) return new("affected", name);
-            analysis.Scan(symbol);
+            Scan(symbol);
         }
         if (!sameShape || structural.Count != 0) return Unknown();
-        return analysis.UnresolvedDependency() is { } reason ? new("unknown", reason)
+        return UnresolvedDependency() is { } reason ? new("unknown", reason)
             : new("unaffected", string.Join(", ", changed.Values.Order(StringComparer.Ordinal)));
 
         (string, string) Unknown() => new("unknown", structural.Count == 0 ? "C# declaration shape" : string.Join(", ", structural.Distinct().Order(StringComparer.Ordinal)));
@@ -321,13 +379,21 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         Add(method);
         var owner = method.ContainingType;
         if (method.MethodKind is MethodKind.DelegateInvoke or MethodKind.FunctionPointerSignature ||
-            owner.ContainingNamespace.ToDisplayString().StartsWith("System.Reflection", StringComparison.Ordinal) ||
-            owner.ToDisplayString() is "System.Activator" or "System.Type" or "System.Runtime.CompilerServices.RuntimeHelpers" ||
+            IsReflectionNamespace(owner.ContainingNamespace) ||
+            (owner.Name is "Activator" or "Type" or "RuntimeHelpers" &&
+                owner.ToDisplayString() is "System.Activator" or "System.Type" or "System.Runtime.CompilerServices.RuntimeHelpers") ||
             (virtualCall && !method.IsSealed && receiver is { IsSealed: false } &&
              (method.IsVirtual || method.IsAbstract || method.IsOverride || owner.TypeKind == TypeKind.Interface) &&
              (SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, compilation.Assembly) ||
               MayDispatchToSource(owner))))
             uncertain ??= $"{current!.ToDisplayString()} -> {method.ToDisplayString()}";
+    }
+
+    private bool IsReflectionNamespace(INamespaceSymbol ns)
+    {
+        if (!reflectionNamespaces.TryGetValue(ns, out bool reflection))
+            reflectionNamespaces.Add(ns, reflection = ns.ToDisplayString().StartsWith("System.Reflection", StringComparison.Ordinal));
+        return reflection;
     }
 
     private bool MayDispatchToSource(INamedTypeSymbol owner)
