@@ -32,7 +32,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
-        string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
+        // Use the product's verified Slang executable and optimization options.
+        // The low-optimization resident worker remains available to other authoring tools.
         shaders = Path.Combine(sdk, "shaders");
         this.original = original with { DefaultFxaaCompute = null };
         this.supportsNamedMaterials = supportsNamedMaterials;
@@ -41,8 +42,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         // Only the compiler's authenticated cache survives a process. Authoring and package
         // validation still run on every start, including after a cancelled candidate.
         string cache = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_CACHE") ?? work;
-        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material, worker);
-        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color, worker);
+        material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material,
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
+        post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color,
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
         try
         {
             material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();

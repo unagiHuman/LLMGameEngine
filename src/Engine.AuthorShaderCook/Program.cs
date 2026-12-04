@@ -6,7 +6,7 @@ using Engine.Rendering.Vulkan;
 // This executable is an SDK build tool, never a game dependency.
 if (args.Length != 5) throw new ArgumentException("usage: game sdk new-output work profile");
 string game = Path.GetFullPath(args[0]), sdk = Path.GetFullPath(args[1]), output = Path.GetFullPath(args[2]), work = Path.GetFullPath(args[3]);
-var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iteration" => ShaderCookProfile.Iteration, _ => throw new ArgumentException("AUTHOR_SHADER_PROFILE") };
+var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iteration" => ShaderCookProfile.ProductParityIteration, _ => throw new ArgumentException("AUTHOR_SHADER_PROFILE") };
 string root = Path.Combine(sdk, "tools", "surface-cook", "root");
 string cache = Path.Combine(game, ".cache", "shader", profile == ShaderCookProfile.Standard ? "author-standard" : "author-iteration");
 string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(); }

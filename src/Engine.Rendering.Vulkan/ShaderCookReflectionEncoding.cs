@@ -20,7 +20,12 @@ public sealed partial class ShaderDevelopmentCooker
     public ShaderCookProfile Profile { get; }
     /// <summary>Exact dependency/cache recipe. Compact products cannot reuse legacy cache entries.</summary>
     public string CookRecipe => (ReflectionEncoding == ShaderCookReflectionEncoding.CompilerJson
-        ? ShaderCookDiskCache.Recipe : ShaderCookDiskCache.Recipe + "-reflection-compact-v1")+(BudgetedCache?"-device-budget-v1-abi-v1-"+CacheBudget.Identity:"")+(Profile==ShaderCookProfile.Iteration?"-iteration-O0-v1":"");
+        ? ShaderCookDiskCache.Recipe : ShaderCookDiskCache.Recipe + "-reflection-compact-v1")+(BudgetedCache?"-device-budget-v1-abi-v1-"+CacheBudget.Identity:"")+(Profile switch
+        {
+            ShaderCookProfile.Iteration => "-iteration-O0-v1",
+            ShaderCookProfile.ProductParityIteration => "-iteration-O2-v1",
+            _ => ""
+        });
 
     private static void CompactCookReflection(string path,int maximumBytes)
     {
