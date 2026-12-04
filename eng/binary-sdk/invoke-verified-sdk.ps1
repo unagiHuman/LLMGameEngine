@@ -2,12 +2,15 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$Script,
       [string]$ScriptArgumentsJson='[]',[string]$SdkRoot=$PSScriptRoot,[string]$Dotnet,[Nullable[int]]$ShaderCacheFileBytes,
-      [switch]$DevelopmentVerificationCache)
+      [switch]$DevelopmentVerificationCache,[hashtable]$DevelopmentArguments)
 $ErrorActionPreference='Stop'
 $sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot));$game=[IO.Path]::GetFullPath($Project);$scriptPath=[IO.Path]::GetFullPath($Script)
 if(-not [IO.File]::Exists($scriptPath) -or [IO.Path]::GetExtension($scriptPath) -ine '.ps1'){throw 'SDK_FLOW_SCRIPT: an existing PowerShell script is required.'}
 $arguments=ConvertFrom-Json -InputObject $ScriptArgumentsJson -NoEnumerate
 if($arguments -isnot [array] -or @($arguments|Where-Object {$_ -isnot [string]}).Count){throw 'SDK_FLOW_ARGUMENTS: supply a JSON array of strings.'}
+if($DevelopmentArguments -and (-not $DevelopmentVerificationCache -or $scriptPath -ine (Join-Path $sdk 'dev-skeleton.ps1'))){
+    throw 'SDK_FLOW_ARGUMENTS: named development arguments require the SDK skeleton script.'
+}
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $game $binding.sdkRoot)) -ine $sdk){throw 'SDK_FLOW_BINDING: select the SDK pinned by the game.'}
@@ -59,11 +62,11 @@ try{
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256
         if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
     }
-    if($DevelopmentVerificationCache -and $scriptPath -ieq (Join-Path $sdk 'dev-skeleton.ps1')){
+    if($DevelopmentArguments){
         # The development supervisor already started a dedicated PowerShell
         # child with redirected stdin and stdout. Run the verified host script
         # there so opening a session does not create a second PowerShell host.
-        & $scriptPath @arguments
+        & $scriptPath @DevelopmentArguments
         $exitCode=0
     }else{
         $pwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
