@@ -6,6 +6,7 @@ $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
 . (Join-Path $PSScriptRoot 'private/development-engine-bundle.ps1')
 . (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
+. (Join-Path $PSScriptRoot 'private/export-development-readytorun.ps1')
 $taskAdapterTokens=$null;$taskAdapterErrors=$null
 $taskAdapterAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'private/development-build-cache.ps1'),[ref]$taskAdapterTokens,[ref]$taskAdapterErrors)
 if($taskAdapterErrors.Count){throw 'Console adapter helper cannot be parsed.'}
@@ -248,6 +249,7 @@ try{
         $nuspec=Join-Path $packageRoot ($package.name+'.nuspec')
         Copy-SdkFile $nuspec ('notices/'+$package.name+'-'+$package.version+'/'+$package.name+'.nuspec')
     }
+    Export-DevelopmentReadyToRun $taskDotnet $taskEvidence $bundled
     $taskProfiles=@()
     foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){
         $template=Join-Path $taskRoot ('assets/templates/'+$directory)

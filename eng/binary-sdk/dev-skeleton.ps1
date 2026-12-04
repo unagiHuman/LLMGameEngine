@@ -161,6 +161,12 @@ function Write-DevTiming([string]$name,[long]$start){
 . (Join-Path $PSScriptRoot 'dev-restore-proof.ps1')
 . (Join-Path $PSScriptRoot 'dev-managed-packages.ps1')
 . (Join-Path $PSScriptRoot 'dev-host-cache.ps1')
+$readyToRun=Join-Path $sdk 'tools/development-readytorun'
+$readyToRunInputs=$null
+if($env:ENGINE_BINARY_SDK_RECEIPT_NONCE -and $env:ENGINE_DEV_READYTORUN_DISABLE -ne '1' -and $PSVersionTable.OS -match 'Windows' -and
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64' -and [IO.File]::Exists((Join-Path $readyToRun 'inputs.json'))){
+    $readyToRunInputs=Get-Content -LiteralPath (Join-Path $readyToRun 'inputs.json') -Raw | ConvertFrom-Json -AsHashtable
+}
 $textureCache=$null
 if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DISABLE -ne '1'){
     $textureRoot=$null
@@ -351,6 +357,17 @@ function Build-Candidate([bool]$hot=$false) {
         if(-not $stillValid){throw 'GAME_DEV_RESTORE_INPUT_CHANGED: candidate rejected; accepted process remains active.'}
     }
     if($buildEvidence -and (-not $buildEvidence.inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $buildEvidence.inputStamp)){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+    if($hot -and $readyToRunInputs){
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+        foreach($name in $readyToRunInputs.Keys){
+            if($name -ceq 'Engine.SkeletonDevelopment.dll'){continue}
+            $path=Join-Path $product $name
+            if([IO.File]::Exists($path) -and (Get-FileHash -LiteralPath $path).Hash -ieq $readyToRunInputs[$name]){
+                [IO.File]::Copy((Join-Path $readyToRun $name),$path,$true)
+            }
+        }
+        Write-DevTiming 'install-readytorun' $timing
+    }
     return $product
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
@@ -375,6 +392,10 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['DOTNET_MODIFIABLE_ASSEMBLIES']='debug'
         $start.Environment['SKELETON_DEV_GAME']=$game
         $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $tools 'Engine.SkeletonDevelopment.dll'
+        if($readyToRunInputs -and $readyToRunInputs.Contains('Engine.SkeletonDevelopment.dll') -and
+            (Get-FileHash -LiteralPath $start.Environment['SKELETON_DEV_COMPILER']).Hash -ieq $readyToRunInputs['Engine.SkeletonDevelopment.dll']){
+            $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $readyToRun 'Engine.SkeletonDevelopment.dll'
+        }
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
         if($shaderEnabled){
