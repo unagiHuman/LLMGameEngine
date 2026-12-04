@@ -226,7 +226,7 @@ public sealed partial class AuthorShaderComposition
             if (source.Submitted && !source.Pending && textures.TryGetValue(id, out var target) &&
                 !target.Pending &&
                 target.Declaration.Extent == source.Declaration.Extent &&
-                target.Declaration.DataTexture!.Format == source.Declaration.DataTexture!.Format)
+                target.Declaration.Format == source.Declaration.Format)
                 QueueDataTexture(id, source.Values);
         }
     }
