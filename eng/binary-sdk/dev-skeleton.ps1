@@ -603,7 +603,7 @@ try{
             $editAgeMs=if($lastWriteUtcTicks -gt 0 -and $detectedUtcTicks -ge $lastWriteUtcTicks){($detectedUtcTicks-$lastWriteUtcTicks)/10000.0}
             $ignoredNext=Get-IgnoredInputs;$ignoredChanged=@(Changed $ignored $ignoredNext);$ignored=$ignoredNext
             if($ignoredChanged.Count){Write-Host ('GAME_DEV_IGNORED_INPUTS: '+(($ignoredChanged|Select-Object -First 8) -join ', '))}
-            if($changed.Count -eq 0 -and $command.command -ceq 'update'){
+            if($changed.Count -eq 0 -and $command.command -ceq 'update' -and -not $forceProcess){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 Send-Capture $script:active $capture $view $views $captureTicks
@@ -675,7 +675,8 @@ try{
                 }
                 $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
                     elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
-                    sourceHashes=$sourceHashes;shader=$changedShaders;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;
+                    sourceHashes=$sourceHashes;shader=$changedShaders;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
+                    applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;
                     inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;
                     captureTiming=$(if($result.applied){$script:devCaptureTiming});
                     capture=$(if($result.applied -and -not $captureError){$capture});captureError=$captureError}
@@ -755,7 +756,7 @@ try{
                     $frameStats=$result.frameStats
                     if($null -eq $frameStats){$frameStats=Get-DevFrameStats $script:active}
                     $statsClock.Stop()
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                     continue
                 }
                 $fallbackReason=[string]$result.reason

@@ -13,6 +13,9 @@ public sealed partial class AuthorShaderComposition
         internal readonly RenderStorageBufferDefinition Declaration = declaration;
         internal readonly float[] Values = new float[declaration.DataTexture!.ValueCount];
         internal bool Pending;
+#if SHADER_DEVELOPMENT_WORKER
+        internal bool Submitted;
+#endif
     }
 
     private sealed class UniformUpdate(ShaderParameter parameter, string? passId, NamedMaterial? namedMaterial = null)
@@ -165,7 +168,12 @@ public sealed partial class AuthorShaderComposition
         if (pendingTextures.Count != 0 || pendingUniforms.Count != 0)
         {
             foreach (var texture in pendingTextures)
+            {
                 renderer.ReplaceDataTexture(texture.Declaration.Id, texture.Values);
+#if SHADER_DEVELOPMENT_WORKER
+                texture.Submitted = true;
+#endif
+            }
             bool materialChanged = false;
             foreach (var uniform in pendingUniforms)
             {
@@ -210,6 +218,19 @@ public sealed partial class AuthorShaderComposition
     }
 
 #if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Queue the accepted CPU texture values with compatible declarations for a private renderer.</summary>
+    public void InheritDevelopmentDataTextures(AuthorShaderComposition previous)
+    {
+        foreach (var (id, source) in previous.textures)
+        {
+            if (source.Submitted && !source.Pending && textures.TryGetValue(id, out var target) &&
+                !target.Pending &&
+                target.Declaration.Extent == source.Declaration.Extent &&
+                target.Declaration.DataTexture!.Format == source.Declaration.DataTexture!.Format)
+                QueueDataTexture(id, source.Values);
+        }
+    }
+
     /// <summary>Bind a validated candidate Scene under this composition's temporal identity.</summary>
     public RenderSceneFrame BindDevelopmentCandidateFrame(ForwardRenderer renderer, RenderSceneFrame scene)
     {

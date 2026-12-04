@@ -326,6 +326,17 @@ public sealed partial class RenderSceneBuilder
                 _ => []
             })).ToArray());
 
+    /// <summary>Prepare a private development Scene from the current retained declarations.
+    /// The fork preserves handle identity and shares immutable geometry and validation receipts.</summary>
+    public RenderSceneBuilder ForkForDevelopment()
+    {
+        if (transactionActive || staged) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+        var fork = CloneForEdit();
+        fork.staged = false;
+        fork.lastChange = lastChange;
+        return fork;
+    }
+
     private RenderSceneBuilder CloneForEdit(bool forDeclaration = false) => new(legacyBuilderValidation, deviceBudget)
     {
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),

@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat)
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -151,7 +151,11 @@ try {
     if($Action -ceq 'stats'){$command.seconds=$Seconds}
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
-        if($CaptureFormat -or $Views){$manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json}
+        if($CaptureFormat -or $Views -or $RebuildScene){$manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json}
+        if($RebuildScene){
+            if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_SCENE_REBUILD_UNSUPPORTED: use a Windows game-skeleton session.'}
+            $command.forceProcess=$true
+        }
         if($CaptureFormat -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_CAPTURE_FORMAT: browser-surface already captures PNG.'}
         if($CaptureFormat -ieq 'Png'){
             $pngOutput=$command.capture

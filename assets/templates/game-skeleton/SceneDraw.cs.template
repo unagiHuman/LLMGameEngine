@@ -107,6 +107,20 @@ public sealed class SceneDraw
     private ForwardSceneLighting? retainedLighting;
     internal ForwardSceneLighting? RetainedLighting() => retainedLighting ??= BuildLighting();
 
+#if SKELETON_DEV
+    internal SceneDraw ForkForDevelopment(RenderSceneBuilder builder)
+    {
+        var copy = (SceneDraw)MemberwiseClone();
+        copy.Builder = builder;
+        copy.directLights = directLights?.ToList();
+        copy.lightFalloff = lightFalloff is null ? null : new(lightFalloff, StringComparer.Ordinal);
+        copy.lightShadows = lightShadows is null ? null : new(lightShadows, StringComparer.Ordinal);
+        copy.spotCookies = spotCookies is null ? null : new(spotCookies, StringComparer.Ordinal);
+        copy.rectAreaLights = rectAreaLights?.ToList();
+        return copy;
+    }
+#endif
+
     /// <summary>Clear the retained local lights before replacing their declarations in UpdateScene.</summary>
     public void ClearLighting()
     {

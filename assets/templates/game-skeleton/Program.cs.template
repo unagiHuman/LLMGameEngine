@@ -60,6 +60,7 @@ using var devReload = CreateDevReload();
 bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
 DevelopmentUpdateTiming? devTiming = null;
+bool? devSetupSceneRan = null;
 Func<object>? devFrameStatsSnapshot = null;
 DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
 DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
@@ -74,6 +75,8 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         writer.WriteStartObject(); writer.WriteNumber("tier", tier); writer.WriteBoolean("applied", applied);
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
         writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
+        if (devSetupSceneRan is { } setup) writer.WriteBoolean("setupSceneRan", setup);
+        writer.WriteString("sceneRebuildCommand", "dev-game.ps1 update -RebuildScene -Capture <path>");
         if (diagnostic is not null) { writer.WritePropertyName("diagnostic"); DevelopmentSkeletonShaders.WriteDiagnostic(writer, diagnostic); }
         if (tier == 1 && devFrameStatsSnapshot is not null)
         {
@@ -1036,6 +1039,7 @@ while (window.IsOpen)
         Engine.Rendering.ForwardFrameInput? candidateFrame = null;
         if (devUpdatePending && devReload.TryTake(out prepared))
         {
+            devSetupSceneRan = false;
             devUpdatePending = false;
             if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
             if (combinedUpdatePending)
@@ -1062,15 +1066,18 @@ while (window.IsOpen)
                     {
                         WaitDevelopmentTestGate();
                         devReload.ApplyDelta(prepared, game); deltaApplied = true;
-                        game.ResetRetainedScene();
+                        int setupCount = game.DevelopmentSetupCount;
                         candidateFrame = game.Frame(FrameWidth(), FrameHeight());
+                        devSetupSceneRan = game.DevelopmentSetupCount != setupCount;
                         devReload.ValidateDelta(prepared);
                     }
                     else
                     {
                         byte[] checkpoint = game.Save();
                         candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
+                        if (prepared.InputHashes is null) candidateShell.ForkDevelopmentScene(game, game);
                         candidateFrame = candidateShell.DevelopmentFrame(game, FrameWidth(), FrameHeight());
+                        devSetupSceneRan = candidateShell.DevelopmentSetupCount != 0;
                         WaitDevelopmentTestGate();
                         transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
                     }
@@ -1210,10 +1217,13 @@ while (window.IsOpen)
                         var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, game.Save());
                         devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
+                        shell.ForkDevelopmentScene(game, shell);
                         started = Stopwatch.GetTimestamp();
                         var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
+                        devSetupSceneRan = shell.DevelopmentSetupCount != 0;
                         devTiming?.Record("candidateSceneBuild", started);
                         started = Stopwatch.GetTimestamp();
+                        composition.InheritDevelopmentDataTextures(developmentShaders!.Composition);
                         var bound = shell.ApplyAuthorScene(owner, candidate);
                         devTiming?.Record("candidateShaderBinding", started);
                         return bound;
