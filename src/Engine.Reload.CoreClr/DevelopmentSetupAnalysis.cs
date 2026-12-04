@@ -240,7 +240,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         Add(symbol.ContainingType);
         if (fingerprint && symbol.IsStatic && symbol is IFieldSymbol or IPropertySymbol)
         {
-            writesByTarget ??= StaticWrites().ToLookup(write => write.Target.OriginalDefinition, SymbolEqualityComparer.Default);
+            writesByTarget ??= StaticWrites().ToLookup<StaticWrite, ISymbol>(write => write.Target.OriginalDefinition, SymbolEqualityComparer.Default);
             foreach (var write in writesByTarget[symbol])
             {
                 uncertain ??= write.Unknown;
@@ -389,12 +389,12 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                 or IFunctionPointerInvocationOperation or IAwaitOperation or IDeconstructionAssignmentOperation:
                 uncertain ??= current!.ToDisplayString();
                 break;
-            case ILocalReferenceOperation local when fingerprint && local.Local.ContainingSymbol is IMethodSymbol owner &&
-                !SymbolEqualityComparer.Default.Equals(owner, Model(local.Syntax.SyntaxTree).GetEnclosingSymbol(local.Syntax.SpanStart)):
+            case ILocalReferenceOperation local when fingerprint && local.Local.ContainingSymbol is { } localOwner &&
+                !seen.Contains(localOwner.OriginalDefinition) && !SymbolEqualityComparer.Default.Equals(localOwner, Model(local.Syntax.SyntaxTree).GetEnclosingSymbol(local.Syntax.SpanStart)):
                 uncertain ??= $"Captured local {local.Local.Name}";
                 break;
-            case IParameterReferenceOperation parameter when fingerprint && parameter.Parameter.ContainingSymbol is IMethodSymbol owner &&
-                !SymbolEqualityComparer.Default.Equals(owner, Model(parameter.Syntax.SyntaxTree).GetEnclosingSymbol(parameter.Syntax.SpanStart)):
+            case IParameterReferenceOperation parameter when fingerprint && parameter.Parameter.ContainingSymbol is { } parameterOwner &&
+                !seen.Contains(parameterOwner.OriginalDefinition) && !SymbolEqualityComparer.Default.Equals(parameterOwner, Model(parameter.Syntax.SyntaxTree).GetEnclosingSymbol(parameter.Syntax.SpanStart)):
                 uncertain ??= $"Captured parameter {parameter.Parameter.Name}";
                 break;
         }
@@ -410,7 +410,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private void CheckDispose(IOperation resources, bool asynchronous)
     {
-        var types = resources is IVariableDeclarationGroupOperation declarations
+        IEnumerable<ITypeSymbol?> types = resources is IVariableDeclarationGroupOperation declarations
             ? declarations.Declarations.SelectMany(declaration => declaration.Declarators.Select(variable => variable.Symbol.Type))
             : [resources.Type];
         var contract = compilation.GetSpecialType(SpecialType.System_IDisposable);

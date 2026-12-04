@@ -19,7 +19,13 @@ internal sealed class StaticTextureFactoryAnalysis(CSharpCompilation compilation
     {
         if (factory.HasSingleTarget && candidate.Owns(factory.Method))
         {
-            if (!proofs.TryGetValue(factory.Method, out var proof)) proofs.Add(factory.Method, proof = Analyze(factory));
+            if (proofs.TryGetValue(factory.Method, out var proof)) return proof;
+            try { proof = Analyze(factory); }
+            catch (Exception error) when (error is ArgumentException or BadImageFormatException or InvalidOperationException or NotSupportedException)
+            {
+                proof = (null, $"Could not map {factory.Method.Name} to the compiled post source ({error.GetType().Name})");
+            }
+            proofs.Add(factory.Method, proof);
             return proof;
         }
         return (null, "Factory delegate is outside the compiled post source or has multiple targets");

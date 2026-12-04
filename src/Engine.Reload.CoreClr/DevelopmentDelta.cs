@@ -119,6 +119,7 @@ public sealed class DevelopmentDelta : IDisposable
         for (int i = 0; i < paths.Length; i++)
         {
             var before = compilation.SyntaxTrees.ElementAt(i); var after = candidate.SyntaxTrees.ElementAt(i);
+            if (ReferenceEquals(before, after)) continue;
             var oldNodes = BodyDeclarations(before.GetRoot());
             var newNodes = BodyDeclarations(after.GetRoot());
             for (int j = 0; j < oldNodes.Length; j++)
