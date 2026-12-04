@@ -16,6 +16,7 @@ public sealed unsafe partial class ForwardRenderer
     private int MaximumDriverCacheBytes=>_driverCacheBudget?.EntryBytes??64*1024*1024;
     private DriverPipelineCacheBudget? _driverCacheBudget;
     private PipelineCache _driverPipelineCache;
+    private readonly object _driverPipelineCacheAccess = new();
     private string? _driverCachePath;
     private byte[] _driverCacheHeader = [];
     private byte[] _driverCacheIdentity = [];
@@ -24,6 +25,14 @@ public sealed unsafe partial class ForwardRenderer
     private string? _driverCacheDiagnostic;
     public DriverPipelineCacheObservation DriverPipelineCacheObservation()
     { Own(); return new(_driverPipelineCache.Handle != 0, _driverCachePath, _driverCacheLoaded, _driverCacheSaved, _driverCacheRejected, _driverCacheDiagnostic); }
+
+    private Result CreateDriverCachedComputePipeline(in ComputePipelineCreateInfo create, out Pipeline pipeline)
+    {
+        if (_driverPipelineCache.Handle == 0)
+            return _vk.CreateComputePipelines(_device, default, 1, in create, null, out pipeline);
+        lock (_driverPipelineCacheAccess)
+            return _vk.CreateComputePipelines(_device, _driverPipelineCache, 1, in create, null, out pipeline);
+    }
     private static bool DriverCacheFailure(Exception e) => e is IOException or UnauthorizedAccessException or RenderContractException or ArgumentException or OverflowException;
     private static void DriverCachePath(string path)
     {
@@ -98,13 +107,17 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             nuint bytes = 0;
-            if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, null) != Result.Success || bytes<32||bytes>(nuint)MaximumDriverCacheBytes)
-                throw new RenderContractException("DRIVER_CACHE_SIZE");
-            byte[] envelope = new byte[checked((int)bytes + 72)];
-            fixed (byte* destination = envelope)
+            byte[] envelope;
+            lock (_driverPipelineCacheAccess)
             {
-                if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, destination + 72) != Result.Success || bytes != (nuint)(envelope.Length - 72))
-                    throw new RenderContractException("DRIVER_CACHE_QUERY");
+                if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, null) != Result.Success || bytes<32||bytes>(nuint)MaximumDriverCacheBytes)
+                    throw new RenderContractException("DRIVER_CACHE_SIZE");
+                envelope = new byte[checked((int)bytes + 72)];
+                fixed (byte* destination = envelope)
+                {
+                    if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, destination + 72) != Result.Success || bytes != (nuint)(envelope.Length - 72))
+                        throw new RenderContractException("DRIVER_CACHE_QUERY");
+                }
             }
             if (!envelope.AsSpan(72, 32).SequenceEqual(_driverCacheHeader)) throw new RenderContractException("DRIVER_CACHE_HEADER");
             "VPC2"u8.CopyTo(envelope); BinaryPrimitives.WriteInt32LittleEndian(envelope.AsSpan(4), (int)bytes);

@@ -62,6 +62,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     # Both releases used the same GameShell. Their Program differs only in the
     # frame pacing fields. A development build can use the current Program.
     $beforeCombinedUpdate=$true
+    $beforeUpdateTiming=$true
+    $beforeUpdateTimingHashes=@{'Program.cs'='2462e2c2b82aeb037152e4827a2e5cc43a0cc1dc9bb67d64c78c8d06c2ceabab';'GameShell.cs'='64ba2233c198381752dffff9ba47adfd979dfe9f0d93f8826b97d572e117f87c'}
     $beforeFrameSample=$true
     $beforeD1=$true
     $session1b=$true
@@ -77,6 +79,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
+        if($canonicalHash -cne $beforeUpdateTimingHashes[$name]){$beforeUpdateTiming=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -98,8 +101,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    if(-not $current -and -not $beforeCombinedUpdate -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
-    if($PassThru -and $beforeCombinedUpdate){return 'before-combined-update'}
+    $useCurrentDevelopmentHost=$beforeCombinedUpdate -or $beforeUpdateTiming
+    if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if($PassThru -and $useCurrentDevelopmentHost){return 'before-combined-update'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

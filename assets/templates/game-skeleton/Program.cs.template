@@ -59,6 +59,8 @@ DevelopmentSkeletonHost CreateDevReload()
 using var devReload = CreateDevReload();
 bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
+DevelopmentUpdateTiming? devTiming = null;
+Func<object>? devFrameStatsSnapshot = null;
 DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
 DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
 GameShell? devPackageShell = null;
@@ -73,6 +75,20 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
         writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
         if (diagnostic is not null) { writer.WritePropertyName("diagnostic"); DevelopmentSkeletonShaders.WriteDiagnostic(writer, diagnostic); }
+        if (tier == 1 && devFrameStatsSnapshot is not null)
+        {
+            writer.WritePropertyName("frameStats");
+            System.Text.Json.JsonSerializer.Serialize(writer, devFrameStatsSnapshot(), new System.Text.Json.JsonSerializerOptions
+            {
+                TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+            });
+        }
+        if (devTiming is not null)
+        {
+            writer.WritePropertyName("hostTiming"); writer.WriteStartObject();
+            devTiming.Write(writer);
+            writer.WriteEndObject();
+        }
         writer.WriteEndObject(); writer.Flush();
     }
     QueueDevelopmentResponse(Path.Combine(control, "response.txt"), stream.ToArray());
@@ -377,7 +393,8 @@ catch (Engine.Rendering.Live.ShaderDevelopmentRejectedException error) when (dev
 }
 using var developmentShaders = preparedShaders;
 bool developmentShaderPending = false;
-string? combinedShaderRequest = null;
+bool combinedUpdatePending = false;
+string? combinedShaderStartError = null;
 DevelopmentSkeletonHost.Preparation? combinedLogic = null;
 #endif
 #if SKELETON_DEV
@@ -459,6 +476,18 @@ var productStats = product is { StatsSeconds: > 0 } ? new SkeletonProductStats(p
 var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false, devPackageCommitGateUsed = false;
 // SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
 var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
+devFrameStatsSnapshot = () =>
+{
+    var intervals = devFrameIntervals.OrderBy(value => value).ToArray();
+    return new
+    {
+        frames = intervals.Length,
+        meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
+        p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1],
+        presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode,
+        framePacing = synchronous?.InspectFramePacing()
+    };
+};
 DevelopmentFrameSample? devFrameSample = null;
 bool devProductPacing = Environment.GetEnvironmentVariable("SKELETON_DEV_PRODUCT_PACING") == "1";
 bool developmentInputTransferWaiting = developmentPrewarm;
@@ -628,15 +657,29 @@ while (window.IsOpen)
                             throw new InvalidOperationException("GAME_DEV_COMBINED_UNAVAILABLE");
                         string? shaderRequest = combinedUpdate ? File.ReadAllText(Path.Combine(devControl, "combined-shader.txt")) : null;
                         devUpdateClock = Stopwatch.StartNew();
+                        devTiming = new();
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
-                        combinedShaderRequest = shaderRequest; devUpdatePending = true;
+                        devTiming.Record("logicInputScan", devTiming.Started);
+                        combinedUpdatePending = combinedUpdate;
+                        combinedShaderStartError = null;
+                        if (shaderRequest is not null)
+                        {
+                            try
+                            {
+                                int separator = shaderRequest.IndexOf(' ');
+                                developmentShaders!.Begin(shaderRequest[..separator], shaderRequest[(separator + 1)..], devTiming);
+                            }
+                            catch (Exception e) { combinedShaderStartError = "Shader: " + e.Message; }
+                        }
+                        devUpdatePending = true;
                         answer = null; break;
                     case "shader-material":
                     case "shader-post":
                     case "shader-both":
                         if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
                         devUpdateClock = Stopwatch.StartNew();
-                        developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim());
+                        devTiming = new();
+                        developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim(), devTiming);
                         developmentShaderPending = true; answer = null; break;
                     case "update-packages":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -644,6 +687,7 @@ while (window.IsOpen)
                         string packageInputs = Path.Combine(devControl,"package-inputs.json");
                         if (new FileInfo(packagePath).Length > 1_048_576 || new FileInfo(packageInputs).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
                         devUpdateClock = Stopwatch.StartNew();
+                        devTiming = new();
                         devReload.BeginPackageUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), File.ReadAllText(packagePath), File.ReadAllText(packageInputs)); devUpdatePending = true;
                         answer = null; break;
                     case "package-commit":
@@ -823,12 +867,26 @@ while (window.IsOpen)
                         if (game.UsesHdrForward)
                         {
                             if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+                            long captureFrameStart = Stopwatch.GetTimestamp();
                             synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: true);
+                            long readbackStart = Stopwatch.GetTimestamp();
                             var shaderCaptureInfo = synchronous.DiagnosticObservation(); var shaderRgba = synchronous.CaptureDiagnosticRgba();
-                            using var shaderImage = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                            shaderImage.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{shaderCaptureInfo.Width} {shaderCaptureInfo.Height}\n255\n"));
-                            for (int i = 0; i < shaderRgba.Length; i += 4) shaderImage.Write(shaderRgba.AsSpan(i, 3));
-                            answer = "OK"; break;
+                            long writeStart = Stopwatch.GetTimestamp();
+                            using (var shaderImage = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            {
+                                shaderImage.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{shaderCaptureInfo.Width} {shaderCaptureInfo.Height}\n255\n"));
+                                int stride = checked((int)shaderCaptureInfo.Width * 3);
+                                byte[] row = new byte[stride];
+                                for (int y = 0, source = 0; y < shaderCaptureInfo.Height; y++)
+                                {
+                                    for (int target = 0; target < stride; target += 3, source += 4)
+                                        shaderRgba.AsSpan(source, 3).CopyTo(row.AsSpan(target, 3));
+                                    shaderImage.Write(row);
+                                }
+                            }
+                            double writeMs = Stopwatch.GetElapsedTime(writeStart).TotalMilliseconds;
+                            answer = FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(captureFrameStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{writeMs:R}}}");
+                            break;
                         }
 #endif
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
@@ -884,14 +942,8 @@ while (window.IsOpen)
                         devFrameSample = new DevelopmentFrameSample(sampleSeconds, devProductPacing);
                         answer = null; break;
                     case "frame-stats":
-                        var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
-                        answer = System.Text.Json.JsonSerializer.Serialize(new {
-                            frames = intervals.Length,
-                            meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
-                            p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1],
-                            presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode,
-                            framePacing = synchronous?.InspectFramePacing()
-                        }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                        answer = System.Text.Json.JsonSerializer.Serialize(devFrameStatsSnapshot!(),
+                            new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
                         break;
 #endif
                     case "capture-window":
@@ -973,24 +1025,19 @@ while (window.IsOpen)
         if (devUpdatePending && devReload.TryTake(out prepared))
         {
             devUpdatePending = false;
-            if (combinedShaderRequest is { } request)
+            if (prepared!.BuildStarted != 0) devTiming?.Record("csharpBuild", prepared.BuildStarted, prepared.BuildFinished);
+            if (combinedUpdatePending)
             {
-                combinedShaderRequest = null;
-                if (prepared!.Owner is null) WriteDevUpdate(devControl!, 2, false, "C#: " + prepared.Reason);
+                combinedUpdatePending = false;
+                if (combinedShaderStartError is { } error)
+                {
+                    devReload.Reject(prepared);
+                    WriteDevUpdate(devControl!, 2, false, prepared.Owner is null ? "C#: " + prepared.Reason + " | " + error : error);
+                }
                 else
                 {
-                    try
-                    {
-                        int separator = request.IndexOf(' ');
-                        developmentShaders!.Begin(request[..separator], request[(separator + 1)..]);
-                        combinedLogic = prepared;
-                        developmentShaderPending = true;
-                    }
-                    catch (Exception e)
-                    {
-                        devReload.Reject(prepared);
-                        WriteDevUpdate(devControl!, 2, false, "Shader: " + e.Message);
-                    }
+                    combinedLogic = prepared;
+                    developmentShaderPending = true;
                 }
             }
             else if (prepared!.Owner is null) WriteDevUpdate(devControl!, prepared.Tier, false, prepared.Reason);
@@ -1043,6 +1090,7 @@ while (window.IsOpen)
         bool releaseCaptureNow = releaseCaptureView is not null && game.Tick >= releaseCaptureTicks;
 #if SKELETON_DEV
         long candidatePresentTicks = 0;
+        long candidateFrameStart = transaction is not null || deltaApplied ? Stopwatch.GetTimestamp() : 0;
         try
         {
         if (ownedScene is not null)
@@ -1142,7 +1190,7 @@ while (window.IsOpen)
                 game.SetAuthorComposition(composition);
                 if (logic is not null) devReload.AcceptPrivateCandidate(logic, game, pendingShell!.Value!);
             }, frame!.Overlay, game.DevelopmentCandidateScene,
-                bindCombined: logic is null ? null : (owner, composition) =>
+                bindCombined: logic?.Owner is null ? null : (owner, composition) =>
                 {
                     try
                     {
@@ -1153,18 +1201,19 @@ while (window.IsOpen)
                     }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },
-                validateCombined: logic is null ? null : () =>
+                validateCombined: logic?.Owner is null ? null : () =>
                 {
                     try { devReload.ValidateDelta(logic); }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
-                });
+                },
+                logicRejection: logic is { Owner: null } ? "C#: " + logic.Reason : null);
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
                 combinedLogic = null;
                 if (logic is not null && !completed.Applied) devReload.Reject(logic);
                 WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
-                    logic is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
+                     logic?.Owner is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
                         ? "Shader: " + completed.Reason : completed.Reason,
                     completed.Applied ? DateTime.UtcNow.Ticks : 0, restored: logic is not null && !completed.Applied,
                     diagnostic: completed.Diagnostic);
@@ -1185,7 +1234,11 @@ while (window.IsOpen)
             }
             devLastFrameTimestamp = frameTimestamp;
         }
-        if (transaction is not null || deltaApplied) candidatePresentTicks = DateTime.UtcNow.Ticks;
+        if (candidateFrameStart != 0)
+        {
+            candidatePresentTicks = DateTime.UtcNow.Ticks;
+            devTiming?.Record("firstFrame", candidateFrameStart);
+        }
         }
         catch (Exception e) when (transaction is not null || deltaApplied)
         {
@@ -1217,7 +1270,9 @@ while (window.IsOpen)
         }
         if (deltaApplied)
         {
+            long adoptionStart = Stopwatch.GetTimestamp();
             devReload.CompleteDelta(prepared!);
+            devTiming?.Record("adoption", adoptionStart);
             WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
         }
         if (devCollectPending)

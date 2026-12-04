@@ -64,8 +64,7 @@ public sealed unsafe partial class ForwardRenderer
             var create = new ComputePipelineCreateInfo { SType=StructureType.ComputePipelineCreateInfo,
                 Layout=layout, BasePipelineIndex=-1, Stage=new() { SType=StructureType.PipelineShaderStageCreateInfo,
                     Stage=ShaderStageFlags.ComputeBit, Module=module, PName=entry } };
-            // Do not share the renderer's externally synchronized driver cache with the owner.
-            Result status = _vk.CreateComputePipelines(_device, default, 1, in create, null, out pipeline);
+            Result status = CreateDriverCachedComputePipeline(in create, out pipeline);
             if (pipeline.Handle != 0) Created();
             return new(status, "CreateReplacementColorPipeline", pipeline);
         }

@@ -82,6 +82,11 @@ public sealed unsafe partial class ForwardRenderer
         uint colors=info.PColorBlendState is null?0:info.PColorBlendState->AttachmentCount;
         if(colors>_deviceLimits.MaxColorAttachments||colors>_deviceLimits.MaxFragmentOutputAttachments)throw new RenderContractException("DEVICE_COLOR_ATTACHMENTS");
         ValidateGraphicsLayout(info.Layout,colors);
+        if(cache.Handle!=0)
+        {
+            lock(_driverPipelineCacheAccess)
+                return _vk.CreateGraphicsPipelines(device,cache,count,in info,callbacks,out pipeline);
+        }
         return _vk.CreateGraphicsPipelines(device,cache,count,in info,callbacks,out pipeline);
     }
     private Result CreateBudgetDescriptorPool(Device device,in DescriptorPoolCreateInfo info,AllocationCallbacks* callbacks,out DescriptorPool pool)

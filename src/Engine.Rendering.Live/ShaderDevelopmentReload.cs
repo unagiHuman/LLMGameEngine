@@ -84,7 +84,15 @@ public enum ShaderDevelopmentKind { Color, Material }
 /// <summary>Times are nested: Cook includes compiler execution and validation; Compiler is its measured subset.</summary>
 public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double ModuleLoadMilliseconds,
     double AuthoringMilliseconds, double CookMilliseconds, double CompilerMilliseconds, int CompilerStarts,
-    int DiskHits, int MemoryHits, double TotalMilliseconds);
+    int DiskHits, int MemoryHits, double TotalMilliseconds)
+{
+    public double SpirvPostprocessMilliseconds { get; init; }
+    public double CompilerVerificationMilliseconds { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long StartedTimestamp { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long FinishedTimestamp { get; init; }
+}
 
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
 public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Prepared, string? Code,
@@ -427,17 +435,26 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation, bool screenData, RenderBudgetPolicy? materialBudget)
     {
         cancellation.ThrowIfCancellationRequested();
+        long startedTimestamp = Stopwatch.GetTimestamp();
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
         if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
         double compilerMs = cooker.CompilerMilliseconds;
+        double spirvMs = cooker.SpirvPostprocessMilliseconds;
+        double compilerVerificationMs = cooker.CompilerVerificationMilliseconds;
 #if SHADER_DEVELOPMENT_WORKER
         long previousCompilerCount = cooker.CompilerCompletions;
 #endif
         WeakReference? retired = compile.RejectedLoadContext;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
             authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
-            cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds);
+            cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds)
+        {
+            SpirvPostprocessMilliseconds = cooker.SpirvPostprocessMilliseconds - spirvMs,
+            CompilerVerificationMilliseconds = cooker.CompilerVerificationMilliseconds - compilerVerificationMs,
+            StartedTimestamp = startedTimestamp,
+            FinishedTimestamp = Stopwatch.GetTimestamp()
+        };
         if (!compile.Succeeded || compile.Candidate is null)
             return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
         using var candidate = compile.Candidate; retired = candidate.LoadContextWeakReference;

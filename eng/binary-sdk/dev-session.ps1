@@ -21,6 +21,28 @@ function Read-State {
 function Is-Alive($state) {
     try {$p=Get-Process -Id ([int]$state.pid) -ErrorAction Stop; return $p.StartTime.ToUniversalTime().Ticks -eq [long]$state.startTicks} catch {return $false}
 }
+function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawCapture,[bool]$batch) {
+    if($pngOutput -and $result.capture){
+        $conversion=[Diagnostics.Stopwatch]::StartNew()
+        try{
+            $operation=if($batch){'convert-batch'}else{'convert'}
+            $null=& (Join-Path $PSScriptRoot 'capture-image.ps1') $operation -InputPath $rawCapture -Output $pngOutput
+            $result.capture=$pngOutput;$result.captureFormat='png'
+        }catch{
+            $result.capture=$null;$result.captureError=$_.Exception.Message;$result.ppmCapture=$rawCapture
+        }finally{$result.encodeMs=$conversion.Elapsed.TotalMilliseconds}
+        if($result.captureFormat -ceq 'png'){
+            try{
+                if($batch){
+                    foreach($raw in [IO.Directory]::EnumerateFiles($rawCapture)){
+                        if([IO.Path]::GetFileName($raw) -cmatch '\A(?:captures\.tsv|tick-[0-9]+-view-[A-Za-z0-9_-]{1,64}\.ppm)\z'){[IO.File]::Delete($raw)}
+                    }
+                    [IO.Directory]::Delete($rawCapture)
+                }else{[IO.File]::Delete($rawCapture)}
+            }catch{$result.ppmCapture=$rawCapture}
+        }
+    }
+}
 if($Action -ceq 'start') {
     if([IO.Directory]::Exists($control) -or [IO.File]::Exists($control) -or [IO.Directory]::Exists($session) -or [IO.File]::Exists($session)){throw 'GAME_DEV_SESSION_EXISTS'}
     $null=[IO.Directory]::CreateDirectory($control)
@@ -44,7 +66,7 @@ if($Action -ceq 'serve') {
     $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
     $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=[IO.Path]::GetFullPath($Project);session=$session;reloadPolicy=$policy}
     $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
-    $child=$null;$pending=$null;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
+    $child=$null;$pending=$null;$pendingPng=$null;$pendingRaw=$null;$pendingBatch=$false;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     $program=Join-Path $state.project 'Program.cs'
     $watchAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
     try {
@@ -65,7 +87,7 @@ if($Action -ceq 'serve') {
             $watcher.EnableRaisingEvents=$true
         }
         while(-not $child.HasExited -or $stdout.IsCompleted -or $stderr.IsCompleted){
-            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.reloadPolicy=$policy;foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
+            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.reloadPolicy=$policy;foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks}; Complete-PngCapture $result $pendingPng $pendingRaw $pendingBatch; $pendingPng=$null; $result.sessionTiming.responsePublishedUtcTicks=[DateTime]::UtcNow.Ticks; Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if(-not $pending -and $state.state -ceq 'starting' -and $line -and $line.StartsWith('GAME_DEV_RESULT ')){
                 $startup=$line.Substring(16)|ConvertFrom-Json -AsHashtable
                 if($startup.diagnostic){$state.diagnostic=$startup.diagnostic}
@@ -95,6 +117,7 @@ if($Action -ceq 'serve') {
             if(-not $pending -and $state.state -ceq 'ready' -and [IO.File]::Exists($requestPath)){
                 $pendingReceived=[DateTime]::UtcNow.Ticks;$request=Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
                 [IO.File]::Delete($requestPath);$pending=[string]$request.id
+                $pendingPng=[string]$request.pngOutput;$pendingRaw=[string]$request.command.capture;$pendingBatch=[bool]$request.command.views
                 $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks
                 if($request.command.command -ceq 'stop'){$state.state='stopping';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
             }
@@ -143,31 +166,26 @@ try {
             if($CaptureTicks){$command.captureTicks=$CaptureTicks}
         }
     }
-    $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command}|ConvertTo-Json -Compress)
+    $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command;pngOutput=$pngOutput}|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
-    if($pngOutput -and $result.capture){
-        $conversion=[Diagnostics.Stopwatch]::StartNew()
-        try{
-            $operation=if($Views){'convert-batch'}else{'convert'}
-            $null=& (Join-Path $PSScriptRoot 'capture-image.ps1') $operation -InputPath $command.capture -Output $pngOutput
-            $result.capture=$pngOutput;$result.captureFormat='png'
-        }catch{
-            $result.capture=$null;$result.captureError=$_.Exception.Message;$result.ppmCapture=$command.capture
-        }finally{$result.encodeMs=$conversion.Elapsed.TotalMilliseconds}
-        if($result.captureFormat -ceq 'png'){
-            try{
-                if($Views){
-                    foreach($raw in [IO.Directory]::EnumerateFiles($command.capture)){
-                        if([IO.Path]::GetFileName($raw) -cmatch '\A(?:captures\.tsv|tick-[0-9]+-view-[A-Za-z0-9_-]{1,64}\.ppm)\z'){[IO.File]::Delete($raw)}
-                    }
-                    [IO.Directory]::Delete($command.capture)
-                }else{[IO.File]::Delete($command.capture)}
-            }catch{$result.ppmCapture=$command.capture}
+    if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
+    if($Action -ceq 'update'){
+        $clientTiming=$result.sessionTiming
+        $result.timings=[ordered]@{
+            saveDetectionMs=$result.saveDetectionMs
+            inputScanMs=$result.inputScanMs
+            buildMs=$result.buildMs
+            host=$result.hostTiming
+            captureCommandMs=$result.captureCommandMs
+            capture=$result.captureTiming
+            pngEncodeMs=$result.encodeMs
+            clientSetupMs=$(if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0})
+            requestQueueMs=$(if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0})
+            responseWaitMs=$(if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0})
         }
     }
-    if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
         $meanDelta=100*($sample.meanMs/$productStats.meanMs-1);$p95Delta=100*($sample.p95Ms/$productStats.p95Ms-1)

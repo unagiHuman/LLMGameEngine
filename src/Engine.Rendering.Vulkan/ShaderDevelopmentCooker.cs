@@ -150,7 +150,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler
 #endif
-                );
+                , spirvPostprocessed: RecordSpirvPostprocess);
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishProductPersistent("post", key, files, ProductCacheFileBytes(program)); CookCount++; return Product(package, key, false);
     }
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ShaderProgram? vertex = null, CancellationToken cancellation = default,bool screenData=false)
@@ -235,7 +235,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms
 #endif
-                , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth, receiver: receiver, colorDepth: colorDepth
+                , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth, receiver: receiver, colorDepth: colorDepth,
+                spirvPostprocessed: RecordSpirvPostprocess
                 );
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return Product(package, key, false);
     }
@@ -284,6 +285,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         ,IShaderDevelopmentCompiler? developmentCompiler = null
 #endif
+        , Action<long>? spirvPostprocessed = null
         )
     {
         if (kind is not (RenderShaderKind.Color or RenderShaderKind.Compute or RenderShaderKind.Post)) throw new RenderContractException("AUTHORING_SHADER_KIND");
@@ -311,7 +313,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
             ,developmentCompiler:developmentCompiler
 #endif
-            , program: program, postShadowInlining: GlslSpirvInlining.UsesPostShadow(program, kind));
+            , program: program, postShadowInlining: GlslSpirvInlining.UsesPostShadow(program, kind), spirvPostprocessed: spirvPostprocessed);
         var manifest = new PostShaderManifest(1, "slang-2026.19", HashFile(compiler), "spirv", "spirv_1_3", generated.Manifest!.BindingAbi,
             "authoredMain", "main", program.IrSha256, HashFile(sourcePath), HashFile(binary), HashFile(binary + ".reflection.json"), ""){ComputePairOutputs=program.ComputePairOutputs};
         manifest = manifest with { CacheKey = PostShaderPackage.ComputeKey(manifest) };
@@ -359,7 +361,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null
 #endif
         , bool facing = false, bool sceneLights = false, bool localShadows = false, ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy,
-        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy, bool colorDepth = false)
+        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy, bool colorDepth = false, Action<long>? spirvPostprocessed = null)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.Validate(fragment, vertex);
         string abi=MaterialShaderAuthoring.AbiFor(fragment,vertex);
@@ -397,7 +399,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler
 #endif
-                , program: stage == "vertex" ? vertex : fragment);
+                , program: stage == "vertex" ? vertex : fragment, spirvPostprocessed: spirvPostprocessed);
             return new(name, entry, stage, HashFile(binary), HashFile(Path.Combine(output,name+".reflection.json")));
         }
         MaterialShaderProduct? shadowFragment = null;
@@ -528,12 +530,13 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         ,IShaderDevelopmentCompiler? developmentCompiler=null
 #endif
-        ,ShaderProgram? program = null, bool postShadowInlining = false
+        ,ShaderProgram? program = null, bool postShadowInlining = false, Action<long>? spirvPostprocessed = null
         )
     {
         cancellation.ThrowIfCancellationRequested();
         if (HashFile(compiler) != PostShaderPackage.CompilerBinarySha256) throw new RenderContractException("SHADER_COMPILER_BYTES");
         var clock = Stopwatch.StartNew();
+        long spirvStart = 0;
         try
         {
             string log; bool success;
@@ -570,6 +573,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             File.WriteAllText(logPath, log, new UTF8Encoding(false));
             cancellation.ThrowIfCancellationRequested(); if (success)
             {
+                if (spirvPostprocessed is not null) spirvStart = Stopwatch.GetTimestamp();
                 foreach(string product in new[]{binary,reflectionOutput??binary+".reflection.json"})
                     if(new FileInfo(product).Length is <=0||new FileInfo(product).Length>productMaximum)throw new RenderContractException("SHADER_PRODUCT_BUDGET");
                 if (program is not null && (program.UsesGlslNoiseLibrary || postShadowInlining))
@@ -589,7 +593,11 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             int.TryParse(number, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int line);
             throw new ShaderBuildException(diagnostic(log.Length > 4096 ? log[..4096] : log, line));
         }
-        finally { compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source); }
+        finally
+        {
+            if (spirvStart != 0) spirvPostprocessed!(Stopwatch.GetTimestamp() - spirvStart);
+            compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source);
+        }
     }
     private static string HashFile(string path) {using var stream=File.OpenRead(path);return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));}
     public static string VerifyCompiler(string root)
