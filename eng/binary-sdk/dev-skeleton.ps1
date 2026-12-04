@@ -112,6 +112,24 @@ function Get-Inputs {
     $files=@{};foreach($entry in Get-DevScannedFiles){$files[$entry.Relative]=Get-DevInputHash $entry}
     return $files
 }
+function Get-UpdateInputs($previous) {
+    $files=@{}
+    $changedFiles=[Collections.Generic.List[IO.FileInfo]]::new()
+    foreach($entry in Get-DevScannedFiles){
+        $hash=Get-DevInputHash $entry
+        $files[$entry.Relative]=$hash
+        if($hash -cne $previous[$entry.Relative]){$changedFiles.Add([IO.FileInfo]::new($entry.Path))}
+    }
+    $changed=@(Changed $previous $files)
+    if($changed.Count){
+        Assert-SkeletonFixedShaders $game $sdk $template -InputFiles $changedFiles.ToArray()
+        if($changed -match '^(Program|GameShell)\.cs$'){Assert-SkeletonFixedHost $game $sdk $template}
+        if($changed -match '(^|/)(game-sdk-manifest\.json|global\.json|NuGet\.Config)$|\.(csproj|props|targets)$'){
+            Assert-DevSkeletonFixedBuildInputs $game
+        }
+    }
+    return @{files=$files;changed=$changed}
+}
 function Get-IgnoredInputs {
     $files=@{};foreach($entry in Get-DevScannedFiles -Ignored){$files[$entry.Relative]=Get-DevInputHash $entry}
     return $files
@@ -591,7 +609,7 @@ try{
                     throw 'GAME_DEV_CAPTURE_BATCH_UNSUPPORTED: regenerate the skeleton host with this SDK.'
                 }
             }elseif($null -ne $command.captureTicks){throw 'GAME_DEV_CAPTURE_BATCH: captureTicks requires views.'}
-            $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
+            $inputClock=[Diagnostics.Stopwatch]::StartNew();$scan=Get-UpdateInputs $accepted;$next=$scan.files;$changed=$scan.changed;$inputClock.Stop()
             $detectedUtcTicks=[DateTime]::UtcNow.Ticks
             $lastWriteUtcTicks=0L
             if($command.command -ceq 'update'){
@@ -601,6 +619,7 @@ try{
                 }
             }
             $editAgeMs=if($lastWriteUtcTicks -gt 0 -and $detectedUtcTicks -ge $lastWriteUtcTicks){($detectedUtcTicks-$lastWriteUtcTicks)/10000.0}
+            $inputTiming=@{savedUtcTicks=$lastWriteUtcTicks;detectedUtcTicks=$detectedUtcTicks}
             $ignoredNext=Get-IgnoredInputs;$ignoredChanged=@(Changed $ignored $ignoredNext);$ignored=$ignoredNext
             if($ignoredChanged.Count){Write-Host ('GAME_DEV_IGNORED_INPUTS: '+(($ignoredChanged|Select-Object -First 8) -join ', '))}
             if($changed.Count -eq 0 -and $command.command -ceq 'update' -and -not $forceProcess){
@@ -677,7 +696,7 @@ try{
                     elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
                     sourceHashes=$sourceHashes;shader=$changedShaders;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
                     applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;
-                    inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;
+                    inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;
                     captureTiming=$(if($result.applied){$script:devCaptureTiming});
                     capture=$(if($result.applied -and -not $captureError){$capture});captureError=$captureError}
                 if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic}
@@ -696,7 +715,7 @@ try{
                         $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
                         try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
-                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;captureTiming=$(if($result.applied){$script:devCaptureTiming});applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}
+                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;captureTiming=$(if($result.applied){$script:devCaptureTiming});applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}
                     if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic;$reply.retainedPrevious=$true}
                     Add-MaterialDiagnostic $script:active $reply
                     Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
@@ -756,7 +775,7 @@ try{
                     $frameStats=$result.frameStats
                     if($null -eq $frameStats){$frameStats=Get-DevFrameStats $script:active}
                     $statsClock.Stop()
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                     continue
                 }
                 $fallbackReason=[string]$result.reason

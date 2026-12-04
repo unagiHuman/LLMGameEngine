@@ -1,6 +1,7 @@
 # Shared by build-game and run-game; no engine source is used.
-function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='') {
-    foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
+function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='', [IO.FileInfo[]]$InputFiles) {
+    if(-not $PSBoundParameters.ContainsKey('InputFiles')){$InputFiles=Get-ChildItem -LiteralPath $Game -File -Recurse -Force}
+    foreach($file in $InputFiles){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
         if($relative -match '^(work|reference)/'){continue}
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
@@ -18,7 +19,8 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
             if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
                 (Get-FileHash -LiteralPath $file.FullName).Hash -cnotin @((Get-FileHash -LiteralPath $template).Hash,
-                    '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA')){
+                    '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA',
+                    '4A54826C678A269A5655E04E67AA919B60501B7F484A248EFA62C3D55B02E5D0')){
                 throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
             }
         }
