@@ -13,6 +13,12 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Engine.Reload.CoreClr;
 
+public sealed record DevelopmentSetupDecision(string Decision, string Reason)
+{
+    public string? StaticStateReason { get; init; }
+    public bool DeclarationShapeChanged { get; init; }
+}
+
 /// <summary>
 /// Development-only method delta preparation. The caller owns candidate validation,
 /// quiescence, state and the decision to publish; preparation never updates the active assembly.
@@ -176,10 +182,14 @@ public sealed class DevelopmentDelta : IDisposable
                 if (MethodSymbol(nextModel, newNode) is { } nextMethod) nextMethods[nextMethod] = nextMethod.ToDisplayString();
             }
         }
-        var setup = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape) with { DeclarationShapeChanged = !sameShape };
-        return sameShape && setup.Decision != "unknown"
-            ? setup with { StaticStateReason = DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods) }
-            : setup;
+        var (decision, reason) = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
+        return new(decision, reason)
+        {
+            DeclarationShapeChanged = !sameShape,
+            StaticStateReason = sameShape
+                ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods)
+                : null
+        };
     }
 
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>

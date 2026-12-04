@@ -7,12 +7,6 @@ using System.Text;
 
 namespace Engine.Reload.CoreClr;
 
-public sealed record DevelopmentSetupDecision(string Decision, string Reason)
-{
-    public string? StaticStateReason { get; init; }
-    public bool DeclarationShapeChanged { get; init; }
-}
-
 internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bool fingerprint = false) : OperationWalker
 {
     private readonly Queue<ISymbol> pending = new();
@@ -151,7 +145,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         _ => []
     };
 
-    internal static DevelopmentSetupDecision Compare(CSharpCompilation compilation, IReadOnlyDictionary<ISymbol, string> changed,
+    internal static (string Decision, string Reason) Compare(CSharpCompilation compilation, IReadOnlyDictionary<ISymbol, string> changed,
         IReadOnlyList<string> structural, bool sameShape)
     {
         var rules = compilation.GetTypeByMetadataName("GameRules");
@@ -178,7 +172,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         return analysis.uncertain is { } reason ? new("unknown", reason)
             : new("unaffected", string.Join(", ", changed.Values.Order(StringComparer.Ordinal)));
 
-        DevelopmentSetupDecision Unknown() => new("unknown", structural.Count == 0 ? "C# declaration shape" : string.Join(", ", structural.Distinct().Order(StringComparer.Ordinal)));
+        (string, string) Unknown() => new("unknown", structural.Count == 0 ? "C# declaration shape" : string.Join(", ", structural.Distinct().Order(StringComparer.Ordinal)));
     }
 
     internal static void CollectDeclarationChanges(CSharpCompilation compilation, CSharpCompilation candidate, SyntaxTree before, SyntaxTree after,
