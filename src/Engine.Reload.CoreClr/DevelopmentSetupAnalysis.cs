@@ -15,6 +15,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
     private string? uncertain;
     private ISymbol? current;
     private readonly Dictionary<SyntaxTree, SemanticModel> models = new();
+    private readonly Dictionary<INamespaceSymbol, bool> reflectionNamespaces = new(SymbolEqualityComparer.Default);
     private readonly SortedSet<string> dependencies = new(StringComparer.Ordinal);
     private ILookup<ISymbol, StaticWrite>? writesByTarget;
     private readonly Dictionary<IParameterSymbol, List<DelegateSource>> delegateArguments = new(SymbolEqualityComparer.Default);
@@ -71,11 +72,17 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             return $"Static state write changed: {changed.Target.ToDisplayString()} in {changed.Writer.ToDisplayString()}";
         }
 
-        string? reason = null;
-        return Check(this, oldWrites, oldMethods) ?? Check(candidate, newWrites, newMethods) ?? reason;
+        // The diagnostic still prefers a concrete dependency on either side,
+        // then the old side's first unresolved write.
+        (string? Match, string? Unresolved) oldResult = default, newResult = default;
+        Parallel.Invoke(() => oldResult = Check(this, oldWrites, oldMethods),
+            () => newResult = Check(candidate, newWrites, newMethods));
+        return oldResult.Match ?? newResult.Match ?? oldResult.Unresolved ?? newResult.Unresolved;
 
-        string? Check(DevelopmentSetupAnalysis analysis, StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
+        static (string? Match, string? Unresolved) Check(DevelopmentSetupAnalysis analysis,
+            StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
         {
+            string? unresolved = null;
             foreach (var write in writes)
             {
                 analysis.ResetWalk();
@@ -85,13 +92,13 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                 while (analysis.pending.TryDequeue(out var symbol))
                 {
                     if (changes.TryGetValue(symbol, out string? name))
-                        return $"Static state {write.Target.ToDisplayString()} depends on {name}";
+                        return ($"Static state {write.Target.ToDisplayString()} depends on {name}", unresolved);
                     analysis.Scan(symbol);
                 }
                 if (analysis.UnresolvedDependency() is { } detail)
-                    reason ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
+                    unresolved ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
             }
-            return null;
+            return (null, unresolved);
         }
     }
 
@@ -372,13 +379,21 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         Add(method);
         var owner = method.ContainingType;
         if (method.MethodKind is MethodKind.DelegateInvoke or MethodKind.FunctionPointerSignature ||
-            owner.ContainingNamespace.ToDisplayString().StartsWith("System.Reflection", StringComparison.Ordinal) ||
-            owner.ToDisplayString() is "System.Activator" or "System.Type" or "System.Runtime.CompilerServices.RuntimeHelpers" ||
+            IsReflectionNamespace(owner.ContainingNamespace) ||
+            (owner.Name is "Activator" or "Type" or "RuntimeHelpers" &&
+                owner.ToDisplayString() is "System.Activator" or "System.Type" or "System.Runtime.CompilerServices.RuntimeHelpers") ||
             (virtualCall && !method.IsSealed && receiver is { IsSealed: false } &&
              (method.IsVirtual || method.IsAbstract || method.IsOverride || owner.TypeKind == TypeKind.Interface) &&
              (SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, compilation.Assembly) ||
               MayDispatchToSource(owner))))
             uncertain ??= $"{current!.ToDisplayString()} -> {method.ToDisplayString()}";
+    }
+
+    private bool IsReflectionNamespace(INamespaceSymbol ns)
+    {
+        if (!reflectionNamespaces.TryGetValue(ns, out bool reflection))
+            reflectionNamespaces.Add(ns, reflection = ns.ToDisplayString().StartsWith("System.Reflection", StringComparison.Ordinal));
+        return reflection;
     }
 
     private bool MayDispatchToSource(INamedTypeSymbol owner)
