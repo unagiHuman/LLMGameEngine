@@ -162,8 +162,16 @@ function Write-DevTiming([string]$name,[long]$start){
 . (Join-Path $PSScriptRoot 'dev-host-cache.ps1')
 $textureCache=$null
 if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DISABLE -ne '1'){
-    $textureRoot=Get-DevCacheDirectory 'ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY' '.cache/dev-data-texture-v1'
-    $textureCache=Join-Path $textureRoot (Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$manifest.binarySdk.manifestSha256)).Substring(0,24)
+    $textureRoot=$null
+    if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY){
+        $textureRoot=Get-DevCacheDirectory 'ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY' ''
+    }else{
+        $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+        if($local){$textureRoot=Join-Path $local 'LLMGameEngine/dev-data-texture-v1'}
+    }
+    if($textureRoot){
+        $textureCache=Join-Path $textureRoot (Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$manifest.binarySdk.manifestSha256)).Substring(0,24)
+    }
 }
 function Get-DevSharedPackageVersions($hostInfo) {
     $path=Join-Path $hostInfo.product ($manifest.gameName+'.deps.json')
@@ -351,6 +359,8 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=$pipelineCache
+    $null=$start.Environment.Remove('SKELETON_DEV_DATA_TEXTURE_CACHE')
+    $null=$start.Environment.Remove('SKELETON_DEV_SDK_ID')
     if($FixedView){$start.Environment['SKELETON_DEV_FIXED_VIEW']=$FixedView}
     else{$null=$start.Environment.Remove('SKELETON_DEV_FIXED_VIEW')}
     if($ProductPacing){

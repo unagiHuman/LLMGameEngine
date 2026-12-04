@@ -59,7 +59,7 @@ Stop sessions using the caches before removing their directories. A subsequent s
 | --- | --- | --- |
 | SDK verification | `%LOCALAPPDATA%/LLMGameEngine/dev-sdk-verification-v1` | `ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY` |
 | Generated host | `.cache/dev-host-v1/` in the game | `ENGINE_DEV_HOST_CACHE_DIRECTORY` |
-| Static texels | `.cache/dev-data-texture-v1/` in the game | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
+| Static texels | `%LOCALAPPDATA%/LLMGameEngine/dev-data-texture-v1` | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
 
 SDK verification reuse requires matching paths, lengths, Windows file identities and timestamps, including change time. SDK files remain read-locked during the session. A mismatch or unavailable file-version data triggers full verification. Direct `--verify-binary-sdk` and release verification retain the full byte check. Customized MSBuild projects use the ordinary build. Startup static texel reuse requires a matching declaration, factory dependency hash and SDK. The session publishes new texels after successful startup and regenerates corrupt entries.
 
