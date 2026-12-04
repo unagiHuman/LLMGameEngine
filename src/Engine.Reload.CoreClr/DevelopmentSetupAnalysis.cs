@@ -16,6 +16,18 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
     private readonly Dictionary<SyntaxTree, SemanticModel> models = new();
     private readonly SortedSet<string> dependencies = new(StringComparer.Ordinal);
     private ILookup<ISymbol, StaticWrite>? writesByTarget;
+    private readonly Dictionary<IParameterSymbol, List<DelegateSource>> delegateArguments = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<IParameterSymbol, string> delegateCalls = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<IParameterSymbol> unresolvedParameters = new(SymbolEqualityComparer.Default);
+    private HashSet<INamedTypeSymbol>? sourceDispatchContracts;
+
+    private readonly record struct DelegateSource(bool Known, IParameterSymbol? Forwarded);
+
+    private void ResetWalk()
+    {
+        seen.Clear(); dependencies.Clear(); uncertain = null;
+        delegateArguments.Clear(); delegateCalls.Clear(); unresolvedParameters.Clear();
+    }
 
     internal SemanticModel Model(SyntaxTree tree)
     {
@@ -25,10 +37,10 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     internal (string? Hash, string Reason) Fingerprint(IMethodSymbol method)
     {
-        seen.Clear(); dependencies.Clear(); uncertain = null;
+        ResetWalk();
         Add(method);
         while (pending.TryDequeue(out var symbol)) Scan(symbol);
-        if (uncertain is { } reason) return (null, reason);
+        if (UnresolvedDependency() is { } reason) return (null, reason);
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', dependencies))));
         return (hash, method.ToDisplayString());
     }
@@ -60,8 +72,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         {
             foreach (var write in writes)
             {
-                analysis.pending.Clear();
-                analysis.seen.Clear();
+                analysis.ResetWalk();
                 analysis.current = write.Writer;
                 analysis.uncertain = write.Unknown;
                 analysis.Visit(write.Value);
@@ -71,7 +82,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
                         return $"Static state {write.Target.ToDisplayString()} depends on {name}";
                     analysis.Scan(symbol);
                 }
-                if (analysis.uncertain is { } detail)
+                if (analysis.UnresolvedDependency() is { } detail)
                     reason ??= $"Static state {write.Target.ToDisplayString()} has unresolved dependencies in {write.Writer.ToDisplayString()}: {detail}";
             }
             return null;
@@ -169,7 +180,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             analysis.Scan(symbol);
         }
         if (!sameShape || structural.Count != 0) return Unknown();
-        return analysis.uncertain is { } reason ? new("unknown", reason)
+        return analysis.UnresolvedDependency() is { } reason ? new("unknown", reason)
             : new("unaffected", string.Join(", ", changed.Values.Order(StringComparer.Ordinal)));
 
         (string, string) Unknown() => new("unknown", structural.Count == 0 ? "C# declaration shape" : string.Join(", ", structural.Distinct().Order(StringComparer.Ordinal)));
@@ -313,22 +324,120 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             owner.ContainingNamespace.ToDisplayString().StartsWith("System.Reflection", StringComparison.Ordinal) ||
             owner.ToDisplayString() is "System.Activator" or "System.Type" or "System.Runtime.CompilerServices.RuntimeHelpers" ||
             (virtualCall && !method.IsSealed && receiver is { IsSealed: false } &&
-             (owner.TypeKind == TypeKind.Interface || SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, compilation.Assembly))))
+             (method.IsVirtual || method.IsAbstract || method.IsOverride || owner.TypeKind == TypeKind.Interface) &&
+             (SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, compilation.Assembly) ||
+              MayDispatchToSource(owner))))
             uncertain ??= $"{current!.ToDisplayString()} -> {method.ToDisplayString()}";
+    }
+
+    private bool MayDispatchToSource(INamedTypeSymbol owner)
+    {
+        if (sourceDispatchContracts is null)
+        {
+            sourceDispatchContracts = new(SymbolEqualityComparer.Default);
+            foreach (var type in SourceTypes(compilation.Assembly.GlobalNamespace))
+            {
+                foreach (var contract in type.AllInterfaces) sourceDispatchContracts.Add(contract.OriginalDefinition);
+                for (var parent = type.BaseType; parent is not null; parent = parent.BaseType)
+                    sourceDispatchContracts.Add(parent.OriginalDefinition);
+            }
+        }
+        return sourceDispatchContracts.Contains(owner.OriginalDefinition);
+
+        static IEnumerable<INamedTypeSymbol> SourceTypes(INamespaceOrTypeSymbol container)
+        {
+            foreach (var type in container.GetTypeMembers())
+            {
+                yield return type;
+                foreach (var nested in SourceTypes(type)) yield return nested;
+            }
+            if (container is INamespaceSymbol scope)
+                foreach (var child in scope.GetNamespaceMembers())
+                    foreach (var type in SourceTypes(child)) yield return type;
+        }
+    }
+
+    private static IOperation? StripConversion(IOperation? value)
+    {
+        while (value is IConversionOperation { OperatorMethod: null } conversion) value = conversion.Operand;
+        if (value is IConditionalAccessInstanceOperation)
+        {
+            for (var ancestor = value.Parent; ancestor is not null; ancestor = ancestor.Parent)
+                if (ancestor is IConditionalAccessOperation access) return StripConversion(access.Operation);
+        }
+        return value;
+    }
+
+    private void FollowInvocation(IInvocationOperation call)
+    {
+        var method = call.TargetMethod;
+        if (method.MethodKind == MethodKind.DelegateInvoke && StripConversion(call.Instance) is IParameterReferenceOperation reference)
+        {
+            Add(method);
+            delegateCalls.TryAdd(reference.Parameter.OriginalDefinition, $"{current!.ToDisplayString()} -> {method.ToDisplayString()}");
+            return;
+        }
+        Call(method, call.IsVirtual, call.Instance?.Type);
+        if (!SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly)) return;
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Parameter is not { Type.TypeKind: TypeKind.Delegate } parameter) continue;
+            var source = StripConversion(argument.Value) switch
+            {
+                IDelegateCreationOperation { Target: IAnonymousFunctionOperation or IMethodReferenceOperation } => new DelegateSource(true, null),
+                IParameterReferenceOperation forwarded => new(false, forwarded.Parameter.OriginalDefinition),
+                { ConstantValue: { HasValue: true, Value: null } } => new(true, null),
+                _ => default
+            };
+            var original = parameter.OriginalDefinition;
+            if (!delegateArguments.TryGetValue(original, out var origins)) delegateArguments.Add(original, origins = []);
+            origins.Add(source);
+        }
+    }
+
+    private string? UnresolvedDependency()
+    {
+        if (uncertain is not null) return uncertain;
+        foreach (var (parameter, reason) in delegateCalls)
+        {
+            var active = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+            if (!Proven(parameter)) return reason;
+
+            bool Proven(IParameterSymbol input)
+            {
+                if (unresolvedParameters.Contains(input) || !delegateArguments.TryGetValue(input, out var sources) || !active.Add(input)) return false;
+                bool known = sources.All(source => source.Known || source.Forwarded is { } other && Proven(other));
+                active.Remove(input);
+                return known;
+            }
+        }
+        return null;
     }
 
     public override void Visit(IOperation? operation)
     {
+        var writable = operation switch
+        {
+            IAssignmentOperation assignment => assignment.Target,
+            IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
+            IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref } variable => variable.Initializer?.Value,
+            _ => null
+        };
+        if (writable is not null)
+            foreach (var target in writable.DescendantsAndSelf().OfType<IParameterReferenceOperation>())
+                if (target.Parameter.Type.TypeKind == TypeKind.Delegate) unresolvedParameters.Add(target.Parameter.OriginalDefinition);
         switch (operation)
         {
             case IInvocationOperation call:
-                Call(call.TargetMethod, call.IsVirtual, call.Instance?.Type);
+                FollowInvocation(call);
                 break;
             case IObjectCreationOperation creation:
                 Call(creation.Constructor, false, null);
                 break;
             case IMethodReferenceOperation method:
                 Call(method.Method, method.IsVirtual, method.Instance?.Type);
+                foreach (var parameter in method.Method.OriginalDefinition.Parameters)
+                    if (parameter.Type.TypeKind == TypeKind.Delegate) unresolvedParameters.Add(parameter);
                 break;
             case IFieldReferenceOperation field:
                 Add(field.Field);
@@ -376,8 +485,8 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             case IUsingDeclarationOperation usingDeclaration:
                 CheckDispose(usingDeclaration.DeclarationGroup, usingDeclaration.IsAsynchronous);
                 break;
-            case IDeconstructionAssignmentOperation { Syntax: AssignmentExpressionSyntax assignment }:
-                FollowDeconstruction(Model(assignment.SyntaxTree).GetDeconstructionInfo(assignment));
+            case IDeconstructionAssignmentOperation { Syntax: AssignmentExpressionSyntax deconstruction }:
+                FollowDeconstruction(Model(deconstruction.SyntaxTree).GetDeconstructionInfo(deconstruction));
                 break;
             case IInvalidOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation
                 or IFunctionPointerInvocationOperation or IAwaitOperation or IDeconstructionAssignmentOperation:
