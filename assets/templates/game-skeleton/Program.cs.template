@@ -61,6 +61,8 @@ bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
 DevelopmentUpdateTiming? devTiming = null;
 bool? devSetupSceneRan = null;
+string[]? devUpdateCapture = null;
+Func<string, string, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
 DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
 DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
@@ -69,6 +71,14 @@ long devPackagePresentTicks = 0;
 Stopwatch? devPackageWait = null;
 void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false, Engine.Rendering.Live.RenderLiveDiagnostic? diagnostic = null)
 {
+    string? captureTiming = null, captureError = null;
+    var capture = devUpdateCapture;
+    devUpdateCapture = null;
+    if (applied && capture is not null)
+    {
+        try { captureTiming = devCaptureOne!(capture[0], capture[1]); }
+        catch (Exception error) { captureError = error.GetType().Name + ": " + error.Message; }
+    }
     using var stream = new MemoryStream();
     using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
     {
@@ -77,6 +87,12 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
         writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
         if (devSetupSceneRan is { } setup) writer.WriteBoolean("setupSceneRan", setup);
         writer.WriteString("sceneRebuildCommand", "dev-game.ps1 update -RebuildScene -Capture <path>");
+        if (captureTiming is not null)
+        {
+            writer.WritePropertyName("captureTiming");
+            writer.WriteRawValue(captureTiming);
+        }
+        if (captureError is not null) writer.WriteString("captureError", captureError);
         if (diagnostic is not null) { writer.WritePropertyName("diagnostic"); DevelopmentSkeletonShaders.WriteDiagnostic(writer, diagnostic); }
         if (tier == 1 && devFrameStatsSnapshot is not null)
         {
@@ -552,6 +568,72 @@ void WaitDevelopmentPackageCommitTestGate()
 
 try
 {
+#if SKELETON_DEV
+// SKELETON_DEV_UPDATE_CAPTURE_V1
+string CaptureOne(string path, string view)
+{
+    game.DevelopmentCaptureView = view;
+    try
+    {
+        if (view.Length != 0) game.ValidateProductView(view, allowUndeclared: true);
+        if (!game.UsesHdrForward)
+        {
+            game.CaptureDevelopmentPpm(path);
+            var resources = renderer!.Resources();
+            File.WriteAllText(Path.Combine(devControl!, "resources.txt"), $"{resources.Live} {resources.AllocationBytes}");
+            return "{}";
+        }
+        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+        long started = Stopwatch.GetTimestamp();
+        if (devFixedTick >= 0 && renderer is { HasColorHistory: true })
+            renderer.ResetColorHistory("fixed-tick-capture");
+        long sceneStart = Stopwatch.GetTimestamp(), presentStart;
+        int captureSetupCount = game.DevelopmentSetupCount;
+        if (devFixedTick >= 0)
+        {
+            var scene = game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight()));
+            presentStart = Stopwatch.GetTimestamp();
+            synchronous.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: true);
+        }
+        else
+        {
+            var frame = game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight()));
+            presentStart = Stopwatch.GetTimestamp();
+            synchronous.Present(frame, captureDiagnostic: true);
+        }
+        long readbackStart = Stopwatch.GetTimestamp();
+        var info = synchronous.DiagnosticObservation();
+        var rgba = synchronous.CaptureDiagnosticRgba();
+        long writeStart = Stopwatch.GetTimestamp();
+        using (var image = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            image.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{info.Width} {info.Height}\n255\n"));
+            byte[] rgb = new byte[checked(rgba.Length / 4 * 3)];
+            for (int source = 0, target = 0; source < rgba.Length; source += 4, target += 3)
+            {
+                rgb[target] = rgba[source];
+                rgb[target + 1] = rgba[source + 1];
+                rgb[target + 2] = rgba[source + 2];
+            }
+            image.Write(rgb);
+        }
+        long finished = Stopwatch.GetTimestamp();
+        return FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(started, readbackStart).TotalMilliseconds:R},\"historyResetMs\":{Stopwatch.GetElapsedTime(started, sceneStart).TotalMilliseconds:R},\"captureSceneMs\":{Stopwatch.GetElapsedTime(sceneStart, presentStart).TotalMilliseconds:R},\"renderPresentMs\":{Stopwatch.GetElapsedTime(presentStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{Stopwatch.GetElapsedTime(writeStart, finished).TotalMilliseconds:R},\"totalMs\":{Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds:R},\"frames\":1,\"setupSceneRan\":{(game.DevelopmentSetupCount != captureSetupCount ? "true" : "false")}}}");
+    }
+    finally { game.DevelopmentCaptureView = ""; }
+}
+
+string[]? TakeUpdateCapture(string control)
+{
+    string path = Path.Combine(control, "update-capture.txt");
+    if (!File.Exists(path)) return null;
+    string[] lines = File.ReadAllLines(path);
+    File.Delete(path);
+    if (lines.Length != 2 || devFixedTick < 0) throw new ArgumentException("GAME_DEV_UPDATE_CAPTURE_REQUEST");
+    return lines;
+}
+devCaptureOne = CaptureOne;
+#endif
 while (window.IsOpen)
 {
 #if SKELETON_DEV
@@ -661,6 +743,7 @@ while (window.IsOpen)
                         string? shaderRequest = combinedUpdate ? File.ReadAllText(Path.Combine(devControl, "combined-shader.txt")) : null;
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
+                        devUpdateCapture = TakeUpdateCapture(devControl);
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), privateOwner: combinedUpdate);
                         devTiming.Record("logicInputScan", devTiming.Started);
                         combinedUpdatePending = combinedUpdate;
@@ -682,6 +765,7 @@ while (window.IsOpen)
                         if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
                         devUpdateClock = Stopwatch.StartNew();
                         devTiming = new();
+                        devUpdateCapture = TakeUpdateCapture(devControl);
                         developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim(), devTiming);
                         developmentShaderPending = true; answer = null; break;
                     case "update-packages":
@@ -864,46 +948,13 @@ while (window.IsOpen)
                     case "capture":
 #if SKELETON_DEV
                         string captureViewPath = Path.Combine(devControl, "capture-view.txt");
-                        game.DevelopmentCaptureView = File.Exists(captureViewPath) ? File.ReadAllText(captureViewPath) : "";
-                        try {
-                        if (game.DevelopmentCaptureView.Length != 0) game.ValidateProductView(game.DevelopmentCaptureView, allowUndeclared: true);
-                        if (game.UsesHdrForward)
-                        {
-                            if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
-                            long captureFrameStart = Stopwatch.GetTimestamp();
-                            if (devFixedTick >= 0 && renderer is { HasColorHistory: true })
-                                renderer.ResetColorHistory("fixed-tick-capture");
-                            if (devFixedTick >= 0)
-                                synchronous.Present(game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight())),
-                                    AuthorShaderComposition.SceneId, captureDiagnostic: true);
-                            else
-                                synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: true);
-                            long readbackStart = Stopwatch.GetTimestamp();
-                            var shaderCaptureInfo = synchronous.DiagnosticObservation(); var shaderRgba = synchronous.CaptureDiagnosticRgba();
-                            long writeStart = Stopwatch.GetTimestamp();
-                            using (var shaderImage = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                            {
-                                shaderImage.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{shaderCaptureInfo.Width} {shaderCaptureInfo.Height}\n255\n"));
-                                int stride = checked((int)shaderCaptureInfo.Width * 3);
-                                byte[] row = new byte[stride];
-                                for (int y = 0, source = 0; y < shaderCaptureInfo.Height; y++)
-                                {
-                                    for (int target = 0; target < stride; target += 3, source += 4)
-                                        shaderRgba.AsSpan(source, 3).CopyTo(row.AsSpan(target, 3));
-                                    shaderImage.Write(row);
-                                }
-                            }
-                            double writeMs = Stopwatch.GetElapsedTime(writeStart).TotalMilliseconds;
-                            answer = FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(captureFrameStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{writeMs:R}}}");
-                            break;
-                        }
-#endif
+                        answer = CaptureOne(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")),
+                            File.Exists(captureViewPath) ? File.ReadAllText(captureViewPath) : "");
+#else
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
                         var observed = renderer!.Resources();
                         File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
                         answer="OK";
-#if SKELETON_DEV
-                        } finally { game.DevelopmentCaptureView = ""; }
 #endif
                         break;
 #if SKELETON_DEV
@@ -983,6 +1034,7 @@ while (window.IsOpen)
             catch (Exception e)
             {
 #if SKELETON_DEV
+                if (!devUpdatePending && !developmentShaderPending) devUpdateCapture = null;
                 if (devReload.CanRestoreDelta && command is "snapshot" or "capture" or "inspect" or "dev-step")
                 {
                     devReload.AbortPending(); devReload.RestoreDelta(game); devUpdatePending = false;

@@ -80,6 +80,8 @@ if($hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -c
     $hasCombinedUpdate=$true
 }
 $shaderCache=Join-Path $game ('.cache/dev-shader-cook-v1/'+$manifest.binarySdk.manifestSha256)
+$hasMergedUpdateCapture=$null -ne $FixedTick -and
+    ($null -ne $hostTargets -or [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_UPDATE_CAPTURE_V1'))
 if($ProductPacing -and -not $hasCombinedUpdate){throw 'GAME_DEV_PRODUCT_PACING: start with the current Windows game-skeleton host.'}
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-DevScannedFiles([switch]$Ignored) {
@@ -422,6 +424,18 @@ function Send-Capture($hostInfo,[string]$path,[string]$view,[string]$views,[stri
     [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-path.txt'),$path)
     $script:devCaptureTiming=Send-Host $hostInfo 'capture' -CaptureTiming
 }
+function Set-UpdateCapture($hostInfo,[string]$path,[string]$view,[string]$views){
+    if(-not $hasMergedUpdateCapture -or $views){return $false}
+    [IO.File]::WriteAllLines((Join-Path $hostInfo.control 'update-capture.txt'),[string[]]@($path,$view))
+    return $true
+}
+function Complete-UpdateCapture($hostInfo,$result,[bool]$merged,[string]$path,[string]$view,[string]$views,[string]$ticks){
+    if($merged){return @{error=$result.captureError;ms=$result.captureTiming.totalMs;timing=$result.captureTiming}}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $errorText=$null
+    try{Send-Capture $hostInfo $path $view $views $ticks}catch{$errorText=$_.Exception.Message}
+    return @{error=$errorText;ms=$clock.Elapsed.TotalMilliseconds;timing=$script:devCaptureTiming}
+}
 function Add-MaterialDiagnostic($hostInfo,[hashtable]$result){
     if(-not $hostInfo.shaderEnabled){return}
     $path=Join-Path $hostInfo.control 'shader-work/material-nonfinite.json'
@@ -686,19 +700,20 @@ try{
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $kind=if($changedShaders.Count -eq 2){'both'}elseif($changedShaders[0] -ceq $shaderFiles[0]){'material'}else{'post'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'combined-shader.txt'),($kind+' '+(($changedShaders|ForEach-Object {[string]$next[$_]}) -join ' ')))
+                $merged=Set-UpdateCapture $script:active $capture $view $views
                 $applyClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host $script:active 'update-combined' -AsJson;$applyClock.Stop()
-                $captureError=$null;$captureMs=$null
+                $shot=$null
                 if($result.applied){
-                    $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
-                    try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                    $accepted=$next;$recovered=$false
+                    $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                 }
                 $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
                     elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
                     sourceHashes=$sourceHashes;shader=$changedShaders;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
-                    applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;
+                    applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;
                     inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;
-                    captureTiming=$(if($result.applied){$script:devCaptureTiming});
-                    capture=$(if($result.applied -and -not $captureError){$capture});captureError=$captureError}
+                    captureTiming=$shot.timing;
+                    capture=$(if($result.applied -and -not $shot.error){$capture});captureError=$shot.error}
                 if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic}
                 Add-MaterialDiagnostic $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
@@ -708,14 +723,15 @@ try{
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {[string]$next[$_]}) -join ' '))
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()
                 $kind=if($selected.Count -eq 2){'shader-both'}elseif($selected[0] -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
+                $merged=Set-UpdateCapture $script:active $capture $view $views
                 $result=Send-Host $script:active $kind -AsJson;$applyClock.Stop()
                 if([int]$result.tier -ne 3){
-                    $captureError=$null;$captureMs=$null
+                    $shot=$null
                     if($result.applied){
-                        $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
-                        try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                        $accepted=$next;$recovered=$false
+                        $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                     }
-                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;captureTiming=$(if($result.applied){$script:devCaptureTiming});applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}
+                    $reply=@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;captureTiming=$shot.timing;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;shader=$relative;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}
                     if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic;$reply.retainedPrevious=$true}
                     Add-MaterialDiagnostic $script:active $reply
                     Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
@@ -759,23 +775,23 @@ try{
             if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not (Test-DevLogicSource $_)}).Count -eq 0){
                 $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
+                $merged=Set-UpdateCapture $script:active $capture $view $views
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()
                 $result=Send-Host $script:active 'update' -AsJson
                 $applyClock.Stop()
                 if([int]$result.tier -ne 3){
-                    $captureError=$null;$captureMs=$null
+                    $shot=$null
                     $reason=[string]$result.reason
                     if($reason -match 'GAME_DEV_STATE_INCOMPATIBLE'){$reason+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
                     if($result.applied){
                         $accepted=$next;$recovered=$false
-                        $captureClock=[Diagnostics.Stopwatch]::StartNew()
-                        try{Send-Capture $script:active $capture $view $views $captureTicks}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                        $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                     }
                     $statsClock=[Diagnostics.Stopwatch]::StartNew()
                     $frameStats=$result.frameStats
                     if($null -eq $frameStats){$frameStats=Get-DevFrameStats $script:active}
                     $statsClock.Stop()
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$(if($result.applied){$script:devCaptureTiming});frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;captureTiming=$shot.timing;frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $shot.error){$capture}else{$null});captureError=$shot.error}|ConvertTo-Json -Depth 12 -Compress))
                     continue
                 }
                 $fallbackReason=[string]$result.reason
