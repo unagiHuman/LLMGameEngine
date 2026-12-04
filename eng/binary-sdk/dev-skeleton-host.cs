@@ -9,6 +9,15 @@ internal static class DevelopmentStartupTiming
 {
     private static readonly bool Enabled = Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1";
 
+    internal static bool MeasureScene { get; set; }
+
+    internal static void Scene(string stage, long start)
+    {
+        if (start != 0)
+            Console.WriteLine(FormattableString.Invariant(
+                $"GAME_DEV_STARTUP_SCENE {stage} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3}ms"));
+    }
+
     [ModuleInitializer]
     internal static void Enter() => Mark("module-initializer");
 

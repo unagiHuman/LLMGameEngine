@@ -130,13 +130,23 @@ public sealed partial class ShaderDevelopmentCooker
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
             string source = MaterialShaderPackage.CookedMaterialSource(fragment, vertex, raw, MaterialShaderAuthoring.CastsMaskedShadow(fragment), shadowDepth);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
-            string facingHash = facing ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.FacingSource(fragment, vertex, fixedSource, hdrSource))) : "";
-            string lightingHash = sceneLights
-                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false)
-                    + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true))) : "";
-            string shadowHash = localShadows
-                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false, true, receiver: receiver)
-                    + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true, true, receiver: receiver))) : "";
+            // The lit wrappers replace only the environment section. Emit each
+            // orientation once and use the same transformations and hash order.
+            string? facingRaw = facing || sceneLights
+                ? MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, fixedSource, hdrSource) : null;
+            string facingHash = facing
+                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(IndependentTextureSampling.UpgradeMaterialSource(facingRaw!))) : "";
+            string lightingHash = sceneLights ? "\n" + LitSourceHash(false, ColorShadowReceiver.Legacy) : "";
+            string shadowHash = localShadows ? "\n" + LitSourceHash(true, receiver) : "";
+
+            string LitSourceHash(bool shadows, ColorShadowReceiver selectedReceiver)
+            {
+                string first = MaterialShaderAuthoring.ApplyLitSceneLights(fragment, raw, shadows, receiver: selectedReceiver);
+                string second = MaterialShaderAuthoring.ApplyLitSceneLights(fragment, facingRaw!, shadows, receiver: selectedReceiver);
+                string pair = IndependentTextureSampling.UpgradeMaterialSource(first) + IndependentTextureSampling.UpgradeMaterialSource(second);
+                return PostShaderPackage.Hash(Encoding.UTF8.GetBytes(pair));
+            }
+
             string depthHash = colorDepth
                 ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderAuthoring.WrapColorDepthCoverage(source, fragment))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,

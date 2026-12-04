@@ -212,6 +212,14 @@ public static partial class MaterialShaderAuthoring
         ColorShadowReceiver receiver = ColorShadowReceiver.Legacy)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
+        return ApplyLitSceneLights(fragment, WrapSurface(fragment, vertex, forward, hdr, facing),
+            localShadows, rectArea, shadowGather, shadowCompare, receiver);
+    }
+
+    internal static string ApplyLitSceneLights(ShaderProgram fragment, string surface, bool localShadows,
+        bool rectArea = true, bool shadowGather = true, bool shadowCompare = true,
+        ColorShadowReceiver receiver = ColorShadowReceiver.Legacy)
+    {
         string sceneLights = (rectArea, localShadows) switch
         {
             (true, true) when receiver == ColorShadowReceiver.SelectedCascade => GlslLitSelectedCascadeSource.Value,
@@ -225,8 +233,7 @@ public static partial class MaterialShaderAuthoring
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
-        return WrapSurface(fragment, vertex, forward, hdr, facing)
-            .Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
+        return surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)

@@ -91,18 +91,18 @@ public sealed partial class ShaderDevelopmentCooker
         long start = Stopwatch.GetTimestamp();
         try
         {
+            bool rememberMaterial = family == "material" && Profile == ShaderCookProfile.ProductParityIteration &&
+                Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") != "1";
             Dictionary<string, byte[]>? files;
+            string? materialStamp;
             using (MeasureCpu(CookCpuStage.DiskLookup))
-                files = persistentCache.Read(family, key, fileBytes);
+                files = persistentCache.Read(family, key, fileBytes, rememberMaterial, out materialStamp);
             if (files is null) { PersistentCacheMisses++; return false; }
             // A hit is an owned cooked product, so it does not execute the installed compiler.
             // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
             // this request's exact identity. A miss/rejection returns to CompilerForJob before Cook.
             using var validation = MeasureCpu(CookCpuStage.DiskValidation);
             T owned;
-            bool rememberMaterial = family == "material" && Profile == ShaderCookProfile.ProductParityIteration &&
-                Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") != "1";
-            string? materialStamp = rememberMaterial ? ShaderCookDiskCache.MaterialValidationStamp(files) : null;
             bool? rectAreaLights = materialStamp is null ? null : persistentCache.ReadMaterialValidation(key, materialStamp);
             if (rectAreaLights is { } lights)
                 owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights);
@@ -257,8 +257,10 @@ internal sealed class ShaderCookDiskCache
         if (stream.ReadByte() != -1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
         return bytes;
     }
-    internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes)
+    internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes,
+        bool stampMaterial, out string? materialStamp)
     {
+        materialStamp = null;
         NoReparseAncestors(root); string entry = Entry(family, key); NoReparse(entry);
         if (!Directory.Exists(entry)) return null;
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
@@ -281,18 +283,19 @@ internal sealed class ShaderCookDiskCache
         if (family == "material" && File.Exists(Path.Combine(entry, MaterialValidationFile))) expectedFiles++;
         if (Directory.EnumerateDirectories(entry).Any() || Directory.EnumerateFiles(entry).Take(MaximumFiles + 3).Count() != expectedFiles || !files.ContainsKey("package.json"))
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
+        if (stampMaterial) materialStamp = MaterialValidationStamp(manifest.Files);
         return files;
     }
 
-    internal static string MaterialValidationStamp(Dictionary<string, byte[]> files)
+    private static string MaterialValidationStamp(ShaderCookCacheFile[] files)
     {
-        // Include both assemblies which implement the validation. Hash the exact owned
-        // file bytes, independently of the mutable cache manifest.
+        // Include both validation implementations and the file digests already
+        // checked against the bytes in this read.
         var stamp = new StringBuilder()
             .Append(typeof(MaterialShaderPackage).Module.ModuleVersionId).Append('\n')
             .Append(typeof(ShaderProgram).Module.ModuleVersionId).Append('\n');
-        foreach (var (name, bytes) in files.OrderBy(file => file.Key, StringComparer.Ordinal))
-            stamp.Append(name).Append(':').Append(PostShaderPackage.Hash(bytes)).Append('\n');
+        foreach (var file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
+            stamp.Append(file.Name).Append(':').Append(file.Sha256).Append('\n');
         return PostShaderPackage.Hash(Encoding.UTF8.GetBytes(stamp.ToString()));
     }
 

@@ -123,10 +123,11 @@ function Get-DevInputHash($Entry) {
     finally{$stream.Dispose()}
 }
 function Get-Inputs {
-    Assert-SkeletonFixedShaders $game $sdk $template
+    $entries=@(Get-DevScannedFiles)
+    Assert-SkeletonFixedShaders $game $sdk $template -InputFiles @($entries | ForEach-Object {[IO.FileInfo]::new($_.Path)})
     Assert-SkeletonFixedHost $game $sdk $template
     Assert-DevSkeletonFixedBuildInputs $game
-    $files=@{};foreach($entry in Get-DevScannedFiles){$files[$entry.Relative]=Get-DevInputHash $entry}
+    $files=@{};foreach($entry in $entries){$files[$entry.Relative]=Get-DevInputHash $entry}
     return $files
 }
 function Get-UpdateInputs($previous) {
@@ -505,7 +506,10 @@ function Wait-HandoffTestGate {
     while(-not [IO.File]::Exists($gate+'.release')){if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_TEST_GATE_TIMEOUT'};Start-Sleep -Milliseconds 1}
 }
 try{
-    $initial=Get-Inputs;$lock='packages.binary-coreclr.lock.json';$initialPackages=@(Get-SkeletonManagedPackageDeclarations $game)
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+    $initial=Get-Inputs
+    Write-DevTiming 'initial-input-validation' $timing
+    $lock='packages.binary-coreclr.lock.json';$initialPackages=@(Get-SkeletonManagedPackageDeclarations $game)
     if($initialPackages.Count){
         $packageEvidence=$null
         try{
@@ -526,11 +530,11 @@ try{
     }
     $builtHost=!$product
     if($builtHost){$product=Build-Candidate $hotCapable}
-    $after=Get-Inputs
-    if($lockMissing -and $after.ContainsKey($lock)){$after.Remove($lock)}
-    if(@(Changed $initial $after).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
-    $accepted=Get-Inputs;$ignored=Get-IgnoredInputs;$checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+    $accepted=Get-Inputs;$ignored=Get-IgnoredInputs
+    $checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    Write-DevTiming 'prelaunch-input-validation' $timing
     $script:active=Start-Candidate $product $null $hotCapable -initialStartup $true
     try{Wait-Ready $script:active}catch{
         $diagnostic=Read-ShaderRejection $script:active
