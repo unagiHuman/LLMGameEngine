@@ -169,6 +169,7 @@ public sealed class MaterialShaderPackage
                 var lightSource = ReadOwned(Path.Combine(folder, name + ".slang"), productLimit);
                 if (PostShaderPackage.Hash(lightSource) != sceneLighting[i])
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+                expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
                 if (verifiedRectAreaLights is not null) continue;
                 string actual = Encoding.UTF8.GetString(lightSource);
                 string forward = Encoding.UTF8.GetString(fixedSource), hdr = Encoding.UTF8.GetString(hdrSource);
@@ -184,7 +185,6 @@ public sealed class MaterialShaderPackage
                         m.ColorShadowReceiver) ||
                     shadows && m.ColorShadowReceiver == ColorShadowReceiver.SelectedCascade && !hasShadowCompare)
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
-                expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
             }
         }
         if (m.ColorDepthSourceSha256 is { } depthHash)
