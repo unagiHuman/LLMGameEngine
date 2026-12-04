@@ -1,7 +1,9 @@
 # Uses the fixed SDK's ReadyToRun targets and preinstalled packs. No restore feed
 # is available to this build. The runtime can continue using the original IL.
 function Export-DevelopmentReadyToRun([string]$Dotnet,[string]$Evidence,[xml]$Bundled){
-    $pack=$Bundled.Project.ItemGroup.KnownCrossgen2Pack | Where-Object Include -CEQ 'Microsoft.NETCore.App.Crossgen2'
+    $pack=$Bundled.Project.ItemGroup.KnownCrossgen2Pack | Where-Object {
+        $_.Include -ceq 'Microsoft.NETCore.App.Crossgen2' -and $_.TargetFramework -ceq 'net10.0'
+    }
     $packVersion=[string]$pack.Crossgen2PackVersion
     $packDirectory=Join-Path $env:NUGET_PACKAGES "microsoft.netcore.app.crossgen2.win-x64/$packVersion"
     if(-not $packVersion -or -not [IO.File]::Exists((Join-Path $packDirectory '.nupkg.metadata'))){

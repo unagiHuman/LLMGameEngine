@@ -239,7 +239,14 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth, receiver: receiver, colorDepth: colorDepth,
                 spirvPostprocessed: RecordSpirvPostprocess
                 );
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return Product(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles());
+        Store(materialCache, key, files);
+        // CookMaterialCore returns a fully loaded and validated package. Publish its receipt
+        // with the same bytes so the next process does not repeat source regeneration.
+        PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment, vertex),
+            Profile == ShaderCookProfile.ProductParityIteration ? package.HasRectAreaLights : null);
+        CookCount++;
+        return Product(package, key, false);
     }
     private string Key(string ir, string source, string abi, string vertex, bool usesGlslNoiseLibrary, bool postShadowInlining = false)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)

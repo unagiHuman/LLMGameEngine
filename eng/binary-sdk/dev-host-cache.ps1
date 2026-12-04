@@ -151,7 +151,9 @@ function Restore-DevHostProduct([string]$Key){
         $saved=Get-Content -LiteralPath $receipt.FullName -Raw | ConvertFrom-Json -AsHashtable
         if($saved.key -cne $Key -or $saved.files -isnot [Collections.IDictionary] -or !$saved.files.Count){return}
         $product=New-DevPath 'product'
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp()
         $null=Copy-DevHostProduct (Join-Path $entry 'product') $product $saved.files
+        Write-DevTiming 'host-cache-verify-and-copy' $timing
         if(![IO.File]::Exists((Join-Path $product ($manifest.gameName+'.dll')))){throw 'GAME_DEV_HOST_CACHE_PRODUCT'}
         Write-Host 'GAME_DEV_HOST_CACHE_MATCH: reused the validated development host.'
         return $product

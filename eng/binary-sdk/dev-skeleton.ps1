@@ -379,6 +379,11 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $null=$start.Environment.Remove('SKELETON_DEV_STARTUP_INPUTS')
     $inputGate=if($WaitForInputs){Join-Path $control 'startup-inputs.accepted'}
     if($inputGate){$start.Environment['SKELETON_DEV_STARTUP_INPUTS']=$inputGate}
+    if($env:ENGINE_DEV_HOST_TRACE -eq '1'){
+        $start.Environment['DOTNET_HOST_TRACE']='1'
+        $start.Environment['DOTNET_HOST_TRACEFILE']=Join-Path $control 'dotnet-host.log'
+        $start.Environment['DOTNET_HOST_TRACE_VERBOSITY']='4'
+    }
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=$pipelineCache
     $null=$start.Environment.Remove('SKELETON_DEV_DATA_TEXTURE_CACHE')
     $null=$start.Environment.Remove('SKELETON_DEV_SDK_ID')

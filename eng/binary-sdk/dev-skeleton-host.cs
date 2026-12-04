@@ -22,8 +22,16 @@ internal static class DevelopmentStartupTiming
     internal static void Enter()
     {
         Mark("module-initializer");
+        if (Environment.GetEnvironmentVariable("ENGINE_DEV_HOST_TRACE") == "1")
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) RecordAssembly(assembly);
+            AppDomain.CurrentDomain.AssemblyLoad += (_, args) => RecordAssembly(args.LoadedAssembly);
+        }
         DevelopmentSkeletonHost.BeginInitialCompilation();
     }
+
+    private static void RecordAssembly(Assembly assembly)
+        => Console.WriteLine(FormattableString.Invariant($"GAME_DEV_ASSEMBLY_LOADED timestamp={Stopwatch.GetTimestamp()} name={assembly.GetName().Name}"));
 
     internal static void Mark(string phase)
     {
