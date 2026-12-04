@@ -371,11 +371,14 @@ function Build-Candidate([bool]$hot=$false) {
     return $product
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
-function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false,[bool]$initialStartup=$false){
+function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false,[bool]$initialStartup=$false,[switch]$WaitForInputs){
     $shaderEnabled=Test-DevShaderModules
     if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
+    $null=$start.Environment.Remove('SKELETON_DEV_STARTUP_INPUTS')
+    $inputGate=if($WaitForInputs){Join-Path $control 'startup-inputs.accepted'}
+    if($inputGate){$start.Environment['SKELETON_DEV_STARTUP_INPUTS']=$inputGate}
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=$pipelineCache
     $null=$start.Environment.Remove('SKELETON_DEV_DATA_TEXTURE_CACHE')
     $null=$start.Environment.Remove('SKELETON_DEV_SDK_ID')
@@ -411,7 +414,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     try{
         if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
         $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
-        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock;stderr=$process.StandardError.ReadToEndAsync()}
+        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock;stderr=$process.StandardError.ReadToEndAsync();inputGate=$inputGate}
     }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
 function Read-ShaderRejection($hostInfo){
@@ -551,12 +554,16 @@ try{
     }
     $builtHost=!$product
     if($builtHost){$product=Build-Candidate $hotCapable}
+    $parallelStartup=$hotCapable -and $env:ENGINE_DEV_SERIAL_STARTUP -ne '1' -and
+        ($hostTargets -or [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonHost.FinishInitialCompilation('))
+    if($parallelStartup){$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true -WaitForInputs}
     $timing=[Diagnostics.Stopwatch]::GetTimestamp()
     $accepted=Get-Inputs;$ignored=Get-IgnoredInputs
     $checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Write-DevTiming 'prelaunch-input-validation' $timing
-    $script:active=Start-Candidate $product $null $hotCapable -initialStartup $true
+    if($parallelStartup){[IO.File]::WriteAllText($script:active.inputGate,'accepted')}
+    else{$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true}
     try{Wait-Ready $script:active}catch{
         $diagnostic=Read-ShaderRejection $script:active
         if($diagnostic){

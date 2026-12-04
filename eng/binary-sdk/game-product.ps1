@@ -65,6 +65,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     # frame pacing fields. A development build can use the current Program.
     $beforeStartupSplit=$true
     $beforeStartupSplitHashes=@{'Program.cs'='0ba7e8f806a7c17f8fac0e5bbf49faaa709bdad253ed5a4f34b343292eb15744';'GameShell.cs'='2edfd7a1e694e5c7b7d61c23fed6fbfa43a58401ab841e395b11189ad4d27098'}
+    $beforeParallelStartup=$true
+    $beforeParallelStartupHashes=@{'Program.cs'='edb5a5b7c2fbb746442a94dbd925d76a7cb3413af9a4c78f5500100b741be249';'GameShell.cs'='c05fa66d2a017237cfdd911f6f26dc6b32b2766605204ed34f7859c3abf918ce'}
     $beforeCombinedUpdate=$true
     $beforeUpdateTiming=$true
     $beforeCandidateReuse=$true
@@ -93,6 +95,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonical -cne $expected){$current=$false}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
         if($canonicalHash -cne $beforeStartupSplitHashes[$name]){$beforeStartupSplit=$false}
+        if($canonicalHash -cne $beforeParallelStartupHashes[$name]){$beforeParallelStartup=$false}
         if($canonicalHash -cne $beforeUpdateTimingHashes[$name]){$beforeUpdateTiming=$false}
         if($canonicalHash -cne $beforeCandidateReuseHashes[$name]){$beforeCandidateReuse=$false}
         if($canonicalHash -cne $beforeRetainedReloadHashes[$name]){$beforeRetainedReload=$false}
@@ -119,7 +122,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta
+    $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta
     if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
     if($PassThru -and $useCurrentDevelopmentHost){return 'before-combined-update'}
 }

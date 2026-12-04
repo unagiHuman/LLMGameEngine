@@ -19,7 +19,11 @@ internal static class DevelopmentStartupTiming
     }
 
     [ModuleInitializer]
-    internal static void Enter() => Mark("module-initializer");
+    internal static void Enter()
+    {
+        Mark("module-initializer");
+        DevelopmentSkeletonHost.BeginInitialCompilation();
+    }
 
     internal static void Mark(string phase)
     {
@@ -222,6 +226,32 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         internal GameShell? Backup = backup;
         internal bool Finished;
     }
+
+    private static Task<DevelopmentSkeletonHost>? initialCompilation;
+
+    internal static void BeginInitialCompilation()
+    {
+        if (Environment.GetEnvironmentVariable("SKELETON_DEV_STARTUP_INPUTS") is not { Length: > 0 } gate) return;
+        initialCompilation = Task.Run(() =>
+        {
+            long started = Stopwatch.GetTimestamp();
+            while (!File.Exists(gate))
+            {
+                if (Stopwatch.GetElapsedTime(started).TotalSeconds >= 30)
+                    throw new InvalidOperationException("GAME_DEV_STARTUP_INPUT_TIMEOUT");
+                Thread.Sleep(5);
+            }
+            return new DevelopmentSkeletonHost(
+                Environment.GetEnvironmentVariable("SKELETON_DEV_GAME")!,
+                Environment.GetEnvironmentVariable("SKELETON_DEV_ADAPTER")!,
+                Environment.GetEnvironmentVariable("SKELETON_DEV_COMPILER")!,
+                Environment.GetEnvironmentVariable("SKELETON_DEV_STANDARD")!);
+        });
+    }
+
+    internal static DevelopmentSkeletonHost FinishInitialCompilation(string game, string adapter, string compiler, string standardRules)
+        => Interlocked.Exchange(ref initialCompilation, null)?.GetAwaiter().GetResult()
+            ?? new DevelopmentSkeletonHost(game, adapter, compiler, standardRules);
 
     public DevelopmentSkeletonHost(string game, string adapter, string compiler, string standardRules)
     {
