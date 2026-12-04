@@ -8,6 +8,7 @@ internal sealed class DevelopmentUpdateTiming
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Material { get; set; }
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Post { get; set; }
     internal Engine.Rendering.Vulkan.RendererInitializationTiming[]? Renderer { get; set; }
+    internal IReadOnlyDictionary<string, Engine.Rendering.Vulkan.DevelopmentFirstFrameStage>? CandidateFirstFrame { get; set; }
     internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
     internal Engine.Rendering.Vulkan.ColorShaderReplacementResult? ReusedPipeline { get; set; }
     internal long Started { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -32,6 +33,7 @@ internal sealed class DevelopmentUpdateTiming
         if (Material is not null) WriteValue("materialModule", Material);
         if (Post is not null) WriteValue("postModule", Post);
         if (Renderer is not null) WriteValue("rendererInitialization", Renderer);
+        if (CandidateFirstFrame is not null) WriteValue("candidateFirstFrame", CandidateFirstFrame);
         if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
         if (ReusedPipeline is { } reuse)
             WriteValue("residentPipeline", new

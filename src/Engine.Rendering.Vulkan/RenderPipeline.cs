@@ -463,6 +463,9 @@ public sealed unsafe partial class ForwardRenderer
         else if(preparedSource)input=IsolateCpuFrame(input);
         ProfileMark("pipeline-frame-isolation");
 
+#if SHADER_DEVELOPMENT_WORKER
+        using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.InputValidation))
+#endif
         if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
         var viewInput = input;
         string? taaViewReset = UsesForwardTaa && TemporalMotionPrevious is not null
@@ -491,7 +494,10 @@ public sealed unsafe partial class ForwardRenderer
             ValidateRenderViews(input.Scene);
             if (input.Scene.Views is not null) _renderViewProgramBindings = RenderViewProgramBindings(input.Scene);
             ProfileMark("pipeline-frame-contract-validation");
-            (view, frameUniforms) = ValidatePipelineFrameValues(input);
+#if SHADER_DEVELOPMENT_WORKER
+            using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.InputValidation))
+#endif
+                (view, frameUniforms) = ValidatePipelineFrameValues(input);
         }
         else
         {

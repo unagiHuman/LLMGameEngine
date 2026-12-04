@@ -24,6 +24,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private MaterialTarget CreateTextureMaterial(ForwardMaterial material,bool overlay=false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TextureUpload);
+#endif
         if(!overlay)ValidateTextureBackend(material);
         else if (material.BaseTexture is { } image)
         {

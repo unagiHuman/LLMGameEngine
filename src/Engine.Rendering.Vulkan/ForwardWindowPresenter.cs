@@ -265,10 +265,22 @@ public sealed class ForwardWindowPresenter : IDisposable
         if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
         EndPresent();
         presenter.AssertCanPrepareLocal();
-        var connection=candidate.ConfigureLocalGpuSharing();candidate.ConnectionImported(connection.Id);bool prepared=false,committed=false;
+        SharedGpuConnection connection;
+#if SHADER_DEVELOPMENT_WORKER
+        using (candidate.FirstFrameStage(DevelopmentFirstFrameTiming.Stage.Connection))
+#endif
+        {
+            connection = candidate.ConfigureLocalGpuSharing();
+            candidate.ConnectionImported(connection.Id);
+        }
+        bool prepared = false, committed = false;
         try
         {
-            presenter.PrepareLocalConnection(connection);prepared=true;
+#if SHADER_DEVELOPMENT_WORKER
+            using (candidate.FirstFrameStage(DevelopmentFirstFrameTiming.Stage.Connection))
+#endif
+                presenter.PrepareLocalConnection(connection);
+            prepared = true;
             var publication=candidate.DrawSharedGpuFrame(frame,1);
             validateCandidate?.Invoke(candidate);
             var release=presenter.PresentPreparedLocal(publication);candidate.AcknowledgeSharedGpuRelease(release);

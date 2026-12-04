@@ -330,6 +330,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     long rendererStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     var candidateRenderer = CreateRenderer(next, failure => diagnosticFailure = failure);
                     ForwardRenderer? retired = null;
+                    var firstFrameTiming = timing is null ? null : candidateRenderer.ObserveDevelopmentFirstFrame();
                     try
                     {
                         timing?.Record("rendererCreation", rendererStart);
@@ -376,6 +377,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     }
                     finally
                     {
+                        if (firstFrameTiming is not null)
+                        {
+                            timing!.CandidateFirstFrame = firstFrameTiming.Snapshot();
+                            firstFrameTiming.Dispose();
+                        }
                         var release = retired ?? candidateRenderer;
                         long retiredStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         release.Dispose();

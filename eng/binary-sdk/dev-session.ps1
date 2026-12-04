@@ -178,6 +178,7 @@ try {
             inputScanMs=$result.inputScanMs
             buildMs=$result.buildMs
             host=$result.hostTiming
+            candidateFirstFrame=$result.hostTiming.candidateFirstFrame
             captureCommandMs=$result.captureCommandMs
             capture=$result.captureTiming
             pngEncodeMs=$result.encodeMs

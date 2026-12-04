@@ -399,6 +399,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_INSTANCE_ROWS") == "1";
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TargetAllocation);
+#endif
         if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
         void CheckBuffer(Result result,string operation) { if(recoverable) CandidateCheck(result,operation); else Check(result,operation); }
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
@@ -450,6 +453,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TargetAllocation);
+#endif
         if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)}、cube={cube}");
         var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:arrayLayers,BarrierAspect=HasStencil(format)?ImageAspectFlags.DepthBit|ImageAspectFlags.StencilBit:aspect};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=samples,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
@@ -519,7 +525,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         CommandBuffer command = _command;
         var submit = new SubmitInfo { SType = StructureType.SubmitInfo, CommandBufferCount = 1, PCommandBuffers = &command };
         long latencySubmit = LatencySubmitStart();
-        Result result = _vk.QueueSubmit(_queue, 1, in submit, _fence);
+        Result result;
+#if SHADER_DEVELOPMENT_WORKER
+        using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.QueueSubmit))
+#endif
+            result = _vk.QueueSubmit(_queue, 1, in submit, _fence);
         LatencySubmitEnd(latencySubmit);
         if (result != Result.Success)
         {
@@ -547,7 +557,12 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         {
             if (_submitted != _completed)
             {
-                long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;
+                long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result;
+#if SHADER_DEVELOPMENT_WORKER
+                using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.FenceWait))
+#endif
+                    result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);
+                LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;
                 if (_gpuProfileActive)
                 {
                     long observed = Stopwatch.GetTimestamp();

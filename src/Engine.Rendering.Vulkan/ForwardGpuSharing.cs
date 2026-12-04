@@ -133,7 +133,13 @@ public sealed unsafe partial class ForwardRenderer
             WaitSemaphoreCount=slot.Initialized?1u:0u,PWaitSemaphores=slot.Initialized?&released:null,PWaitDstStageMask=slot.Initialized?&stage:null};
         ProfileMark("shared-submit-prepare");
         if (_recordingGpuFrame is { } recording) recording.SubmitStarted = FrameTimingClock();
-        long latencySubmit=LatencySubmitStart();var sharedResult=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
+        long latencySubmit = LatencySubmitStart();
+        Result sharedResult;
+#if SHADER_DEVELOPMENT_WORKER
+        using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.QueueSubmit))
+#endif
+            sharedResult = _vk.QueueSubmit(_queue, 1, in submit, _fence);
+        LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
         AcceptGpuIntervalSubmission(interval);
         ProfileMark("shared-queue-submit");
         _submitted++;_sharedCopySubmitted=_submitted;CommitLocalShadowDraws();

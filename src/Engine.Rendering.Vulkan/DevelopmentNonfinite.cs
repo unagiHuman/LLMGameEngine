@@ -161,6 +161,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool CompleteDevelopmentNonfinite(ForwardFrameInput input, CompiledRenderGraph graph, bool sharedPublication)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.OutputValidation);
+#endif
         if (_developmentReadback is null) return false;
         var reports = MemoryMarshal.Cast<byte, uint>(ReadPipelineBuffer(_developmentReadback, checked((int)_developmentReadback.Bytes)));
         bool invalid = false;
