@@ -20,6 +20,7 @@ public sealed unsafe partial class ForwardRenderer
     private string? _driverCachePath;
     private byte[] _driverCacheHeader = [];
     private byte[] _driverCacheIdentity = [];
+    private byte[]? _driverCacheLoadedDigest;
     private long _driverCacheLoaded, _driverCacheSaved;
     private bool _driverCacheRejected;
     private string? _driverCacheDiagnostic;
@@ -78,6 +79,7 @@ public sealed unsafe partial class ForwardRenderer
                     !CryptographicOperations.FixedTimeEquals(envelope.AsSpan(8, 32), SHA256.HashData(envelope.AsSpan(72))))
                     throw new RenderContractException("DRIVER_CACHE_DATA");
                 payload = envelope.AsSpan(72).ToArray();
+                _driverCacheLoadedDigest = envelope.AsSpan(8, 32).ToArray();
             }
             else if (Directory.EnumerateFiles(root,"*.vpc").Any()) _driverCacheDiagnostic = "DRIVER_CACHE_KEY_MISS: no cache matches this device, driver and package";
         }
@@ -92,6 +94,7 @@ public sealed unsafe partial class ForwardRenderer
                 // Creation error outputs are undefined; only successful handles may be destroyed.
                 _driverPipelineCache = default;
                 _driverCacheRejected = true; _driverCacheDiagnostic = "DRIVER_CACHE_CREATE_RETRY: " + result;
+                _driverCacheLoadedDigest = null;
                 payload = []; create.InitialDataSize = 0; create.PInitialData = null;
                 result = _vk.CreatePipelineCache(_device, in create, null, out _driverPipelineCache);
             }
@@ -125,7 +128,9 @@ public sealed unsafe partial class ForwardRenderer
             if (!envelope.AsSpan(72, 32).SequenceEqual(_driverCacheHeader)) throw new RenderContractException("DRIVER_CACHE_HEADER");
             "VPC2"u8.CopyTo(envelope); BinaryPrimitives.WriteInt32LittleEndian(envelope.AsSpan(4), (int)bytes);
             _driverCacheIdentity.CopyTo(envelope.AsSpan(40,32));
-            SHA256.HashData(envelope.AsSpan(72)).CopyTo(envelope.AsSpan(8, 32));
+            byte[] digest = SHA256.HashData(envelope.AsSpan(72));
+            if (_driverCacheLoadedDigest is { } previous && CryptographicOperations.FixedTimeEquals(digest, previous)) return;
+            digest.CopyTo(envelope.AsSpan(8, 32));
             string root = System.IO.Path.GetDirectoryName(_driverCachePath)!; DriverCachePath(root); DriverCachePath(_driverCachePath);
             string lockPath = System.IO.Path.Combine(root, "cache.lock"); DriverCachePath(lockPath);
             using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -147,6 +152,7 @@ public sealed unsafe partial class ForwardRenderer
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { stream.Write(envelope); stream.Flush(flushToDisk: true); }
             File.Move(temporary, _driverCachePath, overwrite: true); _driverCacheSaved = (long)bytes;
+            _driverCacheLoadedDigest = digest;
         }
         catch (Exception e) when (DriverCacheFailure(e))
         { _driverCacheDiagnostic = e is RenderContractException ? e.Message : "DRIVER_CACHE_WRITE"; }

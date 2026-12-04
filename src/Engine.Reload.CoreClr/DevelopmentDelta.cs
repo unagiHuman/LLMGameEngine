@@ -32,6 +32,7 @@ public sealed class DevelopmentDelta : IDisposable
     private readonly string assemblyName;
     private readonly string[] paths;
     private CSharpCompilation compilation;
+    private (CSharpCompilation Baseline, CSharpCompilation Candidate)? analyzedCandidate;
     private ModuleMetadata metadata;
     private MemoryStream peStream;
     private PEReader peReader;
@@ -114,7 +115,15 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentDeltaPreparation Prepare(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
-        var candidate = CompileCandidate(sources);
+        var analyzed = analyzedCandidate;
+        analyzedCandidate = null;
+        // The host analyzes Setup before it attempts a method-only delta. Reuse
+        // that compilation and its bound symbols for the same accepted baseline
+        // and exact candidate source. Emit and all delta checks still run.
+        var candidate = analyzed is { } previous && ReferenceEquals(previous.Baseline, compilation) &&
+            sources.Count == paths.Length && previous.Candidate.SyntaxTrees.All(tree =>
+                sources.TryGetValue(tree.FilePath, out string? source) && tree.GetText().ToString() == source)
+            ? previous.Candidate : CompileCandidate(sources);
         using var image = new MemoryStream(); using var symbols = new MemoryStream();
         var full = candidate.Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
         var diagnostics = full.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Diagnostic).ToArray();
@@ -157,6 +166,7 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentSetupDecision AnalyzeSetupScene(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
+        analyzedCandidate = null;
         var candidate = CompileCandidate(sources);
         var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var nextMethods = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
@@ -183,13 +193,15 @@ public sealed class DevelopmentDelta : IDisposable
             }
         }
         var (decision, reason) = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
-        return new(decision, reason)
+        var result = new DevelopmentSetupDecision(decision, reason)
         {
             DeclarationShapeChanged = !sameShape,
             StaticStateReason = sameShape
                 ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods)
                 : null
         };
+        analyzedCandidate = (compilation, candidate);
+        return result;
     }
 
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
@@ -203,7 +215,7 @@ public sealed class DevelopmentDelta : IDisposable
         // not let this owner issue further updates to an uncertain generation.
         quarantined = true;
         System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(assembly!, prepared.MetadataDelta, prepared.IlDelta, prepared.PdbDelta);
-        compilation = prepared.Compilation; baseline = prepared.Baseline; generation++;
+        compilation = prepared.Compilation; analyzedCandidate = null; baseline = prepared.Baseline; generation++;
         quarantined = false;
     }
 
