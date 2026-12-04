@@ -104,12 +104,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             if (!supportsNamedMaterials)
                 throw new RenderContractException("SKELETON_MATERIAL_HOST_REQUIRED", "Regenerate the skeleton host for named material programs.");
             var postProgram = nextPost.Color!;
-            var plan = nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null);
-            var budget = plan.ResourceProfile == RenderResourceProfile.DeviceBudget ? plan.BudgetPolicy : null;
+            var namedPlan = nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null);
+            var budget = namedPlan.ResourceProfile == RenderResourceProfile.DeviceBudget ? namedPlan.BudgetPolicy : null;
             if (unchangedLibrary is not null && Equals(unchangedLibrary.DeviceBudget, budget))
-                return AuthorShaderComposition.RestoreNamedMaterials(shaders, forward, postProgram, plan, unchangedLibrary);
+                return AuthorShaderComposition.RestoreNamedMaterials(shaders, forward, postProgram, namedPlan, unchangedLibrary);
             return AuthorShaderComposition.CreateCooked(shaders, forward, null, postProgram,
-                plan, programs);
+                namedPlan, programs);
         }
         return nextPost.SkeletonTargets is { } plan
             ? AuthorShaderComposition.CreateCooked(shaders, forward, nextMaterial.Material!, nextPost.Color!, plan)
