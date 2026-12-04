@@ -171,6 +171,8 @@ public sealed class DevelopmentDelta : IDisposable
         long started = timing is null ? 0 : Stopwatch.GetTimestamp();
         analyzedCandidate = null;
         var candidate = CompileCandidate(sources);
+        var previousSetup = new DevelopmentSetupAnalysis(compilation);
+        var candidateSetup = new DevelopmentSetupAnalysis(candidate);
         var changed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var nextMethods = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         var structural = new List<string>();
@@ -183,8 +185,8 @@ public sealed class DevelopmentDelta : IDisposable
                 DevelopmentSetupAnalysis.CollectDeclarationChanges(compilation, candidate, before, after, changed, structural);
                 continue;
             }
-            var model = compilation.GetSemanticModel(before);
-            var nextModel = candidate.GetSemanticModel(after);
+            var model = previousSetup.Model(before);
+            var nextModel = candidateSetup.Model(after);
             foreach (var (oldNode, newNode) in BodyDeclarations(before.GetRoot()).Zip(BodyDeclarations(after.GetRoot())))
             {
                 var (oldBody, oldExpression) = Bodies(oldNode);
@@ -196,13 +198,13 @@ public sealed class DevelopmentDelta : IDisposable
             }
         }
         long compareStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
-        var (decision, reason) = DevelopmentSetupAnalysis.Compare(compilation, changed, structural, sameShape);
+        var (decision, reason) = previousSetup.Compare(changed, structural, sameShape);
         long staticStarted = started == 0 ? 0 : Stopwatch.GetTimestamp();
         var result = new DevelopmentSetupDecision(decision, reason)
         {
             DeclarationShapeChanged = !sameShape,
             StaticStateReason = sameShape
-                ? DevelopmentSetupAnalysis.StaticStateChange(compilation, candidate, changed, nextMethods, timing)
+                ? previousSetup.StaticStateChange(candidateSetup, changed, nextMethods, timing)
                 : null
         };
         if (started != 0)

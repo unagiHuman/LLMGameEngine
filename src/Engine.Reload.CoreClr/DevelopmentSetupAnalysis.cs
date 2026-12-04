@@ -26,7 +26,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private void ResetWalk()
     {
-        seen.Clear(); dependencies.Clear(); uncertain = null;
+        pending.Clear(); seen.Clear(); dependencies.Clear(); uncertain = null;
         delegateArguments.Clear(); delegateCalls.Clear(); unresolvedParameters.Clear();
     }
 
@@ -46,16 +46,17 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         return (hash, method.ToDisplayString());
     }
 
-    internal static string? StaticStateChange(CSharpCompilation before, CSharpCompilation after,
+    internal string? StaticStateChange(DevelopmentSetupAnalysis candidate,
         IReadOnlyDictionary<ISymbol, string> oldMethods, IReadOnlyDictionary<ISymbol, string> newMethods, string? timing)
     {
         if (oldMethods.Count == 0) return null;
-        var previous = new DevelopmentSetupAnalysis(before);
-        var candidate = new DevelopmentSetupAnalysis(after);
         long started = timing is null ? 0 : Stopwatch.GetTimestamp();
         bool full = timing == "full";
-        var oldWrites = previous.StaticWrites(full).ToArray();
-        var newWrites = candidate.StaticWrites(full).ToArray();
+        StaticWrite[] oldWrites = [], newWrites = [];
+        // Both compilations are immutable and each analysis owns its semantic
+        // models. Join before comparing writes in their original source order.
+        Parallel.Invoke(() => oldWrites = StaticWrites(full).ToArray(),
+            () => newWrites = candidate.StaticWrites(full).ToArray());
         if (started != 0)
             Console.WriteLine(FormattableString.Invariant($"GAME_DEV_DEPENDENCY_TIMING static-writes ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3} old={oldWrites.Length} new={newWrites.Length} full={full}"));
         foreach (var (old, next) in oldWrites.Zip(newWrites))
@@ -71,7 +72,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         }
 
         string? reason = null;
-        return Check(previous, oldWrites, oldMethods) ?? Check(candidate, newWrites, newMethods) ?? reason;
+        return Check(this, oldWrites, oldMethods) ?? Check(candidate, newWrites, newMethods) ?? reason;
 
         string? Check(DevelopmentSetupAnalysis analysis, StaticWrite[] writes, IReadOnlyDictionary<ISymbol, string> changes)
         {
@@ -96,7 +97,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
 
     private sealed record StaticWrite(ISymbol Target, ISymbol Writer, IOperation Value, string? Unknown);
 
-    private IEnumerable<StaticWrite> StaticWrites(bool full = false)
+    private IEnumerable<StaticWrite> StaticWrites(bool full = true)
     {
         // A reference to source static state must name a source member, or
         // reach one through a receiver (for example, a field of a static struct).
@@ -104,21 +105,25 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         // expression, and let Roslyn decide what it binds to.
         var roots = compilation.SyntaxTrees.Select(tree => tree.GetRoot()).ToArray();
         var memberNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in roots)
-            foreach (var node in root.DescendantNodes(descendIntoChildren: node =>
-                node is not (BlockSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax)))
-                switch (node)
-                {
-                    case VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } field:
-                        memberNames.Add(field.Identifier.ValueText);
-                        break;
-                    case PropertyDeclarationSyntax property:
-                        memberNames.Add(property.Identifier.ValueText);
-                        break;
-                    case EnumMemberDeclarationSyntax member:
-                        memberNames.Add(member.Identifier.ValueText);
-                        break;
-                }
+        if (!full)
+        {
+            foreach (var root in roots)
+                foreach (var node in root.DescendantNodes(descendIntoChildren: node =>
+                    node is not (BlockSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax)))
+                    switch (node)
+                    {
+                        case VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax field } variable
+                            when field.Modifiers.Any(SyntaxKind.StaticKeyword) || field.Modifiers.Any(SyntaxKind.ConstKeyword):
+                            memberNames.Add(variable.Identifier.ValueText);
+                            break;
+                        case PropertyDeclarationSyntax property when property.Modifiers.Any(SyntaxKind.StaticKeyword):
+                            memberNames.Add(property.Identifier.ValueText);
+                            break;
+                        case EnumMemberDeclarationSyntax member:
+                            memberNames.Add(member.Identifier.ValueText);
+                            break;
+                    }
+        }
 
         foreach (var root in roots)
         {
@@ -202,7 +207,7 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
         _ => []
     };
 
-    internal static (string Decision, string Reason) Compare(CSharpCompilation compilation, IReadOnlyDictionary<ISymbol, string> changed,
+    internal (string Decision, string Reason) Compare(IReadOnlyDictionary<ISymbol, string> changed,
         IReadOnlyList<string> structural, bool sameShape)
     {
         var rules = compilation.GetTypeByMetadataName("GameRules");
@@ -215,18 +220,18 @@ internal sealed class DevelopmentSetupAnalysis(CSharpCompilation compilation, bo
             return new("unknown", "IRetainedSceneRules.SetupScene");
         if (changed.Count == 0 && sameShape && structural.Count == 0) return new("unaffected", "No changed method bodies");
 
-        var analysis = new DevelopmentSetupAnalysis(compilation);
-        analysis.Add(root);
+        ResetWalk();
+        Add(root);
         // Instance initialization can supply values subsequently read by SetupScene.
         foreach (var constructor in rules.InstanceConstructors)
-            analysis.Add(constructor);
-        while (analysis.pending.TryDequeue(out var symbol))
+            Add(constructor);
+        while (pending.TryDequeue(out var symbol))
         {
             if (changed.TryGetValue(symbol, out string? name)) return new("affected", name);
-            analysis.Scan(symbol);
+            Scan(symbol);
         }
         if (!sameShape || structural.Count != 0) return Unknown();
-        return analysis.UnresolvedDependency() is { } reason ? new("unknown", reason)
+        return UnresolvedDependency() is { } reason ? new("unknown", reason)
             : new("unaffected", string.Join(", ", changed.Values.Order(StringComparer.Ordinal)));
 
         (string, string) Unknown() => new("unknown", structural.Count == 0 ? "C# declaration shape" : string.Join(", ", structural.Distinct().Order(StringComparer.Ordinal)));
