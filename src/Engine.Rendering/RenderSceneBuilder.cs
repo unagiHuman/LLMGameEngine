@@ -125,6 +125,9 @@ public sealed partial class RenderSceneBuilder
 
     private RenderSceneBuilder AddMeshCore(ForwardMesh mesh, bool retained = false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Mesh);
+#endif
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
         Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
@@ -193,6 +196,9 @@ public sealed partial class RenderSceneBuilder
         => declaring ? DeclareMaterial(material, textureId, generatedIdentity) : RegisterMaterialCore(material, textureId, generatedIdentity);
     private RenderSceneBuilder RegisterMaterialCore(ForwardMaterial material, string? textureId, bool generatedIdentity)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Material);
+#endif
         BeginEdit(RenderSceneElementKind.Material, material?.Id);
         ArgumentNullException.ThrowIfNull(material);
         Id(material.Id); if (textureId is not null) Id(textureId);
@@ -252,6 +258,9 @@ public sealed partial class RenderSceneBuilder
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
         bool receiveShadow = true, bool disableFrustumCulling = false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
+#endif
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.AddInstanceCore(id, meshId, materialId, world, objectId,
                 castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling));
@@ -421,10 +430,10 @@ public sealed partial class RenderSceneBuilder
         if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse one registered mesh and material with AddInstance for each object, or remove unused registrations. For distinct resources, explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline; verify actual device and input budgets. See docs/api-authoring.md. " + RenderBudgetPipelineDiagnostics.SkeletonDeclaration);
         ValidateRegistrationBudget(256);
     }
-    private void ValidateRegistrationBudget(long extra)
+    private void ValidateRegistrationBudget(long extra, long? retainedBytes = null)
     {
         if(deviceBudget is null)return;
-        long bytes=checked(extra+(long)instances.Count*256+retainedSets.Values.Sum(entry => entry.Set.LogicalBytes)+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
+        long bytes=checked(extra+(long)instances.Count*256+(retainedBytes ?? retainedSets.Values.Sum(entry => entry.Set.LogicalBytes))+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
             +meshes.Values.Sum(m=>m.LogicalBytes)+textures.Values.Sum(t=>(long)t.LogicalBytes)
             +materials.Values.Sum(m=>checked(m.Material.StandardTextureBytes+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
         deviceBudget.ValidateInput(bytes);

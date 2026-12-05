@@ -596,6 +596,7 @@ public sealed class GameShell : IDisposable
                 {
 #if SKELETON_DEV
                     DevelopmentSetupCount++;
+                    using (startup ? new DevelopmentSceneSetupTiming() : null)
 #endif
                     retained.SetupScene(draw);
                     builder.AddCamera("main", draw.Camera);

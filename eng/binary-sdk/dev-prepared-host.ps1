@@ -5,11 +5,18 @@ function Get-DevPreparedEndpoint {
     'Engine.PreparedHost.'+(Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$sdk.ToUpperInvariant()+"`n"+$scope.ToUpperInvariant()))
 }
 
-function Send-DevPreparedCommand([string]$Command,$StartInfo) {
+function Send-DevPreparedCommand([string]$Command,$StartInfo,[scriptblock]$Request) {
     $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(Get-DevPreparedEndpoint),'InOut','CurrentUserOnly')
-    $reader=$writer=$deadline=$process=$null
+    $reader=$writer=$deadline=$process=$handoff=$null
     try {
-        $pipe.Connect(10)
+        $connect=[Diagnostics.Stopwatch]::GetTimestamp()
+        try{$pipe.Connect(75)}
+        finally{if($Request){Write-DevTiming 'prepared-host-connect' $connect}}
+        if($Request){
+            $Command=& $Request
+            if(!$Command){return}
+        }
+        $handoff=[Diagnostics.Stopwatch]::GetTimestamp()
         $deadline=[Threading.CancellationTokenSource]::new(600)
         $reader=[IO.StreamReader]::new($pipe,[Text.Encoding]::UTF8,$false,4096,$true)
         $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false),4096,$true)
@@ -22,18 +29,54 @@ function Send-DevPreparedCommand([string]$Command,$StartInfo) {
         $process=[Diagnostics.Process]::GetProcessById([int]$identity.pid)
         if($process.HasExited -or $process.StartTime.ToUniversalTime().Ticks -ne [long]$identity.startTicks -or
             $process.MainModule.FileName -ine [IO.Path]::GetFullPath($Dotnet)){return}
+        # Keep the lifetime handle from before the handoff so the supervisor can
+        # read the exit code after Windows removes the process from its PID list.
+        $null=$process.SafeHandle
         $writer.WriteLine('go')
+        if($reader.ReadLineAsync($deadline.Token).AsTask().GetAwaiter().GetResult() -cne 'claimed'){return}
         $claimed=$process
         $process=$null
         return $claimed
     } catch [TimeoutException] {} catch [OperationCanceledException] {} catch [IO.IOException] {} catch [ArgumentException] {} catch [InvalidOperationException] {}
     finally {
+        if($Request -and $handoff){Write-DevTiming 'prepared-host-handoff' $handoff}
         if($process){$process.Dispose()}
-        if($writer){$writer.Dispose()}
+        if($writer){try{$writer.Dispose()}catch [IO.IOException] {}}
         if($reader){$reader.Dispose()}
         if($deadline){$deadline.Dispose()}
         $pipe.Dispose()
     }
+}
+
+function Get-DevCompilerImage {
+    $name='Engine.SkeletonDevelopment.dll'
+    $original=Join-Path $tools $name
+    if($readyToRunInputs -and $readyToRunInputs.Contains($name) -and
+        (Get-FileHash -LiteralPath $original).Hash -ieq $readyToRunInputs[$name]){
+        return Join-Path $readyToRun $name
+    }
+    return $original
+}
+
+function Get-DevPreparedFingerprint([string]$Product,[string]$Compiler) {
+    $compilerDirectory=Split-Path -LiteralPath $Compiler
+    if($compilerDirectory -ieq $readyToRun){
+        # Keep the same IL-to-image checks used when installing the development host.
+        foreach($name in 'Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll'){
+            if(!$readyToRunInputs.Contains($name) -or
+                (Get-FileHash -LiteralPath (Join-Path $tools $name)).Hash -ine $readyToRunInputs[$name]){return}
+        }
+    }
+    $lines=[Collections.Generic.List[string]]::new()
+    $lines.Add($Compiler)
+    foreach($name in 'Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll'){
+        $toolHash=(Get-FileHash -LiteralPath (Join-Path $compilerDirectory $name)).Hash
+        if($toolHash -cne (Get-FileHash -LiteralPath (Join-Path $Product $name)).Hash){return}
+        $lines.Add($toolHash)
+    }
+    $lines.Add((Get-FileHash -LiteralPath $Compiler).Hash)
+    $lines.Add((Get-FileHash -LiteralPath (Join-Path $Product ($manifest.gameName+'.runtimeconfig.json'))).Hash)
+    return Get-DevRestoreHash ($lines -join "`n")
 }
 
 function Set-DevHostJit($StartInfo) {
@@ -53,7 +96,7 @@ function Set-DevHostJit($StartInfo) {
     }
 }
 
-function Get-DevPreparedRuntime([string]$Key) {
+function Get-DevPreparedRuntime([string]$Key,[string]$Compiler) {
     $entry=Get-DevHostCacheEntry
     $gate=$null
     $stream=$null
@@ -70,7 +113,9 @@ function Get-DevPreparedRuntime([string]$Key) {
         $stream=[IO.File]::Open($file.FullName,'Open','Read','Read')
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($stream))
         if($hash -cne $proof.files[$name]){return}
-        $result=@{path=$file.FullName;key=$Key+':'+$hash;stream=$stream;gate=$gate}
+        $fingerprint=Get-DevPreparedFingerprint (Split-Path -LiteralPath $file.FullName) $Compiler
+        if(!$fingerprint){return}
+        $result=@{path=$file.FullName;key=$Key+':'+$fingerprint;stream=$stream;gate=$gate}
         $stream=$gate=$null
         return $result
     } catch [IO.IOException] {} finally {
@@ -80,10 +125,8 @@ function Get-DevPreparedRuntime([string]$Key) {
 }
 
 function Start-DevPreparedHost([string]$Key,[int]$Lifetime) {
-    if((Send-DevPreparedCommand 'probe') -ceq 'ready'){
-        throw 'GAME_DEV_PREPARED_HOST_EXISTS: stop the current prepared host first.'
-    }
-    $runtime=Get-DevPreparedRuntime $Key
+    $compiler=Get-DevCompilerImage
+    $runtime=Get-DevPreparedRuntime $Key $compiler
     if(!$runtime){throw 'GAME_DEV_PREPARED_HOST_CACHE: successfully start this game once with the same SDK and launch environment.'}
     try {
         $start=[Diagnostics.ProcessStartInfo]::new()
@@ -94,21 +137,42 @@ function Start-DevPreparedHost([string]$Key,[int]$Lifetime) {
         $start.RedirectStandardError=$true
         $start.Environment['DOTNET_MODIFIABLE_ASSEMBLIES']='debug'
         Set-DevHostJit $start
-        foreach($arg in @('exec','--runtimeconfig',$runtime.path,(Join-Path $tools 'Engine.SkeletonDevelopment.dll'),
-            '--prepare-host',(Get-DevPreparedEndpoint),$runtime.key,[string]$Lifetime)){
+        $deps=Join-Path $tools 'Engine.SkeletonDevelopment.deps.json'
+        foreach($arg in @('exec','--runtimeconfig',$runtime.path,'--depsfile',$deps,$compiler,
+            '--launch-prepared-host',$runtime.path,$deps,(Get-DevPreparedEndpoint),$runtime.key,[string]$Lifetime)){
             $start.ArgumentList.Add($arg)
         }
 
-        $process=[Diagnostics.Process]::Start($start)
+        $launcher=[Diagnostics.Process]::Start($start)
+        try {
+            $line=$launcher.StandardOutput.ReadLineAsync()
+            $failure=$launcher.StandardError.ReadToEndAsync()
+            if(!$launcher.WaitForExit(5000)){throw 'GAME_DEV_PREPARED_HOST_LAUNCH_TIMEOUT'}
+            $launched=$line.GetAwaiter().GetResult()
+            if($launcher.ExitCode -ne 0 -or $launched -cnotmatch '\A[0-9]+\z'){
+                throw "GAME_DEV_PREPARED_HOST_FAILED: $($failure.GetAwaiter().GetResult())"
+            }
+            $process=[Diagnostics.Process]::GetProcessById([int]$launched)
+        } finally {
+            if(!$launcher.HasExited){$launcher.Kill($true);$launcher.WaitForExit()}
+            $launcher.Dispose()
+        }
         $ready=$false
         try {
-            $line=$process.StandardOutput.ReadLineAsync()
-            if(!$line.Wait(20000) -or $line.Result -cne "GAME_DEV_PREPARED_HOST_READY $($process.Id)"){
-                $detail=if($process.HasExited){$process.StandardError.ReadToEnd()}
-                throw "GAME_DEV_PREPARED_HOST_FAILED: $detail"
+            $clock=[Diagnostics.Stopwatch]::StartNew()
+            while(!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 17){
+                $reply=Send-DevPreparedCommand 'status'
+                if($reply){
+                    $status=ConvertFrom-Json -InputObject $reply
+                    if($status.pid -ne $process.Id){throw 'GAME_DEV_PREPARED_HOST_EXISTS'}
+                    $ready=$true
+                    Write-Host "GAME_DEV_PREPARED_HOST_READY $($process.Id)"
+                    Write-Host "GAME_DEV_PREPARED_HOST_RESOURCES $reply"
+                    return
+                }
             }
-            $ready=$true
-            Write-Host $line.Result
+            if($process.HasExited){throw "GAME_DEV_PREPARED_HOST_FAILED: $($process.ExitCode)"}
+            throw 'GAME_DEV_PREPARED_HOST_READY_TIMEOUT'
         } finally {
             if(!$ready -and !$process.HasExited){$process.Kill();$process.WaitForExit()}
             $process.Dispose()
@@ -120,31 +184,29 @@ function Start-DevPreparedHost([string]$Key,[int]$Lifetime) {
 }
 
 function Claim-DevPreparedHost($StartInfo,[string]$Key) {
-    $product=$StartInfo.WorkingDirectory
-    foreach($name in 'Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll'){
-        if((Get-FileHash -LiteralPath (Join-Path $tools $name)).Hash -cne
-            (Get-FileHash -LiteralPath (Join-Path $product $name)).Hash){return}
-    }
-    $runtime=Join-Path $product ($manifest.gameName+'.runtimeconfig.json')
-    $Key+=':'+(Get-FileHash -LiteralPath $runtime).Hash.ToLowerInvariant()
-    $variables=[ordered]@{}
-    foreach($name in 'SKELETON_DEV_STARTUP_INPUTS','SKELETON_DEV_PREWARM','SKELETON_DEV_PIPELINE_CACHE',
-        'SKELETON_DEV_DATA_TEXTURE_CACHE','SKELETON_DEV_SDK_ID','SKELETON_DEV_FIXED_VIEW','SKELETON_DEV_PRODUCT_PACING',
-        'SKELETON_DEV_GAME','SKELETON_DEV_COMPILER','SKELETON_DEV_ADAPTER','SKELETON_DEV_STANDARD',
-        'SKELETON_DEV_SDK','SKELETON_DEV_SHADER_WORK','SKELETON_DEV_SHADER_CACHE','ENGINE_DEV_NONFINITE',
-        'ENGINE_BINARY_SDK_RECEIPT','ENGINE_BINARY_SDK_RECEIPT_NONCE','ENGINE_SKELETON_DEV_SESSION_NONCE'){
-        $variables[$name]=$StartInfo.Environment[$name]
-    }
-    $self=[Diagnostics.Process]::GetCurrentProcess()
-    try {
-        $claim=[ordered]@{
-            Key=$Key; AssemblyPath=$StartInfo.ArgumentList[0]
-            Arguments=@($StartInfo.ArgumentList | Select-Object -Skip 1)
-            Parent=$PID; ParentStartTicks=$self.StartTime.ToUniversalTime().Ticks
-            Environment=$variables
+    Send-DevPreparedCommand -StartInfo $StartInfo -Request {
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+        $fingerprint=Get-DevPreparedFingerprint $StartInfo.WorkingDirectory $StartInfo.Environment['SKELETON_DEV_COMPILER']
+        Write-DevTiming 'prepared-host-fingerprint' $timing
+        if(!$fingerprint){return}
+        $variables=[ordered]@{}
+        foreach($name in 'SKELETON_DEV_STARTUP_INPUTS','SKELETON_DEV_PREWARM','SKELETON_DEV_PIPELINE_CACHE',
+            'SKELETON_DEV_DATA_TEXTURE_CACHE','SKELETON_DEV_SDK_ID','SKELETON_DEV_FIXED_VIEW','SKELETON_DEV_PRODUCT_PACING',
+            'SKELETON_DEV_GAME','SKELETON_DEV_COMPILER','SKELETON_DEV_ADAPTER','SKELETON_DEV_STANDARD',
+            'SKELETON_DEV_SDK','SKELETON_DEV_SHADER_WORK','SKELETON_DEV_SHADER_CACHE','ENGINE_DEV_NONFINITE',
+            'ENGINE_BINARY_SDK_RECEIPT','ENGINE_BINARY_SDK_RECEIPT_NONCE','ENGINE_SKELETON_DEV_SESSION_NONCE'){
+            $variables[$name]=$StartInfo.Environment[$name]
         }
-        Send-DevPreparedCommand ($claim | ConvertTo-Json -Compress -Depth 4) $StartInfo
-    } finally {$self.Dispose()}
+        $self=[Diagnostics.Process]::GetCurrentProcess()
+        try {
+            [ordered]@{
+                Key=$Key+':'+$fingerprint; AssemblyPath=$StartInfo.ArgumentList[0]
+                Arguments=@($StartInfo.ArgumentList | Select-Object -Skip 1)
+                Parent=$PID; ParentStartTicks=$self.StartTime.ToUniversalTime().Ticks
+                Environment=$variables
+            } | ConvertTo-Json -Compress -Depth 4
+        } finally {$self.Dispose()}
+    }
 }
 
 function Write-DevPreparedLog($HostInfo) {

@@ -95,21 +95,28 @@ public sealed class MaterialShaderPackage
         try{return LoadCore("portable-material/package.json",files);}
         catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException){throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");}
     }
-    internal static MaterialShaderPackage LoadPreviouslyValidatedFiles(IReadOnlyDictionary<string, byte[]> files, bool hasRectAreaLights)
-        => LoadCore("portable-material/package.json", files, verifiedRectAreaLights: hasRectAreaLights);
+    internal static MaterialShaderPackage LoadPreviouslyValidatedFiles(IReadOnlyDictionary<string, byte[]> files,
+        bool hasRectAreaLights, IReadOnlyDictionary<string, string>? checkedHashes = null)
+        => LoadCore("portable-material/package.json", files, verifiedRectAreaLights: hasRectAreaLights, checkedHashes: checkedHashes);
     internal static MaterialShaderPackage LoadDevelopmentDiagnostic(string path, ShaderProgram fragment, ShaderProgram vertex)
         => LoadCore(path, null, fragment, vertex);
 
     private static MaterialShaderPackage LoadCore(string path,IReadOnlyDictionary<string,byte[]>? files,
-        ShaderProgram? diagnosticFragment = null, ShaderProgram? diagnosticVertex = null, bool? verifiedRectAreaLights = null)
+        ShaderProgram? diagnosticFragment = null, ShaderProgram? diagnosticVertex = null, bool? verifiedRectAreaLights = null,
+        IReadOnlyDictionary<string, string>? checkedHashes = null)
     {
         path=Path.GetFullPath(path);string folder=Path.GetDirectoryName(path)!;
         var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);int productLimit=1048576;
         byte[] ReadOwned(string file,int maximum=1048576)
         {
-            string name=Path.GetFileName(file);byte[] value=files is null?Read(file,maximum):files.TryGetValue(name,out var supplied)&&supplied.Length<=maximum?supplied.ToArray():throw new RenderContractException("MATERIAL_PACKAGE_FILE");
+            string name=Path.GetFileName(file);byte[] value=files is null?Read(file,maximum):files.TryGetValue(name,out var supplied)&&supplied.Length<=maximum
+                ? checkedHashes is not null ? supplied : supplied.ToArray()
+                : throw new RenderContractException("MATERIAL_PACKAGE_FILE");
             if(value.Length is <=0||value.Length>maximum)throw new RenderContractException("MATERIAL_PACKAGE_SIZE");owned.Add(name,value);return value;
         }
+        // The startup disk reader owns the arrays and has already checked each byte
+        // against this digest. Still compare the digest with the package contract.
+        string HashOwned(string name, byte[] value) => checkedHashes is null ? PostShaderPackage.Hash(value) : checkedHashes[name];
         var m=JsonSerializer.Deserialize(ReadOwned(path,65536),MaterialPackageJson.Default.MaterialShaderManifest)??throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");
         bool screenData = m.BaseSchema is 2 or 4;
         int facingProducts = m.FacingSourceSha256 is null ? 0 : 2;
@@ -122,12 +129,14 @@ public sealed class MaterialShaderPackage
         if(m.MaskedShadowVersion is not(0 or 1)||m.TextureSamplingVersion is not(0 or 2)||m.BaseSchema is not(1 or 2 or 3 or 4)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(screenData?5:4)+m.MaskedShadowVersion+facingProducts+sceneLightProducts+depthProducts||!screenData&&m.SurfaceSourceSha256 is not null||screenData&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json"),ShaderProductLimits.MaximumIrBytes),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json"),ShaderProductLimits.MaximumIrBytes);
-        if(PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
-        var fragment=diagnosticFragment??ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes));
-        var vertex=diagnosticVertex??ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
+        if(HashOwned("fragment.ir.json",fragmentBytes)!=m.FragmentIrSha256||HashOwned("vertex.ir.json",vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+        var fragment=diagnosticFragment??ReadIr(fragmentBytes);
+        var vertex=diagnosticVertex??ReadIr(vertexBytes);
         productLimit=ShaderProductLimits.For(fragment,vertex);ShaderProductLimits.Check(fragmentBytes.Length,fragment);ShaderProductLimits.Check(vertexBytes.Length,vertex);
         byte[] source=ReadOwned(Path.Combine(folder,"material.slang")),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
-        if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||!KnownHdrHash(PostShaderPackage.Hash(hdrSource))||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+        if(HashOwned("fixed-forward.slang",fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||
+            !KnownHdrHash(HashOwned("fixed-hdr.slang",hdrSource))||HashOwned("material.slang",source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)
+            throw new RenderContractException("MATERIAL_PACKAGE_HASH");
 
         if(m.MaskedShadowVersion==1&&!MaterialShaderAuthoring.CastsMaskedShadow(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if (!Enum.IsDefined(m.ShadowDepth) || m.ShadowDepth != ShadowDepthMode.Legacy &&
@@ -142,7 +151,7 @@ public sealed class MaterialShaderPackage
         if(m.BaseSchema is 2 or 4)
         {
             byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"));
-            if(PostShaderPackage.Hash(surface)!=m.SurfaceSourceSha256||verifiedRectAreaLights is null && Encoding.UTF8.GetString(surface)!=MaterialSource(m,MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+            if(HashOwned("surface.slang",surface)!=m.SurfaceSourceSha256||verifiedRectAreaLights is null && Encoding.UTF8.GetString(surface)!=MaterialSource(m,MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         }
         var assets=new Dictionary<string,SpirvAsset>(StringComparer.Ordinal);string reflection="";
         var expected=new[]{("vertex","vertexMain","vertex",0u),("fragment","fragmentMain","fragment",4u),("shadow",m.MaskedShadowVersion==1?"maskedShadowMain":"shadowMain","vertex",0u),("hdr","fragmentHdrMain","fragment",4u)};
@@ -152,7 +161,7 @@ public sealed class MaterialShaderPackage
         {
             if (!MaterialShaderAuthoring.IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             var facingSource = ReadOwned(Path.Combine(folder, "facing.slang"), productLimit);
-            if (PostShaderPackage.Hash(facingSource) != facingHash ||
+            if (HashOwned("facing.slang", facingSource) != facingHash ||
                 verifiedRectAreaLights is null && Encoding.UTF8.GetString(facingSource) != FacingSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource)))
                 throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
             expected = [.. expected, ("fragment-facing", "fragmentMain", "fragment", 4u),
@@ -167,7 +176,7 @@ public sealed class MaterialShaderPackage
                 bool facing = (i & 1) != 0, shadows = i >= 2;
                 string name = SceneLightProductName(facing, shadows);
                 var lightSource = ReadOwned(Path.Combine(folder, name + ".slang"), productLimit);
-                if (PostShaderPackage.Hash(lightSource) != sceneLighting[i])
+                if (HashOwned(name + ".slang", lightSource) != sceneLighting[i])
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
                 expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
                 if (verifiedRectAreaLights is not null) continue;
@@ -191,7 +200,7 @@ public sealed class MaterialShaderPackage
         {
             if (!MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             byte[] depthSource = ReadOwned(Path.Combine(folder, "color-depth.slang"), productLimit);
-            if (PostShaderPackage.Hash(depthSource) != depthHash ||
+            if (HashOwned("color-depth.slang", depthSource) != depthHash ||
                 verifiedRectAreaLights is null && Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(Encoding.UTF8.GetString(source), fragment))
                 throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
             expected = [.. expected, ("color-depth", "colorDepthCoverageMain", "fragment", 4u)];
@@ -200,8 +209,9 @@ public sealed class MaterialShaderPackage
         {
             var (name,entry,stage,execution)=expected[i];var product=m.Products[i];
             if(product is null||product.Name!=name||product.Entry!=entry||product.Stage!=stage)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-            byte[] binary=ReadOwned(Path.Combine(folder,name+".spv")),layout=ReadOwned(Path.Combine(folder,name+".reflection.json"));
-            if(PostShaderPackage.Hash(binary)!=product.BinarySha256||PostShaderPackage.Hash(layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+            string binaryName = name + ".spv", layoutName = name + ".reflection.json";
+            byte[] binary=ReadOwned(Path.Combine(folder,binaryName)),layout=ReadOwned(Path.Combine(folder,layoutName));
+            if(HashOwned(binaryName,binary)!=product.BinarySha256||HashOwned(layoutName,layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
             string layoutText=Encoding.UTF8.GetString(layout);
             bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
             if (verifiedRectAreaLights is null)
@@ -210,12 +220,17 @@ public sealed class MaterialShaderPackage
                     m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
-            assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit));if(name=="fragment")reflection=layoutText;
+            assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit,
+                checkedHashes is not null ? product.BinarySha256 : null));if(name=="fragment")reflection=layoutText;
         }
         if (m.ShadowDepth != ShadowDepthMode.Legacy &&
             !assets["shadow"].RasterLocations(inputs: false).SetEquals(assets["shadow-fragment"].RasterLocations(inputs: true)))
             throw new RenderContractException("MATERIAL_SHADOW_VERTEX_INTERFACE");
         return new(path,m,fragment,vertex,assets,reflection,owned) { HasRectAreaLights = hasRectArea };
+
+        ShaderProgram ReadIr(byte[] bytes) => checkedHashes is null
+            ? ShaderProgram.ParseJson(Encoding.UTF8.GetString(bytes))
+            : ShaderJson.ReadPreviouslyValidated(Encoding.UTF8.GetString(bytes));
     }
     private static byte[] Read(string path,int maximum=1048576)=>ShaderProductLimits.Read(path,maximum);
     private static bool MatchesMaterialSource(MaterialShaderManifest manifest, ShaderProgram fragment, ShaderProgram vertex,

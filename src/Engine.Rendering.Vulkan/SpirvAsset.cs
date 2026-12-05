@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -79,12 +80,16 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
         byte[] bytes = ShaderProductLimits.Read(path,checked((int)maximumBytes));
         return Decode(bytes,executionModel,System.IO.Path.GetFullPath(path),maximumBytes);
     }
-    internal static SpirvAsset Decode(byte[] bytes,uint executionModel,string provenance,long maximumBytes=1048576)
+    internal static SpirvAsset Decode(byte[] bytes,uint executionModel,string provenance,long maximumBytes=1048576,
+        string? checkedHash = null)
     {
         if(bytes.Length<20||bytes.Length>maximumBytes||bytes.Length%4!=0)throw new InvalidDataException("SPIRV_SIZE");
         var words = new uint[bytes.Length / 4];
-        for (int i = 0; i < words.Length; i++)
-            words[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * 4, 4));
+        if (checkedHash is not null && BitConverter.IsLittleEndian)
+            MemoryMarshal.Cast<byte, uint>(bytes.AsSpan()).CopyTo(words);
+        else
+            for (int i = 0; i < words.Length; i++)
+                words[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * 4, 4));
         if (words[0] != 0x07230203 || words[1] != 0x00010300 || words[3] == 0 || words[4] != 0)
             throw new InvalidDataException("SPIRV_HEADER: expected little-endian SPIR-V 1.3 and a nonzero id bound.");
         bool entryFound = false;
@@ -114,6 +119,6 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
         }
         if (!entryFound) throw new InvalidDataException("SPIRV_ENTRY: required stage entry point main was not found.");
         if(ShaderIterationMarker.Contains(bytes)) ShaderReleaseGuard.Found(provenance);
-        return new(provenance, Convert.ToHexStringLower(SHA256.HashData(bytes)), words);
+        return new(provenance, checkedHash ?? Convert.ToHexStringLower(SHA256.HashData(bytes)), words);
     }
 }

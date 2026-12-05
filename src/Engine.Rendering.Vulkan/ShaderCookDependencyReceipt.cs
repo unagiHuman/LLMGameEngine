@@ -31,6 +31,7 @@ public sealed partial class ShaderDevelopmentCooker
             "spirv", "spirv_1_3", "-O2");
     }
     private readonly Dictionary<string, ShaderCookDependencyReceipt> dependencyReceipts = new(StringComparer.Ordinal);
+    private Dictionary<string, StartupMaterialDependency>? startupMaterialDependencies;
     private long dependencyPayloadBytes;
     private long dependencyBudgetFallbacks;
 
@@ -38,6 +39,32 @@ public sealed partial class ShaderDevelopmentCooker
         string extra = "", ShaderProgram? vertex = null)
         => string.Join('\n', DependencyRecipe, CookRecipe, family, program.Stage.ToString(),
             program.IrSha256, vertex?.Stage.ToString() ?? "", vertex?.IrSha256 ?? "", abi, extra);
+
+    private static string StartupMaterialRequestHash(string request) => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(request));
+
+    internal void ReadStartupMaterialDependencies()
+    {
+        Own();
+        if (Profile == ShaderCookProfile.ProductParityIteration &&
+            Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") != "1")
+            startupMaterialDependencies = persistentCache?.ReadStartupMaterialDependencies();
+    }
+
+    internal void WriteStartupMaterialDependencies()
+    {
+        Own();
+        if (Profile != ShaderCookProfile.ProductParityIteration || persistentCache is null ||
+            Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") == "1")
+            return;
+        var entries = dependencyReceipts.Values
+            .Where(receipt => receipt.Family == "material" && materialCache.ContainsKey(receipt.DependencyKey))
+            .Select(receipt => new StartupMaterialDependency(StartupMaterialRequestHash(receipt.RequestKey), receipt.DependencyKey, receipt.SourceSha256))
+            .OrderBy(entry => entry.RequestSha256, StringComparer.Ordinal).ToArray();
+        if (entries.Length != 0 && (startupMaterialDependencies?.Count != entries.Length ||
+            entries.Any(entry => !startupMaterialDependencies.TryGetValue(entry.RequestSha256, out var previous) || previous != entry)))
+            persistentCache.WriteStartupMaterialDependencies(entries);
+        startupMaterialDependencies = null;
+    }
 
     private void RetainDependency(ShaderCookDependencyReceipt receipt)
     {
@@ -110,12 +137,12 @@ public sealed partial class ShaderDevelopmentCooker
     }
 
     private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights, bool localShadows,
-        ShadowDepthMode shadowDepth, ColorShadowReceiver receiver, bool colorDepth)
+        ShadowDepthMode shadowDepth, ColorShadowReceiver receiver, bool colorDepth, bool useStartupReceipt, out bool fromStartup)
     {
         MaterialShaderAuthoring.Validate(fragment, vertex);
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
         // retain the existing failure, even when this owner's successful descriptor is cached.
-        var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
+        var (fixedBytes, hdrBytes) = FixedMaterialSourceBytes(engineRoot);
         string abi = MaterialShaderAuthoring.AbiFor(fragment,vertex);
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
@@ -125,8 +152,15 @@ public sealed partial class ShaderDevelopmentCooker
             + (receiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=" + receiver)
             + (colorDepth ? "\ncolor-depth-v1" : "")
             + (ShaderGlslVertexChecks.AuditsDisplacement(vertex) ? "\nvertex-displacement-audit-v1" : ""), vertex);
-        return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
+        bool validSources = ValidDependencySources(fragment) && ValidDependencySources(vertex);
+        StartupMaterialDependency? saved = null;
+        fromStartup = useStartupReceipt && validSources && startupMaterialDependencies is not null
+            && startupMaterialDependencies.TryGetValue(StartupMaterialRequestHash(request), out saved);
+        if (fromStartup && saved is not null)
+            return new(request, "material", saved.DependencyKey, saved.SourceSha256, abi);
+        return ResolveDependency(request, validSources, () =>
         {
+            string fixedSource = Encoding.UTF8.GetString(fixedBytes), hdrSource = Encoding.UTF8.GetString(hdrBytes);
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
             string source = MaterialShaderPackage.CookedMaterialSource(fragment, vertex, raw, MaterialShaderAuthoring.CastsMaskedShadow(fragment), shadowDepth);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));

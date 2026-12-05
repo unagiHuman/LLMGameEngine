@@ -8,6 +8,13 @@ internal static class ConservativeMeshProof
 {
     internal sealed record Bounds(double X,double Y,double Z,double MinNormalSquared,double MaxNormalSquared);
     private static readonly ConditionalWeakTable<ForwardMesh,Bounds> certificates=new();
+    private sealed record ClipBounds(ForwardClipBounds Value);
+    private static readonly ConditionalWeakTable<ForwardMesh, ClipBounds> clipBounds = new();
+
+    internal static ForwardClipBounds CaptureOwnedClipBounds(ForwardMesh mesh)
+        => certificates.TryGetValue(mesh, out _)
+            ? clipBounds.GetValue(mesh, static owned => new(ForwardClipBounds.Capture(owned.Vertices))).Value
+            : ForwardClipBounds.Capture(mesh.Vertices);
     internal static void Attach(ForwardMesh owned,RenderBudgetPolicy? policy)
     {
         double x=0,y=0,z=0,minNormal=double.PositiveInfinity,maxNormal=0;

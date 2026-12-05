@@ -15,6 +15,7 @@ public sealed partial class AuthorShaderComposition
         internal bool Pending;
 #if SHADER_DEVELOPMENT_WORKER
         internal bool Submitted;
+        internal bool MeasureStartupUpload;
 #endif
     }
 
@@ -121,8 +122,17 @@ public sealed partial class AuthorShaderComposition
         if (id is null || !textures.TryGetValue(id, out var texture))
             throw new RenderContractException("DATA_TEXTURE_ID", $"No CPU data texture named '{id}'.");
         var extent = texture.Declaration.Extent;
+#if SHADER_DEVELOPMENT_WORKER
+        using (DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.TextureValidation))
+#endif
         RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values, texture.Declaration.Format);
+#if SHADER_DEVELOPMENT_WORKER
+        using (DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.TextureCopy))
+#endif
         values.CopyTo(texture.Values);
+#if SHADER_DEVELOPMENT_WORKER
+        texture.MeasureStartupUpload |= DevelopmentSceneSetupTiming.Active;
+#endif
         if (!texture.Pending) pendingTextures.Add(texture);
         texture.Pending = true;
     }
@@ -169,8 +179,17 @@ public sealed partial class AuthorShaderComposition
         {
             foreach (var texture in pendingTextures)
             {
+#if SHADER_DEVELOPMENT_WORKER
+                long uploadStarted = texture.MeasureStartupUpload ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+#endif
                 renderer.ReplaceDataTexture(texture.Declaration.Id, texture.Values);
 #if SHADER_DEVELOPMENT_WORKER
+                if (uploadStarted != 0)
+                {
+                    texture.MeasureStartupUpload = false;
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"GAME_DEV_SETUP_TEXTURE_UPLOAD_PREP id={texture.Declaration.Id} values={texture.Values.Length} wallMs={System.Diagnostics.Stopwatch.GetElapsedTime(uploadStarted).TotalMilliseconds:F3}"));
+                }
                 texture.Submitted = true;
 #endif
             }

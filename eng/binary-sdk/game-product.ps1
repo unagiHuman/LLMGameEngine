@@ -73,6 +73,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeRetainedReload=$true
     $beforeSetupAnalysis=$true
     $beforeSetupDelta=$true
+    $beforeSetupTiming=$true
+    $beforeSetupTimingHashes=@{'Program.cs'='521488c27f3b344bce66ef8695aaca233dfe49fe915970d803f8a30b23414ec5';'GameShell.cs'='c05fa66d2a017237cfdd911f6f26dc6b32b2766605204ed34f7859c3abf918ce'}
     $beforeSetupDeltaHashes=@{'Program.cs'=@('93349a36e4ab39a464f4622aebeaa82b6234d7b2d3754784587bf704b7cfe442',
         'c5ba517420d58cfe734cbf6278d5279c694b4ecc89a2bea07246ff8d15d760db');'GameShell.cs'='2edfd7a1e694e5c7b7d61c23fed6fbfa43a58401ab841e395b11189ad4d27098'}
     $beforeSetupAnalysisHashes=@{'Program.cs'='1d9aa9055bf207f09a51d7a06fc751897cbdc5060a12636a9360a03121707ec9';'GameShell.cs'='5b83de185f687190f35722bb406909f4ab25db331422d528901140aa17f01e60'}
@@ -101,6 +103,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonicalHash -cne $beforeRetainedReloadHashes[$name]){$beforeRetainedReload=$false}
         if($canonicalHash -cne $beforeSetupAnalysisHashes[$name]){$beforeSetupAnalysis=$false}
         if($canonicalHash -cnotin $beforeSetupDeltaHashes[$name]){$beforeSetupDelta=$false}
+        if($canonicalHash -cne $beforeSetupTimingHashes[$name]){$beforeSetupTiming=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -122,7 +125,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta
+    $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming
     if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
     if($PassThru -and $useCurrentDevelopmentHost){return 'before-combined-update'}
 }

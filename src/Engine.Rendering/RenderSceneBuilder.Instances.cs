@@ -42,6 +42,9 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
         ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow, float renderOrder, bool frustumCulled)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
+#endif
         Id(id);
         ValidateRenderOrder(id, renderOrder);
         Id(meshId);
