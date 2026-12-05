@@ -80,6 +80,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         postCache.Clear(); materialCache.Clear(); gBufferCache.Clear(); gBufferLightingCache.Clear(); CacheBytes = 0; restoredCookCache = null;
         validatedCookPackages.Clear(); validatedCookPackageBytes = 0;
         dependencyReceipts.Clear(); dependencyPayloadBytes = 0;
+        startupMaterialDependencies = null;
     }
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Attach an iteration-only transport after warming the verified toolchain, before the first Cook.</summary>
@@ -200,34 +201,59 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             vertex ??= MaterialShaderAuthoring.Vertex();
             return Product(MaterialShaderPackage.Capture(fragment, vertex, screenData), fragment.IrSha256, false);
         }
-        string sourceHash, key;
+        ShaderCookDependencyReceipt dependency;
+        bool fromStartup;
         using (MeasureCpu(CookCpuStage.Dependency))
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
-            var dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights, localShadows, shadowDepth, receiver, colorDepth);
-            sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
+            dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights,
+                localShadows, shadowDepth, receiver, colorDepth, useStartupReceipt: true, out fromStartup);
+        }
+        string sourceHash = dependency.SourceSha256, key = dependency.DependencyKey;
+        bool Matches(MaterialShaderPackage p) => p.Manifest.FragmentIrSha256 == fragment.IrSha256 &&
+            p.Manifest.VertexIrSha256 == vertex.IrSha256 && p.Manifest.SourceSha256 == sourceHash &&
+            p.Manifest.BindingAbi == dependency.BindingAbi && p.HasScreenData == screenData &&
+            (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows;
+        MaterialCookProduct KeepDiskProduct(MaterialShaderPackage product)
+        {
+            var exported = ExportCookProduct(product, p => p.ExportFiles());
+            Store(materialCache, key, exported);
+            RetainCookPackage("material", key, product, exported);
+            return Product(product, key, true);
+        }
+        if (fromStartup && !materialCache.ContainsKey(key))
+        {
+            Capacity(); cancellation.ThrowIfCancellationRequested();
+            using var startup = MeasureCpu(CookCpuStage.StartupDependency);
+            if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles, p => Matches(p) &&
+                p.Manifest.ShadowDepth == shadowDepth && p.Manifest.ColorShadowReceiver == receiver &&
+                (p.Manifest.ColorDepthSourceSha256 is not null) == colorDepth,
+                out MaterialShaderPackage? checkedProduct, ProductCacheFileBytes(fragment, vertex), requireMaterialValidation: true))
+            {
+                RetainDependency(dependency);
+                return KeepDiskProduct(checkedProduct!);
+            }
+            // A missing entry or a broken receipt must regenerate the ordinary key.
+            // The saved descriptor is never used to compile or publish anything new.
+            using (MeasureCpu(CookCpuStage.Dependency))
+                dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights,
+                    localShadows, shadowDepth, receiver, colorDepth, useStartupReceipt: false, out _);
+            sourceHash = dependency.SourceSha256;
+            key = dependency.DependencyKey;
         }
         if (materialCache.TryGetValue(key, out var files))
         {
-            var owned = LoadOrReuseCookPackage("material", key, files, MaterialShaderPackage.LoadFiles,
-                p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
-                    p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                    (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows);
+            var owned = LoadOrReuseCookPackage("material", key, files, MaterialShaderPackage.LoadFiles, Matches);
+            if (fromStartup && dependency.DependencyKey == key) RetainDependency(dependency);
             CacheHits++; return Product(owned, key, true);
         }
-        if (TryRestoredCookCache("material", key, materialCache, MaterialShaderPackage.LoadFiles,
-            p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
-                p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
+        if (TryRestoredCookCache("material", key, materialCache, MaterialShaderPackage.LoadFiles, Matches,
             p => p.ExportFiles(), out MaterialShaderPackage? reused))
             return Product(reused!, key, true);
         Capacity(); cancellation.ThrowIfCancellationRequested();
-        if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles,
-            p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
-                p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
-            out MaterialShaderPackage? restored, ProductCacheFileBytes(fragment,vertex)))
-        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return Product(restored!, key, true); }
+        if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles, Matches,
+            out MaterialShaderPackage? restored, ProductCacheFileBytes(fragment, vertex)))
+            return KeepDiskProduct(restored!);
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         MaterialShaderPackage package;

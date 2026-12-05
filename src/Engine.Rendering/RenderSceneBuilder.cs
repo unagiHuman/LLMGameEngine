@@ -421,10 +421,10 @@ public sealed partial class RenderSceneBuilder
         if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse one registered mesh and material with AddInstance for each object, or remove unused registrations. For distinct resources, explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline; verify actual device and input budgets. See docs/api-authoring.md. " + RenderBudgetPipelineDiagnostics.SkeletonDeclaration);
         ValidateRegistrationBudget(256);
     }
-    private void ValidateRegistrationBudget(long extra)
+    private void ValidateRegistrationBudget(long extra, long? retainedBytes = null)
     {
         if(deviceBudget is null)return;
-        long bytes=checked(extra+(long)instances.Count*256+retainedSets.Values.Sum(entry => entry.Set.LogicalBytes)+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
+        long bytes=checked(extra+(long)instances.Count*256+(retainedBytes ?? retainedSets.Values.Sum(entry => entry.Set.LogicalBytes))+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
             +meshes.Values.Sum(m=>m.LogicalBytes)+textures.Values.Sum(t=>(long)t.LogicalBytes)
             +materials.Values.Sum(m=>checked(m.Material.StandardTextureBytes+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
         deviceBudget.ValidateInput(bytes);

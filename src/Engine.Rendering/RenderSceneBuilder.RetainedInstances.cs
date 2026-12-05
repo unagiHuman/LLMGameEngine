@@ -3,6 +3,7 @@ namespace Engine.Rendering;
 public sealed partial class RenderSceneBuilder
 {
     private Dictionary<string, RetainedSetEntry> retainedSets = new(StringComparer.Ordinal);
+    private (long Revision, ulong EndObjectId, long Rows, long Bytes)? initialRetainedRegistration;
 
     private sealed class RetainedSetEntry(RetainedInstanceSet set)
     {
@@ -25,7 +26,25 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder AddRetainedInstances(RetainedInstanceSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!staged) return ApplyRetainedEdit(draft => draft.AddRetainedInstances(set));
+        if (!staged)
+        {
+            if (CanAppendInitialRetainedSet(set))
+            {
+                BeginEdit(RenderSceneElementKind.RetainedInstances, set.Id);
+                Register(RenderSceneElementKind.RetainedInstances, set.Id);
+                retainedSets.Add(set.Id, new(set));
+                Changed(RenderSceneChangeImpact.Topology);
+                var accepted = initialRetainedRegistration!.Value;
+                initialRetainedRegistration = (Revision, set.EndObjectId, accepted.Rows + set.Count, accepted.Bytes + set.LogicalBytes);
+                return this;
+            }
+            ApplyRetainedEdit(draft => draft.AddRetainedInstances(set));
+            if (retainedFrame is null &&
+                Environment.GetEnvironmentVariable("SKELETON_DEV_STARTUP_INPUTS") is { Length: > 0 })
+                initialRetainedRegistration = (Revision, retainedSets.Values.Max(entry => entry.Set.EndObjectId),
+                    retainedSets.Values.Sum(entry => (long)entry.Set.Count), retainedSets.Values.Sum(entry => entry.Set.LogicalBytes));
+            return this;
+        }
 
         const RenderSceneElementKind kind = RenderSceneElementKind.RetainedInstances;
         BeginEdit(kind, set.Id);
@@ -88,6 +107,41 @@ public sealed partial class RenderSceneBuilder
         return this;
     }
 
+    private bool CanAppendInitialRetainedSet(RetainedInstanceSet set)
+    {
+        // Only consecutive registrations on a private development scene can
+        // reuse the last complete check. A different edit or any ambiguity
+        // uses TryEdit and preserves its diagnostic and rollback behavior.
+        if (retainedFrame is not null || transactionActive || stagingClosed || Revision == long.MaxValue ||
+            initialRetainedRegistration is not { } accepted || accepted.Revision != Revision ||
+            set.FirstObjectId < accepted.EndObjectId || retainedSets.ContainsKey(set.Id) ||
+            deviceBudget is null && instances.Count + accepted.Rows + set.Count > 4096)
+            return false;
+        if (!meshes.TryGetValue(set.MeshId, out var mesh) || !materials.TryGetValue(set.MaterialId, out var material) ||
+            material.Material.Blend == ForwardMaterialBlend.Premultiplied ||
+            set.CastShadow && material.Material.Blend != ForwardMaterialBlend.Opaque)
+            return false;
+        foreach (var (id, instance) in instances)
+            if (set.FirstObjectId <= instance.ObjectId && instance.ObjectId < set.EndObjectId || OverlapsRetainedRow(id, set))
+                return false;
+        try
+        {
+            set.CheckGeometry(mesh, reuseMeshBounds: true);
+            ValidateRegistrationBudget(0, retainedBytes: checked(accepted.Bytes + set.LogicalBytes));
+            return true;
+        }
+        catch (Exception error) when (error is RenderContractException or OverflowException) { return false; }
+    }
+
+    private static bool OverlapsRetainedRow(string id, RetainedInstanceSet set)
+    {
+        int separator = id.LastIndexOf('/');
+        return separator == set.Id.Length && id.Length - separator == 11 &&
+            id.AsSpan(0, separator).SequenceEqual(set.Id) &&
+            int.TryParse(id.AsSpan(separator + 1), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int row) && row < set.Count;
+    }
+
     private void ValidateRetainedSets()
     {
         if (retainedSets.Count == 0) return;
@@ -115,9 +169,7 @@ public sealed partial class RenderSceneBuilder
             // Retained row names are the set ID followed by '/' and a ten-digit index.
             int separator = id.LastIndexOf('/');
             if (separator >= 0 && id.Length - separator == 11 &&
-                retainedSets.TryGetValue(id[..separator], out var retained) &&
-                int.TryParse(id.AsSpan(separator + 1), System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out int row) && row < retained.Set.Count)
+                retainedSets.TryGetValue(id[..separator], out var retained) && OverlapsRetainedRow(id, retained.Set))
                 throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID", $"Instance '{id}' overlaps a retained set row.");
 
             int low = 0, high = sets.Length;

@@ -85,7 +85,7 @@ public sealed partial class ShaderDevelopmentCooker
         finally { CompilerVerificationMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
     }
     private bool TryPersistent<T>(string family, string key, Func<IReadOnlyDictionary<string, byte[]>, T> load,
-        Func<T, bool> matchesRequest, out T? package, int fileBytes) where T : class
+        Func<T, bool> matchesRequest, out T? package, int fileBytes, bool requireMaterialValidation = false) where T : class
     {
         package = null; if (persistentCache is null) return false;
         long start = Stopwatch.GetTimestamp();
@@ -104,6 +104,7 @@ public sealed partial class ShaderDevelopmentCooker
             using var validation = MeasureCpu(CookCpuStage.DiskValidation);
             T owned;
             bool? rectAreaLights = materialStamp is null ? null : persistentCache.ReadMaterialValidation(key, materialStamp);
+            if (requireMaterialValidation && rectAreaLights is null) return false;
             if (rectAreaLights is { } lights)
                 owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights);
             else
@@ -202,12 +203,14 @@ public sealed partial class ShaderDevelopmentCooker
 }
 
 internal sealed record ShaderCookCacheFile(string Name, int Length, string Sha256);
+internal sealed record StartupMaterialDependency(string RequestSha256, string DependencyKey, string SourceSha256);
 internal sealed record ShaderCookCacheManifest(int SchemaVersion, string Family, string DependencyKey, string Recipe,
     string CompilerSha256, string Target, string Profile, string Flags, ShaderCookCacheFile[] Files);
 
 /// <summary>Optional development acceleration. A hit restores owned packages; Shipping does not consult this directory.</summary>
 internal sealed class ShaderCookDiskCache
 {
+    private const string StartupDependenciesFile = "startup-material-dependencies-v1.json";
     private const string MaterialValidationFile = "material-validation-v1";
     internal const string Recipe = "authoring-cook-v3-O2-persistent-v1";
     internal const int MaximumPersistentEntries = 256;
@@ -258,6 +261,45 @@ internal sealed class ShaderCookDiskCache
         if (stream.ReadByte() != -1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
         return bytes;
     }
+
+    internal Dictionary<string, StartupMaterialDependency>? ReadStartupMaterialDependencies()
+    {
+        try
+        {
+            NoReparseAncestors(root);
+            string path = Path.Combine(root, StartupDependenciesFile);
+            if (!File.Exists(path)) return null;
+            var entries = JsonSerializer.Deserialize(ReadBounded(path, 65536), ShaderCookCacheJson.Default.StartupMaterialDependencyArray);
+            if (entries is null || entries.Length > ShaderDevelopmentCooker.MaximumDependencyEntries ||
+                entries.Any(entry => entry is null || !RenderMath.Hash(entry.RequestSha256)
+                    || !RenderMath.Hash(entry.DependencyKey) || !RenderMath.Hash(entry.SourceSha256)))
+                return null;
+            return entries.ToDictionary(entry => entry.RequestSha256, StringComparer.Ordinal);
+        }
+        catch (Exception error) when (CacheFailure(error)) { return null; }
+    }
+
+    internal void WriteStartupMaterialDependencies(StartupMaterialDependency[] entries)
+    {
+        string pending = Path.Combine(root, ".startup-dependencies-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string lockPath = Path.Combine(root, "cache.lock");
+            NoReparseAncestors(lockPath);
+            using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            string path = Path.Combine(root, StartupDependenciesFile);
+            NoReparse(path);
+            WriteNew(pending, JsonSerializer.SerializeToUtf8Bytes(entries, ShaderCookCacheJson.Default.StartupMaterialDependencyArray));
+            File.Move(pending, path, overwrite: true);
+        }
+        catch (Exception error) when (CacheFailure(error)) { }
+        finally
+        {
+            try { File.Delete(pending); }
+            catch (Exception error) when (CacheFailure(error)) { }
+        }
+    }
+
     internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes,
         bool stampMaterial, out string? materialStamp)
     {
@@ -412,4 +454,5 @@ internal sealed class ShaderCookDiskCache
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(ShaderCookCacheManifest))]
+[JsonSerializable(typeof(StartupMaterialDependency[]))]
 internal partial class ShaderCookCacheJson : JsonSerializerContext;

@@ -107,9 +107,11 @@ public sealed class RetainedInstanceSet
         }
     }
 
-    internal GeometryReceipt CheckGeometry(ForwardMesh mesh) => geometry.GetValue(mesh, CreateGeometryReceipt);
+    internal GeometryReceipt CheckGeometry(ForwardMesh mesh, bool reuseMeshBounds = false) =>
+        reuseMeshBounds ? geometry.GetValue(mesh, owned => CreateGeometryReceipt(owned, true))
+            : geometry.GetValue(mesh, owned => CreateGeometryReceipt(owned, false));
 
-    private GeometryReceipt CreateGeometryReceipt(ForwardMesh mesh)
+    private GeometryReceipt CreateGeometryReceipt(ForwardMesh mesh, bool reuseMeshBounds)
     {
         // Deformed geometry requires its ordinary per-instance visibility route.
         if (mesh.UsesGpuDeformation)
@@ -117,7 +119,7 @@ public sealed class RetainedInstanceSet
             if (Bounds is not null) throw UnprovenBounds();
             return new(this, null);
         }
-        var local = ForwardClipBounds.Capture(mesh.Vertices);
+        var local = reuseMeshBounds ? ConservativeMeshProof.CaptureOwnedClipBounds(mesh) : ForwardClipBounds.Capture(mesh.Vertices);
         var minimum = new Vector3(float.PositiveInfinity);
         var maximum = new Vector3(float.NegativeInfinity);
         foreach (var row in rows)

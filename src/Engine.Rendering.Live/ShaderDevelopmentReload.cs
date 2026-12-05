@@ -475,13 +475,17 @@ public sealed class ShaderDevelopmentReload : IDisposable
         double spirvMs = cooker.SpirvPostprocessMilliseconds;
         double compilerVerificationMs = cooker.CompilerVerificationMilliseconds;
         var beforeCook = cooker.InspectCpuWork();
+        bool startupMaterial = id == 1 && kind == ShaderDevelopmentKind.Material &&
+            Environment.GetEnvironmentVariable("SKELETON_DEV_GAME") is { Length: > 0 };
         void BeginCook()
         {
             cooker.BeginJob();
+            if (startupMaterial) cooker.ReadStartupMaterialDependencies();
             if (previousCook is { } snapshot) cooker.RestoreCache(snapshot);
         }
         void RememberCook()
         {
+            if (startupMaterial) cooker.WriteStartupMaterialDependencies();
             if (profile == ShaderCookProfile.ProductParityIteration) previousCook = cooker.ExportCache();
         }
         IReadOnlyDictionary<string, double> CookStages()

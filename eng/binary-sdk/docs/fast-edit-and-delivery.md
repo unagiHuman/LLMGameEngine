@@ -77,7 +77,9 @@ SDK paths. By default it exits after 120 seconds if unused. Pass
 `-PreparedHostLifetime` from 1 through 300 seconds to change the wait. Use the
 same `ENGINE_DEV_PREWARM_DIRECTORY` override for prepare, start, and stop when
 you need a separate endpoint for a trial. A prepared process starts with .NET
-and warms Roslyn on synthetic code. It opens the game assembly and compiles the
+and warms Roslyn on synthetic code. `GAME_DEV_PREPARED_HOST_RESOURCES` reports
+its CPU time, working set and private bytes once it is ready. The process opens
+the game assembly and compiles the
 actual rules only after one session has claimed it and rechecked its inputs. Each
 session still initializes its own rules, static state, scene, window and GPU.
 
@@ -89,6 +91,8 @@ changes, a missing or expired process and a concurrent claim fall back to
 standard startup. A process that dies before attaching is recovered by starting
 normally with rechecked inputs. Shader, source and first-frame failures retain
 their normal diagnostics. Stop an attached host with the usual session `stop`.
+The session log records `GAME_DEV_PREPARED_HOST_CLAIMED` with the process ID
+after the supervisor receives the claim acknowledgement.
 Use `ENGINE_DEV_PREPARED_HOST_DISABLE=1` for an ordinary start while a process
 is waiting. A host with custom packages or startup hooks uses standard startup.
 
@@ -116,6 +120,12 @@ variable for the runtime defaults used by the normal development path.
 SDK verification reuse requires matching paths, lengths, Windows file identities and timestamps, including change time. SDK files remain read-locked during the session. A mismatch or unavailable file-version data triggers full verification. Direct `--verify-binary-sdk` and release verification retain the full byte check. Customized MSBuild projects use the ordinary build. Startup static texel reuse requires a matching declaration, factory dependency hash and SDK. The session publishes new texels after successful startup and regenerates corrupt entries.
 
 The game owns `.cache/dev-shader-cook-v1/<SDK manifest SHA-256>/` and `.cache/dev-pipeline/`. Stop all sessions using these directories before removing them. For isolated trials, set `ENGINE_DEV_COOK_CACHE_DIRECTORY` and `ENGINE_DEV_PIPELINE_CACHE_DIRECTORY` to absolute paths outside the SDK before `start`. The Cook limit is 256 MiB and 256 entries per module cache, with up to 32 MiB per entry and a per-file bound derived from the shader's declared budget. The compatibility Vulkan cache accepts up to eight entries of 64 MiB each. New entries beyond these limits may go uncached. These directories can be retained between launches and are separate from the graphics driver's own disk cache.
+
+On startup the development material cooker may reuse a saved dependency
+descriptor whose hash covers the generator versions, the current IR and Cook
+options. The cooker verifies each product file and checks its material
+validation receipt and the current request. A missing or damaged descriptor or
+product takes the ordinary generation path.
 
 Set `ENGINE_BUILD_TIMING=1` before `start`. In `<session>.commands/session.log`, look for `GAME_DEV_STARTUP_SHADER` and `GAME_DEV_STARTUP_COOK_STAGE` for compiler starts, disk hits and validation time. `GAME_DEV_MANAGED_STARTUP` shows process CPU, JIT and assembly counts, and `GAME_DEV_STARTUP_DATA_TEXTURE` reports startup texel hits and factory time. `GAME_DEV_STARTUP_CACHE` identifies rejected or unwritable Cook entries. `GAME_DEV_STARTUP_PIPELINE_CACHE` reports Vulkan bytes loaded or saved and the driver's rejection reason. A missing or damaged entry falls back to ordinary compilation or pipeline creation. Development Cook saves a validation receipt with a successfully validated material package and checks every cached file's bytes on load. Set `ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION=1` to repeat the material source and reflection checks on every disk hit. `GAME_DEV_TIMING` reports supervisor and input-validation intervals, and `GAME_DEV_STARTUP_SCENE` separates the author Setup, frame binding and physics work. `timing.tsv`, `renderer-timing.tsv` and `startup-gpu-timing.tsv` in the session control directory record the first Present, renderer preparation and initial Vulkan work. The draw intervals can overlap. Run the same game, SDK and fixed tick with warm and empty caches to compare them.
 
