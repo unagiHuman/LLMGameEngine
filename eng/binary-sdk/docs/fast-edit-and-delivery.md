@@ -61,8 +61,9 @@ Stop sessions using the caches before removing their directories. A subsequent s
 
 For a generated Windows CoreCLR skeleton, run an ordinary session once with the
 SDK and launch environment you plan to use. Stop it, then prepare one process
-before the next start. For an SDK that includes ReadyToRun files, set
-`ENGINE_DEV_READYTORUN_DISABLE=1` for this entire sequence to select the IL host.
+before the next start. Both the SDK's ReadyToRun development images and the IL
+host support preparation. Set `ENGINE_DEV_READYTORUN_DISABLE=1` throughout the
+sequence if you are comparing IL startup.
 
 ~~~powershell
 & "$sdk/dev-game.ps1" prepare-host -Project $game
@@ -80,16 +81,21 @@ and warms Roslyn on synthetic code. It opens the game assembly and compiles the
 actual rules only after one session has claimed it and rechecked its inputs. Each
 session still initializes its own rules, static state, scene, window and GPU.
 
-Preparing needs a verified cached host with matching runtime configuration.
-Start verifies and locks the SDK, checks the generated host product and scans
-the current inputs before allowing the game to load. SDK or host build input
+Preparing needs a verified cached host with matching runtime and compiler inputs.
+Both preparation and start verify and lock the SDK. Start also checks the ReadyToRun
+input hashes, the generated host product, and the current inputs before allowing
+the game to load. SDK or host build input
 changes, a missing or expired process and a concurrent claim fall back to
 standard startup. A process that dies before attaching is recovered by starting
 normally with rechecked inputs. Shader, source and first-frame failures retain
 their normal diagnostics. Stop an attached host with the usual session `stop`.
 Use `ENGINE_DEV_PREPARED_HOST_DISABLE=1` for an ordinary start while a process
-is waiting. A host with custom packages, startup hooks, or enabled SDK
-ReadyToRun uses standard startup.
+is waiting. A host with custom packages or startup hooks uses standard startup.
+
+Set `ENGINE_DEV_PREPARED_HOST_AUTO=1` before your first `start` to prepare one
+process after a successful `stop` or window close. Keep the same setting for
+the next start. Automatic preparation is off by default and uses the same
+120-second expiry as explicit preparation.
 
 The time to prepare is separate from the next start-to-first-Present interval.
 The warm restart targets are 5 seconds for the physics skeleton and 10 seconds

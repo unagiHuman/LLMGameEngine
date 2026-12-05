@@ -171,10 +171,11 @@ if($env:ENGINE_BINARY_SDK_RECEIPT_NONCE -and $env:ENGINE_DEV_READYTORUN_DISABLE 
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64' -and [IO.File]::Exists((Join-Path $readyToRun 'inputs.json'))){
     $readyToRunInputs=Get-Content -LiteralPath (Join-Path $readyToRun 'inputs.json') -Raw | ConvertFrom-Json -AsHashtable
 }
-$preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and !$readyToRunInputs -and
+$preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and
     !$SdkRoot -and !$DevToolsDirectory -and !$DevTemplateDirectory -and
     $env:ENGINE_DEV_HOST_TRACE -ne '1' -and !$env:DOTNET_STARTUP_HOOKS -and !$env:DOTNET_ADDITIONAL_DEPS -and !$env:CORECLR_ENABLE_PROFILING -and
     $env:ENGINE_DEV_SERIAL_STARTUP -ne '1' -and $env:ENGINE_DEV_PREPARED_HOST_DISABLE -ne '1'
+$autoPrepare=$preparedEligible -and $env:ENGINE_DEV_PREPARED_HOST_AUTO -eq '1'
 if($PreparedHostAction -ceq 'stop-prepared-host'){
     $reply=Send-DevPreparedCommand 'stop'
     if($reply -ceq 'stopped'){Write-Host 'GAME_DEV_PREPARED_HOST_STOPPED'}
@@ -423,11 +424,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         Set-DevHostJit $start
         $start.Environment['DOTNET_MODIFIABLE_ASSEMBLIES']='debug'
         $start.Environment['SKELETON_DEV_GAME']=$game
-        $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $tools 'Engine.SkeletonDevelopment.dll'
-        if($readyToRunInputs -and $readyToRunInputs.Contains('Engine.SkeletonDevelopment.dll') -and
-            (Get-FileHash -LiteralPath $start.Environment['SKELETON_DEV_COMPILER']).Hash -ieq $readyToRunInputs['Engine.SkeletonDevelopment.dll']){
-            $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $readyToRun 'Engine.SkeletonDevelopment.dll'
-        }
+        $start.Environment['SKELETON_DEV_COMPILER']=Get-DevCompilerImage
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
         if($shaderEnabled){
@@ -486,6 +483,13 @@ function Invoke-ControlIo([scriptblock]$Operation){
 }
 function Wait-Ready($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'ready.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    if($hostInfo.prepared){
+        $attached=Join-Path $hostInfo.control 'prepared.attached'
+        while(![IO.File]::Exists($attached)){
+            if($hostInfo.process.HasExited -or $clock.Elapsed.TotalSeconds -ge 3){throw 'GAME_DEV_PREPARED_HOST_ATTACH_TIMEOUT'}
+            Start-Sleep -Milliseconds 5
+        }
+    }
     $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
@@ -605,16 +609,14 @@ try{
     if($builtHost){$product=Build-Candidate $hotCapable}
     $parallelStartup=$hotCapable -and $env:ENGINE_DEV_SERIAL_STARTUP -ne '1' -and
         ($hostTargets -or [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonHost.FinishInitialCompilation('))
-    $preparedKey=if($parallelStartup -and $preparedEligible -and !$builtHost -and $key -and
-        (Send-DevPreparedCommand 'probe') -ceq 'ready'){$key}
-    if($parallelStartup -and !$preparedKey){$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true -WaitForInputs}
+    $preparedKey=if($parallelStartup -and $preparedEligible -and !$builtHost -and $key){$key}
+    if($parallelStartup){$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true -WaitForInputs -PreparedKey $preparedKey}
     $timing=[Diagnostics.Stopwatch]::GetTimestamp()
     $accepted=Get-Inputs;$ignored=Get-IgnoredInputs
     $checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Write-DevTiming 'prelaunch-input-validation' $timing
     if($parallelStartup){
-        if($preparedKey){$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true -WaitForInputs -PreparedKey $preparedKey}
         [IO.File]::WriteAllText($script:active.inputGate,'accepted')
     }
     else{$script:active=Start-Candidate $product $null $hotCapable -initialStartup $true}
@@ -642,7 +644,15 @@ try{
     Publish-DevStaticTextures $textureCache (Join-Path $script:active.control 'shader-work/post-cook/validated-texels')
     if($builtHost -and $key -and $key -ceq (Get-DevHostCacheKey $accepted)){Publish-DevHostProduct $key $product}
     $recovered=$false;$measurementPaused=$false
-    while($null -ne ($line=[Console]::ReadLine())){
+    $autoInput=if($autoPrepare){[IO.StreamReader]::new([Console]::OpenStandardInput(),[Console]::InputEncoding)}
+    while($true){
+        if($autoPrepare){
+            $read=$autoInput.ReadLineAsync()
+            while(!$read.Wait(100) -and !$script:active.process.HasExited){}
+            if(!$read.IsCompleted){break}
+            $line=$read.GetAwaiter().GetResult()
+        }else{$line=[Console]::ReadLine()}
+        if($null -eq $line){break}
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$fallbackReason=$null;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
@@ -1028,10 +1038,17 @@ try{
     }
     $normalEnd=$true
 }finally{
+    if($autoInput){$autoInput.Dispose()}
     try{
         if($script:active){
             Stop-Host $script:active
             if($normalEnd -and $script:active.process.HasExited -and $script:active.process.ExitCode -ne 0){throw "GAME_DEV_RETIRE_FAILED: final process exited $($script:active.process.ExitCode)."}
         }
     }finally{try{Stop-ResidentBuild}finally{Close-DevRestoreProof}}
+    if($normalEnd -and $autoPrepare -and $key -and $script:active.hot){
+        try {
+            $nextKey=Get-DevHostCacheKey (Get-Inputs)
+            if($nextKey -ceq $key){Start-DevPreparedHost $key $PreparedHostLifetime}
+        }catch{Write-Warning ('GAME_DEV_PREPARED_HOST_AUTO_MISS: '+$_.Exception.Message)}
+    }
 }
