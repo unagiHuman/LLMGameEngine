@@ -90,8 +90,8 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     public bool VertexColors { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ForwardMaterialBlend Blend {get;init;}
-    /// <summary>Explicit named, non-temporal premultiplied batches. The author owns instance/index draw
-    /// order and overlap; no automatic depth sort or OIT is implied. False preserves the single-instance contract.</summary>
+    /// <summary>Explicit named, non-temporal premultiplied batches. Compatible AddInstances rows draw
+    /// in declaration order with local-to-world transforms. False preserves the single-instance contract.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AuthorOrderedPremultiplied {get;init;}
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
@@ -166,7 +166,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
         bool alpha=AlphaCutoff is not null||Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive;
 
         if(AuthorOrderedPremultiplied&&(Blend!=ForwardMaterialBlend.Premultiplied||ProgramBinding is null))
-            throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED");
+            throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED",
+                "Set Blend to Premultiplied and bind the cooked named program with MaterialProgramBinding when using AuthorOrderedPremultiplied. " +
+                MaterialShaderAuthoring.GlslTranslucentSupport);
         if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
         if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||(alpha?BaseColorLinear.W is <0 or >1:BaseColorLinear.W!=1)||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||!alpha&&BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -391,7 +393,11 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",
             $"Instance '{instance.SourceEntityId}' has a premultiplied material. Set castShadow: false for this draw. For a silhouette, use a separate opaque or alpha-cutout caster. " +
             MaterialShaderAuthoring.GlslTranslucentSupport);
-        if(blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED","Premultiplied draws require an identity instance transform. "+MaterialShaderAuthoring.GlslTranslucentSupport);
+        if (blend == ForwardMaterialBlend.Premultiplied &&
+            (instance.World.M14 != 0 || instance.World.M24 != 0 || instance.World.M34 != 0 || instance.World.M44 != 1))
+            throw new RenderContractException("MATERIAL_PREMULTIPLIED_AFFINE_WORLD_REQUIRED",
+                $"Instance '{instance.SourceEntityId}' needs an affine local-to-world matrix. Use scale, rotation and translation; put projection on the camera. " +
+                MaterialShaderAuthoring.GlslTranslucentSupport);
         if(blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
             &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);

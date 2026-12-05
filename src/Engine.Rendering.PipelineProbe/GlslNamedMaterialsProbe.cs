@@ -181,8 +181,60 @@ internal static partial class Program
             RequireTranslucent(limit.Forward.MaterialPrograms!.Programs.Count == 8, "Program limit changed");
             RejectNamed("AUTHOR_MATERIAL_PROGRAM_REQUIRED", () => active.QueueShaderValue(null,"gain",ShaderValueType.Float,new(.1f,0,0,0)), Retained);
             RejectNamed("SKELETON_SHADER_VALUE_NONFINITE", () => active.QueueMaterialShaderValue("red","gain",ShaderValueType.Float,new(float.NaN,0,0,0)), Retained);
-            RejectNamed("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED", () => Capture(active, renderer, NamedMaterialScene(move: true)), Retained);
             RejectNamed("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED", () => Capture(active, renderer, NamedMaterialScene(cast: true)), Retained);
+            var worlds = new[] { Matrix4x4.CreateTranslation(-.125f, 0, 0), Matrix4x4.CreateTranslation(.125f, 0, 0) };
+            ForwardFrameInput Batch(Matrix4x4[] transforms, bool sortedAlpha = false, bool reversedGroups = false)
+            {
+                var template = input.Scene.Materials[0];
+                var scene = new RenderSceneBuilder().AddCamera("view", ForwardCamera.Patch)
+                    .AddMesh(TranslucentQuad("card", .25f))
+                    .AddMaterial(template with { Id = "glass" })
+                    .AddMaterial(template with { Id = "glass-blue" });
+                void Under() => scene.AddInstances("under", "card", "glass-blue", [Matrix4x4.Identity], 1,
+                    default, null, castShadow: false, renderOrder: -1);
+                if (reversedGroups) Under();
+                scene.AddInstances("cards", "card", "glass", transforms, 10, default, null, castShadow: false, renderOrder: 1);
+                if (!reversedGroups) Under();
+                if (sortedAlpha)
+                    scene.AddTransparentMaterial("sorted", new Vector4(1, 1, 1, .5f))
+                        .AddInstance("sortedCard", "card", "sorted", Matrix4x4.Identity, 2, false);
+                return scene.BuildFrameInAuthorOrder(input.Binding, "view", shadowEnabled: false).ToForwardFrameInput();
+            }
+            ForwardFrameCapture BatchCapture(ForwardFrameInput frame)
+            {
+                using var batchRenderer = Open(active);
+                try
+                {
+                    var result = batchRenderer.CapturePipelineDevelopment(active.ApplyFrameValues(batchRenderer, 0, frame));
+                    active.ValidateInitial(batchRenderer);
+                    return result;
+                }
+                finally { Reclaim("premultiplied-instances", batchRenderer); }
+            }
+            var batch = Batch(worlds);
+            var merged = BatchCapture(batch);
+            var individual = BatchCapture(batch with { Instanced = false });
+            RequireTranslucent(merged.DrawCalls == individual.DrawCalls - 1 && merged.InstanceDrawCalls == 1 &&
+                individual.InstanceDrawCalls == 0 && merged.ColorRgba.SequenceEqual(individual.ColorRgba),
+                "Two translated rows must draw in one batch with the same pixels as individual draws.");
+            RequireTranslucent(!merged.ColorRgba.SequenceEqual(BatchCapture(Batch([worlds[1], worlds[0]])).ColorRgba),
+                "Swapping two overlapping rows did not change the blended pixels.");
+            var culledGap = BatchCapture(Batch([worlds[0], Matrix4x4.CreateTranslation(32, 0, 0), worlds[1]]));
+            RequireTranslucent(merged.ColorRgba.SequenceEqual(culledGap.ColorRgba) && culledGap.InstanceDrawCalls == 1 &&
+                culledGap.DrawCalls == merged.DrawCalls && culledGap.CulledCount == 1,
+                "Culling the middle row must preserve the remaining batch and its order.");
+            RequireTranslucent(merged.ColorRgba.SequenceEqual(BatchCapture(Batch(worlds, reversedGroups: true)).ColorRgba),
+                "Changing declaration order across different priorities changed the blended pixels.");
+            var singleBatch = BatchCapture(Batch([worlds[0]]));
+            RequireTranslucent(singleBatch.DrawCalls == merged.DrawCalls && singleBatch.InstanceDrawCalls == 0,
+                "A one-row collection did not use one physical draw.");
+            RejectNamed("MATERIAL_PREMULTIPLIED_SORTED_ALPHA_UNSUPPORTED",
+                () => BatchCapture(Batch(worlds, sortedAlpha: true)), Retained);
+            summary["premultipliedInstances"] = new JsonObject
+            {
+                ["batchedDraws"] = merged.DrawCalls, ["individualDraws"] = individual.DrawCalls,
+                ["instanceDraws"] = merged.InstanceDrawCalls, ["singleRowDraws"] = singleBatch.DrawCalls
+            };
             RequireTranslucent(Capture(active, renderer, NamedMaterialScene(unmatchedOnly: true)).Length == first.Length, "Unused author programs rejected");
 
             string libraryPath = Path.Combine(output, "named-library.json");
@@ -266,7 +318,7 @@ internal static partial class Program
         return new(hdr[i],hdr[i+1],hdr[i+2],hdr[i+3]);
     }
 
-    private static ForwardFrameInput NamedMaterialScene(bool reverse = false, bool move = false, bool cast = false, bool unmatchedOnly = false)
+    private static ForwardFrameInput NamedMaterialScene(bool reverse = false, bool cast = false, bool unmatchedOnly = false)
     {
         var input = Input(new string('a',64));
         var template = input.Scene.Materials[0] with { BaseColorLinear = new(.25f,.5f,.75f,1) };
@@ -276,8 +328,7 @@ internal static partial class Program
             var mesh = TranslucentQuad(id,z);
             mesh = mesh with { Vertices = mesh.Vertices.Select(v => v with
                 { Position = new(v.Position.X*width+centerX,v.Position.Y*height+centerY,z), Uv = new(uv,0) }).ToArray() };
-            scene.AddMesh(mesh).AddInstance(id, id, material,
-                move && id == "top" ? Matrix4x4.CreateTranslation(.125f,0,0) : Matrix4x4.Identity, objectId, cast && id == "top");
+            scene.AddMesh(mesh).AddInstance(id, id, material, Matrix4x4.Identity, objectId, cast && id == "top");
         }
         scene.AddMaterial(template with { Id = "standard" });
         Quad("background","standard",0,0,1,1,.875f,1);

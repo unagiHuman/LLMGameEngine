@@ -186,8 +186,13 @@ internal static partial class Program
             var opaqueRgba=opaqueCompiler.CompileMaterial("void main(){gl_FragColor=vec4(0.375+vUv.x*0.25,0.375,0.375,1.0);}");
             var reference=referenceShader.BuildSurface("reference",GlslOutputs.Material(g,opaqueRgba));
 
-            RenderSceneFrame MovedScene(RenderShaderDefinition plate,bool separate=false,ForwardMaterialBlend blend=ForwardMaterialBlend.Premultiplied)
-                =>TranslucentScene(plate,offscreen,blend,depth:separate?trigger:null,ordered:separate&&blend==ForwardMaterialBlend.Premultiplied);
+            RenderSceneFrame MovedScene(RenderShaderDefinition plate,bool separate=false,
+                ForwardMaterialBlend blend=ForwardMaterialBlend.Premultiplied, Matrix4x4? world=null)
+                =>TranslucentScene(plate,offscreen,blend,world,depth:separate?trigger:null,ordered:separate&&blend==ForwardMaterialBlend.Premultiplied);
+
+            var localMove = Vertex(.5f, displacement.Replace("1.5,0.0,0.0", "0.5,0.0,0.0", StringComparison.Ordinal));
+            var localPlate = TranslucentPlate("vec4(0.5 + vLocal * 0.5, vNormal.x * 0.5, 0.25, 0.5)", localMove,
+                checks: ShaderNumericChecks.FinalOutput, declarations: "varying float vLocal;");
 
             byte[]? firstMoved=null;
             json.WriteStartArray("vertex");
@@ -213,6 +218,13 @@ internal static partial class Program
                 FrameReceipt(phase+"-instance-reference",instance,instanceHdr);
                 PngCapture.Write(Path.Combine(output,phase+"-displacement.png"),shifted.ColorRgba,TranslucentExtent,TranslucentExtent);
                 PngCapture.Write(Path.Combine(output,phase+"-instance-reference.png"),instance.ColorRgba,TranslucentExtent,TranslucentExtent);
+
+                var combined = MovedScene(localPlate, separate, world: Matrix4x4.CreateTranslation(1, 0, 0));
+                _ = Apply(localPlate, combined, localMove, separate);
+                var combinedCapture = session.Capture(combined.ToForwardFrameInput());
+                RequireTranslucent(combinedCapture.ColorRgba.SequenceEqual(shifted.ColorRgba) &&
+                    session.ReadPipelineTensor("extracted").SequenceEqual(shiftedHdr),
+                    "The premultiplied world transform did not follow the authored local GLSL deformation.");
 
                 var noBound=Vertex(0);
                 var culledMaterial=TranslucentPlate("vec4(0.5 + vLocal * 0.5, vNormal.x * 0.5, 0.25, 0.5)",noBound,declarations:"varying float vLocal;");
@@ -365,8 +377,10 @@ internal static partial class Program
                 new RenderAuthoringMaterialProgram(PlateProgram,identityPlate.Program,MaterialShaderAuthoring.Vertex()).CheckWebGpu()
                     .Single(d=>d.Code=="TARGET_MATERIAL_SURFACE_UNSUPPORTED")),identityScene);
             RejectContract("shadow-cast","MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",()=>TranslucentScene(identityPlate,cast:true));
-            RejectContract("nonidentity-world","MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED",
-                ()=>TranslucentScene(identityPlate,world:Matrix4x4.CreateTranslation(.25f,0,0)));
+            RejectContract("projective-world", "MATERIAL_PREMULTIPLIED_AFFINE_WORLD_REQUIRED",
+                () => TranslucentScene(identityPlate, world: Matrix4x4.Identity with { M14 = .25f }));
+            RejectContract("missing-named-program", "MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED",
+                () => TranslucentScene(identityPlate, defaults: true, ordered: true));
             RejectContract("unordered-two","MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED",()=>TranslucentScene(identityPlate,second:true));
             foreach(string invalid in new[]{"-0.25","1.25"})
             {
