@@ -53,7 +53,7 @@ Compare `hostTiming.csharpDependencies`, `csharpBuild`, `candidateCheckpoint` an
 
 On restart, the Windows skeleton checks its SDK binding and reuses an eligible generated CoreCLR host when its build inputs match. The CLR can start during the final input scan. Rule compilation starts after that scan succeeds and can overlap the host's own JIT. Shader modules and the first frame still pass their normal checks. With warm caches, the R4 reference timings were roughly 7 seconds for the physics skeleton and 15 seconds for B-4 from `start` to first Present. An empty Cook cache adds Slang compilation. B-4 also spends several seconds in its author `SetupScene`. Register retained geometry in `SetupScene` and update changing values in `UpdateScene`.
 
-The Windows x64 SDK export includes development-only ReadyToRun files when the fixed .NET SDK's Crossgen2 pack is installed locally. The SDK manifest includes their byte hashes. A matching generated development host can use these files, while author rules and shader modules are still JIT-compiled. Set `ENGINE_DEV_READYTORUN_DISABLE=1` before `start` to compare with the IL files. The SDK export uses IL when the local pack is unavailable. The release build and the NativeAOT toolchain use the original SDK libraries.
+The Windows x64 SDK export includes development-only ReadyToRun files when the fixed .NET SDK's Crossgen2 pack is installed locally. The SDK manifest includes their byte hashes. A matching generated development host can use these files, while author rules and shader modules are still JIT-compiled. Set `ENGINE_DEV_READYTORUN_DISABLE=1` before `start` to compare with the IL files, and read `jitMethods` and `jitMs` in `GAME_DEV_MANAGED_STARTUP`. The SDK export uses IL when the local pack is unavailable. The release build and the NativeAOT toolchain use the original SDK libraries.
 
 Stop sessions using the caches before removing their directories. A subsequent start recreates needed entries. `dev-game.ps1 stop` closes the game and the session's MSBuild process. Each session initializes fresh game state. An explicitly prepared host can supply the process for one session.
 
@@ -61,7 +61,8 @@ Stop sessions using the caches before removing their directories. A subsequent s
 
 For a generated Windows CoreCLR skeleton, run an ordinary session once with the
 SDK and launch environment you plan to use. Stop it, then prepare one process
-before the next start.
+before the next start. For an SDK that includes ReadyToRun files, set
+`ENGINE_DEV_READYTORUN_DISABLE=1` for this entire sequence to select the IL host.
 
 ~~~powershell
 & "$sdk/dev-game.ps1" prepare-host -Project $game
@@ -91,6 +92,9 @@ is waiting. A host with custom packages, startup hooks, or enabled SDK
 ReadyToRun uses standard startup.
 
 The time to prepare is separate from the next start-to-first-Present interval.
+The warm restart targets are 5 seconds for the physics skeleton and 10 seconds
+for the B-4 reference scene. Compare the `first-present` stage in `timing.tsv`
+with the time you issued `start` to check your game.
 An empty cache uses ordinary startup and includes Cook. For warm restart
 comparisons keep the game, SDK, cache roots, fixed tick and view the same.
 `ENGINE_DEV_HOST_JIT=pgo-quick` enables Quick JIT for loops with tiered PGO in
