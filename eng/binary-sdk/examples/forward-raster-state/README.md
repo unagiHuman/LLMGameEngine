@@ -24,5 +24,28 @@ draw.Mesh("leaf", ForwardGeometry.Quad("leaf-mesh", 0), material, Matrix4x4.Iden
 
 `CompileLitMaterial` の裏面の照明には、材質に指定した Back または Double の状態を `composer.Material(id, shader, rasterState)` にも渡します。低レベルの Cook を使う場合は `cooker.CookMaterial(fragment, rasterState)` で同じ製品を作れます。
 
+## 両面の lit GLSL
+
+骨組みの `MaterialModule.BuildMaterialPrograms` で、`CompileLitMaterial` と `BuildSurface` から作った `fragment` を名前付きで宣言します。
+
+```csharp
+new SkeletonMaterialProgram("leaf", fragment) { CookFacingNormals = true }
+```
+
+`GameRules.cs` の材質 ID を `leaf` に揃え、`RasterState = new() { Side = ForwardSide.Double, ShadowSide = ForwardShadowSide.ThreeJs }` を指定します。色パスでは裏面の照明用法線を反転します。影パスは既存の深度と切り抜き処理を使い、`ShadowSide` で影を落とす面を選びます。`ThreeJs` と `Double` の組み合わせは影も両面です。
+
+## 静的メッシュを結合する
+
+同じ `leaf` 材質を使う二つの板に配置を焼き込み、結合結果を一つの instance として登録します。
+
+```csharp
+var cards = ForwardGeometry.MergeMeshes("cards",
+    [(ForwardGeometry.Quad("left", 0), Matrix4x4.CreateTranslation(-.6f, 0, 0)),
+     (ForwardGeometry.Quad("right", 0), Matrix4x4.CreateTranslation(.6f, 0, 0))]);
+scene.AddMesh(cards).AddInstance("cards", cards.Id, "leaf", Matrix4x4.Identity, 1, castShadow: true);
+```
+
+法線には逆転置を使います。鏡映した入力は三角形の巻き順と接線の符号を補正します。UV・頂点色・カスタム属性の値はそのまま引き継ぎます。接線と頂点色の有無、カスタム属性名と型を揃えてください。結合後は一つの物体 ID、材質、カリング範囲になります。個別に動かすメッシュや異なる材質は別に登録します。
+
 Windows Forward で `RasterState = new() { Wireframe = true }` を選ぶと、色と影の三角形を 1 px の辺として描画する。
 WebGPU の診断は `TARGET_WEBGPU_WIREFRAME_UNSUPPORTED`。Vulkan の `fillModeNonSolid` が無い場合は `FORWARD_WIREFRAME_DEVICE_UNSUPPORTED`。

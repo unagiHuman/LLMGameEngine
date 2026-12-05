@@ -454,7 +454,7 @@ public sealed partial class RenderSceneBuilder
     private static RenderContractException MissingReference(string kind, string id)
         => new("SCENE_BUILDER_REFERENCE",
             $"The {kind} '{id}' is not registered in this Scene builder. Use the ID from its registration or register it before use." +
-            (kind == "mesh" ? " To reuse one mesh, register it once and add instances. The public Scene builder cannot merge distinct registered meshes." : ""));
+            (kind == "mesh" ? " To combine distinct static meshes, call ForwardGeometry.MergeMeshes and register the result with AddMesh. To reuse one mesh, register it once and add instances." : ""));
 
     internal static ForwardMesh CopyMesh(ForwardMesh mesh)
     {using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshCopy);return mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };}

@@ -76,7 +76,12 @@ public interface ISkeletonMaterialPrograms : IShaderDevelopmentModule
 
 /// <summary>A material ID, a GLSL fragment and optional vertex, aliases and initial author uniforms.</summary>
 public sealed record SkeletonMaterialProgram(string Id, ShaderProgram Fragment, ShaderProgram? Vertex = null,
-    IReadOnlyList<string>? MaterialIds = null, IReadOnlyDictionary<string, float[]>? InitialUniforms = null);
+    IReadOnlyList<string>? MaterialIds = null, IReadOnlyDictionary<string, float[]>? InitialUniforms = null)
+{
+    /// <summary>Cook the Windows Forward lit GLSL color variant that orients normals for Back or Double raster sides.
+    /// Also set the bound ForwardMaterial's RasterState.Side. Shadow faces are controlled by RasterState.ShadowSide.</summary>
+    public bool CookFacingNormals { get; init; }
+}
 
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
 /// installation is deliberately not implied by preparation.</summary>
@@ -579,7 +584,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
                     // CookMaterial adds variants only for lit GLSL. The renderer keeps the
                     // original variant for scenes without additional Forward lights.
-                    var cooked = cooker.CookMaterial(declaration.Fragment, default, sceneLighting: true, localShadows: true,
+                    var raster = declaration.CookFacingNormals ? new ForwardRasterState { Side = ForwardSide.Double } : default;
+                    var cooked = cooker.CookMaterial(declaration.Fragment, raster, sceneLighting: true, localShadows: true,
                         vertex: declaration.Vertex, cancellation: cancellation);
                     var package = cooked.Package;
                     if (ShadowDepthNotice(package, declaration.Id) is { } namedNotice) diagnostics.Add(namedNotice);

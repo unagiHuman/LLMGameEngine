@@ -209,7 +209,7 @@ public sealed unsafe partial class ForwardRenderer
             if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 packageForMaterial!.Manifest.FacingSourceSha256 is null)
                 throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",
-                    $"For lit GLSL material '{material.Id}' in a skeleton, use ForwardSide.Front or Legacy in its RasterState. For a standalone CookMaterial call pass its Back or Double ForwardRasterState.");
+                    $"Lit GLSL material '{material.Id}' uses ForwardSide.{material.RasterState.Side}. Set CookFacingNormals = true on its SkeletonMaterialProgram in MaterialModule.BuildMaterialPrograms and rebuild or update. For a standalone CookMaterial call pass its Back or Double ForwardRasterState.");
             if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)&&(!IsDeferred||authored is null||!MaterialShaderAuthoring.IsStraightAlpha(authored)))throw new RenderContractException("SORTED_ALPHA_SURFACE_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsStraightAlpha(authored)&&UsesSortedAlphaLayer&&!RenderSceneTransparency.IsSorted(material.Blend))throw new RenderContractException("SORTED_ALPHA_PROGRAM_BLEND_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsMasked(authored)&&material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED");

@@ -66,6 +66,11 @@ public sealed class RenderMeshContentHasher : IDisposable
         ArgumentNullException.ThrowIfNull(mesh);
         mesh.Validate(deviceBudget);
         if (mesh.TangentData.IsEmpty && !mesh.HasVertexStreams) return Compute(mesh.Vertices, mesh.Indices);
+        return ComputeMeshContent(mesh);
+    }
+
+    internal static string ComputeMeshContent(ForwardMesh mesh)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
         hash.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
