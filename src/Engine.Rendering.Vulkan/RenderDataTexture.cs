@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 
@@ -74,6 +75,9 @@ public sealed partial class ColorPipelineBuilder
     internal Func<string, Func<float[]>, bool, bool>? ApproveStaticTextureReuse { get; set; }
     internal Func<StaticDataTextureRequest, Func<float[]>, float[]>? LoadStaticDataTexture { get; set; }
     internal int StaticDataTextureHits { get; private set; }
+    internal int DataTexturePayloadHits { get; private set; }
+    internal double DataTextureValidationMilliseconds { get; private set; }
+    internal double DataTexturePayloadMilliseconds { get; private set; }
 
     /// <summary>Declare a fixed retained numerical texture initialized by the CPU. The values are copied into the composition.</summary>
     public RenderStorageBuffer DataTexture(string id, int width, int height, float[] values,
@@ -116,10 +120,11 @@ public sealed partial class ColorPipelineBuilder
             StorageTexelBytes = format == RenderBufferFormat.Rgba16Float ? 8 : 0
         };
         extent.Validate();
-        var accepted = constructionInputs is null ? null : PreviousStaticDataTextures?.Buffers.FirstOrDefault(buffer =>
+        var previous = PreviousStaticDataTextures?.Buffers.FirstOrDefault(buffer =>
             buffer.Id == id && buffer.Extent.Width == width && buffer.Extent.Height == height && buffer.Format == format &&
             buffer.MipFilter == mipFilter && buffer.DataTexture is { } data &&
             data.ConstructionInputs == constructionInputs && data.Filter == filter && data.Address == address)?.DataTexture;
+        var accepted = build is null ? null : previous;
         if (build is not null && ApproveStaticTextureReuse?.Invoke(id, build, accepted is not null) == false)
             accepted = null;
         if (accepted is null)
@@ -130,12 +135,24 @@ public sealed partial class ColorPipelineBuilder
                 values = load(request, build);
             }
             values ??= build!() ?? throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS", "The factory must supply texels.");
+            long validationStart = PreviousStaticDataTextures is not null ? Stopwatch.GetTimestamp() : 0;
             RenderDataTextureDefinition.ValidateValues(width, height, values, format);
+            if (validationStart != 0)
+                DataTextureValidationMilliseconds += Stopwatch.GetElapsedTime(validationStart).TotalMilliseconds;
         }
         long bytes = NumericTextureStorage.Bytes(width,height,format,mipFilter);
         ChargeDeclaration(id, bytes);
         if (buffers.Count >= BufferCapacity) throw new RenderContractException("RENDER_BUFFER_CAPACITY");
         if (!ValidId(id) || buffers.ContainsKey(id)) throw new RenderContractException("RENDER_BUFFER_ID");
+        long payloadStart = PreviousStaticDataTextures is not null ? Stopwatch.GetTimestamp() : 0;
+        // The author still produces and validates all eager values. Matching the full
+        // RGBA32F base level proves the owned payload and its deterministic mip chain.
+        if (build is null && format == RenderBufferFormat.Rgba32Float && previous is not null &&
+            previous.Payload.SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan())))
+        {
+            accepted = previous;
+            DataTexturePayloadHits++;
+        }
         var texture = new RenderStorageBuffer(this, id, extent, RenderBufferUsage.StorageRead | RenderBufferUsage.TransferRead,
             RenderResourceLifetime.Retained, format)
         {
@@ -143,8 +160,10 @@ public sealed partial class ColorPipelineBuilder
             DataTexture = accepted ?? new RenderDataTextureDefinition(filter, address, values!, width, height, format, mipFilter)
                 { ConstructionInputs = constructionInputs }
         };
+        if (payloadStart != 0)
+            DataTexturePayloadMilliseconds += Stopwatch.GetElapsedTime(payloadStart).TotalMilliseconds;
         buffers.Add(id, texture);
-        if (accepted is not null) StaticDataTextureHits++;
+        if (build is not null && accepted is not null) StaticDataTextureHits++;
         return texture;
     }
 }
