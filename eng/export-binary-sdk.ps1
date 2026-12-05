@@ -396,6 +396,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/command-output.ps1') 'command-output.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-session.ps1') 'dev-session.ps1'

@@ -313,7 +313,13 @@ public sealed partial class ColorPipelineBuilder
     {
         int index=passes.FindIndex(p=>p.Id==passId);
         if(index<0||passes[index].Shader is null||passes[index].Kind is not("shader" or "compute"))
-            throw new RenderContractException("COLOR_HISTORY_CLOCK_PASS");
+        {
+            string authorPassId = "user-" + passId;
+            string hint = passes.Any(p => p.Id == authorPassId && p.Shader is not null && p.Kind is ("shader" or "compute"))
+                ? $" Use '{authorPassId}', the ID shown by Inspect()."
+                : " Declare the shader or compute pass first and use its ID shown by Inspect(), including the 'user-' prefix for author passes.";
+            throw new RenderContractException("COLOR_HISTORY_CLOCK_PASS", $"'{passId}' is not an existing shader or compute pass ID.{hint}");
+        }
         var pass=passes[index];
         if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
             throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");

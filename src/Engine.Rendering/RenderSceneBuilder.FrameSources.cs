@@ -18,7 +18,7 @@ public sealed partial class RenderSceneBuilder
 
     private ForwardMaterial ResolveFrameMaterial(MaterialEntry entry)
     {
-        var texture = entry.TextureId is { } id ? Find(textures, id) : null;
+        var texture = entry.TextureId is { } id ? Find(textures, id, "texture") : null;
         if (texture is null && !entry.GeneratedIdentity) return entry.Material;
         var receipt = frameMaterials.GetValue(entry, static _ => new());
         if (receipt.Material is { } prior && ReferenceEquals(receipt.Texture, texture)) return prior;

@@ -357,15 +357,41 @@ Example: [TAA and render views](../examples/taa-render-views/README.md)
 
 A plan with `PreserveOnValueChange` must use the engine-owned TAA color and depth pair with the Windows Forward TAA resolve.
 
-Build the pair with `RenderAuthoringComposer.TemporalAntialiasing` or the skeleton's `TemporalAntialiasing` option. Keep the pair private to the resolve. Give other passes their own History declarations.
+Fix: Build the pair with `RenderAuthoringComposer.TemporalAntialiasing` or the skeleton's `TemporalAntialiasing` option. Keep the pair private to the resolve. Give other passes their own History declarations.
+
+API: `Engine.Rendering.Vulkan.ColorPipelineBuilder`
+
+Example: [TAA and render views](../examples/taa-render-views/README.md)
 
 ## appearance-change
 
-`ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. `TaaHistoryPreserved` is true when the appearance change retains TAA color, depth and motion. The renderer logs the reset and retained histories after 30 consecutive frames with the same cause. A change that resets no History is not logged; `InspectAppearanceReset()` still reports it.
+`ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. A warning starts at 30 consecutive frames with the same cause and a History reset. When all histories are retained, the change remains visible in the observation and the warning is empty.
 
-If a material or post time uniform resets TAA every frame, set `ForwardTemporalAntialiasingSettings.AppearancePolicy` to `ForwardTaaAppearancePolicy.PreserveOnValueChange`. The skeleton selects that policy when `TemporalAntialiasing = new()`. Author History still follows its own reset scope and input declarations.
+Fix: For continuous inputs, declare a clock, numeric History input, or View input as applicable. Preserve independent authored History explicitly. If only value updates are resetting Forward TAA, select `ForwardTaaAppearancePolicy.PreserveOnValueChange`.
 
-[TAA and render views](../examples/taa-render-views/README.md)
+API: `Engine.Rendering.Vulkan.ForwardRenderer`, `Engine.Rendering.Vulkan.ColorPipelineBuilder`
+
+Example: [TAA and render views](../examples/taa-render-views/README.md)
+
+## COLOR_HISTORY_CLOCK_PASS
+
+`HistoryClock` could not find an existing shader or compute pass with the supplied ID.
+
+Fix: Declare the pass first. Use the inspected ID such as `user-foam` for a pass authored as `foam`. Use that ID in `HistoryClock` and the authored name in `SceneDraw.SetShaderValue`.
+
+API: `Engine.Rendering.Vulkan.ColorPipelineBuilder`
+
+Example: [Foam clock](../examples/glsl-targets-coast/README.md)
+
+## SCENE_BUILDER_REFERENCE
+
+The requested Scene ID or collection row is missing from this builder, or the row range is invalid.
+
+Fix: Register resources before using their IDs and obtain handles from the same scene. Use `AddInstances` and valid row indices for range edits. For one shared static mesh, register it once and reuse it through `AddRetainedInstances`. The public builder cannot merge distinct registered meshes. Prepare one combined vertex and index stream before registration if you require one mesh.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [Retained instances](../examples/retained-instances/README.md)
 
 ## SHADER_GLSL_SHADOW_SAMPLER
 
@@ -621,9 +647,19 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 The skeleton build or development host found an external render plan or shader declarations outside its supported module slots.
 
-Fix: Use AuthorShaders/MaterialModule.cs and AuthorShaders/PostModule.cs in a game-skeleton. Put external render plans in a host that owns the explicit render composition. Keep GameRules focused on the scene and game state.
+Fix: Follow the named file and shader token. Generate a fresh game-skeleton, move rules into `GameRules.cs` and use the `AuthorShaders/MaterialModule.cs.txt` and `AuthorShaders/PostModule.cs.txt` slots. To keep an external render plan or custom host, build and run the product. See [custom product hosts](fast-edit-and-delivery.md#custom-product-hosts).
 
 API: `Engine.Gameplay.GameHost`, `Engine.Rendering.Vulkan.AuthorShaderComposition`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## GAME_DEV_REBUILD_REQUIRED
+
+The development session found changed build inputs or a host pair outside the supported versions and policy regions.
+
+Fix: Read the named files and restore the standard host from a fresh game-skeleton. Move scene logic and shader declarations into `GameRules.cs` and the `AuthorShaders` modules. Use `build-game.ps1` and the product's own launch and capture options with a custom host. See [custom product hosts](fast-edit-and-delivery.md#custom-product-hosts).
+
+API: `Engine.Gameplay.GameHost`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
 
@@ -716,3 +752,387 @@ Fix: Compare the same edit sequence, contract codes and pixels from the ordinary
 API: `RenderSceneBuilder.BuildRetainedFrame`, `RenderSceneBuilder.TryEdit`
 
 Examples: [Retained instances](../examples/retained-instances/README.md).
+
+## Scene registration diagnostics
+
+A scene declaration uses an invalid ID or resource reference, or tries to remove a resource that still has users.
+
+Fix: Register the named mesh, material, texture or program under one stable ID in SetupScene. Reassign dependent instances or materials before removing the asset. Keep the replacement ID and the registered ID equal.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [retained-instances](../examples/retained-instances/README.md)
+
+Codes: SCENE_BUILDER_ASSET_ID, SCENE_BUILDER_DUPLICATE_ID, SCENE_BUILDER_ID, SCENE_BUILDER_MATERIAL_MISSING, SCENE_BUILDER_PROGRAM_MISSING, SCENE_BUILDER_RESOURCE_IN_USE, SCENE_ID, SCENE_MATERIAL_DEVICE_ABI_REQUIRED, SCENE_MATERIAL_DEVICE_BUDGET_REQUIRED, SCENE_MATERIAL_READER_BUDGET, SCENE_REFERENCE_CAPACITY, SCENE_REFERENCE_DUPLICATE, SCENE_REFERENCE_UNRESOLVED
+
+## Scene edit diagnostics
+
+The retained scene edit does not match the live owner, registration generation or edit phase.
+
+Fix: Use handles from the current builder and reacquire handles after removal or replacement. Apply edits through one builder transaction, avoid nested edits, and keep UI declaration apart from retained scene setup.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [skeleton-retained-mesh](../examples/skeleton-retained-mesh/README.md)
+
+Codes: SCENE_BUILDER_DECLARATION_UI_MIXED, SCENE_BUILDER_EDIT_REENTRANT, SCENE_BUILDER_EDIT_SCOPE, SCENE_BUILDER_HANDLE_OWNER, SCENE_BUILDER_HANDLE_STALE, SCENE_BUILDER_REVISION_BOUNDS, SCENE_OWNED_BUDGET, SCENE_REENTRANT_MUTATION, SCENE_REVISION_OVERFLOW
+
+## Scene material value diagnostics
+
+A named material or light edit is incompatible with the accepted scene declaration.
+
+Fix: Check the material program name and its reflected sampler or uniform names and dimensions. Bind one declared texture for each sampler. Use the scene light types supported by the selected renderer.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [skeleton-scene-lights](../examples/skeleton-scene-lights/README.md)
+
+Codes: SCENE_BUILDER_LIGHT_CAPABILITY, SCENE_BUILDER_TEXTURE_AMBIGUOUS, SCENE_BUILDER_TEXTURE_BINDING_MISSING, SCENE_BUILDER_TEXTURE_UNSUPPORTED, SCENE_BUILDER_UNIFORM_MISSING, SCENE_BUILDER_UNIFORM_SHAPE
+
+## Scene document diagnostics
+
+Scene storage contains an invalid or unsupported document, missing value or reference.
+
+Fix: Write the scene through the current scene document API. Regenerate rejected input with the source game and keep its resource IDs and sidecar assets together.
+
+API: `Engine.Rendering.RenderSceneDocument`
+
+Example: [skeleton-retained-mesh](../examples/skeleton-retained-mesh/README.md)
+
+Codes: SCENE_CONTRACT_UNSUPPORTED, SCENE_DOCUMENT_ARRAY, SCENE_DOCUMENT_ATTRIBUTE_TYPE, SCENE_DOCUMENT_ATTRIBUTE_VALUES, SCENE_DOCUMENT_BASE64, SCENE_DOCUMENT_CAPABILITY, SCENE_DOCUMENT_CLEAR, SCENE_DOCUMENT_ENUM, SCENE_DOCUMENT_FIELDS, SCENE_DOCUMENT_ID, SCENE_DOCUMENT_JSON, SCENE_DOCUMENT_JSON_BUDGET, SCENE_DOCUMENT_MATERIAL_BINDING_HASH, SCENE_DOCUMENT_MATERIAL_RESOURCE_UNSUPPORTED, SCENE_DOCUMENT_MOTION_BINDING, SCENE_DOCUMENT_MOTION_BINDING_REQUIRED, SCENE_DOCUMENT_NONFINITE, SCENE_DOCUMENT_OWNED_BUDGET, SCENE_DOCUMENT_READER_BUDGET, SCENE_DOCUMENT_SCHEMA, SCENE_DOCUMENT_TEXT, SCENE_DOCUMENT_TEXTURE_FORMAT, SCENE_DOCUMENT_TEXTURE_HASH, SCENE_DOCUMENT_TEXTURE_MIP, SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL, SCENE_JSON_BUDGET, SCENE_JSON_SCHEMA, SCENE_NOT_VISIBLE, SCENE_NULL, SCENE_SCHEMA
+
+## Scene object diagnostics
+
+A scene node, transform, component or LOD declaration violates the indicated scene contract.
+
+Fix: Check the named node and parent, use finite transforms with a valid rotation, and register its geometry before selecting it. Reduce the number of objects or component entries if a capacity check fails.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [retained-instances](../examples/retained-instances/README.md)
+
+Codes: SCENE_ASPECT, SCENE_BOX_ORDER, SCENE_CAPACITY_OVERFLOW, SCENE_COMPONENT_BYTES, SCENE_COMPONENT_CAPACITY, SCENE_COMPONENT_DUPLICATE, SCENE_COMPONENT_MISSING, SCENE_COMPONENT_VALUE, SCENE_COMPONENT_VERSION, SCENE_HIERARCHY_CYCLE, SCENE_LOD_DECLARATION, SCENE_LOD_GROUPS, SCENE_LOD_LEVEL, SCENE_LOD_REFERENCE, SCENE_LOD_SAVE, SCENE_LOD_VIEW, SCENE_NODE_CAPACITY, SCENE_NODE_NULL, SCENE_ROTATION, SCENE_SURFACE, SCENE_TRANSFORM_AFFINE, SCENE_TRANSFORM_NONFINITE, SCENE_TRANSFORM_SHAPE
+
+## Scene flow diagnostics
+
+A scene transition or renderer declaration uses an unsupported mode, resource or capacity.
+
+Fix: Start from a matching generated scene profile. Check the active scene and the named renderer capability, then remove the unsupported layer, light, GPU resource or transition from that profile.
+
+API: `Engine.Rendering.RenderSceneBuilder`
+
+Example: [skeleton-scene-lights](../examples/skeleton-scene-lights/README.md)
+
+Codes: SCENE_FLOW_CONTRACT, SCENE_FLOW_FACTORY_ALIAS, SCENE_FLOW_FACTORY_NULL, SCENE_FLOW_KEY, SCENE_FLOW_PAYLOAD_BOUNDS, SCENE_FLOW_PAYLOAD_FORMAT, SCENE_FLOW_PAYLOAD_HASH, SCENE_FLOW_PAYLOAD_VERSION, SCENE_FLOW_PHASE, SCENE_FLOW_REENTRANT, SCENE_FLOW_REGISTRY, SCENE_FLOW_THREAD, SCENE_FLOW_TRANSITION, SCENE_FLOW_UNKNOWN, SCENE_FLOW_VERSION, SCENE_GPU_RETAINED, SCENE_LIGHT_TRANSFORM, SCENE_WINDOW_VERIFICATION
+
+## Material textures and samplers
+
+A material resource or vertex attribute is missing or cannot satisfy its shader binding.
+
+Fix: Match the sampler name, dimension, format and color space to the bound texture. Supply one value per vertex or per instance for the declared attribute, with finite normals and tangents when required.
+
+API: `Engine.Rendering.MaterialProgramBinding`
+
+Example: [instanced-attributes](../examples/instanced-attributes/README.md)
+
+Codes: MATERIAL_ATTRIBUTES_FORWARD_REQUIRED, MATERIAL_ATTRIBUTES_NAMED_REQUIRED, MATERIAL_ATTRIBUTE_CAPACITY, MATERIAL_ATTRIBUTE_DEVICE_LOCATION, MATERIAL_ATTRIBUTE_DEVICE_RANGE, MATERIAL_ATTRIBUTE_DEVICE_STORAGE, MATERIAL_ATTRIBUTE_REFLECTION, MATERIAL_CUBE_BINDING, MATERIAL_CUBE_DEVICE_UNSUPPORTED, MATERIAL_CUBE_EXPORT_REQUIRED, MATERIAL_CUBE_HASH, MATERIAL_CUBE_REFLECTION, MATERIAL_CUBE_SIZE, MATERIAL_NORMAL_MEANING, MATERIAL_SAMPLER_WRAPPER, MATERIAL_TANGENT_UV_DEGENERATE, MATERIAL_TEXTURE_BUDGET, MATERIAL_TEXTURE_EXPORT_REQUIRED, MATERIAL_TEXTURE_FORMAT_UNAVAILABLE, MATERIAL_TEXTURE_HASH, MATERIAL_TEXTURE_SIZE, MATERIAL_TEXTURE_UV_SET, MATERIAL_TEXTURE_UV_TRANSFORM
+
+## Material parameters and program bindings
+
+The named program, parameter or input is absent, duplicated or incompatible with its declaration.
+
+Fix: Use the exact program and binding IDs from MaterialModule. Match each value, sampler and optional vertex attribute to the declared type and shape. For a capacity rejection, lower the number of entries or select a supported explicit budget.
+
+API: `Engine.Rendering.MaterialProgramBinding`
+
+Example: [glsl-lit-material](../examples/glsl-lit-material/README.md)
+
+Codes: MATERIAL_BINDING_CAPACITY, MATERIAL_BINDING_REFLECTION, MATERIAL_BOUND_TEXTURE_SAMPLER_UNSUPPORTED, MATERIAL_COUNT, MATERIAL_DUPLICATE_ID, MATERIAL_IMPLICIT_IMAGE_TARGET, MATERIAL_INPUT_CONFLICT, MATERIAL_PROGRAM_BINDING, MATERIAL_PROGRAM_DEFAULT_BOUND, MATERIAL_PROGRAM_DEFAULT_REQUIRED, MATERIAL_PROGRAM_GPU_LIMIT, MATERIAL_PROGRAM_ID, MATERIAL_PROGRAM_LIBRARY_REQUIRED, MATERIAL_PROGRAM_MATERIAL_ID, MATERIAL_PROGRAM_MISSING, MATERIAL_UNIFORM_BINDING, MATERIAL_UNIFORM_DEVICE_RANGE, MATERIAL_UNIFORM_LAYOUT, MATERIAL_UNIFORM_VALUE, MATERIAL_UNKNOWN_ID
+
+## Material field and vertex inputs
+
+A field, vertex stage or previous-frame input is unsupported by the active material or renderer route.
+
+Fix: Declare the producer and sampler in the same supported plan. Match resource dimensions, vertex layout and History scope to the consuming pass. For Windows Forward field sampling, start from the GPU1 example.
+
+API: `Engine.Rendering.MaterialProgramBinding`
+
+Example: [glsl-vertex-water](../examples/glsl-vertex-water/README.md)
+
+Codes: MATERIAL_FIELD_BINDINGS, MATERIAL_FIELD_CAPACITY, MATERIAL_FIELD_CYCLE, MATERIAL_FIELD_DECLARATION_MISMATCH, MATERIAL_FIELD_DECLARATION_REQUIRED, MATERIAL_FIELD_DEVICE_UNSUPPORTED, MATERIAL_FIELD_EXTENT_BUDGET, MATERIAL_FIELD_FRAME_INPUT_UNSUPPORTED, MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED, MATERIAL_FIELD_GPU_LIMIT, MATERIAL_FIELD_ID, MATERIAL_FIELD_JSON_VERSION, MATERIAL_FIELD_LAYERED_ROWS_JSON_SCHEMA, MATERIAL_FIELD_LAYOUT, MATERIAL_FIELD_OWNER_LAYOUT, MATERIAL_FIELD_PIPELINE_DRAW_REQUIRED, MATERIAL_FIELD_PIPELINE_REQUIRED, MATERIAL_FIELD_PREPASS_UNSUPPORTED, MATERIAL_FIELD_PRODUCER_REQUIRED, MATERIAL_FIELD_PROGRAM_DECLARATION, MATERIAL_FIELD_PROGRAM_LIBRARY_REQUIRED, MATERIAL_FIELD_REFLECTION, MATERIAL_FIELD_RESOURCE, MATERIAL_FIELD_RESOURCE_ID, MATERIAL_FIELD_RETAINED_REQUIRED, MATERIAL_FIELD_SAMPLER, MATERIAL_FIELD_SCENE_DEPENDENCY, MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED, MATERIAL_OPAQUE_DEPTH_FORWARD_REQUIRED, MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED, MATERIAL_OPAQUE_DEPTH_REFLECTION, MATERIAL_OPAQUE_VIEW_DEPTH_CAMERA, MATERIAL_PREVIOUS_VIEW_REFLECTION, MATERIAL_SCREEN_DATA_REQUIRED, MATERIAL_SCREEN_DATA_RESERVED_SYMBOL, MATERIAL_TEMPORAL_SURFACE_ENTRY, MATERIAL_TEMPORAL_WRAPPER_SOURCE, MATERIAL_VERTEX_COLOR_PROGRAM, MATERIAL_VERTEX_PARAMETER, MATERIAL_VERTEX_PRESET
+
+## Material alpha and raster state
+
+The selected material output, depth mode, culling settings or alpha mode cannot be composed on this raster path.
+
+Fix: For cutout, use the opaque masked shader contract and request MSAA before enabling AlphaToCoverage. For blending, use a matching translucent output and accepted blend mode. Review shadow and depth restrictions for the chosen mode.
+
+API: `Engine.Rendering.ForwardRasterState`
+
+Example: [forward-raster-state](../examples/forward-raster-state/README.md)
+
+Codes: MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED, MATERIAL_ADDITIVE_DEFERRED_UNSUPPORTED, MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED, MATERIAL_ADDITIVE_HDR_REQUIRED, MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED, MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED, MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED, MATERIAL_ALPHA_FORMAT_UNSUPPORTED, MATERIAL_BLEND_PIPELINE_UNSUPPORTED, MATERIAL_BLEND_UNSUPPORTED, MATERIAL_DEPTH_COMPARE, MATERIAL_FRONT_FACING_FORWARD_REQUIRED, MATERIAL_GLSL_DISCARD_OPAQUE_REQUIRED, MATERIAL_GLSL_FRAG_DEPTH_FORWARD_REQUIRED, MATERIAL_GLSL_TRANSLUCENT_BLEND_REQUIRED, MATERIAL_GLSL_TRANSLUCENT_DEFERRED_UNSUPPORTED, MATERIAL_GLSL_TRANSLUCENT_OUTPUT_REQUIRED, MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED, MATERIAL_MASKED_CAST_SHADOW_UNSUPPORTED, MATERIAL_MASKED_ENTRY, MATERIAL_MASKED_FORWARD_GEOMETRY, MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED, MATERIAL_MASKED_SHADOW_INPUTS, MATERIAL_MASKED_SHADOW_SOURCE, MATERIAL_MASKED_TEMPORAL_UNSUPPORTED, MATERIAL_POLYGON_OFFSET, MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED, MATERIAL_PREMULTIPLIED_BLEND_FORMAT_UNSUPPORTED, MATERIAL_PREMULTIPLIED_DEFERRED_UNSUPPORTED, MATERIAL_PREMULTIPLIED_ENTRY, MATERIAL_PREMULTIPLIED_FORMAT_UNSUPPORTED, MATERIAL_PREMULTIPLIED_HDR_FORWARD_REQUIRED, MATERIAL_PREMULTIPLIED_HDR_REQUIRED, MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED, MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED, MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED, MATERIAL_RASTER_PASS_UNSUPPORTED, MATERIAL_RASTER_PIPELINE_CAPACITY, MATERIAL_RASTER_SIDE, MATERIAL_STRAIGHT_ALPHA_BINDING_REQUIRED, MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED, MATERIAL_STRAIGHT_ALPHA_DEFAULT_PACKAGE_REQUIRED, MATERIAL_STRAIGHT_ALPHA_ENTRY, MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED, MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED, MATERIAL_STRAIGHT_ALPHA_SCREEN_DATA_UNSUPPORTED
+
+## Material lighting diagnostics
+
+The material stage, light, shadow receiver or view binding is incompatible with the rendering profile.
+
+Fix: Select the supported named Windows Forward material route, register the required environment or light inputs and use the matching Surface output. Disable the rejected lighting role or use a supported target.
+
+API: `Engine.Rendering.MaterialProgramBinding`
+
+Example: [glsl-lit-material](../examples/glsl-lit-material/README.md)
+
+Codes: MATERIAL_CLASSIC_MODEL, MATERIAL_CLASSIC_OPAQUE_REQUIRED, MATERIAL_CLASSIC_PARAMETER, MATERIAL_CLASSIC_PHONG_SETTINGS, MATERIAL_CLASSIC_TOON_GRADIENT, MATERIAL_COMBINE, MATERIAL_DEVICE_ABI_MISMATCH, MATERIAL_DEVICE_ABI_REQUIRED, MATERIAL_FORWARD_FOG_PARAMETER, MATERIAL_FORWARD_GEOMETRY_REQUIRED, MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED, MATERIAL_FORWARD_RECT_AREA_PBR_REQUIRED, MATERIAL_FORWARD_RECT_AREA_RECOOK_REQUIRED, MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED, MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED, MATERIAL_GLSL_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING, MATERIAL_GLSL_LIT_ENVIRONMENT_REFLECTION, MATERIAL_GLSL_LIT_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_MASK_REQUIRED, MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED, MATERIAL_GLSL_VARYING_CAPACITY, MATERIAL_GLSL_VERTEX_FIELD_FORWARD_REQUIRED, MATERIAL_GLSL_VERTEX_FIELD_SOURCE, MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED, MATERIAL_LIGHTING_BINDING, MATERIAL_LIGHTING_GPU_LIMIT, MATERIAL_LIGHTING_REFLECTION, MATERIAL_LIGHT_DEVICE_RANGE, MATERIAL_SCENE_READ_LOD, MATERIAL_SCENE_READ_REFLECTION, MATERIAL_SHADOW_BINDING, MATERIAL_SHADOW_LIGHT, MATERIAL_SHADOW_REFLECTION, MATERIAL_SHADOW_REQUIRED, MATERIAL_UNLIT_LIGHTING_MAP
+
+## Physical material values
+
+A physical Surface field or its map, range or combination is invalid for this material.
+
+Fix: Supply finite values in the field ranges and bind the requested map with its documented color space and channel layout. Build a supported physical Surface on a profile that supplies its lighting and scene inputs.
+
+API: `Engine.Rendering.ForwardMaterial`
+
+Example: [gltf-pbr-maps](../examples/gltf-pbr-maps/README.md)
+
+Codes: MATERIAL_ANISOTROPY_FACTOR, MATERIAL_ANISOTROPY_IMPLICIT_REQUIRED, MATERIAL_CLEARCOAT_NORMAL_SCALE, MATERIAL_CLEARCOAT_RANGE, MATERIAL_DIELECTRIC_SPECULAR_RANGE, MATERIAL_IRIDESCENCE_FACTOR, MATERIAL_NONFINITE, MATERIAL_PBR_MAP_COLOR_SPACE, MATERIAL_PBR_MAP_FACTOR, MATERIAL_PBR_MAP_FORWARD, MATERIAL_PBR_MAP_TARGET, MATERIAL_PBR_TEXTURE_FORMAT, MATERIAL_PBR_TEXTURE_SHAPE, MATERIAL_PHYSICAL_DESCRIPTOR_LIMIT, MATERIAL_SHEEN_FACTOR, MATERIAL_SURFACE_HDR_REQUIRED, MATERIAL_TRANSMISSION_DEPTH_FORMAT, MATERIAL_TRANSMISSION_DEPTH_NOT_CONFIGURED, MATERIAL_TRANSMISSION_FACTOR, MATERIAL_TRANSMISSION_MIP_FORMAT, MATERIAL_TRANSMISSION_MIXED_LAYER, MATERIAL_TRANSMISSION_TARGET
+
+## Material product diagnostics
+
+A material Cook input, package, revision or renderer binding is missing, stale, incompatible or invalid.
+
+Fix: Fix the first compiler diagnostic and Cook again using the pinned SDK. Keep the package, its manifest and resource files from the same generation. Rebuild or restart when the shader declaration or native layout changed.
+
+API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
+
+Example: [shader-development](../examples/shader-development/README.md)
+
+Codes: MATERIAL_CHANGE_COUNT, MATERIAL_CHANGE_DUPLICATE, MATERIAL_CHANGE_EXPECTED, MATERIAL_COMPILER, MATERIAL_COOK_IMAGE_MISMATCH, MATERIAL_HASH_CACHE_CLOSED, MATERIAL_LEGACY_FRAGMENT_HDR_UNSUPPORTED, MATERIAL_LEGACY_FRAGMENT_RELOAD, MATERIAL_LIBRARY_BUDGET_REQUIRED, MATERIAL_LIBRARY_HASH, MATERIAL_LIBRARY_READER_BUDGET, MATERIAL_LIBRARY_REFERENCE, MATERIAL_LIBRARY_SCHEMA, MATERIAL_LIBRARY_SIZE, MATERIAL_LIBRARY_VERSION, MATERIAL_PACKAGE_CONTRACT, MATERIAL_PACKAGE_ENTRY, MATERIAL_PACKAGE_FILE, MATERIAL_PACKAGE_HASH, MATERIAL_PACKAGE_SCHEMA, MATERIAL_PACKAGE_SIZE, MATERIAL_PACKAGE_SOURCE, MATERIAL_PRESET, MATERIAL_SHADER_CONTRACT, MATERIAL_SHADER_GENERATION, MATERIAL_SHADER_PARAMETER, MATERIAL_SHADER_RESERVED_SYMBOL, MATERIAL_SNAPSHOT_CANONICAL, MATERIAL_SNAPSHOT_FORMAT, MATERIAL_SNAPSHOT_HASH, MATERIAL_SNAPSHOT_LENGTH, MATERIAL_SNAPSHOT_NESTED, MATERIAL_SNAPSHOT_ORDER, MATERIAL_SOURCE_SIZE, MATERIAL_WRAPPER_SOURCE
+
+## GLSL stage and binding diagnostics
+
+The GLSL declaration or operation has an incompatible shader stage, type or input binding.
+
+Fix: Use the stage-specific GlslInputs entry point. Bind the sampler or varying by its exact name and match the declared type on both stages. Use explicit LOD in stages without derivatives.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [glsl-shader](../examples/glsl-shader/README.md)
+
+Codes: SHADER_GLSL_ATTRIBUTE_STAGE, SHADER_GLSL_CUBE_OPERATION, SHADER_GLSL_CUBE_STAGE, SHADER_GLSL_CUBE_UNIFORM, SHADER_GLSL_DERIVATIVE_STAGE, SHADER_GLSL_IMPLICIT_LOD_STAGE, SHADER_GLSL_LAYERED_OPERATION, SHADER_GLSL_LAYERED_SAMPLER, SHADER_GLSL_MATRIX_UNIFORM, SHADER_GLSL_POST_SCENE_INPUT, SHADER_GLSL_POST_VIEW, SHADER_GLSL_TEXEL_SAMPLER, SHADER_GLSL_VARYING_INTERFACE, SHADER_GLSL_VARYING_NAME, SHADER_GLSL_VARYING_QUALIFIER, SHADER_GLSL_VARYING_TYPE, SHADER_GLSL_VARYING_UNUSED, SHADER_GLSL_VARYING_VERTEX, SHADER_GLSL_VERTEX_CONTRACT, SHADER_GLSL_VERTEX_RESOURCE
+
+## GLSL fragment output diagnostics
+
+A GLSL fragment output, discard or depth operation violates the selected pass contract.
+
+Fix: Use the matching GlslOutputs entry point, write every declared output and keep discard and depth writes within a supported fragment entry point. Check the profile before selecting multiple color outputs.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [glsl-lit-material](../examples/glsl-lit-material/README.md)
+
+Codes: SHADER_GLSL_DISCARD_SCOPE, SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DEPTH_DISCARD, SHADER_GLSL_FRAG_DEPTH_ENTRY, SHADER_GLSL_FRAG_DEPTH_RANGE, SHADER_GLSL_OUTPUT_LOCATION, SHADER_GLSL_PASS_OUTPUT, SHADER_GLSL_PHYSICAL_ENTRY, SHADER_GLSL_RASTER_MRT_UNSUPPORTED
+
+## GLSL typed program diagnostics
+
+The GLSL parser or lowering pass rejected the indicated syntax, numeric signature, aggregate or control-flow expression.
+
+Fix: Use the source location in the diagnostic. Match the declared types and signatures, initialize all reachable outputs, use supported includes and bounded control flow, then compile the isolated expression or pass again.
+
+API: `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [glsl-shader](../examples/glsl-shader/README.md)
+
+Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE
+
+## Shader graph input diagnostics
+
+A graph resource, binding, symbol, sample mode or referenced node is invalid for the program.
+
+Fix: Use a node and resource from the same ShaderGraphBuilder. Declare input resources first, bind matching types by name and check required texture format, dimension and stage before sampling.
+
+API: `Engine.Rendering.ShaderGraphBuilder`
+
+Example: [glsl-numeric-textures](../examples/glsl-numeric-textures/README.md)
+
+Codes: SHADER_ASSET_BOUNDS, SHADER_ASSET_DUPLICATE, SHADER_ASSET_FIELD, SHADER_ASSET_JSON, SHADER_BUFFER_TEXEL_COORDINATE, SHADER_BUFFER_TEXEL_RESOURCE, SHADER_BUFFER_TEXEL_STAGE, SHADER_CUBE_ABI, SHADER_CUBE_STAGE, SHADER_DESCRIPTOR_BINDING, SHADER_DESCRIPTOR_TYPE, SHADER_INPUT_BUDGET, SHADER_PARAMETER_BOUNDS, SHADER_PREVIOUS_VIEW_POSITION, SHADER_PREVIOUS_VIEW_RESOURCE, SHADER_PREVIOUS_VIEW_STAGE, SHADER_PREVIOUS_VIEW_UV, SHADER_REFERENCE_BOOL, SHADER_REFERENCE_BUFFER_TEXEL, SHADER_REFERENCE_COMPUTE_PAIR, SHADER_REFERENCE_FOLD, SHADER_REFERENCE_FRAGMENT_DERIVATIVE, SHADER_REFERENCE_GLSL_INTEGER_UNDEFINED, SHADER_REFERENCE_GLSL_TYPED_NUMERIC, SHADER_REFERENCE_NATIVE, SHADER_REFERENCE_NONFINITE, SHADER_REFERENCE_PARAMETER, SHADER_REFERENCE_PREVIOUS_VIEW, SHADER_REFERENCE_RESOURCE, SHADER_REFERENCE_SURFACE, SHADER_REFERENCE_SURFACE_IDENTITY, SHADER_REFERENCE_TEXTURE_GRAD, SHADER_REFERENCE_VERTEX, SHADER_REFERENCE_VIEW, SHADER_RESOURCE_BOUNDS, SHADER_RESOURCE_DECLARATION, SHADER_RESOURCE_OWNER, SHADER_RESOURCE_TYPE, SHADER_RESOURCE_UNDEFINED, SHADER_SAMPLE_ABI, SHADER_SAMPLE_STAGE, SHADER_SHADOW_ABI, SHADER_SHADOW_CAPACITY, SHADER_SHADOW_FILTER, SHADER_SHADOW_RECEIVER_FILTER, SHADER_SHADOW_STAGE, SHADER_VIEW_COORDINATE_ABI, SHADER_VIEW_STAGE
+
+## Shader numeric and expression diagnostics
+
+A shader operation, constant, expression or semantic has an invalid shape, range or stage.
+
+Fix: Inspect the reported node and source span. Match scalar, vector or matrix widths and semantics, use finite constants and valid component indices, and choose an operation supported by that stage.
+
+API: `Engine.Rendering.ShaderGraphBuilder`
+
+Example: [shader-expression](../examples/shader-expression/README.md)
+
+Codes: SHADER_COLOR_SPACE, SHADER_COMPONENTS_INDICES, SHADER_COMPONENTS_SEMANTIC, SHADER_COMPONENTS_STAGE, SHADER_COMPONENT_BINDING_BOUNDS, SHADER_COMPONENT_BOUNDS, SHADER_COMPONENT_BUILD, SHADER_COMPONENT_CONSTRUCTION_FAILED, SHADER_COMPONENT_HIDDEN_INPUT, SHADER_COMPONENT_HIDDEN_PARAMETER, SHADER_COMPONENT_HIDDEN_RESOURCE, SHADER_COMPONENT_ID, SHADER_COMPONENT_OUTPUT, SHADER_COMPONENT_OUTPUT_RESOURCE, SHADER_COMPONENT_PORTS, SHADER_COMPONENT_PORT_BINDING, SHADER_COMPONENT_PORT_TYPE, SHADER_COMPONENT_RESOURCES, SHADER_COMPONENT_RESOURCE_BINDING, SHADER_COMPONENT_RESOURCE_TYPE, SHADER_COMPONENT_STAGE, SHADER_COMPONENT_STAGES, SHADER_CONDITIONAL_BOUNDS, SHADER_CONDITIONAL_BUILD, SHADER_CONDITIONAL_CONSTRUCTION_FAILED, SHADER_CONDITIONAL_REGION, SHADER_CONDITIONAL_SAMPLE_STAGE, SHADER_CONDITIONAL_SCOPE, SHADER_CONDITIONAL_STAGE, SHADER_CONDITIONAL_TYPE, SHADER_CONSTANT_NONFINITE, SHADER_DERIVATIVE_STAGE, SHADER_ENUM, SHADER_EXPRESSION_DEFAULT, SHADER_FOLD_BOUNDS, SHADER_FOLD_BUILD, SHADER_FOLD_CONSTRUCTION_FAILED, SHADER_FOLD_COUNT, SHADER_FOLD_NESTING, SHADER_FOLD_REGION, SHADER_FOLD_SCOPE, SHADER_FOLD_STAGE, SHADER_FOLD_TYPE, SHADER_NATIVE_CONFLICT, SHADER_NATIVE_SIGNATURE, SHADER_NATIVE_UNDEFINED, SHADER_NUMERIC_SEMANTIC, SHADER_NUMERIC_STAGE, SHADER_NUMERIC_TARGET_STAGE, SHADER_NUMERIC_TEXTURE_BINDING, SHADER_NUMERIC_TEXTURE_LAYOUT, SHADER_NUMERIC_TYPE, SHADER_OPERATION_UNSUPPORTED, SHADER_SEMANTIC_MISMATCH, SHADER_SEMANTIC_TYPE, SHADER_TYPE_MISMATCH, SHADER_TYPE_UNSUPPORTED, SHADER_WORLD_POSITION_DECLARATION
+
+## Shader stage and output diagnostics
+
+The shader lacks the inputs or output required by its selected stage, producer, material or post profile.
+
+Fix: Start from a stage-specific example. Match the output semantic and shape, bind the required color, depth and motion inputs and select a compatible render profile.
+
+API: `Engine.Rendering.ShaderGraphBuilder`
+
+Example: [glsl-targets-coast](../examples/glsl-targets-coast/README.md)
+
+Codes: SHADER_COMPUTE_NATIVE_NAMES, SHADER_COMPUTE_NATIVE_STAGE, SHADER_COMPUTE_NATIVE_UNDEFINED, SHADER_COMPUTE_PAIR_ABI, SHADER_COMPUTE_PAIR_NAME, SHADER_COMPUTE_PAIR_OUTPUT, SHADER_COMPUTE_PAIR_PRIMARY, SHADER_COMPUTE_PAIR_STAGE, SHADER_COMPUTE_PROOF_MODE, SHADER_COMPUTE_PROOF_STAGE, SHADER_COMPUTE_VALIDATION_MODE, SHADER_COMPUTE_VALIDATION_STAGE, SHADER_FRAGMENT_DERIVATIVE_STAGE, SHADER_FRAME_BINDING, SHADER_FRAME_LAYOUT, SHADER_GBUFFER_ABI, SHADER_GBUFFER_CAPACITY, SHADER_GBUFFER_STAGE, SHADER_LIGHTING_STAGE, SHADER_MASKED_ABI, SHADER_MASKED_TEMPORAL_UNSUPPORTED, SHADER_MATERIAL_DEVICE_ABI, SHADER_MATERIAL_FIELD_ABI, SHADER_MOTION_ABI, SHADER_MOTION_STAGE, SHADER_OUTPUT_TYPE, SHADER_POST_TEXTURE2D_STAGE, SHADER_PREMULTIPLIED_ABI, SHADER_STAGE_UNSUPPORTED, SHADER_STRAIGHT_ALPHA_ABI, SHADER_SURFACE_ABI, SHADER_SURFACE_BUFFER_ABI, SHADER_SURFACE_LIGHTING_VALUE, SHADER_SURFACE_OUTPUT, SHADER_SURFACE_PHYSICAL_VALUE, SHADER_SURFACE_RESOURCE_STAGE, SHADER_SURFACE_SAMPLE_ABI, SHADER_SURFACE_STAGE, SHADER_SURFACE_VALUE, SHADER_TEMPORAL_SURFACE_ABI, SHADER_TEMPORAL_SURFACE_VALUE, SHADER_VERTEX_NORMAL_OUTPUT
+
+## Shader cook and product diagnostics
+
+The Shader compiler or package check found a missing tool, invalid product, unsupported target or exceeded budget.
+
+Fix: Read the first Cook diagnostic, use the pinned SDK and matching target, and trim the named nodes or resources when a budget is exceeded. Regenerate the shader and keep the binary and reflection from one Cook.
+
+API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
+
+Example: [shader-development](../examples/shader-development/README.md)
+
+Codes: SHADER_BUDGET_CAPABILITY, SHADER_BUDGET_ENVELOPE, SHADER_CAPABILITY_DECLARATION, SHADER_CAPABILITY_REQUIRED, SHADER_COMPILER, SHADER_COMPILER_ARCHIVE, SHADER_COMPILER_BYTES, SHADER_COMPILER_HOST, SHADER_COMPILER_ID, SHADER_COMPILER_PATH, SHADER_COMPILER_START, SHADER_DEV_CANDIDATE_ASSET_OWNER, SHADER_DEV_CANDIDATE_COMPATIBLE, SHADER_DEV_CANDIDATE_MISMATCH, SHADER_DEV_CANDIDATE_PENDING, SHADER_DEV_COLOR_NOT_PREPARED, SHADER_DEV_FIRST_FRAME_TIMING_BUSY, SHADER_DEV_HISTORY_COPY_LAYOUT, SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED, SHADER_DEV_MATERIAL_DIAGNOSTIC_NO_EXPRESSION, SHADER_DEV_MATERIAL_DIAGNOSTIC_NO_SITE, SHADER_DEV_MATERIAL_DIAGNOSTIC_SOURCE, SHADER_DEV_MATERIAL_DIAGNOSTIC_TEARDOWN, SHADER_DEV_MATERIAL_DIAGNOSTIC_UNAVAILABLE, SHADER_DEV_MATERIAL_FIXTURE, SHADER_DEV_NOT_READY, SHADER_DEV_OUTPUT_EXISTS, SHADER_DEV_RENDERER_RETAINED, SHADER_DEV_SHARED_DEVICE_PROFILE, SHADER_DEV_SOURCE_NOT_DECLARED, SHADER_DEV_SUBMISSION_LEDGER_MISMATCH, SHADER_DEV_VERTEX_REQUIRED, SHADER_DEV_WORKER_ID, SHADER_DEV_WORKER_POOL, SHADER_DEV_WORKER_PRODUCT, SHADER_DEV_WORKER_PROTOCOL, SHADER_DEV_WORKER_STAGE, SHADER_DEV_WORKER_START, SHADER_GRAPH_FROZEN, SHADER_GRAPH_FUNCTION_RESOURCE, SHADER_GRAPH_FUNCTION_SIGNATURE, SHADER_GRAPH_FUNCTION_UNDEFINED, SHADER_GRAPH_OWNER, SHADER_IDENTITY_RESOURCE, SHADER_IDENTITY_STAGE, SHADER_IR_INVALID, SHADER_ITERATION_SPIRV, SHADER_NODE_ORDER, SHADER_NODE_REFERENCE, SHADER_PACKAGE_IDENTITY, SHADER_PRODUCT_BUDGET, SHADER_PRODUCT_LENGTH, SHADER_PROGRAM_BOUNDS, SHADER_PROOF, SHADER_REFLECTION_SCHEMA, SHADER_SOURCE_BOUNDS, SHADER_SOURCE_IDENTITY, SHADER_TARGET_UNSUPPORTED
+
+## Forward multisample diagnostics
+
+The selected multisampling, antialiasing or HDR attachment format exceeds the active Forward profile or device capability.
+
+Fix: Check the requested sample count and color format on the device. Select either MSAA or explicit FXAA. Disable the reported incompatible feature, or compare an available lower sample count with the default HDR format.
+
+API: `Engine.Rendering.RenderPipelineSettings`
+
+Example: [forward-msaa](../examples/forward-msaa/README.md)
+
+Codes: FORWARD_FXAA_ARGUMENTS, FORWARD_FXAA_DEVICE_UNSUPPORTED, FORWARD_FXAA_NOT_CONFIGURED, FORWARD_FXAA_SHADER_UNSUPPORTED, FORWARD_HDR_COLOR_DEVICE_FORMAT, FORWARD_MSAA_CONFIGURATION, FORWARD_MSAA_DEVICE_UNAVAILABLE, FORWARD_MSAA_FXAA_CONFLICT, FORWARD_MSAA_OPAQUE_READ_SORTED_ALPHA, FORWARD_MSAA_OPAQUE_READ_VERTEX_ATTRIBUTES, FORWARD_MSAA_SAMPLE_COUNT, FORWARD_MSAA_STENCIL, FORWARD_MSAA_TARGET, FORWARD_MSAA_TRANSPARENT_TEMPORAL, FORWARD_MSAA_VULKAN_VERSION
+
+## Forward shadow and lighting diagnostics
+
+A Forward light, shadow map or receiver has incompatible inputs, resource counts, descriptors or device capabilities.
+
+Fix: Check the light and receiver IDs, finite axes and radiance, and the selected renderer route. Reduce shadow extent, light count or required descriptors. Use the shadow map and filter type supported by the target.
+
+API: `Engine.Rendering.RenderDirectionalShadow`
+
+Example: [forward-scene-lights](../examples/forward-scene-lights/README.md)
+
+Codes: FORWARD_DIRECTIONAL_SHADOW_PROJECTION, FORWARD_HEMISPHERE_CAPACITY, FORWARD_HEMISPHERE_COLOR, FORWARD_HEMISPHERE_DIRECTION, FORWARD_LIGHT_DEVICE_DESCRIPTOR_SETS, FORWARD_LIGHT_DEVICE_RANGE, FORWARD_LIGHT_FALLOFF, FORWARD_LIGHT_PIPELINE_LAYOUT, FORWARD_LIGHT_RADIANCE, FORWARD_LIGHT_REFLECTION, FORWARD_LIGHT_SHADOW_UNSUPPORTED, FORWARD_LOCAL_SHADOW_CAPACITY, FORWARD_LOCAL_SHADOW_DEPTH_UNSUPPORTED, FORWARD_LOCAL_SHADOW_DESCRIPTOR_SETS, FORWARD_LOCAL_SHADOW_DEVICE_EXTENT, FORWARD_LOCAL_SHADOW_FILTER, FORWARD_LOCAL_SHADOW_LIGHT_ID, FORWARD_LOCAL_SHADOW_MAP_SIZE, FORWARD_LOCAL_SHADOW_PIPELINE, FORWARD_LOCAL_SHADOW_PROJECTION, FORWARD_LOCAL_SHADOW_RESOURCE_ID, FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED, FORWARD_RECEIVE_SHADOW_PIPELINE, FORWARD_RECT_AREA_AXES, FORWARD_RECT_AREA_BUDGET, FORWARD_RECT_AREA_CAPACITY, FORWARD_RECT_AREA_PIPELINE, FORWARD_RECT_AREA_SHADOW_UNSUPPORTED, FORWARD_RECT_AREA_VALUE, FORWARD_SCENE_LIGHTING_ATTACHMENT_LAYOUT, FORWARD_SCENE_LIGHTING_PIPELINE, FORWARD_SHADOW_COMPARISON_UNSUPPORTED, FORWARD_SHADOW_READBACK_BYTES, FORWARD_SHADOW_READBACK_REGION, FORWARD_SHADOW_READBACK_UNAVAILABLE, FORWARD_SPOT_COOKIE_BUDGET, FORWARD_SPOT_COOKIE_LIGHT, FORWARD_SPOT_COOKIE_SAMPLER
+
+## Forward post diagnostics
+
+A Forward post effect received an incompatible color, depth, motion or view input, or invalid settings.
+
+Fix: Connect the source from the matching view and HDR Forward pass. Check finite parameter ranges and the required motion or depth resources. Use the supported TAA resolve when selecting temporal accumulation.
+
+API: `Engine.Rendering.Vulkan.ForwardRenderer`
+
+Example: [taa-render-views](../examples/taa-render-views/README.md)
+
+Codes: FORWARD_AO_COLOR_INPUT, FORWARD_AO_METHOD_UNSUPPORTED, FORWARD_AO_SETTINGS, FORWARD_BOKEH_SETTINGS, FORWARD_DEPTH_FOG_COLOR_INPUT, FORWARD_DEPTH_FOG_DENSITY, FORWARD_DEPTH_FOG_RANGE, FORWARD_DEPTH_FOG_SETTINGS, FORWARD_GTAO_UNSUPPORTED, FORWARD_MOTION_BLUR_SETTINGS, FORWARD_OUTLINE_SELECTION, FORWARD_OUTLINE_SETTINGS, FORWARD_OUTLINE_VIEW_REQUIRED, FORWARD_POST_HDR_INPUT, FORWARD_SSR_COLOR_INPUT, FORWARD_SSR_SETTINGS, FORWARD_TAA_COLOR_INPUT, FORWARD_TAA_RESOLVE_REQUIRED, FORWARD_TAA_SETTINGS
+
+## Forward geometry inputs
+
+The Forward pipeline cannot use the submitted vertex data, layout or raster capability.
+
+Fix: Match the named vertex and instance attributes to their declaration, verify the value counts, and select a vertex and raster layout that the device supports.
+
+API: `Engine.Rendering.ForwardRasterState`
+
+Example: [vertex-streams](../examples/vertex-streams/README.md)
+
+Codes: FORWARD_ATTRIBUTE_NAME, FORWARD_ATTRIBUTE_TYPE, FORWARD_ATTRIBUTE_VALUE, FORWARD_MESH_LOCAL_MEMORY_TYPE, FORWARD_MESH_RELOAD_TEST_ALLOCATION, FORWARD_VERTEX_INPUT_ATTRIBUTES, FORWARD_WIREFRAME_DEVICE_UNSUPPORTED
+
+## Development capture diagnostics
+
+The requested development or product capture has invalid options, an occupied destination or an unsupported host capability.
+
+Fix: Choose a fresh output and a valid view and tick. Use start for FixedTick and FixedView, update for capture and review, and the product workflow when the host is custom.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+Codes: GAME_DEV_CAPTURE, GAME_DEV_CAPTURE_EXISTS, GAME_DEV_CAPTURE_FORMAT, GAME_DEV_CAPTURE_REVIEW, GAME_DEV_CAPTURE_REVIEW_REFERENCE, GAME_DEV_FIXED_TICK, GAME_DEV_FIXED_VIEW, GAME_DEV_SCENE_REBUILD_COMMAND, GAME_DEV_SCENE_REBUILD_UNSUPPORTED, GAME_DEV_UPDATE_CAPTURE_REQUEST, GAME_FIRST_FRAME_UNANSWERED, GAME_STATS_PRESENT_FALLBACK
+
+## Development host lifetime diagnostics
+
+The development supervisor could not start, reach or update the requested host or generation.
+
+Fix: Read the session log and status. Wait for ready before sending one update. Fix the first named input or host error, use a fresh session path when restarting, and keep the accepted state while checking a failed candidate.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [skeleton-asset-reload](../examples/skeleton-asset-reload/README.md)
+
+Codes: GAME_DEV_CANDIDATE_FAILED, GAME_DEV_CANDIDATE_TIMEOUT, GAME_DEV_CHILD_FAILED, GAME_DEV_COMMAND, GAME_DEV_COMMAND_ID, GAME_DEV_COMMAND_PENDING, GAME_DEV_CONTROL_MISSING, GAME_DEV_FORCED_STOP, GAME_DEV_GENERATION, GAME_DEV_GENERATION_MISSING, GAME_DEV_HANDOFF_FOCUS, GAME_DEV_HOST_EXITED, GAME_DEV_HOST_REJECTED, GAME_DEV_INPUT_CHANGED, GAME_DEV_REJECTED, GAME_DEV_RETIRE_FAILED, GAME_DEV_SESSION_DIRECTORY_REQUIRED, GAME_DEV_SESSION_OVERLAP, GAME_DEV_STARTUP_INPUT_TIMEOUT, GAME_DEV_STATE_INCOMPATIBLE, GAME_DEV_STOP_FAILED, GAME_DEV_STOP_TIMEOUT
+
+## Development build and cache diagnostics
+
+A development build, asset swap, prepared host or measurement request could not use the requested inputs.
+
+Fix: Check the first compile, package or asset error in the session log. Use the pinned SDK, one active session and locked package inputs. For a prepared-host timeout or mismatch, use an ordinary start with a fresh session.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [skeleton-asset-reload](../examples/skeleton-asset-reload/README.md)
+
+Codes: GAME_DEV_ARGUMENT, GAME_DEV_ASSET_APPLIED, GAME_DEV_ASSET_BUSY, GAME_DEV_ASSET_READ, GAME_DEV_ASSET_RENDERER_RETAINED, GAME_DEV_AUTHORING_MISSING, GAME_DEV_BASELINE_COMPILE, GAME_DEV_BUILD_ID, GAME_DEV_BUILD_REQUEST, GAME_DEV_BUILD_REQUEST_SIZE, GAME_DEV_CACHE_DIRECTORY, GAME_DEV_COMBINED_CSHARP, GAME_DEV_COMBINED_UNAVAILABLE, GAME_DEV_COMPILE_FAILED, GAME_DEV_DATA_TEXTURE_CACHE_LINK, GAME_DEV_DATA_TEXTURE_CACHE_WRITE, GAME_DEV_DELTA_RESTORED, GAME_DEV_DEPENDENCY_UNSHARED, GAME_DEV_ENVIRONMENT, GAME_DEV_HOST_CACHE_BOUNDS, GAME_DEV_HOST_CACHE_CLEANUP, GAME_DEV_HOST_CACHE_HASH, GAME_DEV_HOST_CACHE_INVENTORY, GAME_DEV_HOST_CACHE_LINK, GAME_DEV_HOST_CACHE_MISS, GAME_DEV_HOST_CACHE_PRODUCT, GAME_DEV_HOST_CACHE_WRITE, GAME_DEV_MEASUREMENT_PAUSED, GAME_DEV_PAUSE_UNAVAILABLE, GAME_DEV_PREPARED_HOST_ARGUMENTS, GAME_DEV_PREPARED_HOST_ATTACH_TIMEOUT, GAME_DEV_PREPARED_HOST_AUTO_MISS, GAME_DEV_PREPARED_HOST_CACHE, GAME_DEV_PREPARED_HOST_CUSTOM_PACKAGES, GAME_DEV_PREPARED_HOST_ENTRY, GAME_DEV_PREPARED_HOST_EXISTS, GAME_DEV_PREPARED_HOST_FAILED, GAME_DEV_PREPARED_HOST_INPUTS, GAME_DEV_PREPARED_HOST_LAUNCH_TIMEOUT, GAME_DEV_PREPARED_HOST_LIFETIME, GAME_DEV_PREPARED_HOST_MISS, GAME_DEV_PREPARED_HOST_OPTIONS, GAME_DEV_PREPARED_HOST_PROFILE, GAME_DEV_PREPARED_HOST_READY_TIMEOUT, GAME_DEV_PREPARED_HOST_RETRY, GAME_DEV_PREPARED_HOST_UNAVAILABLE, GAME_DEV_PRODUCT_PACING, GAME_DEV_PRODUCT_STATS_LOG, GAME_DEV_RESPONSE_ID, GAME_DEV_RESTORE_PROOF_MISSING, GAME_DEV_SHARED_IDENTITY, GAME_DEV_STATS_GPU1_REQUIRED, GAME_DEV_STATS_SECONDS, GAME_DEV_STATS_UNAVAILABLE
+
+## Game build and cook diagnostics
+
+The game build or Cook rejected its configuration, module, artifact or verification receipt.
+
+Fix: Build with the game-pinned SDK and a fresh destination. Read the first compiler or Cook diagnostic. Keep the author module pair together and rebuild rather than reusing stale or iteration-only output for release.
+
+API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
+
+Example: [custom-cook-diagnostics](../examples/custom-cook-diagnostics/README.md)
+
+Codes: GAME_COOK_INPUT_BOUNDS, GAME_COOK_INPUT_CHANGED, GAME_COOK_NATIVE_PLAN, GAME_COOK_PLAN_UNSUPPORTED, GAME_COOK_REUSE_BOUNDS, GAME_COOK_REUSE_COPY, GAME_COOK_REUSE_FILES, GAME_COOK_REUSE_GENERATION, GAME_COOK_REUSE_HASH, GAME_COOK_REUSE_INPUT, GAME_COOK_REUSE_LINK, GAME_COOK_REUSE_PATH, GAME_COOK_REUSE_RECEIPT, GAME_COOK_REUSE_RECEIPT_BOUNDS, GAME_COOK_REUSE_SCHEMA, GAME_COOK_SCENE_UNSUPPORTED, GAME_DEVELOPMENT_AUTHORING, GAME_DEVELOPMENT_PROFILE, GAME_DEVELOPMENT_REQUIRES_ITERATION, GAME_EXPORTER_CACHE_PATH, GAME_EXPORTER_INPUT_CHANGED, GAME_PRODUCT_PAYLOAD, GAME_PRODUCT_SOURCE_CHANGED, GAME_PRODUCT_SOURCE_LINK, GAME_PRODUCT_STALE, GAME_RAW_FORMAT, GAME_RENDER_WARNING, GAME_SDK_BINDING, GAME_SDK_PROFILE, GAME_SHADER_INPUT_REJECTED, GAME_SHADER_PROFILE, GAME_SHADER_RELEASE_FORMAT, GAME_SHADER_RELEASE_PATH, GAME_SHADER_RELEASE_SIZE
+
+## Game execution and verification diagnostics
+
+The product cannot launch, process the command or pass its smoke and UI checks with the supplied arguments.
+
+Fix: Use the generated host or the custom host’s documented launch arguments. Choose a new run path and inspect the product log and first-frame failure, then rebuild the game and rerun the affected check.
+
+API: `Engine.Gameplay.GameHost`
+
+Example: [offscreen-capture](../examples/offscreen-capture/README.md)
+
+Codes: GAME_CHECK_BINDING, GAME_CHECK_GPU_UNSUPPORTED, GAME_CHECK_OUTPUT_EXISTS, GAME_CHECK_PRODUCT_BOUNDARY, GAME_CHECK_PRODUCT_REQUIRED, GAME_COMMAND_UNSUPPORTED, GAME_HOST_CLOCK, GAME_HOST_COUNTER, GAME_HOST_FAULTED, GAME_HOST_INPUT, GAME_HOST_INPUT_CAPACITY, GAME_HOST_POINTER, GAME_HOST_POINTER_LIMIT, GAME_HOST_REENTRANT, GAME_HOST_RESET, GAME_HOST_SETTINGS, GAME_HOST_SURFACE, GAME_HOST_THREAD, GAME_PREFAB, GAME_RUN_BUILD_FAILED, GAME_RUN_LAUNCHER_ARGUMENT, GAME_RUN_LAUNCH_FAILED, GAME_RUN_SDK_FAILED, GAME_RUN_SMOKE_INCOMPLETE, GAME_RUN_SMOKE_PROFILE, GAME_SCRIPT_BUTTON, GAME_SCRIPT_CONFIGURATION, GAME_SCRIPT_EARLY_EXIT, GAME_SCRIPT_INSPECT_LIMIT, GAME_SCRIPT_INSPECT_OBJECT, GAME_SCRIPT_KEY, GAME_SCRIPT_KIND, GAME_SCRIPT_MODE, GAME_SCRIPT_POINTER, GAME_SCRIPT_SCHEMA, GAME_SCRIPT_SEND_TIMEOUT, GAME_SCRIPT_TIME, GAME_SCRIPT_WINDOWS_ONLY, GAME_SCRIPT_WINDOW_AMBIGUOUS, GAME_SMOKE_FRAMES, GAME_SMOKE_KEY, GAME_SMOKE_RECEIPT, GAME_UI_PHASE, GAME_WRONG_EXECUTION_THREAD
+
+## SDK payload integrity diagnostics
+
+SDK verification failed because an inventory, manifest, receipt or payload did not satisfy the package contract.
+
+Fix: Use a fresh intact SDK matching the game manifest and rebuild the game. Keep the SDK paths regular and local. Avoid copying individual scripts or DLLs from another version into a verified SDK.
+
+API: SDK command named in the diagnostic.
+
+Guide: [SDK setup and commands](../QUICKSTART.md)
+
+Codes: SDK_BINARY_FILE_HASH, SDK_BINARY_FILE_INVENTORY, SDK_BINARY_FILE_SCHEMA, SDK_BINARY_FIXED_SHADER_MISSING, SDK_BINARY_MANIFEST, SDK_BINARY_MANIFEST_BOUNDS, SDK_BINARY_MANIFEST_HASH, SDK_BINARY_MANIFEST_SCHEMA, SDK_BINARY_NATIVE_CORECLR_PAYLOAD, SDK_BINARY_PAYLOAD_BOUNDS, SDK_BINARY_PUBLIC_API, SDK_BINARY_RECEIPT_BOUNDS, SDK_BINARY_RECEIPT_NONCE, SDK_BINARY_RECEIPT_PATH, SDK_BINARY_SOURCE_REFERENCE, SDK_FILE_KIND, SDK_INVENTORY, SDK_PAYLOAD, SDK_PAYLOAD_CHANGED, SDK_REDIRECTED_PATH, SDK_TOTAL
+
+## SDK generation and binding diagnostics
+
+The SDK tool rejected the specified template, target, project binding or destination.
+
+Fix: Use the game’s pinned SDK and a template and runtime in its manifest. Supply a new, short output path distinct from the SDK and game sources. Review the template-specific SDK prerequisites.
+
+API: SDK command named in the diagnostic.
+
+Guide: [SDK setup and commands](../QUICKSTART.md)
+
+Codes: SDK_ARGUMENT, SDK_BINARY_GAME_IN_SDK_ROOT, SDK_BINARY_OUTPUT_PATH, SDK_BINARY_PATH_SYNTAX, SDK_BINARY_PORTABLE_PATH, SDK_BINARY_PROFILE, SDK_BINARY_PROFILE_SCHEMA, SDK_BINARY_PROJECT, SDK_BINARY_WASM_PROFILE, SDK_BINDING_HASH, SDK_BROWSER_HOST_TEMPLATE_INPUT, SDK_BROWSER_HOST_TEMPLATE_SCHEMA, SDK_BROWSER_SCENE_TEMPLATE_INPUT, SDK_BROWSER_SCENE_TEMPLATE_SCHEMA, SDK_BROWSER_SURFACE_TEMPLATE_INPUT, SDK_BROWSER_SURFACE_TEMPLATE_SCHEMA, SDK_ENTRY, SDK_FIXED_SHADER_MISSING, SDK_GAME_NAME, SDK_GAME_SKELETON_TEMPLATE_INPUT, SDK_GAME_SKELETON_TEMPLATE_SCHEMA, SDK_PHYSICS_CONTROLLER_SCHEMA, SDK_PHYSICS_DEVELOPMENT_SCHEMA, SDK_PHYSICS_LARGE_MUTABLE_SCHEMA, SDK_PHYSICS_MUTABLE_CONTROLLER_SCHEMA, SDK_PHYSICS_MUTABLE_SCHEMA, SDK_PHYSICS_TEMPLATE, SDK_PHYSICS_TEMPLATE_SCHEMA, SDK_PROFILE, SDK_RELATIVE_BINDING, SDK_RUNTIME_OWNER_MISMATCH, SDK_RUNTIME_REPARSE, SDK_RUNTIME_REPORT_BINDING, SDK_SCENE_ANIMATION_TEMPLATE_INPUT, SDK_SCENE_ANIMATION_TEMPLATE_SCHEMA, SDK_SCENE_G6_TEMPLATE_INPUT, SDK_SCENE_G6_TEMPLATE_SCHEMA, SDK_SCENE_HOST_TEMPLATE_INPUT, SDK_SCENE_HOST_TEMPLATE_SCHEMA, SDK_SCENE_TEMPLATE_SCHEMA, SDK_SCENE_WINDOW_TEMPLATE_SCHEMA, SDK_TEMPLATE, SDK_TEMPLATE_SCHEMA, SDK_UI_EVIDENCE, SDK_UI_GPU
+
+## SDK tool execution diagnostics
+
+The SDK tool could not use its locked inputs, local build tool, output path or verification scope.
+
+Fix: Run the pinned SDK tool from PowerShell 7 with the required local .NET SDK. Check the named path, make sure another invocation is not editing the same inputs, and retry using a fresh project output directory.
+
+API: SDK command named in the diagnostic.
+
+Guide: [SDK setup and commands](../QUICKSTART.md)
+
+Codes: SDK_DEV_READYTORUN, SDK_DEV_VERIFICATION_CACHE_FILE_VERSION, SDK_DEV_VERIFICATION_CACHE_LINK, SDK_DEV_VERIFICATION_CACHE_PATH, SDK_ENGINE_MISSING, SDK_FLOW_ARGUMENTS, SDK_FLOW_BINDING, SDK_FLOW_LOCK_BOUNDS, SDK_FLOW_LOCK_PATH, SDK_FLOW_LOCK_UNAVAILABLE, SDK_FLOW_RECEIPT_OWNERSHIP, SDK_FLOW_SCRIPT, SDK_MSBUILD_BINDING, SDK_PUBLIC_API, SDK_TEMP_ALREADY_EXISTS, SDK_TEMP_OWNER_MISMATCH, SDK_TEMP_PROCESS_REFERENCE, SDK_TEMP_READONLY_SHARED, SDK_TEMP_RECENT, SDK_TEMP_REPARSE, SDK_TEMP_SCOPE, SDK_WRAPPER_CHANGED, SDK_XML_MISSING

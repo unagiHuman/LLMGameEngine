@@ -84,17 +84,22 @@ internal static partial class Program
         Check("scene-builder-camera-selection", alternate.Scene.Camera.Exposure == 2 && alternate.Scene.Camera.LightIntensity == camera.LightIntensity,
             "A different selected camera remains a single view; no explicit light preserves legacy camera light fields.");
 
-        void RejectCode(string name, string code, Action action)
+        void RejectCode(string name, string code, Action action, params string[] expectedDetail)
         {
             try { action(); }
-            catch (RenderContractException error) { Check(name, error.Code == code, "Expected " + code + "; actual " + error.Code); return; }
+            catch (RenderContractException error)
+            {
+                Check(name, error.Code == code && expectedDetail.All(part => error.Message.Contains(part, StringComparison.Ordinal)), error.Message);
+                return;
+            }
             throw new RenderContractException("VERIFY_REJECTION_" + name);
         }
         RejectCode("scene-builder-duplicate-mesh", "SCENE_BUILDER_DUPLICATE_ID", () => builder.AddMesh(ForwardGeometry.Quad("mesh-a")));
         RejectCode("scene-builder-duplicate-object", "SCENE_BUILDER_OBJECT_ID", () => builder.AddInstance("new", "mesh-a", "material-a", Matrix4x4.Identity, 11));
         RejectCode("scene-builder-zero-object", "SCENE_BUILDER_OBJECT_ID", () => builder.AddInstance("new", "mesh-a", "material-a", Matrix4x4.Identity, 0));
         RejectCode("scene-builder-empty-id", "SCENE_BUILDER_ID", () => builder.AddCamera(" ", camera));
-        RejectCode("scene-builder-unknown-camera", "SCENE_BUILDER_REFERENCE", () => builder.BuildFrame(binding, "missing"));
+        RejectCode("scene-builder-unknown-camera", "SCENE_BUILDER_REFERENCE", () => builder.BuildFrame(binding, "missing"),
+            "camera 'missing'", "register it before use");
         RejectCode("scene-builder-unknown-light", "SCENE_BUILDER_REFERENCE", () => builder.BuildFrame(binding, "main", "missing"));
         RejectCode("scene-builder-invalid-transform", "INSTANCE_INVALID", () => builder.SetTransform("object-z", default));
         RejectCode("scene-builder-light-capability", "SCENE_BUILDER_LIGHT_CAPABILITY", () => builder.AddDirectionalLight("another", light));
@@ -109,6 +114,8 @@ internal static partial class Program
 
         var unresolved = new RenderSceneBuilder().AddCamera("main", camera)
             .AddMesh(ForwardGeometry.Quad("quad")).AddInstance("object", "quad", "paint", Matrix4x4.Identity, 1);
+        RejectCode("scene-builder-unknown-mesh-edit", "SCENE_BUILDER_REFERENCE", () => unresolved.SetInstanceGeometry("object", "missing-mesh"),
+            "mesh 'missing-mesh'", "register it once and add instances");
         RejectCode("scene-builder-unknown-material", "SCENE_BUILDER_REFERENCE", () => unresolved.BuildFrame(binding, "main"));
         unresolved.AddOpaqueMaterial("paint", Vector4.One, textureId: "texture");
         RejectCode("scene-builder-unknown-texture", "SCENE_BUILDER_REFERENCE", () => unresolved.BuildFrame(binding, "main"));

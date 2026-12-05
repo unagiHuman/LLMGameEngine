@@ -12,6 +12,14 @@ Use `dev-game.ps1 stats` to check scene build, renderer preparation, frame perce
 4. [Limit planar reflections](#planar-reflection) to the necessary layers and resolution.
 5. [Measure again](fast-edit-and-delivery.md#measure-development-frame-cost) after each change. Check the images as well as the timings.
 
+## Rendering opt-ins
+
+<!-- Search terms: faster; performance; frame time; msaa; alpha-to-coverage; half float; rgba16f; taa; gpu2; two frames in flight -->
+
+On Windows Forward, compare MSAA with alpha-to-coverage (`Msaa` and `ForwardRasterState.AlphaToCoverage`), half-float HDR color (`HdrColor = Rgba16Float`), or `TemporalAntialiasing`. Inspect two-frame submission with `MaxFramesInFlight` and compare it with one frame in flight. Choose using frame time, input latency and moving images.
+
+See the [MSAA and half-float example](../examples/forward-msaa/README.md), [alpha-to-coverage example](../examples/forward-raster-state/README.md), [TAA example](../examples/taa-render-views/README.md), and [local Forward submissions](#local-forward-submissions). An eligible local presenter already defaults to two in-flight submissions. The explicit `--gpu2` option uses a separate render thread. MSAA with alpha-to-coverage requires an eligible cutout material and multisampling. Compare MSAA and TAA separately.
+
 ## Static objects
 
 <!-- Search terms: retained scene; static objects; scene preparation -->

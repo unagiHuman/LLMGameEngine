@@ -23,6 +23,8 @@ internal static partial class Program
             return RenderViewInstanceStreamsRun(streamShaders, streamOutput, streamCook);
         if (args is ["taa-views-shadow", var taaShaders, var taaOutput]) return TaaViewsShadowRun(taaShaders, taaOutput);
         if (args is ["taa-history", var historyShaders, var historyOutput]) return TaaHistoryRun(historyShaders, historyOutput);
+        if (args is ["taa-history", var appearanceShaders, var appearanceOutput, "--appearance-only"])
+            return TaaHistoryRun(appearanceShaders, appearanceOutput, appearanceOnly: true);
         if (args is ["render-view-samplers", var viewSampleShaders, var viewSampleOutput, var viewSampleCook])
             return RenderViewSamplersRun(viewSampleShaders, viewSampleOutput, viewSampleCook);
         if (args is ["render-view-room", var viewRoomShaders, var viewRoomOutput]) return RenderViewRoomRun(viewRoomShaders, viewRoomOutput);

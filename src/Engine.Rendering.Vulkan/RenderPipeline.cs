@@ -550,7 +550,7 @@ public sealed unsafe partial class ForwardRenderer
         var appearanceCauses=appearanceChange&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):
             resetTaaOnly?["TAA producer identity"]:null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");
-        string? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset,preserveTaa,resetTaaOnly);
+        (string Description, bool ResetHistory)? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset,preserveTaa,resetTaaOnly);
         bool? appearanceTaaPreserved=UsesForwardTaa?preserveTaa:null;
         ProfileScenePhase(ref temporalProfile, "appearance");
         bool inlineTaaReset=appearanceChange&&resetMotion&&!viewOnlyReset&&_recordingGpuFrame is null&&
