@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position=0)][ValidateSet('convert','convert-batch','crop','diff')][string]$Command,
+    [Parameter(Mandatory, Position=0)][ValidateSet('convert','convert-batch','crop','diff','review')][string]$Command,
     [Parameter(Mandatory)][string]$InputPath,
     [Parameter(Mandatory)][string]$Output,
     [string]$Second,
@@ -11,16 +11,24 @@ param(
     [int]$Height,
     [ValidateRange(1,32)][int]$Scale=1,
     [ValidateRange(0,255)][int]$Threshold=0,
-    [ValidateRange(1,64)][int]$Gain=8
+    [ValidateRange(1,64)][int]$Gain=8,
+    [string]$Previous,
+    [string]$Reference,
+    [string]$Regions
 )
 $ErrorActionPreference='Stop'
-if(-not $IsWindows){throw 'CAPTURE_IMAGE_PLATFORM: the Windows capture tools require PowerShell 7 on Windows.'}
-if(-not ('CaptureImage' -as [type])){
-    $references=@(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' -File | ForEach-Object FullName)
-    $references+=@('System.Drawing.Common','System.Private.Windows.Core','System.Private.Windows.GdiPlus' |
-        ForEach-Object {Join-Path $PSHOME ($_+'.dll')} | Where-Object {Test-Path -LiteralPath $_})
-    Add-Type -Path (Join-Path $PSScriptRoot 'capture-image.cs') -ReferencedAssemblies $references
+. (Join-Path $PSScriptRoot 'capture-review.ps1')
+if($Command -ieq 'review'){
+    if($Second){throw 'CAPTURE_REVIEW_PREVIOUS: supply -Previous for review.'}
+    $reviewArgs=@{InputFile=[IO.Path]::GetFullPath($InputPath);Output=[IO.Path]::GetFullPath($Output);
+        Regions=$Regions;Threshold=$Threshold;Gain=$Gain}
+    if($Previous){$reviewArgs.Previous=[IO.Path]::GetFullPath($Previous)}
+    if($Reference){$reviewArgs.Reference=[IO.Path]::GetFullPath($Reference)}
+    $result=Invoke-CaptureReviewExport @reviewArgs
+    return ($result | ConvertTo-Json -Depth 12)
 }
+if($Previous -or $Reference -or $Regions){throw 'CAPTURE_REVIEW_OPTIONS: pass -Previous, -Reference and -Regions to review.'}
+Initialize-CaptureImage
 $inputFile=[IO.Path]::GetFullPath($InputPath)
 $outputFile=[IO.Path]::GetFullPath($Output)
 if([IO.Path]::Exists($outputFile)){throw 'CAPTURE_IMAGE_EXISTS: choose a new output path.'}
