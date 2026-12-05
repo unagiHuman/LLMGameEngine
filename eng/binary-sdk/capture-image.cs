@@ -7,7 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public sealed class CaptureImage
+public sealed partial class CaptureImage
 {
     private const int MaxPixels = 7680 * 4320;
     private readonly byte[] rgb;
@@ -157,6 +157,9 @@ public sealed class CaptureImage
     }
 
     public object Compare(CaptureImage other, string path, int threshold, int gain)
+        => Compare(other, path, threshold, gain, includeBounds: false);
+
+    private object Compare(CaptureImage other, string path, int threshold, int gain, bool includeBounds)
     {
         if (Width != other.Width || Height != other.Height)
             throw new ArgumentException("CAPTURE_IMAGE_EXTENT_MISMATCH: use captures of the same width and height.");
@@ -165,6 +168,7 @@ public sealed class CaptureImage
         var peaks = new int[3];
         var over = new int[3];
         int changed = 0;
+        int left = Width, top = Height, right = -1, bottom = -1;
         var pixels = new byte[rgb.Length];
         for (int i = 0; i < rgb.Length; i += 3)
         {
@@ -179,11 +183,24 @@ public sealed class CaptureImage
                 pixels[i + c] = (byte)Math.Min(255, delta * gain);
                 any = true;
             }
-            if (any) changed++;
+            if (!any) continue;
+            changed++;
+            if (includeBounds)
+            {
+                int pixel = i / 3;
+                int x = pixel % Width, y = pixel / Width;
+                left = Math.Min(left, x);
+                top = Math.Min(top, y);
+                right = Math.Max(right, x);
+                bottom = Math.Max(bottom, y);
+            }
         }
         new CaptureImage(Width, Height, pixels).Save(path);
         object Report(int c) => new { MeanAbsolute = (double)sums[c] / pixelCount, Maximum = peaks[c], AboveThreshold = over[c] };
-        return new { Width, Height, Threshold = threshold, Gain = gain, PixelsAboveThreshold = changed,
+        var stats = new { Width, Height, Threshold = threshold, Gain = gain, PixelsAboveThreshold = changed,
             R = Report(0), G = Report(1), B = Report(2) };
+        if (!includeBounds) return stats;
+        ImageRegion? bounds = changed == 0 ? null : new(left, top, right - left + 1, bottom - top + 1);
+        return new { bounds, stats, meanAbsolute = (sums[0] + sums[1] + sums[2]) / (3.0 * pixelCount) };
     }
 }
