@@ -7,6 +7,11 @@ param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stat
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
+if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
+    $entry=if($Command){'cli'}else{'wrapper'}
+    Write-Host ('GAME_DEV_STARTUP_ENTRY {0} timestamp={1} frequency={2}' -f
+        $entry,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
+}
 if(($Views -or $CaptureTicks) -and ($Command -cne 'update' -or -not $Views -or $View)){
     throw 'GAME_DEV_CAPTURE_BATCH: use update -Capture <new-directory> -Views <list> [-CaptureTicks <list>].'
 }

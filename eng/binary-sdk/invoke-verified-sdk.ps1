@@ -17,17 +17,20 @@ if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $game $binding.sdkRoot)) 
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 
 function Open-SdkReadLocks([string]$root){
-    $handles=[Collections.Generic.List[IO.FileStream]]::new();$pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root);$entries=0
+    $handles=[Collections.Generic.List[IO.FileStream]]::new()
+    $pending=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($root))
+    $sources=[IO.Path]::Combine($root,'sources')
+    $entries=0
     try{
-        while($pending.Count){foreach($path in [IO.Directory]::EnumerateFileSystemEntries($pending.Pop())){
+        while($pending.Count){foreach($item in $pending.Pop().EnumerateFileSystemInfos()){
             $entries++;if($entries -gt 16384){throw 'SDK_FLOW_LOCK_BOUNDS'}
-            $relative=[IO.Path]::GetRelativePath($root,$path).Replace('\','/')
-            if($relative -ieq 'sources'){continue}
-            $attributes=[IO.File]::GetAttributes($path)
+            if($item.FullName -ieq $sources){continue}
+            $attributes=$item.Attributes
             if($attributes -band [IO.FileAttributes]::ReparsePoint){throw 'SDK_FLOW_LOCK_PATH'}
-            if($attributes -band [IO.FileAttributes]::Directory){$pending.Push($path);continue}
+            if($attributes -band [IO.FileAttributes]::Directory){$pending.Push($item);continue}
             if($handles.Count -ge 4097){throw 'SDK_FLOW_LOCK_BOUNDS'}
-            $handles.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
+            $handles.Add([IO.File]::Open($item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
         }}
         return ,$handles
     }catch{foreach($handle in $handles){$handle.Dispose()};throw}

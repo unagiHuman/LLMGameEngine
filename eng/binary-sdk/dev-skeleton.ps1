@@ -396,6 +396,7 @@ function Build-Candidate([bool]$hot=$false) {
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false,[bool]$initialStartup=$false,[switch]$WaitForInputs,[string]$PreparedKey){
+    $launchSetup=[Diagnostics.Stopwatch]::GetTimestamp()
     $shaderEnabled=Test-DevShaderModules
     if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
@@ -440,13 +441,18 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     try{
         if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
         $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+        if($initialStartup){Write-DevTiming 'initial-host-launch-setup' $launchSetup}
         $process=if($PreparedKey){
             try{Claim-DevPreparedHost $start $PreparedKey}
             catch{Write-Warning ('GAME_DEV_PREPARED_HOST_MISS: '+$_.Exception.Message)}
         }
         $prepared=[bool]$process
         if($prepared){Write-Host "GAME_DEV_PREPARED_HOST_CLAIMED $($process.Id)"}
-        else{$process=[Diagnostics.Process]::Start($start)}
+        else{
+            $launch=[Diagnostics.Stopwatch]::GetTimestamp()
+            $process=[Diagnostics.Process]::Start($start)
+            if($initialStartup){Write-DevTiming 'initial-host-process-start' $launch}
+        }
         Write-DevTiming 'start-process' $timing
         return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;
             depsLock=$depsLock;stderr=$(if(!$prepared){$process.StandardError.ReadToEndAsync()});inputGate=$inputGate;

@@ -57,6 +57,10 @@ if($Action -ceq 'start') {
     if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
     if($Watch){$args+='-Watch'}
     if($ProductPacing){$args+='-ProductPacing'}
+    if($env:ENGINE_BUILD_TIMING -eq '1'){
+        Write-Host ('GAME_DEV_STARTUP_ENTRY supervisor-dispatch timestamp={0} frequency={1}' -f
+            [Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
+    }
     $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: supervisor exited before publishing its state.'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}

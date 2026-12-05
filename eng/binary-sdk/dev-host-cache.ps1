@@ -117,11 +117,18 @@ function Copy-DevHostProduct([string]$From,[string]$To,$Known){
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
         $inputStream=[IO.File]::Open($entry.FullName,'Open','Read','Read')
         try{
-            $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($inputStream))
+            # Copy and hash the same bytes in one pass. The private product is
+            # eligible for launch only after every copied file matches its receipt.
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try{
+                $output=[IO.File]::Open($target,'CreateNew','Write','None')
+                try{
+                    $copy=[Security.Cryptography.CryptoStream]::new($output,$sha,'Write',$true)
+                    try{$inputStream.CopyTo($copy);$copy.FlushFinalBlock()}finally{$copy.Dispose()}
+                    $hash=[Convert]::ToHexStringLower($sha.Hash)
+                }finally{$output.Dispose()}
+            }finally{$sha.Dispose()}
             if($null -ne $Known -and $hash -cne $Known[$name]){throw "GAME_DEV_HOST_CACHE_HASH: $name"}
-            $inputStream.Position=0
-            $output=[IO.File]::Open($target,'CreateNew','Write','None')
-            try{$inputStream.CopyTo($output)}finally{$output.Dispose()}
         }finally{$inputStream.Dispose()}
         $files[$name]=$hash
     }

@@ -7,13 +7,16 @@ function Get-DevPreparedEndpoint {
 
 function Send-DevPreparedCommand([string]$Command,$StartInfo,[scriptblock]$Request) {
     $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',(Get-DevPreparedEndpoint),'InOut','CurrentUserOnly')
-    $reader=$writer=$deadline=$process=$null
+    $reader=$writer=$deadline=$process=$handoff=$null
     try {
-        $pipe.Connect(75)
+        $connect=[Diagnostics.Stopwatch]::GetTimestamp()
+        try{$pipe.Connect(75)}
+        finally{if($Request){Write-DevTiming 'prepared-host-connect' $connect}}
         if($Request){
             $Command=& $Request
             if(!$Command){return}
         }
+        $handoff=[Diagnostics.Stopwatch]::GetTimestamp()
         $deadline=[Threading.CancellationTokenSource]::new(600)
         $reader=[IO.StreamReader]::new($pipe,[Text.Encoding]::UTF8,$false,4096,$true)
         $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false),4096,$true)
@@ -36,6 +39,7 @@ function Send-DevPreparedCommand([string]$Command,$StartInfo,[scriptblock]$Reque
         return $claimed
     } catch [TimeoutException] {} catch [OperationCanceledException] {} catch [IO.IOException] {} catch [ArgumentException] {} catch [InvalidOperationException] {}
     finally {
+        if($Request -and $handoff){Write-DevTiming 'prepared-host-handoff' $handoff}
         if($process){$process.Dispose()}
         if($writer){try{$writer.Dispose()}catch [IO.IOException] {}}
         if($reader){$reader.Dispose()}
@@ -181,7 +185,9 @@ function Start-DevPreparedHost([string]$Key,[int]$Lifetime) {
 
 function Claim-DevPreparedHost($StartInfo,[string]$Key) {
     Send-DevPreparedCommand -StartInfo $StartInfo -Request {
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp()
         $fingerprint=Get-DevPreparedFingerprint $StartInfo.WorkingDirectory $StartInfo.Environment['SKELETON_DEV_COMPILER']
+        Write-DevTiming 'prepared-host-fingerprint' $timing
         if(!$fingerprint){return}
         $variables=[ordered]@{}
         foreach($name in 'SKELETON_DEV_STARTUP_INPUTS','SKELETON_DEV_PREWARM','SKELETON_DEV_PIPELINE_CACHE',
