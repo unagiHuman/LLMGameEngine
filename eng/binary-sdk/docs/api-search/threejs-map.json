@@ -103,12 +103,13 @@
       "category": "Material",
       "name": "side",
       "engine": "ForwardMaterial.RasterState / ForwardSide",
-      "difference": "Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。",
-      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { Side = ForwardSide.Front };",
+      "difference": "Windows Forward。Double は両面を描き、裏面の照明用法線を反転する。骨組みの名前付き lit GLSL は MaterialModule の SkeletonMaterialProgram に CookFacingNormals = true を設定し、材質の Side に Double を指定する。既定は元の法線を使う Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。影の面は ShadowSide で選び、ThreeJs は Double の影を両面から落とす。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { Side = ForwardSide.Double, ShadowSide = ForwardShadowSide.ThreeJs };",
       "refs": [
         "P:Engine.Rendering.ForwardMaterial.RasterState",
         "T:Engine.Rendering.ForwardRasterState",
-        "T:Engine.Rendering.ForwardSide"
+        "T:Engine.Rendering.ForwardSide",
+        "P:Engine.Rendering.Live.SkeletonMaterialProgram.CookFacingNormals"
       ],
       "noEquivalent": false,
       "examplePath": "examples/forward-raster-state/README.md",
@@ -2685,6 +2686,19 @@
         "SetMaterialUniform",
         "retained-scene"
       ]
+    },
+    {
+      "category": "Geometry",
+      "name": "BufferGeometryUtils.mergeGeometries",
+      "engine": "ForwardGeometry.MergeMeshes / RenderSceneBuilder.AddMesh",
+      "difference": "静的な三角形メッシュと各配置を 1 つの座標系に焼き込み、同じ材質の 1 instance として登録する。UV と属性値を保持し、接線・頂点色・名前付き属性の名前や型が揃わない場合は MESH_MERGE_ATTRIBUTE_MISMATCH。異なる材質や個別に動く物体はグループを分ける。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar merged = ForwardGeometry.MergeMeshes(\"tiles\", [(ForwardGeometry.Quad(\"left\"), Matrix4x4.CreateTranslation(-1, 0, 0)), (ForwardGeometry.Quad(\"right\"), Matrix4x4.CreateTranslation(1, 0, 0))]);\nvar scene = new RenderSceneBuilder().AddMesh(merged);\nscene.AddOpaqueMaterial(\"paint\", Vector4.One).AddInstance(\"tiles\", merged.Id, \"paint\", Matrix4x4.Identity, 1);",
+      "refs": [
+        "M:Engine.Rendering.ForwardGeometry.MergeMeshes(System.String,System.Collections.Generic.IReadOnlyList{System.ValueTuple{Engine.Rendering.ForwardMesh,System.Numerics.Matrix4x4}},Engine.Rendering.RenderBudgetPolicy)",
+        "M:Engine.Rendering.RenderSceneBuilder.AddMesh(Engine.Rendering.ForwardMesh)"
+      ],
+      "searchTerms": ["mergeGeometries", "merge meshes", "merge static meshes", "combine meshes"],
+      "examplePath": "examples/forward-raster-state/README.md#静的メッシュを結合する"
     }
   ]
 }

@@ -12,7 +12,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-5) |
 | `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial / RenderSceneBuilder.AddInstances` | Windows HDR Forward の GLSL は straight RGBA を premultiplied に変換する。名前付きの AuthorOrderedPremultiplied 材質と AddInstances で、同じ mesh・材質の行を配列順で 1 draw にできる。行列で配置し、castShadow: false を指定する。 | [C#](#example-6) |
 | `shadowSide` | `ForwardRasterState.ShadowSide / ForwardShadowSide` | Windows Forward。開いた片面でも既定は両面の影を落とす。Three.js r187 の深度影の面選択に合わせるには ThreeJs、面を直接選ぶには Front、Back、Double を指定する。 | [C#](#example-7) |
-| `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。 | [C#](#example-8) |
+| `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。Double は両面を描き、裏面の照明用法線を反転する。骨組みの名前付き lit GLSL は MaterialModule の SkeletonMaterialProgram に CookFacingNormals = true を設定し、材質の Side に Double を指定する。既定は元の法線を使う Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。影の面は ShadowSide で選び、ThreeJs は Double の影を両面から落とす。 | [C#](#example-8) |
 | `MeshBasicMaterial` | `ForwardPbrMaps.Unlit / ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface` | Windows Forward の標準 unlit は基本色・頂点色・MASK・BLEND を扱う。材質別の fog は不透明の Basic プリセットで指定できる。 | [C#](#example-9) |
 | **Light and shadow** | | | |
 | `DirectionalLight` | `RenderLight.Directional` | Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。骨組みの SceneDraw.DirectionalLight で場面光を宣言し、PCF の範囲は ForwardLightShadow.Directional で指定する。 | [C#](#example-10) |
@@ -242,6 +242,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `scene.add / scene.remove` | `RenderSceneBuilder.CreateInstance / Remove / BuildRetainedFrame` | SetupScene で一度登録し、UpdateScene で変更や削除を行う。所有ハンドルと登録世代を維持する。[依存の表](retained-scene.md#dependencies)。 | [C#](#example-182) |
 | `Object3D.position / matrixAutoUpdate` | `RenderSceneBuilder.SetTransform` | 変更した座標を行列として登録済みの instance に渡す。同じ行列では登録版を維持する。 | [C#](#example-183) |
 | `material.needsUpdate` | `RenderSceneBuilder.SetMaterial / SetMaterialUniform` | 共有材質の値を変更すると参照する物に伝わる。program や sampler の変更は既存の Cook と Live 候補検査を通す。 | [C#](#example-184) |
+| `BufferGeometryUtils.mergeGeometries` | `ForwardGeometry.MergeMeshes / RenderSceneBuilder.AddMesh` | 静的な三角形メッシュと各配置を 1 つの座標系に焼き込み、同じ材質の 1 instance として登録する。UV と属性値を保持し、接線・頂点色・名前付き属性の名前や型が揃わない場合は MESH_MERGE_ATTRIBUTE_MISMATCH。異なる材質や個別に動く物体はグループを分ける。 | [C#](#example-185) |
 
 ## Example 1
 
@@ -340,7 +341,7 @@ _ = raster;
 
 ```csharp
 using Engine.Rendering;
-_ = new ForwardRasterState { Side = ForwardSide.Front };
+_ = new ForwardRasterState { Side = ForwardSide.Double, ShadowSide = ForwardShadowSide.ThreeJs };
 ```
 
 ## Example 9
@@ -2568,5 +2569,19 @@ using Engine.Rendering;
 var scene = new RenderSceneBuilder();
 var material = scene.CreateOpaqueMaterial("paint", Vector4.One);
 scene.SetMaterialRoughness(material, .7f);
+```
+
+## Example 185
+
+`BufferGeometryUtils.mergeGeometries`
+
+[ゲーム側の作例](../examples/forward-raster-state/README.md#静的メッシュを結合する)
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var merged = ForwardGeometry.MergeMeshes("tiles", [(ForwardGeometry.Quad("left"), Matrix4x4.CreateTranslation(-1, 0, 0)), (ForwardGeometry.Quad("right"), Matrix4x4.CreateTranslation(1, 0, 0))]);
+var scene = new RenderSceneBuilder().AddMesh(merged);
+scene.AddOpaqueMaterial("paint", Vector4.One).AddInstance("tiles", merged.Id, "paint", Matrix4x4.Identity, 1);
 ```
 

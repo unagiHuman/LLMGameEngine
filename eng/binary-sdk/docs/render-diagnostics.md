@@ -387,11 +387,21 @@ Example: [Foam clock](../examples/glsl-targets-coast/README.md)
 
 The requested Scene ID or collection row is missing from this builder, or the row range is invalid.
 
-Fix: Register resources before using their IDs and obtain handles from the same scene. Use `AddInstances` and valid row indices for range edits. For one shared static mesh, register it once and reuse it through `AddRetainedInstances`. The public builder cannot merge distinct registered meshes. Prepare one combined vertex and index stream before registration if you require one mesh.
+Fix: Register resources before using their IDs and obtain handles from the same scene. Use `AddInstances` and valid row indices for range edits. For one shared static mesh, register it once and reuse it through `AddRetainedInstances`. To combine distinct static meshes, call `ForwardGeometry.MergeMeshes` with the mesh values and their transforms, then register the result with `AddMesh`.
 
 API: `Engine.Rendering.RenderSceneBuilder`
 
 Example: [Retained instances](../examples/retained-instances/README.md)
+
+## MESH_MERGE_ATTRIBUTE_MISMATCH
+
+Two inputs to a static merge disagree on tangent or color presence, or on the names or types of custom vertex attributes. The diagnostic identifies the input mesh and the incompatible stream.
+
+Fix: Supply the same layout on all input meshes or merge them in separate compatible groups. Custom streams are matched by name and type.
+
+API: `Engine.Rendering.ForwardGeometry.MergeMeshes`
+
+Example: [Static mesh merge](../examples/forward-raster-state/README.md#静的メッシュを結合する)
 
 ## SHADER_GLSL_SHADOW_SAMPLER
 
@@ -557,11 +567,11 @@ Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
 
 A skeleton's lit GLSL material uses Back or Double raster facing without a matching cooked material variant.
 
-Fix: Use `ForwardSide.Front` or `ForwardSide.Legacy` for the skeleton material. A standalone CookMaterial host can pass the matching Back or Double ForwardRasterState when cooking.
+Fix: Set `CookFacingNormals = true` on the matching `SkeletonMaterialProgram` in `MaterialModule.BuildMaterialPrograms` and rebuild or update the game. Set `Side = ForwardSide.Double` or `ForwardSide.Back` on the material. Standalone hosts pass the matching `ForwardRasterState` to `CookMaterial`.
 
-API: `Engine.Rendering.ForwardRasterState`, `Engine.Rendering.ForwardMaterial`
+API: `Engine.Rendering.Live.SkeletonMaterialProgram`, `Engine.Rendering.ForwardRasterState`, `Engine.Rendering.ForwardMaterial`
 
-Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
+Example: [Lit GLSL facing](../examples/forward-raster-state/README.md#両面の-lit-glsl)
 
 ## SHADER_SHADOW_POSITION
 
