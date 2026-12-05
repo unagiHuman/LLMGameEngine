@@ -205,7 +205,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_sceneEnvironmentPipelines.ContainsKey(blend)) return;
         if (blend == ForwardMaterialBlend.Premultiplied)
             throw new RenderContractException("ENVIRONMENT_PREMULTIPLIED_BINDING_REQUIRED");
-        var renderPass = UsesOpaqueDepthPhase && blend != ForwardMaterialBlend.Opaque ? _transparentPass : _forwardPass;
+        var renderPass = blend == ForwardMaterialBlend.Opaque ? _forwardPass : MainTransparentPass;
         var pipeline = Pipeline(_vertex, ReadSceneEnvironmentShader("scene-environment.frag.spv", 4), renderPass,
             _sceneEnvironmentLayout, false, false, true, materialBlend: blend, facingFragment: "scene-environment-facing.frag.spv");
         _sceneEnvironmentPipelines.Add(blend, pipeline);

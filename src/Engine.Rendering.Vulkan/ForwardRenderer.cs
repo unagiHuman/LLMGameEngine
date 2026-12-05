@@ -281,6 +281,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
         if(Msaa!=RenderMsaaSamples.Disabled && UsesTransparentTemporal)
             throw new RenderContractException("FORWARD_MSAA_TRANSPARENT_TEMPORAL", "The transparent temporal guide attachments require single-sampled Forward.");
+        if(Msaa!=RenderMsaaSamples.Disabled && UsesStencil)
+            throw new RenderContractException("FORWARD_MSAA_STENCIL", "Disable stencil or use single-sampled Forward. MSAA resolves depth, but has no stencil attachment.");
+        ValidateMultisampleSceneReads();
         if(model is not null&&(settings is null||pipelinePaths?.NeuralCompute is null||settings.RenderWidth>256||settings.RenderHeight>256||settings.OutputWidth!=settings.RenderWidth*2||settings.OutputHeight!=settings.RenderHeight*2))throw new RenderContractException("NEURAL_PIPELINE_SHAPE");_neuralModel=model;
         if(settings is not null){_renderWidth=(uint)settings.RenderWidth;_renderHeight=(uint)settings.RenderHeight;}
         if(pipelinePaths?.ColorPipeline is {} general)
@@ -361,7 +364,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 ? defaultMask.Asset("shadow-fragment") : null;
             _shadowPipeline=Pipeline(_shadow,shadowFragment,_shadowPass,_pipelineLayout,true,false);
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-ui-pipeline",_uiVertex,_uiFragment);
-            else _uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal?_transparentPass:_forwardPass,_uiLayout,false,true);
+            else _uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal||UsesMultisampledTransparentPass?_transparentPass:_forwardPass,_uiLayout,false,true);
             InitializationStage("base-passes-pipelines",ref initializationStage);
             CreateDirectionalShadows();CreateMaterialProgramPipelines();
             InitializationStage("material-pipelines-shadows",ref initializationStage);

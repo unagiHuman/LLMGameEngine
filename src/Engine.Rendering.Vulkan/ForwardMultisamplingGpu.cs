@@ -31,6 +31,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool RecordingSingleSampleView => (Msaa != RenderMsaaSamples.Disabled || _recordingCubeFace && CubeUsesFullColorPass) &&
         _recordingRenderView is not null && _recordingOutputViewport is null;
     private bool CanSplitMultisampledForward => UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth;
+    private bool UsesMultisampledTransparentPass => Msaa != RenderMsaaSamples.Disabled && CanSplitMultisampledForward;
 
     /// <summary>Multisampling selected by the forward settings or the compiled target profile.</summary>
     public RenderMsaaSamples Msaa { get; }
@@ -65,6 +66,18 @@ public sealed unsafe partial class ForwardRenderer
     private const ImageUsageFlags MultisampleColorUsage = ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransientAttachmentBit;
     private const ImageUsageFlags MultisampleGuideUsage = MultisampleColorUsage | ImageUsageFlags.InputAttachmentBit;
     private const ImageUsageFlags MultisampleDepthUsage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.InputAttachmentBit;
+
+    private void ValidateMultisampleSceneReads()
+    {
+        if (!UsesMultisampledTransparentPass || _materialProgramLibrary is not { } library) return;
+        foreach (var (id, package) in library.Programs)
+        {
+            if ((MaterialSceneSampling.ReadsColor(package.Fragment) || MaterialSceneSampling.ReadsDepth(package.Fragment)) &&
+                UsesForwardVertexAttributes(package))
+                throw new RenderContractException("FORWARD_MSAA_OPAQUE_READ_VERTEX_ATTRIBUTES",
+                    $"Material '{id}' reads opaque snapshots with a vertex-attribute frame layout. Use the ordinary Forward vertex inputs on that material.");
+        }
+    }
 
     private void ValidateMsaaDevice()
     {
@@ -169,39 +182,35 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CreateMultisampleTransparentPass()
     {
-        uint count = (uint)_multisampleAttachments.Length, depthIndex = count-1;
-        AttachmentDescription* attachments = stackalloc AttachmentDescription[5];
-        ImageView* views = stackalloc ImageView[5];
-        for (uint i = 0; i < count; i++)
+        // The opaque subpass already resolved ID and surface guides. Only HDR
+        // is blended and resolved again, with the original per-sample depth.
+        var hdr = _multisampleAttachments[0];
+        var depth = _multisampleAttachments[^1];
+        AttachmentDescription* attachments = stackalloc AttachmentDescription[3]
         {
-            bool depth = i == depthIndex;
-            var image = _multisampleAttachments[i];
-            var layout = depth ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.ColorAttachmentOptimal;
-            attachments[i] = Attachment(image.Format, layout);
+            Attachment(hdr.Format, ImageLayout.ColorAttachmentOptimal),
+            Attachment(depth.Format, ImageLayout.DepthStencilReadOnlyOptimal),
+            Attachment(_color.Format, ImageLayout.ColorAttachmentOptimal)
+        };
+        for (int i = 0; i < 2; i++)
+        {
             attachments[i].Samples = ForwardSampleCount;
-            attachments[i].LoadOp = i == 0 || depth ? AttachmentLoadOp.Load : AttachmentLoadOp.DontCare;
+            attachments[i].LoadOp = AttachmentLoadOp.Load;
             attachments[i].StoreOp = AttachmentStoreOp.DontCare;
-            views[i] = image.View;
         }
-        attachments[count] = Attachment(_color.Format, ImageLayout.ColorAttachmentOptimal);
-        attachments[count].LoadOp = AttachmentLoadOp.DontCare;
-        views[count] = _color.View;
-        AttachmentReference* colors = stackalloc AttachmentReference[3];
-        AttachmentReference* resolves = stackalloc AttachmentReference[3];
-        for (uint i = 0; i < depthIndex; i++)
-        {
-            colors[i] = new(i, ImageLayout.ColorAttachmentOptimal);
-            resolves[i] = new(i == 0 ? count : Vk.AttachmentUnused, ImageLayout.ColorAttachmentOptimal);
-        }
-        var depthRef = new AttachmentReference(depthIndex, ImageLayout.DepthStencilReadOnlyOptimal);
-        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = depthIndex,
-            PColorAttachments = colors, PResolveAttachments = resolves, PDepthStencilAttachment = &depthRef };
-        var create = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = count+1,
+        attachments[2].LoadOp = AttachmentLoadOp.DontCare;
+        ImageView* views = stackalloc ImageView[3] { hdr.View, depth.View, _color.View };
+        var colorRef = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
+        var depthRef = new AttachmentReference(1, ImageLayout.DepthStencilReadOnlyOptimal);
+        var resolveRef = new AttachmentReference(2, ImageLayout.ColorAttachmentOptimal);
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1,
+            PColorAttachments = &colorRef, PResolveAttachments = &resolveRef, PDepthStencilAttachment = &depthRef };
+        var create = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 3,
             PAttachments = attachments, SubpassCount = 1, PSubpasses = &subpass };
         CandidateCheck(_vk.CreateRenderPass(_device, in create, null, out _transparentPass), "CreateMultisampleTransparentPass");
         Created();
         var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _transparentPass,
-            AttachmentCount = count+1, PAttachments = views, Width = _renderWidth, Height = _renderHeight, Layers = 1 };
+            AttachmentCount = 3, PAttachments = views, Width = _renderWidth, Height = _renderHeight, Layers = 1 };
         CandidateCheck(_vk.CreateFramebuffer(_device, in framebuffer, null, out _transparentFramebuffer), "CreateMultisampleTransparentFramebuffer");
         Created();
     }

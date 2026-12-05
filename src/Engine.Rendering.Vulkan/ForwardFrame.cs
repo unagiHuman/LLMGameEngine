@@ -666,7 +666,7 @@ public sealed unsafe partial class ForwardRenderer
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
         _boundForwardShadowSets = default;
         EndGpuProfileDetail(environmentTiming);
-        if(!UsesOpaqueDepthPhase&&!_activeSceneReadColor&&!_activeSceneReadDepth)
+        if(!UsesTransparentLoadPass&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
             RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
             RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);

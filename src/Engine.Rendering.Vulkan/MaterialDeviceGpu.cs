@@ -51,7 +51,9 @@ public sealed unsafe partial class ForwardRenderer
             layout.PushConstantRangeCount = 1;
             layout.PPushConstantRanges = &environmentRange;
         }
-        else if(target.Package.Vertex.UsesGlslVertexFields)ConfigureSceneReadPushRange(ref layout,&sceneRange);
+        else if(target.Package.Vertex.UsesGlslVertexFields ||
+            UsesMultisampledTransparentPass && MaterialSceneSampling.UsesFrame(program))
+            ConfigureSceneReadPushRange(ref layout,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
         if (target.Package.HasSceneLights) RememberForwardLightLayout(target.Layout, in layout);
     }

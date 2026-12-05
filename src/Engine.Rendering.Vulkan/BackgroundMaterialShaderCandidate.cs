@@ -180,7 +180,7 @@ public sealed unsafe partial class ForwardRenderer
         var resident=residentEligible?(_developmentMaterialProof??=new DevelopmentMaterialProof()):null;
         var transparentTargets=_materials.Where(p=>p.Value.AdditivePipeline.Handle!=0).ToDictionary(p=>p.Key,
             p=>(p.Value.Blend,p.Value.AdditivePipeline.Handle,(object)p.Value),StringComparer.Ordinal);
-        var transparentPass=UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass;
+        var transparentPass=UsesSortedAlphaLayer?_premultipliedLayerPass:MainTransparentPass;
         BackgroundMaterialShaderCandidate? ticket=null;
         var assigned=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work=Task.Run(()=>

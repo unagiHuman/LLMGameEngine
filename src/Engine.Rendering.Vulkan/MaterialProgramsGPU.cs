@@ -117,7 +117,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var material in scene.Materials)
         {
             if (material.RasterState != default && (IsDeferred ||
-                UsesOpaqueDepthPhase && material.Blend != ForwardMaterialBlend.Opaque && material.RasterState.DepthWrite == true))
+                UsesTransparentLoadPass && material.Blend != ForwardMaterialBlend.Opaque && material.RasterState.DepthWrite == true))
                 throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED",
                     $"Material '{material.Id}' uses raster state incompatible with Deferred or writes into the read-only transparent depth attachment.");
             if (material.RasterState.StencilWrite)
@@ -155,6 +155,9 @@ public sealed unsafe partial class ForwardRenderer
             }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
+                if(UsesMultisampledTransparentPass)
+                    throw new RenderContractException("FORWARD_MSAA_OPAQUE_READ_SORTED_ALPHA",
+                        $"Material '{material.Id}' uses sorted straight alpha. Use a premultiplied or additive surface with the MSAA opaque snapshot pass.");
                 if(material.PbrMaps is null&&!StandardVertexColors(material)&&!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
                     throw new RenderContractException("MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED");
                 if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format is not (Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat))
@@ -455,13 +458,13 @@ public sealed unsafe partial class ForwardRenderer
             if(material.PbrMaps is null && (material.Blend==ForwardMaterialBlend.Additive||RenderSceneTransparency.IsSorted(material.Blend)))
             {
                 var program=target.Program;
-                target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend,
+                target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:MainTransparentPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend,
                     facingFragment: program is null ? StandardFacingShader(RenderSceneTransparency.IsSorted(material.Blend)) : null);
             }
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
                 var program=target.Program??throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
-                target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass,program.Layout,false,false,true,materialBlend:material.Blend,transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment));
+                target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:MainTransparentPass,program.Layout,false,false,true,materialBlend:material.Blend,transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment));
             }
             return target;
         }

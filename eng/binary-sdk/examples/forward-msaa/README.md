@@ -30,7 +30,30 @@ var profile = RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.
 
 通常の `ForwardRenderer.CreatePipeline` には `settings`、`RenderAuthoringJob` で組む場合は `profile` を渡します。設定と profile の両方から指定する場合は同じサンプル数を選びます。`Two`、`Four`、`Eight` から選べます。選んだ数をデバイスが扱えない場合は `FORWARD_MSAA_DEVICE_SAMPLE_COUNT`、WebGPU は `TARGET_FORWARD_MSAA` を返します。
 
-HDR 色は線形で平均し、深度・整数 ID・材質の法線と粗さは sample 0 を使います。材質の UV は、輪郭の部分被覆でも三角形の内側で補間します。不透明色や深度を読む材質には不透明パスを解決した値を渡し、透過も選んだサンプル数で描画します。透過の時間フィルター専用のガイドを使う構成は `FORWARD_MSAA_TRANSPARENT_TEMPORAL` を返します。記録には `ForwardRenderer.ForwardAttachmentBytes` と `MultisampleAttachmentBytes` を使えます。
+HDR 色は線形で平均し、深度・整数 ID・材質の法線と粗さは sample 0 を使います。材質の UV・位置・法線などの滑らかな入力は、輪郭の部分被覆でも三角形の内側で補間します。不透明色や深度を読む材質には不透明パスを解決した値を渡し、透過も選んだサンプル数で描画します。透過の時間フィルター専用のガイドを使う構成は `FORWARD_MSAA_TRANSPARENT_TEMPORAL` を返します。記録には `ForwardRenderer.ForwardAttachmentBytes` と `MultisampleAttachmentBytes` を使えます。
+
+## 半透明材質から不透明面を読む
+
+上の `ISkeletonMultisampling` と、`MaterialModule.BuildMaterialPrograms` に登録する次の材質を組み合わせます。例では不透明面の色を読み、奥行きに応じて赤と青を入れ替えた色の強さを変えます。
+
+```csharp
+var g = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var color = glsl.CompileTranslucentMaterial("""
+    uniform sampler2D opaqueColor;
+    uniform sampler2D opaqueViewDepth;
+    void main() {
+        vec3 behind = texture(opaqueColor, vScreenUv).rgb;
+        float depth = texture(opaqueViewDepth, vScreenUv).r;
+        gl_FragColor = vec4(behind.bgr * (0.5 + 1.0 / (1.0 + depth)), 0.8);
+    }
+    """, "opaque-read.frag.glsl");
+return [new("pane", g.BuildSurface("pane", GlslOutputs.TranslucentMaterial(g, color)))];
+```
+
+`opaqueColor` は不透明パス直後に線形 HDR の全サンプルを平均した色です。`opaqueViewDepth` は sample 0 のデバイス深度を線形ビュー深度に戻した値です。sample 0 を使うので、輪郭でも実在する面の深度を保ち、Object ID と同じサンプルを参照します。sample 0 が背景なら `1000000.0` を返します。透過を描くときは、各サンプルの元の不透明深度でテストします。
+
+この組み合わせでソート付きストレートアルファ材質を使うと `FORWARD_MSAA_OPAQUE_READ_SORTED_ALPHA`、不透明面を読む材質自体が追加頂点属性を使うと `FORWARD_MSAA_OPAQUE_READ_VERTEX_ATTRIBUTES` を返します。MSAA ではステンシルを選ぶと `FORWARD_MSAA_STENCIL` を返します。追加のオフスクリーンビューでは、レイヤーマスクで不透明面を読む半透明材質を除外します。
 
 ## 主 HDR 色を half float にする
 
