@@ -20,6 +20,8 @@ On Windows Forward, compare MSAA with alpha-to-coverage (`Msaa` and `ForwardRast
 
 See the [MSAA and half-float example](../examples/forward-msaa/README.md), [alpha-to-coverage example](../examples/forward-raster-state/README.md), [TAA example](../examples/taa-render-views/README.md), and [local Forward submissions](#local-forward-submissions). An eligible local presenter already defaults to two in-flight submissions. The explicit `--gpu2` option uses a separate render thread. MSAA with alpha-to-coverage requires an eligible cutout material and multisampling. Compare MSAA and TAA separately.
 
+Set `ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK=1` before starting a Windows Forward game to pack the retained pre-UI color directly when render and output sizes match. `ReadPipelineTensor("scaled")` reads that same color buffer. Compare image bytes before adopting the option because it skips the default bilinear coordinate arithmetic.
+
 ## Static objects
 
 <!-- Search terms: retained scene; static objects; scene preparation -->

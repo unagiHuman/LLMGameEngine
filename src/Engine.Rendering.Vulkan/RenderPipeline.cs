@@ -116,14 +116,15 @@ public sealed unsafe partial class ForwardRenderer
             if(s.Fxaa){AddEffect("fxaa-pass",last,"fxaa",3);last="fxaa";}
         }
         var effectShader=_pipelinePaths!.OwnedEffects??SpirvAsset.Read(_pipelinePaths.EffectsCompute,5);
-        var fusedOutputPack=SelectFusedOutputPack(effectShader);
+        if (CanPackAtNativeSize(effectShader, last)) _nativeSizeOutputPackInput = last;
+        var fusedOutputPack = _nativeSizeOutputPackInput is null ? SelectFusedOutputPack(effectShader) : null;
         _neuralRgbSource=last;
         ConfigureComputeReuse();
         if(_neuralModel is null)
         {
             if(UsesFsr1Upscale){AddEffect("fsr-easu-pass",last,"fsr-easu",4);last="fsr-easu";}
             if (fusedOutputPack is not null) AllocateEffectBuffer("scaled",4,4,null);
-            else if (!UpscaleBeforeDisplay) AddEffect("scale-pass",last,"scaled",4);
+            else if (_nativeSizeOutputPackInput is null && !UpscaleBeforeDisplay) AddEffect("scale-pass",last,"scaled",4);
         }
         else
         {
@@ -136,7 +137,8 @@ public sealed unsafe partial class ForwardRenderer
         if (fusedOutputPack is not null)
             AddEffect(FusedOutputPackPass,last,"packed",5);
         else
-            AddEffect("ui-pack-pass",UpscaleBeforeDisplay ? last : "scaled","packed",5,channels:CompactDeferredAllocations?1:4);
+            AddEffect("ui-pack-pass",_nativeSizeOutputPackInput ?? (UpscaleBeforeDisplay ? last : "scaled"),"packed",5,
+                channels:CompactDeferredAllocations || _nativeSizeOutputPackInput is not null ? 1 : 4);
         ConfigureFusedPostEffects(effectShader);
         ConfigureGeometryCompute();
         if(HasMaterialFields)ValidateMaterialFieldSubmission();
@@ -1012,7 +1014,12 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>Explicit, allocating diagnostic export after a capture. Never used by the normal GPU pass chain.</summary>
     public float[] ReadPipelineTensor(string id)
     {
-        Own();if(_pipelinePaths?.ColorPipeline?.Buffers.Any(b=>b.Resource==id&&b.Lifetime==RenderResourceLifetime.FrameTransient)==true)throw new RenderContractException("PIPELINE_RESOURCE_TRANSIENT: "+id);if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(id)||_historyBufferIds.Contains(id)||!_pipelineBuffers.TryGetValue(id,out var source))throw new RenderContractException("PIPELINE_TENSOR_ID");if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");return ReadColorTensor(source,id);
+        Own();
+        string resource = id == "scaled" ? _nativeSizeOutputPackInput ?? id : id;
+        if(_pipelinePaths?.ColorPipeline?.Buffers.Any(b=>b.Resource==resource&&b.Lifetime==RenderResourceLifetime.FrameTransient)==true)throw new RenderContractException("PIPELINE_RESOURCE_TRANSIENT: "+id);
+        if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.TryGetValue(resource,out var source))throw new RenderContractException("PIPELINE_TENSOR_ID");
+        if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        return ReadColorTensor(source,id);
     }
     // Candidate validation must include transient and packing buffers without exposing them as public retained resources.
     internal float[] ReadPipelineCandidateOutput(ColorPassDefinition pass,string? outputResource=null)
