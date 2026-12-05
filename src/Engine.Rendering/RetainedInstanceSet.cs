@@ -19,6 +19,9 @@ public sealed class RetainedInstanceSet
         uint firstObjectId, ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null,
         bool castShadow = true, RetainedInstanceBounds? bounds = null, float renderOrder = 0)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.RetainedSnapshot);
+#endif
         if (new[] { id, meshId, materialId }.Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 4085))
             throw new RenderContractException("SCENE_BUILDER_ID");
         if (worlds.IsEmpty || firstObjectId == 0 || (ulong)firstObjectId + (ulong)worlds.Length - 1 > uint.MaxValue)

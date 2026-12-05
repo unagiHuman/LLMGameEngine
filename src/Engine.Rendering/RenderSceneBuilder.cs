@@ -125,6 +125,9 @@ public sealed partial class RenderSceneBuilder
 
     private RenderSceneBuilder AddMeshCore(ForwardMesh mesh, bool retained = false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Mesh);
+#endif
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
         Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
@@ -193,6 +196,9 @@ public sealed partial class RenderSceneBuilder
         => declaring ? DeclareMaterial(material, textureId, generatedIdentity) : RegisterMaterialCore(material, textureId, generatedIdentity);
     private RenderSceneBuilder RegisterMaterialCore(ForwardMaterial material, string? textureId, bool generatedIdentity)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Material);
+#endif
         BeginEdit(RenderSceneElementKind.Material, material?.Id);
         ArgumentNullException.ThrowIfNull(material);
         Id(material.Id); if (textureId is not null) Id(textureId);
@@ -252,6 +258,9 @@ public sealed partial class RenderSceneBuilder
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
         bool receiveShadow = true, bool disableFrustumCulling = false)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
+#endif
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.AddInstanceCore(id, meshId, materialId, world, objectId,
                 castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling));

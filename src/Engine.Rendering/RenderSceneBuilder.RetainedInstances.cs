@@ -25,6 +25,9 @@ public sealed partial class RenderSceneBuilder
     /// declare a new snapshot under the same ID to replace it transactionally.</summary>
     public RenderSceneBuilder AddRetainedInstances(RetainedInstanceSet set)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.RetainedRegistration);
+#endif
         ArgumentNullException.ThrowIfNull(set);
         if (!staged)
         {
