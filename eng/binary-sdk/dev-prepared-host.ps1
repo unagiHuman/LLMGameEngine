@@ -26,6 +26,9 @@ function Send-DevPreparedCommand([string]$Command,$StartInfo,[scriptblock]$Reque
         $process=[Diagnostics.Process]::GetProcessById([int]$identity.pid)
         if($process.HasExited -or $process.StartTime.ToUniversalTime().Ticks -ne [long]$identity.startTicks -or
             $process.MainModule.FileName -ine [IO.Path]::GetFullPath($Dotnet)){return}
+        # Keep the lifetime handle from before the handoff so the supervisor can
+        # read the exit code after Windows removes the process from its PID list.
+        $null=$process.SafeHandle
         $writer.WriteLine('go')
         if($reader.ReadLineAsync($deadline.Token).AsTask().GetAwaiter().GetResult() -cne 'claimed'){return}
         $claimed=$process
