@@ -401,6 +401,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-restore-proof.ps1') 'dev-restore-proof.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-host-cache.ps1') 'dev-host-cache.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-prepared-host.ps1') 'dev-prepared-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-managed-packages.ps1') 'dev-managed-packages.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-host.cs') 'tools/skeleton-development/dev-skeleton-host.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-shaders.cs') 'tools/skeleton-development/dev-skeleton-shaders.cs'
