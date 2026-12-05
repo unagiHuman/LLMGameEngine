@@ -17,9 +17,9 @@ public sealed record ShaderCookCpuObservation(int OwnerThreadId, long ClockFrequ
 
 public sealed partial class ShaderDevelopmentCooker
 {
-    private enum CookCpuStage { Dependency, MemoryLoad, RestoredLoad, ProductExport, ColdCook, SnapshotExport, SnapshotRestore, BeginJob, MemoryReuse, RestoredReuse, DependencyGenerate, DependencyReuse, DiskLookup, DiskValidation, StartupDependency }
+    private enum CookCpuStage { Dependency, MemoryLoad, RestoredLoad, ProductExport, ColdCook, SnapshotExport, SnapshotRestore, BeginJob, MemoryReuse, RestoredReuse, DependencyGenerate, DependencyReuse, DiskLookup, DiskValidation, StartupDependency, StartupValidationReuse }
     private static readonly string[] cpuStageNames = ["dependency", "memory-load", "restored-load", "product-export",
-        "cold-cook", "snapshot-export", "snapshot-restore", "begin-job", "memory-reuse", "restored-reuse", "dependency-generate", "dependency-reuse", "disk-lookup", "disk-validation", "startup-dependency"];
+        "cold-cook", "snapshot-export", "snapshot-restore", "begin-job", "memory-reuse", "restored-reuse", "dependency-generate", "dependency-reuse", "disk-lookup", "disk-validation", "startup-dependency", "startup-validation-reuse"];
     private readonly long[] cpuStageCalls = new long[cpuStageNames.Length];
     private readonly long[] cpuStageTicks = new long[cpuStageNames.Length];
     private readonly long[] cpuStageBytes = new long[cpuStageNames.Length];

@@ -270,7 +270,11 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         // CookMaterialCore returns a fully loaded and validated package. Publish its receipt
         // with the same bytes so the next process does not repeat source regeneration.
         PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment, vertex),
-            Profile == ShaderCookProfile.ProductParityIteration ? package.HasRectAreaLights : null);
+            Profile == ShaderCookProfile.ProductParityIteration
+#if SHADER_DEVELOPMENT_WORKER
+            && fragment.DevelopmentCheckedFunction is null && vertex.DevelopmentCheckedFunction is null
+#endif
+            ? package.HasRectAreaLights : null);
         CookCount++;
         return Product(package, key, false);
     }
@@ -569,11 +573,16 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     }
     private static (string Forward, string Hdr) FixedMaterialSources(string root)
     {
+        var (fixedBytes, hdrBytes) = FixedMaterialSourceBytes(root);
+        return (Encoding.UTF8.GetString(fixedBytes), Encoding.UTF8.GetString(hdrBytes));
+    }
+    private static (byte[] Forward, byte[] Hdr) FixedMaterialSourceBytes(string root)
+    {
         var fixedBytes = File.ReadAllBytes(Path.Combine(root, "assets/shaders/w66-forward/forward.slang"));
         var hdrBytes = File.ReadAllBytes(Path.Combine(root, "assets/shaders/pipeline/hdr.slang"));
         if (PostShaderPackage.Hash(fixedBytes) != ForwardReloadPayload.OriginalSourceSha256 || PostShaderPackage.Hash(hdrBytes) != MaterialShaderPackage.FixedHdrSha256)
             throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-        return (Encoding.UTF8.GetString(fixedBytes), Encoding.UTF8.GetString(hdrBytes));
+        return (fixedBytes, hdrBytes);
     }
     private static void Compile(string compiler, string source, string binary, string entry, string stage, string logPath,
         CancellationToken cancellation, Func<string, int, ShaderDiagnostic> diagnostic, string? reflectionOutput = null, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,

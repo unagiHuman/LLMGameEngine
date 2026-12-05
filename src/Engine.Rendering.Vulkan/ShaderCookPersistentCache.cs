@@ -95,8 +95,10 @@ public sealed partial class ShaderDevelopmentCooker
                 Environment.GetEnvironmentVariable("ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION") != "1";
             Dictionary<string, byte[]>? files;
             string? materialStamp;
+            IReadOnlyDictionary<string, string>? checkedMaterialHashes;
             using (MeasureCpu(CookCpuStage.DiskLookup))
-                files = persistentCache.Read(family, key, fileBytes, rememberMaterial, out materialStamp);
+                files = persistentCache.Read(family, key, fileBytes, rememberMaterial, requireMaterialValidation,
+                    out materialStamp, out checkedMaterialHashes);
             if (files is null) { PersistentCacheMisses++; return false; }
             // A hit is an owned cooked product, so it does not execute the installed compiler.
             // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
@@ -106,7 +108,15 @@ public sealed partial class ShaderDevelopmentCooker
             bool? rectAreaLights = materialStamp is null ? null : persistentCache.ReadMaterialValidation(key, materialStamp);
             if (requireMaterialValidation && rectAreaLights is null) return false;
             if (rectAreaLights is { } lights)
-                owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights);
+            {
+                if (checkedMaterialHashes is not null)
+                {
+                    using var reuse = MeasureCpu(CookCpuStage.StartupValidationReuse);
+                    owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights, checkedMaterialHashes);
+                }
+                else
+                    owned = (T)(object)MaterialShaderPackage.LoadPreviouslyValidatedFiles(files, lights);
+            }
             else
                 owned = load(files);
             if (!matchesRequest(owned)) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_DEPENDENCY");
@@ -301,9 +311,11 @@ internal sealed class ShaderCookDiskCache
     }
 
     internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes,
-        bool stampMaterial, out string? materialStamp)
+        bool stampMaterial, bool startupMaterial, out string? materialStamp,
+        out IReadOnlyDictionary<string, string>? checkedMaterialHashes)
     {
         materialStamp = null;
+        checkedMaterialHashes = null;
         NoReparseAncestors(root); string entry = Entry(family, key); NoReparse(entry);
         if (!Directory.Exists(entry)) return null;
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
@@ -326,7 +338,12 @@ internal sealed class ShaderCookDiskCache
         if (family == "material" && File.Exists(Path.Combine(entry, MaterialValidationFile))) expectedFiles++;
         if (Directory.EnumerateDirectories(entry).Any() || Directory.EnumerateFiles(entry).Take(MaximumFiles + 3).Count() != expectedFiles || !files.ContainsKey("package.json"))
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
-        if (stampMaterial) materialStamp = MaterialValidationStamp(manifest.Files);
+        if (stampMaterial)
+        {
+            materialStamp = MaterialValidationStamp(manifest.Files);
+            if (startupMaterial)
+                checkedMaterialHashes = manifest.Files.ToDictionary(file => file.Name, file => file.Sha256, StringComparer.Ordinal);
+        }
         return files;
     }
 
