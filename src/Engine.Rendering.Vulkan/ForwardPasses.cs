@@ -62,9 +62,9 @@ public sealed unsafe partial class ForwardRenderer
         var sourceFragment = fragment;
         bool multisampledForward=!resolveGuides&&(pass.Handle==_forwardPass.Handle||(_transparentPass.Handle!=0&&pass.Handle==_transparentPass.Handle));
         // A covered sample can lie inside a primitive whose pixel center is outside.
-        // Use a covered interpolation location for the Forward material UV (location 2).
+        // Evaluate all smooth material varyings at a covered interpolation location.
         if (Msaa != RenderMsaaSamples.Disabled && multisampledForward && !ui && !sceneBackground)
-            fragment = fragment?.WithCentroidInput(2);
+            fragment = fragment?.WithCentroidInputs();
         bool colorExperiment = rasterState.DepthPhase == ColorDepthPhase.Disabled && _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
             !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&
             !UsesForwardSurfaceData && (pass.Handle == _forwardPass.Handle || pass.Handle == _offscreenViewPass.Handle ||
@@ -149,7 +149,8 @@ public sealed unsafe partial class ForwardRenderer
             if(imageUi){blendAttachments[0].BlendEnable=true;blendAttachments[0].SrcColorBlendFactor=BlendFactor.SrcAlpha;blendAttachments[0].DstColorBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].ColorBlendOp=BlendOp.Add;blendAttachments[0].SrcAlphaBlendFactor=BlendFactor.One;blendAttachments[0].DstAlphaBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].AlphaBlendOp=BlendOp.Add;}
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
             if((rasterState.NoColor||rasterState.DepthPhase==ColorDepthPhase.Prepass)&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
-            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
+            bool multisampledTransparent = UsesMultisampledTransparentPass && pass.Handle == _transparentPass.Handle;
+            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi||multisampledTransparent?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=resolveGuides?1u:0u,BasePipelineIndex=-1};
             long timing=InitializationStart();
             Result result=CreateBudgetGraphicsPipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);

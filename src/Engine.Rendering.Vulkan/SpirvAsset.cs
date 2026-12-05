@@ -27,7 +27,7 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
         return variables.Where(locations.ContainsKey).Select(id => locations[id]).ToHashSet();
     }
 
-    internal SpirvAsset WithCentroidInput(uint location)
+    internal SpirvAsset WithCentroidInputs()
     {
         const uint opDecorate = 71, opVariable = 59, inputStorage = 1;
         const uint flat = 14, centroid = 16, sample = 17, locationDecoration = 30;
@@ -44,24 +44,27 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
             {
                 uint decoration = Words[i + 2];
                 if (decoration is flat or centroid or sample) annotated.Add(Words[i + 1]);
-                if (decoration == locationDecoration && count == 4 && Words[i + 3] == location)
+                if (decoration == locationDecoration && count == 4)
                     locations.Add((Words[i + 1], i + count));
             }
             i += count;
         }
-        foreach (var (id, after) in locations)
+        var additions = locations.Where(item => inputs.Contains(item.Id) && !annotated.Contains(item.Id)).ToArray();
+        if (additions.Length == 0) return this;
+        var words = new uint[Words.Length + 3 * additions.Length];
+        int source = 0, destination = 0;
+        foreach (var (id, after) in additions)
         {
-            if (!inputs.Contains(id) || annotated.Contains(id)) continue;
-            var words = new uint[Words.Length + 3];
-            Words.AsSpan(0, after).CopyTo(words);
-            words[after] = (3u << 16) | opDecorate;
-            words[after + 1] = id;
-            words[after + 2] = centroid;
-            Words.AsSpan(after).CopyTo(words.AsSpan(after + 3));
-            var variant = this with { Words = words };
-            return variant with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(variant.Encode())) };
+            Words.AsSpan(source, after - source).CopyTo(words.AsSpan(destination));
+            destination += after - source;
+            words[destination++] = (3u << 16) | opDecorate;
+            words[destination++] = id;
+            words[destination++] = centroid;
+            source = after;
         }
-        return this;
+        Words.AsSpan(source).CopyTo(words.AsSpan(destination));
+        var variant = this with { Words = words };
+        return variant with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(variant.Encode())) };
     }
 
     internal byte[] Encode()

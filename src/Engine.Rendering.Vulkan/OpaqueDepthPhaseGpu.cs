@@ -38,14 +38,19 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private bool UsesOpaqueDepthPhase => UsesTransparentTemporal||_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.RequiresOpaqueDepth(d.Fragment)||_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.RequiresOpaqueDepth(p.Fragment))==true;
+    private bool UsesTransparentLoadPass => UsesOpaqueDepthPhase || UsesMultisampledTransparentPass;
+    private RenderPass MainTransparentPass => UsesTransparentLoadPass ? _transparentPass : _forwardPass;
 
     private void CreateOpaqueDepthPhase()
     {
         if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&!Capabilities.Supports("forward-premultiplied-hdr-v1"))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_BLEND_FORMAT_UNSUPPORTED");
-        if(!UsesOpaqueDepthPhase)return;
-        _opaqueDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
-        CreateTransparentLoadPass();
+        if(UsesOpaqueDepthPhase)
+            _opaqueDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+        // Multisample Forward has a guide resolve subpass. Its pipelines are
+        // incompatible with the separate transparent pass, even on frames
+        // where no visible material needs a snapshot.
+        if(UsesTransparentLoadPass)CreateTransparentLoadPass();
     }
 
     private void CreateTransparentLoadPass(NativeImage? writableDepth = null)
@@ -72,7 +77,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private NativeImage CreateSceneSnapshot(Format format,ImageAspectFlags aspect,string diagnostic)
     {
-        const ImageUsageFlags usage=ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit;
+        var usage=ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit;
+        if(UsesMultisampledTransparentPass && aspect==ImageAspectFlags.DepthBit)
+            usage|=ImageUsageFlags.DepthStencilAttachmentBit; // Required by the depth-read-only layout.
         const FormatFeatureFlags required=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit|FormatFeatureFlags.TransferDstBit;
         _vk.GetPhysicalDeviceFormatProperties(_physical,format,out var properties);
         var query=_vk.GetPhysicalDeviceImageFormatProperties(_physical,format,ImageType.Type2D,ImageTiling.Optimal,usage,0,out var imageProperties);
@@ -159,7 +166,7 @@ public sealed unsafe partial class ForwardRenderer
         if(newDepth is not null){UpdateSceneImageBinding(newDepth,3,ImageLayout.DepthStencilReadOnlyOptimal);_opaqueDepth=newDepth;}
         if(!color&&_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
         if(!depth&&!UsesOpaqueDepthPhase&&_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
-        if(!color&&!depth&&!UsesOpaqueDepthPhase&&!_pbrPipelines.Keys.Any(key => key.Transmission))DestroyTransparentLoadPass();
+        if(!color&&!depth&&!UsesTransparentLoadPass&&!_pbrPipelines.Keys.Any(key => key.Transmission))DestroyTransparentLoadPass();
         _activeSceneReadColor=color;
         _activeSceneReadDepth=depth;
         _activeTransmission=transmission;
@@ -190,19 +197,21 @@ public sealed unsafe partial class ForwardRenderer
     private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth,bool transmission)
     {
         bool copyDepth=UsesOpaqueDepthPhase||readDepth;
-        if(!copyDepth&&!readColor)return;
+        if(!copyDepth&&!readColor&&!UsesMultisampledTransparentPass)return;
         int index=passes.FindIndex(p=>p.Id=="forward-pass");if(index<0)throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_FORWARD_REQUIRED");
         var opaque=passes[index];int color=resources.FindIndex(r=>r.Id=="color");
         // These are two ordered versions of the same owned attachment, not public resource aliasing.
         resources[color]=resources[color] with{Imported=true,InitialAccess="color-write"};
         resources.Add(new("opaque-color","color",MainHdrGraphFormat,false,null));
-        string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":"Linear HDR opaque GGX before Color snapshot";
+        string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":readColor
+            ?"Linear HDR opaque GGX before Color snapshot":"Linear HDR opaque GGX before multisample transparency";
         passes[index]=opaque with{Label=label,Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
         var reads=opaque.Accesses.Where(a=>a.ResourceId is not("color" or "depth" or "objectId" or "surface-data")).ToList();
         reads.Add(new("color","color-write"));
         if (transmission) reads.Add(new("transmission-depth", "depth-write"));
         else reads.Add(new("depth","sampled-read"));
         var after=new List<string>(2);
+        if(!copyDepth&&!readColor)after.Add("forward-pass");
         if(copyDepth)
         {
             resources.Add(new("opaque-depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null));

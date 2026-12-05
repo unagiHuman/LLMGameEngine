@@ -155,7 +155,9 @@ public sealed unsafe partial class ForwardRenderer
             string fragmentStem = (transmission ? "standard-transmission" : shadowOnly ? "standard-pbr-shadow" : "standard-pbr") +
                 (extras ? "-extras" : sheen ? "-sheen" : "") + (_pipelineSettings is null ? "-ldr" : "-hdr");
             var fragment = ReadSceneEnvironmentShader(fragmentStem + ".frag.spv", 4);
-            _pbrPipelines.Add(key, Pipeline(vertex, fragment, transmission ? _transparentPass : _forwardPass,
+            var renderPass = transmission || UsesMultisampledTransparentPass && material.Blend != ForwardMaterialBlend.Opaque
+                ? _transparentPass : _forwardPass;
+            _pbrPipelines.Add(key, Pipeline(vertex, fragment, renderPass,
                 CreatePbrLayout(colors, transmission || sheen || extras, extras), false, false, true,
                 materialBlend: material.Blend,
                 tangentInput: tangents, attributeOffsets: colors, facingFragment: fragmentStem + "-facing.frag.spv"));
