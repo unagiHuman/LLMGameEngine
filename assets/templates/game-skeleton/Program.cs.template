@@ -44,7 +44,7 @@ bool FlushDevelopmentResponse()
 string DevEnvironment(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException("GAME_DEV_ENVIRONMENT: " + name);
 DevelopmentSkeletonHost CreateDevReload()
 {
-    try { return new(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_ADAPTER"), DevEnvironment("SKELETON_DEV_COMPILER"), DevEnvironment("SKELETON_DEV_STANDARD")); }
+    try { return DevelopmentSkeletonHost.FinishInitialCompilation(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_ADAPTER"), DevEnvironment("SKELETON_DEV_COMPILER"), DevEnvironment("SKELETON_DEV_STANDARD")); }
     catch (Exception e)
     {
         Exception detail = e;

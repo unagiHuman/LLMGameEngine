@@ -103,6 +103,9 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
     public int ReusedStaticDataTextures { get; init; }
     public IReadOnlyDictionary<string, string> RebuiltStaticDataTextures { get; init; } = new Dictionary<string, string>();
     public double ConfigurePostMilliseconds { get; init; }
+    public int ReusedDataTexturePayloads { get; init; }
+    public double DataTextureValidationMilliseconds { get; init; }
+    public double DataTexturePayloadMilliseconds { get; init; }
 }
 
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
@@ -497,6 +500,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         int reusedStaticDataTextures = 0;
         var rebuiltStaticDataTextures = new Dictionary<string, string>(StringComparer.Ordinal);
         double configurePostMs = 0;
+        int reusedDataTexturePayloads = 0;
+        double dataTextureValidationMs = 0, dataTexturePayloadMs = 0;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
             authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
             cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds)
@@ -515,7 +520,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
             FinishedTimestamp = Stopwatch.GetTimestamp(),
             ReusedStaticDataTextures = reusedStaticDataTextures,
             RebuiltStaticDataTextures = rebuiltStaticDataTextures,
-            ConfigurePostMilliseconds = configurePostMs
+            ConfigurePostMilliseconds = configurePostMs,
+            ReusedDataTexturePayloads = reusedDataTexturePayloads,
+            DataTextureValidationMilliseconds = dataTextureValidationMs,
+            DataTexturePayloadMilliseconds = dataTexturePayloadMs
         };
         if (!compile.Succeeded || compile.Candidate is null)
             return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
@@ -665,6 +673,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
                         {
                             colors.LoadStaticDataTexture = null;
                             configurePostMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                            reusedDataTexturePayloads = colors.DataTexturePayloadHits;
+                            dataTextureValidationMs = colors.DataTextureValidationMilliseconds;
+                            dataTexturePayloadMs = colors.DataTexturePayloadMilliseconds;
                         }
                     }, budget, enableFxaa, msaa, hdrColor, acceptedPost, ApproveReuse, out reusedStaticDataTextures);
                 if (startupTextures is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")

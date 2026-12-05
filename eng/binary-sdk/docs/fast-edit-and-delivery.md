@@ -51,9 +51,55 @@ Use `start -FixedTick 0 -FixedView name` and then `update -View name -Capture <n
 
 Compare `hostTiming.csharpDependencies`, `csharpBuild`, `candidateCheckpoint` and `candidateSceneBuild` when a `newOwner` edit is slow. A scene with physics bindings or an active probe may need private scene construction even on a shader edit. For `-Views` captures, inspect `captureTiming` for the per-view scene and render costs. Setup analysis uses source member names to narrow the writable expressions it binds. It still follows the retained Setup call graph and checks candidate compilation and static state. Set `ENGINE_DEV_DEPENDENCY_TIMING=fast` before start to log the changed-method, Setup and static-state intervals. Use `full` for a comparison that binds all writable expressions. The development rules compiler accepts up to 512 inputs including generated adapter and policy files, within the 16 MiB total and 1 MiB per-file limits.
 
-On restart, the Windows skeleton checks its SDK binding and reuses an eligible generated CoreCLR host when its build inputs match. Author logic and shader modules are checked again in the new game process. An empty Cook cache also pays for Slang. Independent material stages run in groups of up to four. The published B-4 reference took about 94 seconds from `start` to `first-present` with empty caches and 36 seconds with warm Cook and Vulkan caches. Use that interval to compare restarts on your machine. The warm startup cost includes rule compilation, scene construction and the first frame. In the earlier r2 B-4 measurement, scene construction took about 4.9 seconds and Cook took about 3.6 seconds. The current development host compiles its command dispatcher when it first handles a command that needs it. Cook shares the generated Forward material wrapper across scene-light variants that use the same face orientation. Register retained geometry in `SetupScene` and update changing values in `UpdateScene`.
+On restart, the Windows skeleton checks its SDK binding and reuses an eligible generated CoreCLR host when its build inputs match. The CLR can start during the final input scan. Rule compilation starts after that scan succeeds and can overlap the host's own JIT. Shader modules and the first frame still pass their normal checks. With warm caches, the R4 reference timings were roughly 7 seconds for the physics skeleton and 15 seconds for B-4 from `start` to first Present. An empty Cook cache adds Slang compilation. B-4 also spends several seconds in its author `SetupScene`. Register retained geometry in `SetupScene` and update changing values in `UpdateScene`.
 
-Stop sessions using the caches before removing their directories. A subsequent start recreates needed entries. The session's MSBuild process stops with `dev-game.ps1 stop`. Each start creates a fresh game process with its own rules, Scene and GPU resources.
+The Windows x64 SDK export includes development-only ReadyToRun files when the fixed .NET SDK's Crossgen2 pack is installed locally. The SDK manifest includes their byte hashes. A matching generated development host can use these files, while author rules and shader modules are still JIT-compiled. Set `ENGINE_DEV_READYTORUN_DISABLE=1` before `start` to compare with the IL files, and read `jitMethods` and `jitMs` in `GAME_DEV_MANAGED_STARTUP`. The SDK export uses IL when the local pack is unavailable. The release build and the NativeAOT toolchain use the original SDK libraries.
+
+Stop sessions using the caches before removing their directories. A subsequent start recreates needed entries. `dev-game.ps1 stop` closes the game and the session's MSBuild process. Each session initializes fresh game state. An explicitly prepared host can supply the process for one session.
+
+### Prepare the next development host
+
+For a generated Windows CoreCLR skeleton, run an ordinary session once with the
+SDK and launch environment you plan to use. Stop it, then prepare one process
+before the next start. For an SDK that includes ReadyToRun files, set
+`ENGINE_DEV_READYTORUN_DISABLE=1` for this entire sequence to select the IL host.
+
+~~~powershell
+& "$sdk/dev-game.ps1" prepare-host -Project $game
+& "$sdk/dev-game.ps1" start -Project $game -SessionDirectory $nextSession
+# Cancel an idle prepared host
+& "$sdk/dev-game.ps1" stop-prepared-host -Project $game
+~~~
+
+The prepared process belongs to the current Windows user and elevation, and the exact game and
+SDK paths. By default it exits after 120 seconds if unused. Pass
+`-PreparedHostLifetime` from 1 through 300 seconds to change the wait. Use the
+same `ENGINE_DEV_PREWARM_DIRECTORY` override for prepare, start, and stop when
+you need a separate endpoint for a trial. A prepared process starts with .NET
+and warms Roslyn on synthetic code. It opens the game assembly and compiles the
+actual rules only after one session has claimed it and rechecked its inputs. Each
+session still initializes its own rules, static state, scene, window and GPU.
+
+Preparing needs a verified cached host with matching runtime configuration.
+Start verifies and locks the SDK, checks the generated host product and scans
+the current inputs before allowing the game to load. SDK or host build input
+changes, a missing or expired process and a concurrent claim fall back to
+standard startup. A process that dies before attaching is recovered by starting
+normally with rechecked inputs. Shader, source and first-frame failures retain
+their normal diagnostics. Stop an attached host with the usual session `stop`.
+Use `ENGINE_DEV_PREPARED_HOST_DISABLE=1` for an ordinary start while a process
+is waiting. A host with custom packages, startup hooks, or enabled SDK
+ReadyToRun uses standard startup.
+
+The time to prepare is separate from the next start-to-first-Present interval.
+The warm restart targets are 5 seconds for the physics skeleton and 10 seconds
+for the B-4 reference scene. Compare the `first-present` stage in `timing.tsv`
+with the time you issued `start` to check your game.
+An empty cache uses ordinary startup and includes Cook. For warm restart
+comparisons keep the game, SDK, cache roots, fixed tick and view the same.
+`ENGINE_DEV_HOST_JIT=pgo-quick` enables Quick JIT for loops with tiered PGO in
+development. `quick` tests the same loop setting with PGO disabled. Omit the
+variable for the runtime defaults used by the normal development path.
 
 | Restart cache | Default folder | Absolute path override |
 | --- | --- | --- |
@@ -65,7 +111,7 @@ SDK verification reuse requires matching paths, lengths, Windows file identities
 
 The game owns `.cache/dev-shader-cook-v1/<SDK manifest SHA-256>/` and `.cache/dev-pipeline/`. Stop all sessions using these directories before removing them. For isolated trials, set `ENGINE_DEV_COOK_CACHE_DIRECTORY` and `ENGINE_DEV_PIPELINE_CACHE_DIRECTORY` to absolute paths outside the SDK before `start`. The Cook limit is 256 MiB and 256 entries per module cache, with up to 32 MiB per entry and a per-file bound derived from the shader's declared budget. The compatibility Vulkan cache accepts up to eight entries of 64 MiB each. New entries beyond these limits may go uncached. These directories can be retained between launches and are separate from the graphics driver's own disk cache.
 
-Set `ENGINE_BUILD_TIMING=1` before `start`. In `<session>.commands/session.log`, look for `GAME_DEV_STARTUP_SHADER` and `GAME_DEV_STARTUP_COOK_STAGE` for compiler starts, disk hits and validation time. `GAME_DEV_MANAGED_STARTUP` shows process CPU, JIT and assembly counts, and `GAME_DEV_STARTUP_DATA_TEXTURE` reports startup texel hits and factory time. `GAME_DEV_STARTUP_CACHE` identifies rejected or unwritable Cook entries. `GAME_DEV_STARTUP_PIPELINE_CACHE` reports Vulkan bytes loaded or saved and the driver's rejection reason. A missing or damaged entry falls back to ordinary compilation or pipeline creation. Set `ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION=1` to repeat material package validation on every disk hit. `GAME_DEV_TIMING` reports supervisor and input-validation intervals, and `GAME_DEV_STARTUP_SCENE` separates the author Setup, frame binding and physics work. `timing.tsv`, `renderer-timing.tsv` and `startup-gpu-timing.tsv` in the session control directory record the first Present, renderer preparation and initial Vulkan work. The draw intervals can overlap. Run the same game, SDK and fixed tick with warm and empty caches to compare them.
+Set `ENGINE_BUILD_TIMING=1` before `start`. In `<session>.commands/session.log`, look for `GAME_DEV_STARTUP_SHADER` and `GAME_DEV_STARTUP_COOK_STAGE` for compiler starts, disk hits and validation time. `GAME_DEV_MANAGED_STARTUP` shows process CPU, JIT and assembly counts, and `GAME_DEV_STARTUP_DATA_TEXTURE` reports startup texel hits and factory time. `GAME_DEV_STARTUP_CACHE` identifies rejected or unwritable Cook entries. `GAME_DEV_STARTUP_PIPELINE_CACHE` reports Vulkan bytes loaded or saved and the driver's rejection reason. A missing or damaged entry falls back to ordinary compilation or pipeline creation. Development Cook saves a validation receipt with a successfully validated material package and checks every cached file's bytes on load. Set `ENGINE_DEV_COOK_FULL_PACKAGE_VALIDATION=1` to repeat the material source and reflection checks on every disk hit. `GAME_DEV_TIMING` reports supervisor and input-validation intervals, and `GAME_DEV_STARTUP_SCENE` separates the author Setup, frame binding and physics work. `timing.tsv`, `renderer-timing.tsv` and `startup-gpu-timing.tsv` in the session control directory record the first Present, renderer preparation and initial Vulkan work. The draw intervals can overlap. Run the same game, SDK and fixed tick with warm and empty caches to compare them.
 
 In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in `Program.cs` contains `SkeletonProgramPolicy.MapInput`; the `SKELETON_HOT_SHELL_BEGIN` / `END` region in `GameShell.cs` contains `SkeletonShellPolicy.Accumulate` and `Edges`. Editing these input policies uses a tier 2 candidate and the same Save/Load and first-frame trial as other logic. Normal products compile the same policy code. Everything outside these regions must still match the standard generated host, and older generated hosts retain their original restrictions. The markers must be unique; directives and lexical constructs that could escape their enclosing region are rejected.
 

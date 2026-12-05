@@ -131,7 +131,8 @@ public sealed partial class ShaderDevelopmentCooker
         => PublishProductPersistent(family, key, files, CacheBudget.FileBytes);
     private int ProductCacheFileBytes(params ShaderProgram[] programs)
         => BudgetedCache ? CacheBudget.FileBytes : (int)Math.Min(Math.Min((long)ShaderProductLimits.For(programs), 33554432L), CacheBudget.EntryBytes);
-    private void PublishProductPersistent(string family, string key, Dictionary<string, byte[]> files, int fileBytes)
+    private void PublishProductPersistent(string family, string key, Dictionary<string, byte[]> files, int fileBytes,
+        bool? validatedMaterialRectAreaLights = null)
     {
         if (persistentCache is null) return;
         var oversized = files.Where(p => p.Value.Length > fileBytes).OrderByDescending(p => p.Value.Length).FirstOrDefault();
@@ -144,7 +145,7 @@ public sealed partial class ShaderDevelopmentCooker
             return;
         }
         long start = Stopwatch.GetTimestamp();
-        try { persistentCache.Publish(family, key, files, fileBytes); PersistentCacheWrites++; }
+        try { persistentCache.Publish(family, key, files, fileBytes, validatedMaterialRectAreaLights); PersistentCacheWrites++; }
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
         {
             PersistentCacheWriteFailures++;
@@ -337,7 +338,8 @@ internal sealed class ShaderCookDiskCache
     }
     private static string MaterialValidationResult(string stamp, bool rectAreaLights)
         => PostShaderPackage.Hash(Encoding.ASCII.GetBytes(stamp + (rectAreaLights ? "1" : "0")));
-    internal void Publish(string family, string key, Dictionary<string, byte[]> files, int fileBytes)
+    internal void Publish(string family, string key, Dictionary<string, byte[]> files, int fileBytes,
+        bool? validatedMaterialRectAreaLights = null)
     {
         NoReparseAncestors(root); string entry = Entry(family, key);
         if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || (p.Value.Length<=0||p.Value.Length>fileBytes)))
@@ -380,6 +382,9 @@ internal sealed class ShaderCookDiskCache
                 files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new ShaderCookCacheFile(p.Key, p.Value.Length, PostShaderPackage.Hash(p.Value))).ToArray());
             foreach (var file in files) WriteNew(Path.Combine(pending, file.Key), file.Value);
             WriteNew(Path.Combine(pending, "cache.json"), JsonSerializer.SerializeToUtf8Bytes(manifest, ShaderCookCacheJson.Default.ShaderCookCacheManifest));
+            if (family == "material" && validatedMaterialRectAreaLights is { } lights)
+                WriteNew(Path.Combine(pending, MaterialValidationFile),
+                    Encoding.ASCII.GetBytes(MaterialValidationResult(MaterialValidationStamp(manifest.Files), lights)));
             if (Directory.Exists(entry)) { retired = Path.Combine(root, ".retired-" + Guid.NewGuid().ToString("N")); Directory.Move(entry, retired); }
             try { Directory.Move(pending, entry); }
             catch { if (retired is not null && !Directory.Exists(entry)) { Directory.Move(retired, entry); retired = null; } throw; }

@@ -1,9 +1,10 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
-      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
+      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
+      [ValidateRange(1,300)][int]$PreparedHostLifetime=120)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if(($Views -or $CaptureTicks) -and ($Command -cne 'update' -or -not $Views -or $View)){
@@ -14,14 +15,21 @@ if($ProductPacing -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PROD
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
 if($RebuildScene -and $Command -cne 'update'){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update.'}
 if($FixedView -and (($Command -and $Command -cne 'start') -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start -FixedTick <tick> -FixedView <name>.'}
-if($Command){
+$preparedAction=$Command -cin 'prepare-host','stop-prepared-host'
+if($PSBoundParameters.ContainsKey('PreparedHostLifetime') -and $Command -cne 'prepare-host'){throw 'GAME_DEV_PREPARED_HOST_LIFETIME'}
+if(!$preparedAction -and !$SessionDirectory){throw 'GAME_DEV_SESSION_DIRECTORY_REQUIRED'}
+if($preparedAction -and ($SessionDirectory -or $SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory -or
+    $AuthoringDirectory -or $Capture -or $ProductPacing -or $Watch -or $FixedView -or $null -ne $FixedTick)){
+    throw 'GAME_DEV_PREPARED_HOST_OPTIONS: supply Project, Dotnet and, for prepare-host, PreparedHostLifetime.'
+}
+if($Command -and !$preparedAction){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
     foreach($name in @('Capture','View','Views','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }
-$sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+$sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=if($SessionDirectory){[IO.Path]::GetFullPath($SessionDirectory)}
 $policyPath=Join-Path $sdk 'dev-session-policy.json';$coldRestart=[IO.File]::Exists($policyPath)
 if($coldRestart){$policy=Get-Content -LiteralPath $policyPath -Raw|ConvertFrom-Json -AsHashtable;if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}}
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
@@ -36,8 +44,8 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
         }
     }
 }
-if(Test-Path -LiteralPath $session){throw 'GAME_DEV_SESSION_EXISTS: choose a new session directory.'}
-foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($session+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}}
+if($session -and (Test-Path -LiteralPath $session)){throw 'GAME_DEV_SESSION_EXISTS: choose a new session directory.'}
+if($session){foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($session+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}}}
 if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDirectory)}
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 . (Join-Path $sdk 'game-product.ps1')
@@ -58,7 +66,9 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         $json=ConvertTo-Json -InputObject $devArgs -Compress
         & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $json -Dotnet $Dotnet
     }else{
-        $development=@{Project=$game;SessionDirectory=$session;Dotnet=$Dotnet}
+        $development=@{Project=$game;Dotnet=$Dotnet}
+        if($preparedAction){$development.PreparedHostAction=$Command;$development.PreparedHostLifetime=$PreparedHostLifetime}
+        else{$development.SessionDirectory=$session}
         if($null -ne $FixedTick){$development.FixedTick=$FixedTick}
         if($FixedView){$development.FixedView=$FixedView}
         if($ProductPacing){$development.ProductPacing=$true}
@@ -66,6 +76,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
     }
     exit $LASTEXITCODE
 }
+if($preparedAction){throw 'GAME_DEV_PREPARED_HOST_PROFILE: requires a Windows game-skeleton development host.'}
 if($ProductPacing){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}
 if($FixedView){throw 'GAME_DEV_FIXED_VIEW: use a Windows game-skeleton session.'}
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
