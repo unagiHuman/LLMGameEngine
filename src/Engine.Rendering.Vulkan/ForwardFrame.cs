@@ -699,13 +699,19 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
-        if (blend == ForwardMaterialBlend.Premultiplied && _materialProgramLibrary is { IsAuthorComposition: true })
+        bool hasRenderOrder = input.Scene.Instances.Any(instance => instance.RenderOrder != 0 &&
+            (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
+             !input.Scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied));
+        bool namedAuthorOrder = _materialProgramLibrary is { IsAuthorComposition: true };
+        if (blend == ForwardMaterialBlend.Premultiplied && (namedAuthorOrder || hasRenderOrder))
         {
-            RecordNamedPremultipliedMaterials(input.Scene, target, instances, ref draws);
+            RecordOrderedPremultipliedMaterials(input, target, instances, namedAuthorOrder, ref draws, ref instanceDraws);
             return;
         }
         Pipeline currentPipeline=default;
-        if (input.Scene.Instances.Any(instance => instance.RenderOrder != 0))
+        // An explicitly ordered premultiplied collection is sorted in its own pass.
+        // Its priority alone must not make every opaque instance a separate draw.
+        if (hasRenderOrder)
         {
             foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
                 .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
@@ -776,7 +782,8 @@ public sealed unsafe partial class ForwardRenderer
             draws++;
         }
     }
-    private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];
+    private readonly Dictionary<uint, int> _premultipliedOffsets = [];
+    private readonly List<(int Offset, float Priority, int Declaration)> _orderedPremultiplied = [];
 
     private void BindForwardMaterialSet(ForwardScene scene, DescriptorSet frame, DescriptorSet material)
     {
@@ -789,24 +796,67 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 2, sets, 0, null);
     }
 
-    private void RecordNamedPremultipliedMaterials(ForwardScene scene, ShadowTarget target, List<ForwardInstance> instances, ref int draws)
+    private void RecordOrderedPremultipliedMaterials(ForwardFrameInput input, ShadowTarget target,
+        List<ForwardInstance> instances, bool namedAuthorOrder, ref int draws, ref int instanceDraws)
     {
-        // The packed instance buffer uses the visibility/batching order. Look up each
-        // visible draw's offset while issuing the draws in original scene instance order.
-        _namedPremultipliedOffsets.Clear();
+        var scene = input.Scene;
+        _premultipliedOffsets.Clear();
+        _orderedPremultiplied.Clear();
         for (int i = 0; i < ForwardGeometryVisibleCount; i++)
         {
             var instance = instances[i];
-            if (scene.Materials[instance.MaterialIndex].Blend == ForwardMaterialBlend.Premultiplied)
-                _namedPremultipliedOffsets.Add(instance.ObjectId, i);
+            var material = scene.Materials[instance.MaterialIndex];
+            if (material.Blend == ForwardMaterialBlend.Premultiplied &&
+                (namedAuthorOrder || material.PbrMaps?.UsesTransmission != true))
+                _premultipliedOffsets.Add(instance.ObjectId, i);
         }
-        if (_namedPremultipliedOffsets.Count == 0) return;
-        var ordered = scene.Instances.Any(instance => instance.RenderOrder != 0) ? scene.Instances.OrderBy(instance => instance.RenderOrder) : (IEnumerable<ForwardInstance>)scene.Instances;
-        foreach (var instance in ordered)
+        if (_premultipliedOffsets.Count == 0) return;
+
+        bool sort = false;
+        float previous = float.NegativeInfinity;
+        var source = namedAuthorOrder ? (IReadOnlyList<ForwardInstance>)scene.Instances : instances;
+        int sourceCount = namedAuthorOrder ? source.Count : ForwardGeometryVisibleCount;
+        for (int i = 0; i < sourceCount; i++)
         {
-            if (!_namedPremultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
-            Pipeline current = default;
-            DrawForwardMaterial(scene, target.Set, instance, offset, 1, ref current, ref draws);
+            var instance = source[i];
+            if (!_premultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
+            sort |= instance.RenderOrder < previous;
+            previous = instance.RenderOrder;
+            _orderedPremultiplied.Add((offset, previous, i));
+        }
+        if (sort) _orderedPremultiplied.Sort(static (a, b) =>
+        {
+            int order = a.Priority.CompareTo(b.Priority);
+            return order != 0 ? order : a.Declaration.CompareTo(b.Declaration);
+        });
+
+        Pipeline current = default;
+        for (int i = 0; i < _orderedPremultiplied.Count;)
+        {
+            var start = _orderedPremultiplied[i];
+            var first = instances[start.Offset];
+            var material = scene.Materials[first.MaterialIndex];
+            int count = 1;
+            // AddInstances assigns consecutive object IDs in declaration order. The packed
+            // rows already use mesh, material and object ID order, including after culling.
+            // Two-face rendering deliberately keeps each back/front pair adjacent.
+            if (input.Instanced && first.BatchInstance && material.AuthorOrderedPremultiplied && !HasTwoFaceDraws(material))
+            {
+                bool mirrored = UsesMirroredFaces(material, first);
+                while (i + count < _orderedPremultiplied.Count)
+                {
+                    var next = _orderedPremultiplied[i + count];
+                    if (next.Offset != start.Offset + count || next.Priority != start.Priority) break;
+                    var row = instances[next.Offset];
+                    if (!row.BatchInstance || row.MeshIndex != first.MeshIndex || row.MaterialIndex != first.MaterialIndex ||
+                        row.ReceiveShadow != first.ReceiveShadow || UsesMirroredFaces(material, row) != mirrored) break;
+                    count++;
+                }
+            }
+            if (namedAuthorOrder) current = default;
+            DrawForwardMaterial(scene, target.Set, first, start.Offset, count, ref current, ref draws);
+            if (count > 1) instanceDraws++;
+            i += count;
         }
     }
     private void RecordForwardUi(uint uiCount,ref int draws)

@@ -76,13 +76,16 @@
     {
       "category": "Material",
       "name": "transparent / opacity",
-      "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial",
-      "difference": "GLSL は straight RGBA→premultiplied、作者順。深度書込なし。",
-      "example": "using Engine.Rendering;\nnew RenderSceneBuilder().AddTransparentMaterial(\"glass\", new(.4f,.6f,.8f,.5f));",
+      "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial / RenderSceneBuilder.AddInstances",
+      "difference": "Windows HDR Forward の GLSL は straight RGBA を premultiplied に変換する。名前付きの AuthorOrderedPremultiplied 材質と AddInstances で、同じ mesh・材質の行を配列順で 1 draw にできる。行列で配置し、castShadow: false を指定する。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar quad = ForwardGeometry.Quad(\"mist-card\");\n// Register the cooked named GLSL program \"mist\" with the renderer.\nvar mist = new ForwardMaterial(\"mist\", Vector4.One, 0, .5f, [255, 255, 255, 255], new string('0', 64), \"Mist\")\n{\n    Blend = ForwardMaterialBlend.Premultiplied,\n    AuthorOrderedPremultiplied = true,\n    ProgramBinding = new MaterialProgramBinding(\"mist\")\n};\nscene.AddMesh(quad).AddMaterial(mist);\nscene.AddInstances(\"mist-group\", quad.Id, mist.Id,\n    [Matrix4x4.CreateTranslation(-.25f, 0, 0), Matrix4x4.CreateTranslation(.25f, 0, 0)], 100, castShadow: false);",
+      "examplePath": "examples/glsl-translucent-water/README.md#premultiplied-instances",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)",
-        "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
+        "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})",
+        "M:Engine.Rendering.RenderSceneBuilder.AddInstances(System.String,System.String,System.String,System.ReadOnlySpan{System.Numerics.Matrix4x4},System.UInt32,System.ReadOnlySpan{System.Numerics.Vector3},System.Collections.Generic.IReadOnlyList{Engine.Rendering.ForwardAttribute},System.Boolean)",
+        "P:Engine.Rendering.ForwardMaterial.AuthorOrderedPremultiplied"
       ],
       "noEquivalent": false
     },
@@ -309,7 +312,7 @@
       "category": "Geometry and mesh",
       "name": "InstancedMesh",
       "engine": "RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances",
-      "difference": "静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。毎フレーム位置が変わる行は AddInstances で一度登録し、SetInstanceTransforms で変更範囲を更新する。",
+      "difference": "静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。可動行は AddInstances で登録し、SetInstanceTransforms で変更範囲を更新する。半透明の AddInstances は [作者順の C# 例](#example-6) を参照。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\n// Register shared geometry, material and the static group in SetupScene.\nvar scene = new RenderSceneBuilder();\nvar mesh = scene.CreateGeometry(ForwardGeometry.Cube(\"cluster-mesh\"));\nvar material = scene.CreateOpaqueMaterial(\"cluster-material\", Vector4.One);\nvar instances = new RetainedInstanceSet(\"cluster\", mesh.Id, material.Id,\n    [Matrix4x4.Identity, Matrix4x4.CreateTranslation(2, 0, 0)], 100);\nscene.AddRetainedInstances(instances);\n// In UpdateScene, replace the group only when its contents change.",
       "refs": [
         "T:Engine.Rendering.RetainedInstanceSet",

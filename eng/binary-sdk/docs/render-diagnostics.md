@@ -447,6 +447,30 @@ API: `Engine.Rendering.ForwardMaterial`, `Engine.Rendering.ForwardInstance`, `En
 
 Example: [glsl-translucent-water](../examples/glsl-translucent-water/README.md), [shadow-proxy-lod](../examples/shadow-proxy-lod/README.md)
 
+## MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED
+
+An `AuthorOrderedPremultiplied` scene material needs `Blend = ForwardMaterialBlend.Premultiplied` and a `MaterialProgramBinding` naming its cooked program. Cook a named material using `CompileTranslucentMaterial` and `GlslOutputs.TranslucentMaterial`, then pass that name to the binding before registering the material.
+
+API: `Engine.Rendering.ForwardMaterial`, `Engine.Rendering.MaterialProgramBinding`, `Engine.Rendering.RenderSceneBuilder`
+
+Example: [premultiplied instances](../examples/glsl-translucent-water/README.md#premultiplied-instances)
+
+## MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED
+
+Older SDKs required identity transforms. Update to an SDK with premultiplied instancing and use the ordinary local-to-world matrix with `AddInstances`. See [MATERIAL_PREMULTIPLIED_AFFINE_WORLD_REQUIRED](#material_premultiplied_affine_world_required) for the transform contract.
+
+## MATERIAL_PREMULTIPLIED_AFFINE_WORLD_REQUIRED
+
+The instance matrix includes projective terms. Use an affine local-to-world matrix made from scale, rotation and translation. Put perspective or orthographic projection on the camera. The authored GLSL vertex body deforms local positions before the engine applies the instance matrix.
+
+API: `Engine.Rendering.ForwardInstance`, `Engine.Rendering.RenderSceneBuilder`
+
+## MATERIAL_PREMULTIPLIED_SORTED_ALPHA_UNSUPPORTED
+
+The scene mixes an author-ordered premultiplied instance collection with depth-sorted straight-alpha draws. Use named premultiplied programs and `RenderOrder` for transparent materials, or use the sorted straight-alpha route for all transparent draws.
+
+API: `Engine.Rendering.ForwardMaterial`, `Engine.Rendering.RenderSceneBuilder`
+
 ## MATERIAL_TEXTURE_COLOR_SPACE
 
 A named 2D image's color space disagrees with the shader resource semantic.

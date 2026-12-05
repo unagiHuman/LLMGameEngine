@@ -113,6 +113,11 @@ public sealed unsafe partial class ForwardRenderer
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
         if(scene.LodCrossfadeEnabled&&(!IsDeferred||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.UsesDeformationMotion||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("LOD_CROSSFADE_PIPELINE");
         ValidateTransmissionScene(scene);
+        if (scene.Materials.Any(material => RenderSceneTransparency.IsSorted(material.Blend)) &&
+            scene.Instances.Any(instance => instance.BatchInstance && scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied) &&
+            scene.Instances.Any(instance => RenderSceneTransparency.IsSorted(scene.Materials[instance.MaterialIndex].Blend)))
+            throw new RenderContractException("MATERIAL_PREMULTIPLIED_SORTED_ALPHA_UNSUPPORTED",
+                "An author-ordered premultiplied instance collection cannot share a scene with depth-sorted straight-alpha draws. Use named premultiplied programs and RenderOrder for the transparent materials, or use the sorted straight-alpha route for all transparent draws.");
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {

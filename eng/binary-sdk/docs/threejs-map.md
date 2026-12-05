@@ -10,7 +10,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.SetMaterialTexture / MaterialProgramBinding` | 標準の色 map は sRGB の所有画像を SetMaterialTexture に渡す。GLSL の数値画像は `ShaderSemantic.None` の名前付き sampler2D として結ぶ。[画像の結び付け](render-diagnostics.md#material_texture_binding)。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-5) |
-| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | GLSL は straight RGBA→premultiplied、作者順。深度書込なし。 | [C#](#example-6) |
+| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial / RenderSceneBuilder.AddInstances` | Windows HDR Forward の GLSL は straight RGBA を premultiplied に変換する。名前付きの AuthorOrderedPremultiplied 材質と AddInstances で、同じ mesh・材質の行を配列順で 1 draw にできる。行列で配置し、castShadow: false を指定する。 | [C#](#example-6) |
 | `shadowSide` | `ForwardRasterState.ShadowSide / ForwardShadowSide` | Windows Forward。開いた片面でも既定は両面の影を落とす。Three.js r187 の深度影の面選択に合わせるには ThreeJs、面を直接選ぶには Front、Back、Double を指定する。 | [C#](#example-7) |
 | `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。 | [C#](#example-8) |
 | `MeshBasicMaterial` | `ForwardPbrMaps.Unlit / ForwardUnlitMaterials.Basic / MaterialShaderAuthoring.UnlitSurface` | Windows Forward の標準 unlit は基本色・頂点色・MASK・BLEND を扱う。材質別の fog は不透明の Basic プリセットで指定できる。 | [C#](#example-9) |
@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-20) |
 | `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-21) |
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。Windows Vulkan では静的な頂点・index を既定で VRAM に置き、確保できない場合と毎フレーム CPU が書き換えるものは host-mapped の経路を使う。生成・GPU 変形の経路は個別の宣言に従う。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-22) |
-| `InstancedMesh` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances` | 静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。毎フレーム位置が変わる行は AddInstances で一度登録し、SetInstanceTransforms で変更範囲を更新する。 | [C#](#example-23) |
+| `InstancedMesh` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances` | 静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。可動行は AddInstances で登録し、SetInstanceTransforms で変更範囲を更新する。半透明の AddInstances は [作者順の C# 例](#example-6) を参照。 | [C#](#example-23) |
 | **Post-processing** | | | |
 | `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-24) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-25) |
@@ -301,9 +301,23 @@ var maps = new ForwardPbrMaps { Normal = new(image), NormalScale = new(.6f,1) };
 
 `transparent / opacity`
 
+[ゲーム側の作例](../examples/glsl-translucent-water/README.md#premultiplied-instances)
+
 ```csharp
+using System.Numerics;
 using Engine.Rendering;
-new RenderSceneBuilder().AddTransparentMaterial("glass", new(.4f,.6f,.8f,.5f));
+var scene = new RenderSceneBuilder();
+var quad = ForwardGeometry.Quad("mist-card");
+// Register the cooked named GLSL program "mist" with the renderer.
+var mist = new ForwardMaterial("mist", Vector4.One, 0, .5f, [255, 255, 255, 255], new string('0', 64), "Mist")
+{
+    Blend = ForwardMaterialBlend.Premultiplied,
+    AuthorOrderedPremultiplied = true,
+    ProgramBinding = new MaterialProgramBinding("mist")
+};
+scene.AddMesh(quad).AddMaterial(mist);
+scene.AddInstances("mist-group", quad.Id, mist.Id,
+    [Matrix4x4.CreateTranslation(-.25f, 0, 0), Matrix4x4.CreateTranslation(.25f, 0, 0)], 100, castShadow: false);
 ```
 
 ## Example 7
