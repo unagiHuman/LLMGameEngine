@@ -1,3 +1,4 @@
+using Engine.Rendering;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
@@ -9,18 +10,35 @@ public sealed unsafe partial class ForwardRenderer
     private const string FusedOutputPackPass = "scale-ui-pack-pass";
     private Pipeline _fusedOutputPackPipeline;
     private string _fusedOutputPackHash = "";
+    private string? _nativeSizeOutputPackInput;
+
+    private bool SupportsStandardOutputPack(SpirvAsset effects)
+        => !IsDeferred && _neuralModel is null && !UpscaleBeforeDisplay && _pipelinePaths!.PresentationUpscale is null
+            && _pipelinePaths.OwnedEffects is null && !DevelopmentNonfiniteMarkers
+            && string.Equals(effects.Sha256, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase)
+            && Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OUTPUT_PACK") != "1";
+
+    private bool CanPackAtNativeSize(SpirvAsset effects, string input)
+    {
+        if (!_gpuPresentation || ScaledSpatial ||
+            Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK") != "1" ||
+            !SupportsStandardOutputPack(effects)) return false;
+
+        var settings = _pipelineSettings!;
+        var extent = (settings.RenderWidth, settings.RenderHeight);
+        var buffer = _pipelinePaths!.ColorPipeline?.Buffers.FirstOrDefault(b => b.Resource == input);
+        // The source also serves as the retained pre-UI tensor. It must remain readable after the frame.
+        return (buffer is null || buffer.Lifetime == RenderResourceLifetime.Retained &&
+            buffer.Format == RenderBufferFormat.Rgba32Float && buffer.MipFilter == TextureMipFilter.None &&
+            buffer.Extent.Resolve(extent.RenderWidth, extent.RenderHeight) == extent) &&
+            _pipelineBuffers[input].Bytes == (ulong)extent.RenderWidth * (uint)extent.RenderHeight * 16;
+    }
 
     private SpirvAsset? SelectFusedOutputPack(SpirvAsset effects)
     {
-        if (IsDeferred || _neuralModel is not null || UpscaleBeforeDisplay || _pipelinePaths!.PresentationUpscale is not null
-            || _pipelinePaths.OwnedEffects is not null
-            || UsesFsr1Upscale || UsesNisUpscale || DevelopmentNonfiniteMarkers
-            || !string.Equals(effects.Sha256, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase)
-            || Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OUTPUT_PACK") == "1")
-            return null;
-
+        if (!SupportsStandardOutputPack(effects)) return null;
         // The additional fixed shader is optional for existing portable packages and custom shader roots.
-        string path = Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute) ?? "", "fused-output-pack.comp.spv");
+        string path = Path.Combine(Path.GetDirectoryName(_pipelinePaths!.EffectsCompute) ?? "", "fused-output-pack.comp.spv");
         if (!File.Exists(path)) return null;
         var shader = SpirvAsset.Read(path, 5);
         return string.Equals(shader.Sha256, FusedOutputPackSha256, StringComparison.OrdinalIgnoreCase)
