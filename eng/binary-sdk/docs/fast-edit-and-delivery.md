@@ -51,11 +51,51 @@ Use `start -FixedTick 0 -FixedView name` and then `update -View name -Capture <n
 
 Compare `hostTiming.csharpDependencies`, `csharpBuild`, `candidateCheckpoint` and `candidateSceneBuild` when a `newOwner` edit is slow. A scene with physics bindings or an active probe may need private scene construction even on a shader edit. For `-Views` captures, inspect `captureTiming` for the per-view scene and render costs. Setup analysis uses source member names to narrow the writable expressions it binds. It still follows the retained Setup call graph and checks candidate compilation and static state. Set `ENGINE_DEV_DEPENDENCY_TIMING=fast` before start to log the changed-method, Setup and static-state intervals. Use `full` for a comparison that binds all writable expressions. The development rules compiler accepts up to 512 inputs including generated adapter and policy files, within the 16 MiB total and 1 MiB per-file limits.
 
-On restart, the Windows skeleton checks its SDK binding and reuses an eligible generated CoreCLR host when its build inputs match. The CLR can start during the final input scan. Rule compilation starts after that scan succeeds and can overlap the host's own JIT. Shader modules and the first frame still pass their normal checks. With warm caches, the reference timings before these changes were roughly 8 seconds for the physics skeleton and 16 seconds for B-4 from `start` to first Present. An empty Cook cache adds Slang compilation. B-4 also spends several seconds in its author `SetupScene`. Register retained geometry in `SetupScene` and update changing values in `UpdateScene`.
+On restart, the Windows skeleton checks its SDK binding and reuses an eligible generated CoreCLR host when its build inputs match. The CLR can start during the final input scan. Rule compilation starts after that scan succeeds and can overlap the host's own JIT. Shader modules and the first frame still pass their normal checks. With warm caches, the R4 reference timings were roughly 7 seconds for the physics skeleton and 15 seconds for B-4 from `start` to first Present. An empty Cook cache adds Slang compilation. B-4 also spends several seconds in its author `SetupScene`. Register retained geometry in `SetupScene` and update changing values in `UpdateScene`.
 
 The Windows x64 SDK export includes development-only ReadyToRun files when the fixed .NET SDK's Crossgen2 pack is installed locally. The SDK manifest includes their byte hashes. A matching generated development host can use these files, while author rules and shader modules are still JIT-compiled. Set `ENGINE_DEV_READYTORUN_DISABLE=1` before `start` to compare with the IL files. The SDK export uses IL when the local pack is unavailable. The release build and the NativeAOT toolchain use the original SDK libraries.
 
-Stop sessions using the caches before removing their directories. A subsequent start recreates needed entries. `dev-game.ps1 stop` closes the game and the session's MSBuild process. Each start creates a fresh game process with its own rules, scene and GPU resources. There is no idle game host between sessions.
+Stop sessions using the caches before removing their directories. A subsequent start recreates needed entries. `dev-game.ps1 stop` closes the game and the session's MSBuild process. Each session initializes fresh game state. An explicitly prepared host can supply the process for one session.
+
+### Prepare the next development host
+
+For a generated Windows CoreCLR skeleton, run an ordinary session once with the
+SDK and launch environment you plan to use. Stop it, then prepare one process
+before the next start.
+
+~~~powershell
+& "$sdk/dev-game.ps1" prepare-host -Project $game
+& "$sdk/dev-game.ps1" start -Project $game -SessionDirectory $nextSession
+# Cancel an idle prepared host
+& "$sdk/dev-game.ps1" stop-prepared-host -Project $game
+~~~
+
+The prepared process belongs to the current Windows user and elevation, and the exact game and
+SDK paths. By default it exits after 120 seconds if unused. Pass
+`-PreparedHostLifetime` from 1 through 300 seconds to change the wait. Use the
+same `ENGINE_DEV_PREWARM_DIRECTORY` override for prepare, start, and stop when
+you need a separate endpoint for a trial. A prepared process starts with .NET
+and warms Roslyn on synthetic code. It opens the game assembly and compiles the
+actual rules only after one session has claimed it and rechecked its inputs. Each
+session still initializes its own rules, static state, scene, window and GPU.
+
+Preparing needs a verified cached host with matching runtime configuration.
+Start verifies and locks the SDK, checks the generated host product and scans
+the current inputs before allowing the game to load. SDK or host build input
+changes, a missing or expired process and a concurrent claim fall back to
+standard startup. A process that dies before attaching is recovered by starting
+normally with rechecked inputs. Shader, source and first-frame failures retain
+their normal diagnostics. Stop an attached host with the usual session `stop`.
+Use `ENGINE_DEV_PREPARED_HOST_DISABLE=1` for an ordinary start while a process
+is waiting. A host with custom packages, startup hooks, or enabled SDK
+ReadyToRun uses standard startup.
+
+The time to prepare is separate from the next start-to-first-Present interval.
+An empty cache uses ordinary startup and includes Cook. For warm restart
+comparisons keep the game, SDK, cache roots, fixed tick and view the same.
+`ENGINE_DEV_HOST_JIT=pgo-quick` enables Quick JIT for loops with tiered PGO in
+development. `quick` tests the same loop setting with PGO disabled. Omit the
+variable for the runtime defaults used by the normal development path.
 
 | Restart cache | Default folder | Absolute path override |
 | --- | --- | --- |
