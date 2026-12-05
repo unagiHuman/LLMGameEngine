@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
-      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory)
+      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
+      [switch]$DetailedOutput)
 $ErrorActionPreference='Stop'
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
@@ -127,16 +128,21 @@ if($skeletonDev -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -and $env:ENGINE_SKE
     catch [IO.IOException]{$shareSession=$true}
     catch [UnauthorizedAccessException]{}
 }
-try{
+. (Join-Path $sdk 'command-output.ps1')
+$null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt))
+$commandLog=$output+'.build-'+[Guid]::NewGuid().ToString('N').Substring(0,8)+'.log'
+$commandLogWriter=[IO.StreamWriter]::new([IO.File]::Open($commandLog,'CreateNew','Write','Read'))
+$commandExit=1
+try {
+  . {
     Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($projectPath))
-    $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt))
     if($shareSession){
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --use-receipt 1
     }else{
         $env:ENGINE_BINARY_SDK_RECEIPT=$receipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N')
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
     }
-    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    if($LASTEXITCODE -ne 0){$commandExit=$LASTEXITCODE;return}
     Write-BuildTiming 'prepare-and-sdk-verify'
     if($binding.profileId -ceq 'browser-surface-v1'){
         if(-not $CookedDirectory){
@@ -155,7 +161,7 @@ try{
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
     if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
     & $Dotnet @arguments
-    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    if($LASTEXITCODE -ne 0){$commandExit=$LASTEXITCODE;return}
     Write-BuildTiming 'restore'
     . (Join-Path $sdk 'game-product.ps1')
     $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
@@ -250,12 +256,13 @@ try{
                     Write-Host 'GAME_FIRST_FRAME_UNANSWERED: the product did not finish --first-frame within 30 s, so the first frame with the UI was not checked. If the host argument handling was changed, keep --first-frame working, or run check-game.ps1 -Smoke -AsLaunched before delivery.'
                 }else{
                     $frame.WaitForExit();$frameLines=@(Get-Content -LiteralPath $frameOut,$frameErr|Where-Object {$_})
+                    $frameLines | Write-Output
                     if($frame.ExitCode -ne 0){
                         $reason=@($frameLines|Where-Object {$_ -match 'GAME_FIRST_FRAME_REJECTED|Exception|[A-Z][A-Z0-9]+_[A-Z0-9_]+:'}|Select-Object -First 2)
                         if(-not $reason){$reason=@($frameLines|Select-Object -First 2)}
                         $reason|ForEach-Object {Write-Host $_}
                         Write-Host ('GAME_FIRST_FRAME_REJECTED: a normal launch (no arguments, UI shown) fails on its first frame, which --capture does not show. The first frame was checked at 1280x720 on the CPU (exit '+$frame.ExitCode+'). Fix the cause above and build again. Product kept for inspection: '+$output)
-                        exit 1
+                        return
                     }
                     $frameLines|Where-Object {$_ -match '^First frame '}|Select-Object -First 1|ForEach-Object {Write-Host ('GAME_FIRST_FRAME '+$_)}
                 }
@@ -265,12 +272,28 @@ try{
             }
             Write-BuildTiming 'first-frame'
         }
-        Write-Host "Game products: $output"
     }
-    exit $buildExit
+    $commandExit=$buildExit
+  } *>&1 | ForEach-Object {
+      if($_ -is [Management.Automation.WarningRecord]){$commandLogWriter.WriteLine('WARNING: '+$_.Message)}
+      else{$commandLogWriter.WriteLine([string]$_)}
+  }
 }finally{
+    $commandLogWriter.Dispose()
     if($identityLock){$identityLock.Dispose()}
     if(Test-Path -LiteralPath $receipt){Remove-Item -LiteralPath $receipt}
     $env:ENGINE_BINARY_SDK_RECEIPT=$oldReceipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=$oldNonce
     Set-Location -LiteralPath $oldLocation.Path
+    if($commandExit -ne 0 -and [IO.File]::Exists($commandLog)){
+        Get-Content -LiteralPath $commandLog | ForEach-Object { Write-Host $_ }
+        Write-Host "Build log: $commandLog"
+    }
 }
+if($commandExit -eq 0){
+    Write-SdkCommandSummary $commandLog $buildClock -Detailed:($DetailedOutput -or $env:ENGINE_BUILD_TIMING -eq '1')
+    if($Development -and !$DetailedOutput -and $env:ENGINE_BUILD_TIMING -ne '1'){
+        Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'
+    }
+    Write-Host "Game products: $output"
+}
+exit $commandExit

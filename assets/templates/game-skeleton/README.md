@@ -9,9 +9,9 @@ Open PowerShell 7 in the game directory. Start one development session and leave
 ~~~powershell
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
-& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0
+& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0 -Summary
 # Save an edit, then use a fresh capture directory.
-& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1'
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1' -Summary
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
@@ -30,6 +30,8 @@ Windows game-skeleton enables `fxaa-v1` by default. The built-in Forward path us
 To opt out with built-in Forward, set `GameShell.EnableFxaa` to `false` in `GameShell.cs`. With author GLSL, implement `Engine.Rendering.Live.ISkeletonAntialiasing` on `PostModule` and add `public bool EnableFxaa => false;`, then rebuild. Restart the development host when changing the FXAA declaration. Existing games pinned to earlier SDKs keep their rendered output until their hosts are regenerated against the new SDK. The browser templates retain their previous rendering defaults. Use `find-api.ps1 -ThreeJs antialias` for the public API and example.
 
 For Windows Forward MSAA, set `GameShell.Msaa` to `RenderMsaaSamples.Two`, `Four`, or `Eight` when using the built-in renderer. With author GLSL, implement `Engine.Rendering.Live.ISkeletonMultisampling` on `PostModule` and return the sample count from `Msaa`. Selecting MSAA removes the default FXAA pass. A device that lacks the chosen count, or a module that explicitly enables FXAA too, receives a diagnostic. See the [MSAA example](../../examples/forward-msaa/README.md).
+
+Use `find-api.ps1 -Query 'faster'` to compare MSAA and alpha-to-coverage, RGBA16F HDR color, TAA, and two frames in flight.
 
 The unedited skeleton's 256×256 tick-zero offscreen PPM has SHA-256 `3d987037e48f1431c41afb59f8eee800d2fcdc76bde67cfec75b54e80b475d64`. Opt-out uses the previous default image, SHA-256 `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a`.
 

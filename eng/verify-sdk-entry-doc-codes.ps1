@@ -3,9 +3,11 @@
 param([Parameter(Mandatory)][string]$SdkRoot)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$sdk=[IO.Path]::GetFullPath($SdkRoot)
+& node (Join-Path $root 'eng/verify-sdk-diagnostic-index.mjs') $sdk
+if($LASTEXITCODE -ne 0){throw 'SDK diagnostic index verification failed'}
 & node (Join-Path $root 'eng/api-discovery-inventory.cjs') verify
 if($LASTEXITCODE -ne 0){throw 'SDK diagnostic coverage inventory failed'}
-$sdk=[IO.Path]::GetFullPath($SdkRoot)
 $api=Join-Path $sdk 'find-api.ps1'
 $documents=@(Get-Item (Join-Path $sdk 'QUICKSTART.md'),(Join-Path $sdk 'README.md'))
 $documents+=Get-ChildItem (Join-Path $sdk 'docs'),(Join-Path $sdk 'examples') -Filter '*.md' -File -Recurse

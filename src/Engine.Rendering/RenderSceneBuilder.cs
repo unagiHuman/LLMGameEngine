@@ -282,7 +282,7 @@ public sealed partial class RenderSceneBuilder
             return ApplyRetainedEdit(candidate => candidate.SetTransform(id, world));
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Transform(world, id, instances.TryGetValue(id, out var known) ? known.ObjectId : null);
-        var instance = Find(instances, id);
+        var instance = Find(instances, id, "instance");
         if (retainedFrame is not null && Bits(instance.World, world)) return this;
         ValidateRetainedTransform(id, world);
         instances[id] = instance with { World = world };
@@ -294,7 +294,7 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Camera, id);
         Id(id); ArgumentNullException.ThrowIfNull(camera); camera.Validate();
-        var previous = Find(cameras, id);
+        var previous = Find(cameras, id, "camera");
         if (retainedFrame is not null && previous == camera) return this;
         if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.SetCamera(id, camera));
         cameras[id] = camera;
@@ -355,7 +355,7 @@ public sealed partial class RenderSceneBuilder
             ? instances.OrderBy(pair => Generation(RenderSceneElementKind.Instance, pair.Key))
             : instances;
         var instanceArray = instanceEntries.Select(pair => ResolveFrameInstance(pair.Key, pair.Value,
-            Find(meshIndices, pair.Value.MeshId), Find(materialIndices, pair.Value.MaterialId))).ToArray();
+            Find(meshIndices, pair.Value.MeshId, "mesh"), Find(materialIndices, pair.Value.MaterialId, "material"))).ToArray();
         instanceArray = BindRetainedSets(instanceArray, meshArray, meshIndices, materialIndices, authorInstanceOrder);
         (meshArray, materialArray, instanceArray) = ApplyClipping(meshArray, materialArray, instanceArray);
         privateMeshes = meshArray;
@@ -413,10 +413,10 @@ public sealed partial class RenderSceneBuilder
 
     private ForwardCamera ResolveFrameCamera(string cameraId, string? lightId)
     {
-        var camera = Find(cameras, cameraId);
+        var camera = Find(cameras, cameraId, "camera");
         if (lightId is null) return camera;
         Id(lightId);
-        var light = Find(lights, lightId);
+        var light = Find(lights, lightId, "directional light");
         return camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
             LightColor = light.Color, LightIntensity = light.Intensity };
     }
@@ -448,8 +448,13 @@ public sealed partial class RenderSceneBuilder
         if (items.ContainsKey(id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
         items.Add(id, value);
     }
-    private static T Find<T>(IDictionary<string, T> items, string id)
-        => items.TryGetValue(id, out var value) ? value : throw new RenderContractException("SCENE_BUILDER_REFERENCE");
+    private static T Find<T>(IDictionary<string, T> items, string id, string kind)
+        => items.TryGetValue(id, out var value) ? value : throw MissingReference(kind, id);
+
+    private static RenderContractException MissingReference(string kind, string id)
+        => new("SCENE_BUILDER_REFERENCE",
+            $"The {kind} '{id}' is not registered in this Scene builder. Use the ID from its registration or register it before use." +
+            (kind == "mesh" ? " To reuse one mesh, register it once and add instances. The public Scene builder cannot merge distinct registered meshes." : ""));
 
     internal static ForwardMesh CopyMesh(ForwardMesh mesh)
     {using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshCopy);return mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };}

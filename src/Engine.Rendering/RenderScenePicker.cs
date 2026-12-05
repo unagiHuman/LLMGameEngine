@@ -98,7 +98,7 @@ public sealed partial class RenderSceneBuilder
 {
     public RenderPickIdentity GetPickIdentity(RenderInstanceHandle instance)
     {
-        ValidateHandle(instance); var value = Find(instances, instance.Id);
+        ValidateHandle(instance); var value = Find(instances, instance.Id, "instance");
         return new(value.ObjectId, owner.MotionId + ":" + Generation(RenderSceneElementKind.Instance, instance.Id).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }

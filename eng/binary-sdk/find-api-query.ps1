@@ -11,17 +11,23 @@ function Get-ApiSearchLinks([string]$Text) {
     }
 }
 
-function Get-ApiDiagnostics {
+function Get-ApiDiagnostics([string]$Code, [switch]$IncludeTextGuides) {
     $path = 'docs/render-diagnostics.md'
     foreach ($section in Get-ApiSearchSections (Join-Path $PSScriptRoot $path)) {
-        $meaning, $fix, $api, $examples = $section.body -split '(?:\r?\n){2,}'
-        [ordered]@{
-            code = $section.title
-            meaning = $meaning
-            fix = $fix.Substring('Fix: '.Length)
-            types = @([regex]::Matches($api, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-            examples = @(Get-ApiSearchLinks $examples)
-            path = $path + '#' + $section.title.ToLowerInvariant()
+        $meaning, $fix, $api, $examples, $codes = $section.body -split '(?:\r?\n){2,}'
+        $shared = $codes -clike 'Codes: *'
+        # Shared repair procedures are matched by exact code even during free-text search.
+        $values = if ($shared) { $codes.Substring('Codes: '.Length) -split ', ' } else { $section.title }
+        if ($shared -or !$IncludeTextGuides) { $values = $values | Where-Object { $_ -ieq $Code } }
+        foreach ($value in $values) {
+            [ordered]@{
+                code = $value
+                meaning = $meaning
+                fix = $fix.Substring('Fix: '.Length)
+                types = @([regex]::Matches($api, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
+                examples = @(Get-ApiSearchLinks $examples)
+                path = $path + '#' + $section.title.ToLowerInvariant().Replace(' ', '-')
+            }
         }
     }
 }
@@ -81,7 +87,7 @@ function Find-ApiText([string]$Text) {
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
     Find-ApiPerformanceGuidance $Text
     Find-ApiPerformanceGuidance $Text 'docs/fast-edit-and-delivery.md'
-    $diagnostics = @(Get-ApiDiagnostics)
+    $diagnostics = @(Get-ApiDiagnostics $Text -IncludeTextGuides)
     foreach ($diagnostic in $diagnostics) {
         $body = $diagnostic.meaning + ' Fix: ' + $diagnostic.fix
         $score = if ($Text -ieq $diagnostic.code) { 200 } else {

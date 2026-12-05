@@ -49,7 +49,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetDirectionalLight(string id, RenderDirectionalLight value)
     {
         BeginEdit(RenderSceneElementKind.DirectionalLight, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
-        var previous = Find(lights, id);
+        var previous = Find(lights, id, "directional light");
         if (retainedFrame is not null && previous == value) return this;
         if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.SetDirectionalLight(id, value));
         lights[id] = value; Changed(RenderSceneChangeImpact.Values); return this;
@@ -65,7 +65,7 @@ public sealed partial class RenderSceneBuilder
         ValidateHandle(geometry);
         ArgumentNullException.ThrowIfNull(pose);
         BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
-        var mesh = Find(meshes, geometry.Id);
+        var mesh = Find(meshes, geometry.Id, "mesh");
         if (mesh.GpuSkinning is not { } original || !original.SameBinding(pose))
             throw new RenderContractException("GPU_SKIN_MESH_BINDING");
         var updated = mesh with { GpuSkinning = pose };
@@ -81,7 +81,7 @@ public sealed partial class RenderSceneBuilder
         ValidateHandle(geometry);
         ArgumentNullException.ThrowIfNull(morph);
         BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
-        var mesh = Find(meshes, geometry.Id);
+        var mesh = Find(meshes, geometry.Id, "mesh");
         if (mesh.GpuMorph is not { } original || !original.SameBinding(morph))
             throw new RenderContractException("GPU_MORPH_MESH_BINDING");
         var updated = mesh with { GpuMorph = morph };
@@ -100,7 +100,7 @@ public sealed partial class RenderSceneBuilder
         if (ValidatesRetainedCandidate && (retainedFrame is not { CanPatch: true } || retainedChanges?.Count != 0))
             return ApplyRetainedEdit(candidate => candidate.SetGeometryCore(id, value, retained));
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);
-        RequireMatchingId(id, value.Id); var previous=Find(meshes, id);
+        RequireMatchingId(id, value.Id); var previous=Find(meshes, id, "mesh");
         // The replacement is checked against the same budget as AddMesh, counting only the size change.
         ValidateRegistrationBudget(checked(value.LogicalBytes - previous.LogicalBytes));
         var copy = retained ? value with { } : CopyMesh(value);
@@ -116,7 +116,7 @@ public sealed partial class RenderSceneBuilder
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetInstanceGeometry(instanceId, geometryId));
         BeginEdit(RenderSceneElementKind.Instance, instanceId); Id(instanceId); Id(geometryId);
-        var instance = Find(instances, instanceId); _ = Find(meshes, geometryId);
+        var instance = Find(instances, instanceId, "instance"); _ = Find(meshes, geometryId, "mesh");
         instances[instanceId] = instance with { MeshId = geometryId }; if(instance.MeshId!=geometryId)vertexValidationReceipts.Remove(instanceId); Changed(RenderSceneChangeImpact.Topology); return this;
     }
     public RenderSceneBuilder SetInstanceMaterial(RenderInstanceHandle instance, RenderMaterialHandle material)
@@ -126,7 +126,7 @@ public sealed partial class RenderSceneBuilder
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetInstanceMaterial(instanceId, materialId));
         BeginEdit(RenderSceneElementKind.Instance, instanceId); Id(instanceId); Id(materialId);
-        var instance = Find(instances, instanceId); _ = Find(materials, materialId);
+        var instance = Find(instances, instanceId, "instance"); _ = Find(materials, materialId, "material");
         instances[instanceId] = instance with { MaterialId = materialId }; Changed(RenderSceneChangeImpact.Topology); return this;
     }
     public RenderSceneBuilder SetCastShadow(RenderInstanceHandle instance, bool castShadow)
@@ -135,7 +135,7 @@ public sealed partial class RenderSceneBuilder
     {
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetCastShadow(id, castShadow));
-        BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id);
+        BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id, "instance");
         if (retainedFrame is not null && instance.CastShadow == castShadow) return this;
         instances[id] = instance with { CastShadow = castShadow }; Changed(RenderSceneChangeImpact.Values); return this;
     }
@@ -147,23 +147,23 @@ public sealed partial class RenderSceneBuilder
     {
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetMaterialValues(id, colorLinear, metallic, roughness));
-        BeginEdit(RenderSceneElementKind.Material, id); Id(id); var entry = Find(materials, id);
+        BeginEdit(RenderSceneElementKind.Material, id); Id(id); var entry = Find(materials, id, "material");
         var value = entry.Material with { BaseColorLinear = colorLinear, Metallic = metallic, Roughness = roughness }; value.Validate();
         materials[id] = entry with { Material = value, GeneratedIdentity = true }; Changed(RenderSceneChangeImpact.Values); return this;
     }
     public RenderSceneBuilder SetMaterialColor(RenderMaterialHandle material, Vector4 colorLinear)
-    { ValidateHandle(material); var value = Find(materials, material.Id).Material; return SetMaterialValues(material.Id, colorLinear, value.Metallic, value.Roughness); }
+    { ValidateHandle(material); var value = Find(materials, material.Id, "material").Material; return SetMaterialValues(material.Id, colorLinear, value.Metallic, value.Roughness); }
     public RenderSceneBuilder SetMaterialMetallic(RenderMaterialHandle material, float metallic)
-    { ValidateHandle(material); var value = Find(materials, material.Id).Material; return SetMaterialValues(material.Id, value.BaseColorLinear, metallic, value.Roughness); }
+    { ValidateHandle(material); var value = Find(materials, material.Id, "material").Material; return SetMaterialValues(material.Id, value.BaseColorLinear, metallic, value.Roughness); }
     public RenderSceneBuilder SetMaterialRoughness(RenderMaterialHandle material, float roughness)
-    { ValidateHandle(material); var value = Find(materials, material.Id).Material; return SetMaterialValues(material.Id, value.BaseColorLinear, value.Metallic, roughness); }
+    { ValidateHandle(material); var value = Find(materials, material.Id, "material").Material; return SetMaterialValues(material.Id, value.BaseColorLinear, value.Metallic, roughness); }
     public RenderSceneBuilder SetMaterial(RenderMaterialHandle material, ForwardMaterial value)
     { ValidateHandle(material); return SetMaterial(material.Id, value); }
     public RenderSceneBuilder SetMaterial(string id, ForwardMaterial value)
     {
         if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.SetMaterial(id, value));
         BeginEdit(RenderSceneElementKind.Material, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
-        RequireMatchingId(id, value.Id); var entry = Find(materials, id);
+        RequireMatchingId(id, value.Id); var entry = Find(materials, id, "material");
         if (entry.TextureId is not null && value.BaseTexture is not null) throw new RenderContractException("SCENE_BUILDER_TEXTURE_AMBIGUOUS");
         ValidateRegistrationBudget(value.StandardTextureBytes - entry.Material.StandardTextureBytes);
         var copy = CopyMaterial(value); materials[id] = entry with { Material = copy, GeneratedIdentity = false };
@@ -178,7 +178,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetMaterialUniforms(string id, IReadOnlyDictionary<string, float[]> values)
     {
         BeginEdit(RenderSceneElementKind.Material, id); Id(id); ArgumentNullException.ThrowIfNull(values);
-        var entry = Find(materials, id); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
+        var entry = Find(materials, id, "material"); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
         var current = binding.Uniforms;
         if (current.Count != values.Count || current.Any(p => !values.TryGetValue(p.Key, out var value) || value is null || value.Length != p.Value.Length))
         { diagnosticExpected = "Existing uniform names and component counts"; diagnosticActual = "Uniform declaration differs"; throw new RenderContractException("SCENE_BUILDER_UNIFORM_SHAPE"); }
@@ -193,13 +193,13 @@ public sealed partial class RenderSceneBuilder
     {
         ValidateHandle(material); BeginEdit(RenderSceneElementKind.Material, material.Id); Id(name);
         diagnosticPath = [diagnosticSubject!, "uniform:" + name];
-        var binding = Find(materials, material.Id).Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
+        var binding = Find(materials, material.Id, "material").Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
         var values = binding.Uniforms.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (!values.TryGetValue(name, out var existing))
         { diagnosticPath = [diagnosticSubject!, "uniform:" + name]; throw new RenderContractException("SCENE_BUILDER_UNIFORM_MISSING"); }
         if (existing.Length != value.Length)
         { diagnosticExpected = existing.Length.ToString(System.Globalization.CultureInfo.InvariantCulture); diagnosticActual = value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture); diagnosticPath = [diagnosticSubject!, "uniform:" + name]; throw new RenderContractException("SCENE_BUILDER_UNIFORM_SHAPE"); }
-        values[name] = value; var updated = binding.WithUniforms(values); var entry = Find(materials, material.Id);
+        values[name] = value; var updated = binding.WithUniforms(values); var entry = Find(materials, material.Id, "material");
         materials[material.Id] = entry with { Material = entry.Material with { ProgramBinding = updated } };
         Changed(RenderSceneChangeImpact.Values); return this;
     }
@@ -211,8 +211,8 @@ public sealed partial class RenderSceneBuilder
     {
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetMaterialTexture(id, textureId));
-        BeginEdit(RenderSceneElementKind.Material, id); Id(id); var entry = Find(materials, id);
-        if (textureId is not null) { Id(textureId); _ = Find(textures, textureId); }
+        BeginEdit(RenderSceneElementKind.Material, id); Id(id); var entry = Find(materials, id, "material");
+        if (textureId is not null) { Id(textureId); _ = Find(textures, textureId, "texture"); }
         var value = entry.Material with { BaseTexture = null, BaseColorSrgbRgba = [255, 255, 255, 255], ImportTextureSha256 = null };
         materials[id] = entry with { Material = value, TextureId = textureId, GeneratedIdentity = true };
         Changed(RenderSceneChangeImpact.Resources); return this;
@@ -224,14 +224,14 @@ public sealed partial class RenderSceneBuilder
         if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.SetTexture(id, value));
         BeginEdit(RenderSceneElementKind.Texture, id); Id(id); ArgumentNullException.ThrowIfNull(value);
         if (value.ColorSpace != TextureColorSpace.Srgb) throw new RenderContractException("SCENE_BUILDER_TEXTURE_UNSUPPORTED");
-        _ = Find(textures, id); textures[id] = value; Changed(RenderSceneChangeImpact.Resources); return this;
+        _ = Find(textures, id, "texture"); textures[id] = value; Changed(RenderSceneChangeImpact.Resources); return this;
     }
     public RenderSceneBuilder SetMaterialProgramTexture(RenderMaterialHandle material, string name, Texture2DAsset texture)
     {
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.SetMaterialProgramTexture(material, name, texture));
         ValidateHandle(material); BeginEdit(RenderSceneElementKind.Material, material.Id); Id(name); ArgumentNullException.ThrowIfNull(texture);
-        var entry = Find(materials, material.Id); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
+        var entry = Find(materials, material.Id, "material"); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
         var values = binding.Textures.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (!values.ContainsKey(name)) { diagnosticPath = [diagnosticSubject!, "texture:" + name]; throw new RenderContractException("SCENE_BUILDER_TEXTURE_BINDING_MISSING"); }
         values[name] = texture; var updated = new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, values,binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields,binding.DeviceBudget);
@@ -246,19 +246,19 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder Remove(RenderDirectionalLightHandle light) { ValidateHandle(light); return RemoveDirectionalLight(light.Id); }
     public RenderSceneBuilder Remove(RenderInstanceHandle instance) { ValidateHandle(instance); return RemoveInstance(instance.Id); }
     public RenderSceneBuilder RemoveGeometry(string id)
-    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MeshId == id).Select(e => "RetainedInstances:" + e.Set.Id))); meshes.Remove(id); InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id, "mesh"); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MeshId == id).Select(e => "RetainedInstances:" + e.Set.Id))); meshes.Remove(id); InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
     public RenderSceneBuilder RemoveMaterial(string id)
-    { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MaterialId == id).Select(e => "RetainedInstances:" + e.Set.Id))); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id, "material"); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key).Concat(retainedSets.Values.Where(e => e.Set.MaterialId == id).Select(e => "RetainedInstances:" + e.Set.Id))); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
     public RenderSceneBuilder RemoveTexture(string id)
-    { BeginEdit(RenderSceneElementKind.Texture, id); Id(id); _ = Find(textures, id); Referenced(materials.Where(p => p.Value.TextureId == id).Select(p => "Material:" + p.Key)); textures.Remove(id); Unregister(RenderSceneElementKind.Texture, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Texture, id); Id(id); _ = Find(textures, id, "texture"); Referenced(materials.Where(p => p.Value.TextureId == id).Select(p => "Material:" + p.Key)); textures.Remove(id); Unregister(RenderSceneElementKind.Texture, id); return this; }
     public RenderSceneBuilder RemoveCamera(string id)
-    { BeginEdit(RenderSceneElementKind.Camera, id); Id(id); _ = Find(cameras, id); cameras.Remove(id); Unregister(RenderSceneElementKind.Camera, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Camera, id); Id(id); _ = Find(cameras, id, "camera"); cameras.Remove(id); Unregister(RenderSceneElementKind.Camera, id); return this; }
     public RenderSceneBuilder RemoveDirectionalLight(string id)
-    { BeginEdit(RenderSceneElementKind.DirectionalLight, id); Id(id); _ = Find(lights, id); lights.Remove(id); Unregister(RenderSceneElementKind.DirectionalLight, id); return this; }
+    { BeginEdit(RenderSceneElementKind.DirectionalLight, id); Id(id); _ = Find(lights, id, "directional light"); lights.Remove(id); Unregister(RenderSceneElementKind.DirectionalLight, id); return this; }
     public RenderSceneBuilder RemoveInstance(string id)
     {
         if (ValidatesRetainedCandidate) return ApplyRetainedEdit(candidate => candidate.RemoveInstance(id));
-        BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id);
+        BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id, "instance");
         instances.Remove(id); objectIds.Remove(instance.ObjectId); vertexValidationReceipts.Remove(id);
         Unregister(RenderSceneElementKind.Instance, id); return this;
     }
@@ -386,7 +386,7 @@ public sealed partial class RenderSceneBuilder
     private void Unregister(RenderSceneElementKind kind, string id)
     { generations.Remove((kind, id)); Changed(RenderSceneChangeImpact.Topology | (kind is RenderSceneElementKind.Geometry or RenderSceneElementKind.Material or RenderSceneElementKind.Texture ? RenderSceneChangeImpact.Resources : RenderSceneChangeImpact.None)); }
     private long Generation(RenderSceneElementKind kind, string id)
-    { Id(id); return generations.TryGetValue((kind, id), out var generation) ? generation : throw new RenderContractException("SCENE_BUILDER_REFERENCE"); }
+    { Id(id); return generations.TryGetValue((kind, id), out var generation) ? generation : throw MissingReference(kind.ToString(), id); }
     private void ValidateHandle(RenderSceneHandle handle)
     {
         ArgumentNullException.ThrowIfNull(handle); diagnosticSubject = handle.Kind + ":" + handle.Id; diagnosticPath = [diagnosticSubject];

@@ -7,7 +7,7 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
-    private static int TaaHistoryRun(string shaders, string output)
+    private static int TaaHistoryRun(string shaders, string output, bool appearanceOnly = false)
     {
         Directory.CreateDirectory(output);
         string S(string file) => Path.Combine(shaders, file);
@@ -72,6 +72,21 @@ internal static partial class Program
             }, RenderTargetProfile.WindowsForwardTaa, setup.Capabilities);
             if (!build.Succeeded) foreach (var diagnostic in build.Diagnostics) Console.WriteLine(diagnostic);
             var plan = build.RequirePlan();
+            if (keep && !authored)
+            {
+                var pass = plan.Passes.Single(pass => pass.Id == "user-moving-edge");
+                var clocks = new ColorPipelineBuilder();
+                var color = clocks.Shader("moving-edge", clocks.SceneColor, pass.Shader!, pass.Uniforms);
+                string? rejection = null;
+                try { clocks.HistoryClock("moving-edge", "uEdge"); }
+                catch (RenderContractException error) when (error.Code == "COLOR_HISTORY_CLOCK_PASS") { rejection = error.Message; }
+                Check("history-clock-author-id", rejection?.Contains("Use 'user-moving-edge'", StringComparison.Ordinal) == true,
+                    rejection ?? "Unprefixed author ID unexpectedly accepted.");
+                clocks.HistoryClock("user-moving-edge", "uEdge");
+                Check("history-clock-inspected-id", clocks.Build(clocks.ToneMap("clock-test-tone", color)).Inspect()
+                        .Single(pass => pass.Id == "user-moving-edge").HistoryClockUniforms?.SequenceEqual(["uEdge"]) == true,
+                    "The inspected ID accepts the scalar clock.");
+            }
             var packages = plan.Passes.Where(pass => pass.Shader is not null).Select(pass => pass.Shader!)
                 .DistinctBy(shader => shader.Manifest.CacheKey).ToDictionary(shader => shader.Manifest.CacheKey);
             static string WritePlan(ColorPipelinePlan plan) =>
@@ -116,10 +131,19 @@ internal static partial class Program
                     motion.Frames == (keep ? 38 : 1) &&
                     histories.Where(h => h.Id.StartsWith("taa-", StringComparison.Ordinal)).All(h => h.Valid && h.Frames == (keep ? 38 : 1)),
                     $"motionFrames={motion.Frames}, matched={motion.MatchedObjects}, reprojection={motion.ReprojectionValid}");
-                Check("taa-history-diagnostic-" + label, observation is { ConsecutiveFrames: >= 30, Warning: not null } &&
+                bool expectsWarning = authored || !keep;
+                Check("taa-history-diagnostic-" + label, observation is { ConsecutiveFrames: >= 30 } &&
                     observation.TaaHistoryPreserved == keep &&
-                    observation.Warning.Contains(keep ? "TAA motion History" : "PreserveOnValueChange", StringComparison.Ordinal),
-                    observation?.Warning ?? "missing warning");
+                    (expectsWarning
+                        ? observation.Warning?.Contains(keep ? "reset: color history 'author'" : "PreserveOnValueChange", StringComparison.Ordinal) == true
+                        : observation.Warning is null),
+                    observation?.Warning ?? "no warning");
+                if (expectsWarning)
+                {
+                    renderer.CapturePipeline(Frame(36, .34f - 36 * .001f));
+                    Check("taa-history-diagnostic-clears-" + label, renderer.InspectAppearanceReset() is { Warning: null },
+                        "A stable frame ends the repeated-reset warning.");
+                }
                 Check("taa-history-ghost-" + label, before > .85f && maxRed <= 1e-5f,
                     $"red before={before:R}, maximum after first to third frame={maxRed:R}");
                 if (authored)
@@ -137,9 +161,12 @@ internal static partial class Program
             Check("taa-history-resources-" + label, renderer.Resources() is { Live: 0, AllocationBytes: 0 },
                 renderer.Resources().ToString());
         }
-        TaaHistorySharedPreparation(job, setup, paths, effects);
-        TaaHistoryLocalResets(job, setup, paths, effects);
-        TaaRetainedMotionRanges(job, setup, paths, effects);
+        if (!appearanceOnly)
+        {
+            TaaHistorySharedPreparation(job, setup, paths, effects);
+            TaaHistoryLocalResets(job, setup, paths, effects);
+            TaaRetainedMotionRanges(job, setup, paths, effects);
+        }
         foreach (var check in Checks) Console.WriteLine(check);
         return 0;
 

@@ -4,7 +4,8 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[string]$ReviewReference)
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[string]$ReviewReference,
+      [switch]$Summary)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -97,7 +98,14 @@ if($Action -ceq 'start') {
     while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: supervisor exited before publishing its state.'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
     . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
     Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) (Join-Path $control 'state.json')
-    Get-Content -LiteralPath (Join-Path $control 'state.json') -Raw
+    $statePath=Join-Path $control 'state.json'
+    if($Summary){
+        $state=Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        Write-Output "Development session $($state.state) after $($clock.ElapsedMilliseconds) ms. State: $statePath"
+        Write-Output "Startup and warnings: $(Join-Path $control 'session.log')"
+    }else{
+        Get-Content -LiteralPath $statePath -Raw
+    }
     exit 0
 }
 if($Action -ceq 'serve') {
@@ -251,6 +259,10 @@ try {
             if($CaptureTicks){$command.captureTicks=$CaptureTicks}
         }
     }
+    $summaryLog=Join-Path $control 'session.log'
+    $summaryLogOffset=if($Summary -and $Action -ceq 'update' -and [IO.File]::Exists($summaryLog)){
+        (Get-Item -LiteralPath $summaryLog).Length
+    }else{0}
     $request=@{id=$id;command=$command;pngOutput=$pngOutput}
     if($Review){$request.review=$true;if($ReviewReference){$request.reviewReference=$ReviewReference}}
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') ($request|ConvertTo-Json -Compress)
@@ -296,7 +308,19 @@ try {
             withinTenPercent=($sameMode -and [Math]::Abs($meanDelta) -le 10 -and [Math]::Abs($p95Delta) -le 10);
             possibleDifferenceFactors=$reasons}
     }
-    $result|ConvertTo-Json -Depth 32 -Compress
+    $json=$result|ConvertTo-Json -Depth 32 -Compress
+    if($Summary -and $Action -ceq 'update' -and $result.mode -cne 'rejected' -and $result.applied -ne $false -and !$result.captureError -and !$result.reviewError){
+        $clientResult=Join-Path $control ('client-response-'+$id+'.json')
+        Write-Atomic $clientResult $json
+        $path=if($result.capture){$result.capture}else{$Capture}
+        . (Join-Path $PSScriptRoot 'command-output.ps1')
+        $warnings=@(Get-SdkCommandWarnings $summaryLog $summaryLogOffset)
+        Write-Output "Development update $($result.mode) after $($clock.ElapsedMilliseconds) ms ($($warnings.Count) reported warnings). Capture: $path"
+        Write-Output "Result: $clientResult"
+        Write-Output "Session log: $summaryLog"
+    }else{
+        $json
+    }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
     if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}
 } finally {$clientLock.Dispose()}

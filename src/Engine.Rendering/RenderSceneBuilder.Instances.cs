@@ -11,7 +11,8 @@ public sealed partial class RenderSceneBuilder
     {
         Id(id);
         if (firstRow < 0 || (long)firstRow + worlds.Length > (long)int.MaxValue + 1)
-            throw new RenderContractException("SCENE_BUILDER_REFERENCE", $"Invalid row range for '{id}'.");
+            throw new RenderContractException("SCENE_BUILDER_REFERENCE",
+                $"The row range for '{id}' starts at {firstRow} and has {worlds.Length} rows. Use a nonnegative start and a last row index no greater than {int.MaxValue}.");
         if (worlds.IsEmpty) return this;
         if (!staged)
         {
@@ -21,8 +22,9 @@ public sealed partial class RenderSceneBuilder
         for (int i = 0; i < worlds.Length; i++)
         {
             string row = id + "/" + (firstRow + i).ToString("D10", CultureInfo.InvariantCulture);
-            if (!Find(instances, row).Batch)
-                throw new RenderContractException("SCENE_BUILDER_REFERENCE", $"'{row}' is not an instance collection row.");
+            if (!instances.TryGetValue(row, out var instance) || !instance.Batch)
+                throw new RenderContractException("SCENE_BUILDER_REFERENCE",
+                    $"'{row}' is missing or was not registered by AddInstances. Use an AddInstances collection ID and a range within its registered rows.");
             SetTransform(row, worlds[i]);
         }
         return this;

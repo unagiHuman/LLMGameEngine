@@ -113,7 +113,7 @@ if($ThreeJs){
     return
 }
 $lookupPath=Join-Path $PSScriptRoot 'docs/api-search/lookup.json'
-$diagnostic = if ($Code) { Get-ApiDiagnostics | Where-Object code -IEQ $Code }
+$diagnostic = if ($Code) { Get-ApiDiagnostics $Code }
 $diagnosticGuide = if ($diagnostic) {
     [pscustomobject]@{types=$diagnostic.types;codes=@($diagnostic.code);example=$diagnostic.examples[0];note=$diagnostic.fix}
 }

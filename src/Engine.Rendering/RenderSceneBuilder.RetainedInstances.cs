@@ -81,7 +81,7 @@ public sealed partial class RenderSceneBuilder
         ArgumentNullException.ThrowIfNull(set);
         if (!staged) return ApplyRetainedEdit(candidate => candidate.ReplaceRetainedInstances(set));
         BeginEdit(RenderSceneElementKind.RetainedInstances, set.Id);
-        var previous = Find(retainedSets, set.Id);
+        var previous = Find(retainedSets, set.Id, "retained instance set");
         if (ReferenceEquals(previous.Set, set)) return this;
         retainedSets[set.Id] = new(set);
         Changed(RenderSceneChangeImpact.Topology | RenderSceneChangeImpact.Values);
@@ -94,7 +94,7 @@ public sealed partial class RenderSceneBuilder
         if (!staged) return ApplyRetainedEdit(draft => draft.RemoveRetainedInstances(id));
         BeginEdit(RenderSceneElementKind.RetainedInstances, id);
         Id(id);
-        if (!retainedSets.Remove(id)) throw new RenderContractException("SCENE_BUILDER_REFERENCE");
+        if (!retainedSets.Remove(id)) throw MissingReference("retained instance set", id);
         Unregister(RenderSceneElementKind.RetainedInstances, id);
         return this;
     }

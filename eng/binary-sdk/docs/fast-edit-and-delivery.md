@@ -142,6 +142,20 @@ Compare the same camera, render extent and present mode after the scene settles.
 
 Run `dev-game.ps1 pause -SessionDirectory $session` before measuring or capturing a separate product. A successful response confirms that the session drained its pending GPU frames. After the product exits, run `dev-game.ps1 resume -SessionDirectory $session` to continue in the same window.
 
+## Custom product hosts
+
+The Windows skeleton development session checks `Program.cs` and `GameShell.cs` against the supported host pair so it can transfer state and reload safely. The shader-type check also covers other C# files, including CLI helpers such as `ProductCli.cs`. The rejection names the file and, for that check, the matched source token. See `<session>.commands/session.log` if a background start fails.
+
+To use a development session, generate a fresh game-skeleton with the pinned SDK. Confirm that its standard host starts. Move scene and game logic into `GameRules.cs` and move shader declarations into `AuthorShaders/MaterialModule.cs.txt` and `AuthorShaders/PostModule.cs.txt`. Express camera and capture options through the documented skeleton interfaces. Leave the supported host pair and its shader adapter in place.
+
+To keep a custom host, use `build-game.ps1 -Project <game> -OutputDirectory <new-directory>` and run its product. Use the host's own capture, launch and restart options for iteration.
+
+## Command output
+
+`build-game.ps1` prints the product path, elapsed time and warnings. The full log is alongside the product directory. Use `-DetailedOutput` to also print it on success. `new-game.ps1` stores its generator log in the game's `.cache/new-game.log`.
+
+For a short terminal summary, pass `-Summary` to `dev-game.ps1 start` or `update`. A start returns after dispatch. Its state file and session log show whether startup succeeds. An update lists the capture, result JSON and session log paths. Scripts can omit `-Summary` to receive the existing JSON response.
+
 ## Capture scene views and frames
 
 Use the generated Windows skeleton host. Read `SceneDraw.CaptureView` in `SetupScene` or `UpdateScene` and choose a camera for each ID. Keep the standard host so the session can apply eligible edits in the running process.

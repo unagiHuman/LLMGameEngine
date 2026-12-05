@@ -3,6 +3,7 @@
 param([ValidateSet('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')][string]$Template='game-skeleton',
       [Parameter(Mandatory)][string]$Name,[string]$OutputDirectory,[string]$Dotnet,[switch]$Physics)
 $ErrorActionPreference='Stop'
+$newClock=[Diagnostics.Stopwatch]::StartNew()
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 if($Physics -and $Template -cne 'game-skeleton'){throw 'SDK_PHYSICS_TEMPLATE: -Physics requires game-skeleton'}
@@ -13,8 +14,13 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     . (Join-Path $sdk 'dotnet-host.ps1')
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 }
-& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output
-if($LASTEXITCODE -eq 0){
+$generatorOutput=@(& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output *>&1)
+$generatorExit=$LASTEXITCODE
+if($generatorExit -eq 0){
+    . (Join-Path $sdk 'command-output.ps1')
+    $log=Join-Path $output '.cache/new-game.log'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($log))
+    [IO.File]::WriteAllLines($log,[string[]]$generatorOutput)
     if($Physics){
         $shell=Join-Path $output 'GameShell.cs'
         [IO.File]::WriteAllText($shell,([IO.File]::ReadAllText($shell).Replace('public static bool PhysicsEnabled => false;','public static bool PhysicsEnabled => true;')),[Text.UTF8Encoding]::new($false))
@@ -61,11 +67,10 @@ Root work/ and reference/ are for working and reference files only: game executi
         $shellEntry.sha256=(Get-FileHash -LiteralPath $shell -Algorithm SHA256).Hash.ToLowerInvariant();$shellEntry.bytes=(Get-Item $shell).Length
     }
     [IO.File]::WriteAllText($manifestPath,($generated | ConvertTo-Json -Depth 32),[Text.UTF8Encoding]::new($false))
+    [IO.File]::AppendAllText($log,"Game created: $output"+[Environment]::NewLine)
+    Write-SdkCommandSummary $log $newClock
     Write-Host "Game created: $output"
-    Write-Host 'Three.js concepts: see SDK docs/threejs-map.md or run find-api.ps1 -ThreeJs MeshStandardMaterial.'
-    if($Template -cin @('game-skeleton','browser-surface')){
-        $sessionPath=Join-Path ([IO.Path]::GetDirectoryName($output)) ($Name+'-dev-session')
-        Write-Host ('Next: pwsh -NoProfile -File "'+(Join-Path $sdk 'dev-game.ps1')+'" start -Project "'+$output+'" -SessionDirectory "'+$sessionPath+'"')
-    }
+}else{
+    $generatorOutput | ForEach-Object { Write-Host $_ }
 }
-exit $LASTEXITCODE
+exit $generatorExit

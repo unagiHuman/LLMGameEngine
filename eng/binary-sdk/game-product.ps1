@@ -1,4 +1,7 @@
 # Shared by build-game and run-game; no engine source is used.
+function Get-SkeletonHostRecovery {
+    'Create a fresh game-skeleton with the pinned SDK, start its standard host, and move game code to GameRules.cs and shader declarations to AuthorShaders. For the custom host, use build-game.ps1 and its product capture or launch workflow. See docs/fast-edit-and-delivery.md#custom-product-hosts.'
+}
 function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='', [IO.FileInfo[]]$InputFiles) {
     if(-not $PSBoundParameters.ContainsKey('InputFiles')){$InputFiles=Get-ChildItem -LiteralPath $Game -File -Recurse -Force}
     foreach($file in $InputFiles){
@@ -7,21 +10,22 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
         if($file.Extension -imatch '^\.(slang|hlsl|glsl|wgsl|spv|material)$' -or $file.Name -imatch '(^|[-_.])(plan|scene|material)\.json$' -or $relative -imatch '(^|/)(shaders|materials|render-plans)(/|$)'){
-            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative is an external shader or render-plan input. $(Get-SkeletonHostRecovery)"
         }
         if($file.Extension -ine '.cs'){continue}
         $source=[IO.File]::ReadAllText($file.FullName)
         if($source -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
-            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative contains '$($Matches[0])', a shader or render-plan type outside the standard development adapter. $(Get-SkeletonHostRecovery)"
         }
         if($relative -cnotin @('GameShell.cs','Program.cs') -and $source -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
+            $typeName=$Matches[0]
             # Only the SDK-owned, byte-identical adapter may contain the bridge's shader types.
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
             if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
                 (Get-FileHash -LiteralPath $file.FullName).Hash -cnotin @((Get-FileHash -LiteralPath $template).Hash,
                     '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA',
                     '4A54826C678A269A5655E04E67AA919B60501B7F484A248EFA62C3D55B02E5D0')){
-                throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
+                throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative contains '$typeName', which is reserved for the standard shader adapter in a development session. $(Get-SkeletonHostRecovery)"
             }
         }
     }
@@ -37,7 +41,10 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
     # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
     if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
-    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_RENDER_PLAN_FORMAT: host policy'}
+    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
+        $hostFile=if($Kind -ceq 'PROGRAM'){'Program.cs'}else{'GameShell.cs'}
+        throw "GAME_DEV_RENDER_PLAN_FORMAT: $hostFile contains '$($Matches[0])' in its $Kind policy region. $(Get-SkeletonHostRecovery)"
+    }
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
@@ -85,16 +92,20 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeD1=$true
     $session1b=$true
     $session1c=$true
+    $changedHostFiles=@()
     foreach($name in @('GameShell.cs','Program.cs')){
         $path=Join-Path $Game $name;$template=if($TemplateDirectory){Join-Path $TemplateDirectory "$name.template"}else{Join-Path $Sdk "templates/game-skeleton/$name.template"}
-        if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
+        if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){
+            $missing=if(-not [IO.File]::Exists($path)){$name}else{$template}
+            throw "GAME_DEV_REBUILD_REQUIRED: $missing is missing. The standard host is required for state transfer. $(Get-SkeletonHostRecovery)"
+        }
         $actual=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
         $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
         $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
         $canonical=Get-SkeletonCanonicalHost $actual $expected $kind
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
-        if($canonical -cne $expected){$current=$false}
+        if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
         if($canonicalHash -cne $beforeStartupSplitHashes[$name]){$beforeStartupSplit=$false}
         if($canonicalHash -cne $beforeParallelStartupHashes[$name]){$beforeParallelStartup=$false}
@@ -126,7 +137,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
     $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming
-    if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
+        throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
+    }
     if($PassThru -and $useCurrentDevelopmentHost){return 'before-combined-update'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
