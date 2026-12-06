@@ -6,6 +6,9 @@ namespace Engine.Rendering;
 /// <summary>One typed numerical value in an instance attribute stream. Components beyond the declared type are zero.</summary>
 public readonly record struct ForwardInstanceAttribute(string Name, ShaderValueType Type, Vector4 Value);
 
+internal readonly record struct BoundRetainedShadowCaster(int MaterialIndex, int MeshIndex);
+internal sealed record RetainedDrawOptions(uint? Layers, BoundRetainedShadowCaster? ShadowCaster);
+
 public sealed partial record ForwardInstance
 {
     private readonly IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes;
@@ -25,6 +28,11 @@ public sealed partial record ForwardInstance
     internal IReadOnlyList<ForwardInstanceAttribute>? OwnedInstanceAttributes { init => instanceAttributes = value; }
     internal const int MaximumInstanceAttributes = 4;
     internal bool BatchInstance { get; init; }
+    internal RetainedDrawOptions? RetainedDraw { get; init; }
+    internal uint? RetainedLayers => RetainedDraw?.Layers;
+    internal BoundRetainedShadowCaster? RetainedShadow => RetainedDraw?.ShadowCaster;
+    internal int ShadowMeshIndex => RetainedShadow?.MeshIndex ?? MeshIndex;
+    internal int ShadowMaterialIndex => RetainedShadow?.MaterialIndex ?? MaterialIndex;
     internal RetainedInstanceSet.GeometryReceipt? RetainedGeometry { get; init; }
     internal bool HasInstanceValues => InstanceColor is not null || instanceAttributes is not null || BatchInstance;
     internal int InstanceAttributeBytes => (instanceAttributes?.Count ?? 0) * 16;

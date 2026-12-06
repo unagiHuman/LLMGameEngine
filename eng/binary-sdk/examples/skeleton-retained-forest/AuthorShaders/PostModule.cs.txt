@@ -1,0 +1,19 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var color = GlslInputs.Post(graph).CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 result, in vec2 pixel) {
+                result = vec4(texture(iChannel0, vUv).rgb, 1.0);
+            }
+            """, "forest-post.glsl");
+        return graph.Build("forestPost", GlslOutputs.Color(graph, color));
+    }
+}

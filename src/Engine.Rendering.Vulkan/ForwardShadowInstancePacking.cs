@@ -5,7 +5,8 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private readonly record struct ShadowDrawRange(int First, int Count, bool Mirrored, string Program, int PackedFirst = -1);
+    private readonly record struct ShadowDrawRange(int First, int Count, bool Mirrored, string Program,
+        BoundRetainedShadowCaster? RetainedShadow, int PackedFirst = -1);
     private readonly bool _profileMergeShadowInstances = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_MERGE") == "1";
 
@@ -90,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer
                 ShadowDrawRange next = draws[end];
                 var other = instances[next.First];
                 if (other.MeshIndex != instance.MeshIndex || other.MaterialIndex != instance.MaterialIndex ||
-                    next.Mirrored != draw.Mirrored) break;
+                    other.RetainedShadow != instance.RetainedShadow || next.Mirrored != draw.Mirrored) break;
                 count += next.Count;
                 end++;
             }

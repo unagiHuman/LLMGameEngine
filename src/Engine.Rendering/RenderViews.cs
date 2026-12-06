@@ -147,6 +147,9 @@ public sealed class RenderViews
     public static RenderViews ForMainLayers(uint layers, IEnumerable<RenderViewInstanceLayers> instanceLayers)
         => new([], null, instanceLayers, null, null, null, null, layers);
 
+    /// <summary>Select main camera layers using retained-set masks and the default layer.</summary>
+    public static RenderViews ForMainLayers(uint layers) => ForMainLayers(layers, []);
+
     internal RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers, IEnumerable<RenderViewPostInput>? postInputs,
         RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs,
@@ -301,7 +304,7 @@ public sealed class RenderViews
                 {
                     string materialId = scene.Materials[instance.MaterialIndex].Id;
                     if (!readsByMaterial[materialId].Any()) continue;
-                    if (!Includes(view, materialId, instance.ObjectId)) continue;
+                    if (!Includes(view, materialId, instance)) continue;
                     foreach (var input in readsByMaterial[materialId])
                         if (viewOrder[input.ViewId] >= index)
                             throw new RenderContractException("RENDER_VIEW_READ_ORDER", $"{view.Id} samples {input.ViewId} via {materialId}");
@@ -315,19 +318,22 @@ public sealed class RenderViews
         RenderDeclarationBudget.Check(DeclarationBytes, policy?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes);
     }
 
-    internal bool Includes(RenderView2D view, string materialId, uint objectId)
-        => view.Reflection?.ObjectId != objectId && (view.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
+    private uint LayersOf(ForwardInstance instance) =>
+        layers.GetValueOrDefault(instance.ObjectId, instance.RetainedLayers ?? 1u);
+
+    internal bool Includes(RenderView2D view, string materialId, ForwardInstance instance)
+        => view.Reflection?.ObjectId != instance.ObjectId && (view.Layers & LayersOf(instance)) != 0
             && (!view.ExcludeReaders || !readsByMaterial[materialId].Any(input => input.ViewId == view.Id));
 
-    internal bool IncludesCube(RenderCubeCapture capture, string materialId, uint objectId)
-        => capture.ExcludeObjectId != objectId && (capture.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
+    internal bool IncludesCube(RenderCubeCapture capture, string materialId, ForwardInstance instance)
+        => capture.ExcludeObjectId != instance.ObjectId && (capture.Layers & LayersOf(instance)) != 0
             && !readsByMaterial[materialId].Any() && !CubeMaterialInputs.Any(input => input.MaterialId == materialId);
 
-    internal bool IncludesOutput(RenderOutputView output, uint objectId)
-        => (output.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0;
+    internal bool IncludesOutput(RenderOutputView output, ForwardInstance instance)
+        => (output.Layers & LayersOf(instance)) != 0;
 
-    internal bool IncludesMain(uint objectId)
-        => MainLayers is not { } mask || (mask & layers.GetValueOrDefault(objectId, 1u)) != 0;
+    internal bool IncludesMain(ForwardInstance instance)
+        => MainLayers is not { } mask || (mask & LayersOf(instance)) != 0;
 
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
     {

@@ -476,7 +476,7 @@ public sealed unsafe partial class ForwardRenderer
     private RenderContractException AttributeBindingError(string code, RenderViews? views, ForwardInstance instance,
         ForwardMesh mesh, ForwardMaterial material, MaterialAttribute input, string actual)
     {
-        if (views is not null && SelectedAdditionalView(views, material.Id, instance.ObjectId) is { } view)
+        if (views is not null && SelectedAdditionalView(views, material.Id, instance) is { } view)
             return new(code, $"View '{view.Id}', instance '{instance.SourceEntityId}' (object {instance.ObjectId}), " +
                 $"material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {actual}. " +
                 "Supply the named attribute of the expected type. To omit the instance from this view, change its layer mask.");

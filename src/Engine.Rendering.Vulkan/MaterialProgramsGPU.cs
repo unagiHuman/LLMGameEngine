@@ -110,6 +110,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateRasterFrame(scene);
         if (IsDeferred) RejectMaterialShadowRadius(scene);
+        if ((IsDeferred || !OperatingSystem.IsWindows()) && scene.Instances.Any(row => row.RetainedLayers is not null))
+            throw new RenderContractException("TARGET_RETAINED_LAYERS_FORWARD", "Retained set layers require Windows Vulkan Forward.");
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
         if(scene.LodCrossfadeEnabled&&(!IsDeferred||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.UsesDeformationMotion||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("LOD_CROSSFADE_PIPELINE");
@@ -238,22 +240,23 @@ public sealed unsafe partial class ForwardRenderer
         var layout = !_fullFrameValidation && scene.RetainedVersion is { } retained &&
             ReferenceEquals(scene.Instances, retained.LayoutRows) ? retained.Layout : null;
         var checkedInstanceMaterials = _preparingSharedMaterials is null || layout is not null ? null :
-            new HashSet<(int Mesh, int Material, bool Grass, bool Casts)>();
+            new HashSet<(int Mesh, int Material, bool Grass, bool Casts, BoundRetainedShadowCaster? Shadow)>();
         var programUsers = layout is null ? scene.Instances.AsEnumerable() :
             layout.ProgramUsers.Select(index => scene.Instances[index]);
         foreach (var instance in programUsers)
         {
             if (checkedInstanceMaterials?.Add((instance.MeshIndex, instance.MaterialIndex,
-                    instance.GpuGrassWind, instance.CastShadow)) == false) continue;
+                    instance.GpuGrassWind, instance.CastShadow, instance.RetainedShadow)) == false) continue;
+            if (instance.RetainedShadow is { } caster) ValidateRetainedShadowCaster(scene, instance, caster, pendingShadow);
             var binding=ResolveMaterialProgram(scene.Materials[instance.MaterialIndex],pendingShadow);
             var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
             var program=package?.Fragment;
             if(instance.GpuGrassWind&&package?.Vertex.HasGlslVertex==true)
                 throw new RenderContractException("MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
             if(instance.GpuGrassWind&&(program is null||!RenderGrassWind.IsMaterial(program)))throw new RenderContractException("GRASS_WIND_MATERIAL");
-            if(instance.CastShadow&&scene.LodCrossfadeEnabled&&program is not null&&MaterialShaderAuthoring.CastsMaskedShadow(program))throw new RenderContractException("MASKED_SHADOW_LOD_CROSSFADE_UNSUPPORTED");
+            if(instance.CastShadow&&instance.RetainedShadow is null&&scene.LodCrossfadeEnabled&&program is not null&&MaterialShaderAuthoring.CastsMaskedShadow(program))throw new RenderContractException("MASKED_SHADOW_LOD_CROSSFADE_UNSUPPORTED");
             // Shadow raster is vertex-only; binary cutout must not silently cast an opaque silhouette.
-            if(instance.CastShadow&&program is not null&&MaterialShaderAuthoring.IsMasked(program)&&(binding is null||_materialProgramLibrary!.Package(binding.ProgramId).Manifest.MaskedShadowVersion!=1))throw new RenderContractException("MATERIAL_MASKED_CAST_SHADOW_UNSUPPORTED");
+            if(instance.CastShadow&&instance.RetainedShadow is null&&program is not null&&MaterialShaderAuthoring.IsMasked(program)&&(binding is null||_materialProgramLibrary!.Package(binding.ProgramId).Manifest.MaskedShadowVersion!=1))throw new RenderContractException("MATERIAL_MASKED_CAST_SHADOW_UNSUPPORTED");
             if(program?.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent")!=true)continue;
             var mesh=scene.Meshes[instance.MeshIndex];
             for(int t=0;t<mesh.Indices.Length;t+=3)
@@ -326,6 +329,36 @@ public sealed unsafe partial class ForwardRenderer
         foreach(string id in _materialBlendHashes.Keys)if(!ids.Contains(id))_materialBlendHashRemovals.Add(id);
         foreach(string id in _materialBlendHashRemovals)_materialBlendHashes.Remove(id);
         _materialBlendHashRemovals.Clear();
+    }
+
+    private void ValidateRetainedShadowCaster(ForwardScene scene, ForwardInstance instance,
+        BoundRetainedShadowCaster caster, RenderDirectionalShadow? pendingShadow)
+    {
+        if (IsDeferred || !OperatingSystem.IsWindows())
+            throw new RenderContractException("TARGET_RETAINED_SHADOW_FORWARD", "Retained shadow casters require Windows Vulkan Forward.");
+        if (scene.Lighting is { } lighting && lighting.DirectLights.Lights.Any(light =>
+            light.Type == RenderLightType.Point && lighting.LocalShadows.ContainsKey(light.Id)))
+            throw new RenderContractException("RETAINED_SHADOW_CUBE_UNSUPPORTED", "Retained shadow casters do not support point light cube shadows.");
+        var material = scene.Materials[caster.MaterialIndex];
+        var color = scene.Materials[instance.MaterialIndex];
+        if (!instance.CastShadow || instance.GpuGrassWind || scene.LodCrossfadeEnabled || HasGeneratedGeometry ||
+            scene.Meshes[instance.MeshIndex].UsesGpuDeformation || scene.Meshes[caster.MeshIndex].UsesGpuDeformation)
+            throw new RenderContractException("RETAINED_SHADOW_GEOMETRY",
+                $"Instance '{instance.SourceEntityId}' requires CastShadow and static mesh inputs for its retained shadow caster.");
+        if (material.Blend != ForwardMaterialBlend.Opaque || material.AlphaCutoff is not null ||
+            material.PbrMaps?.UsesTransmission == true || color.PbrMaps?.UsesTransmission == true ||
+            material.BaseTexture is not null || material.RasterState.StencilWrite ||
+            ResolveMaterialProgram(material, pendingShadow) is not { } binding)
+            throw new RenderContractException("RETAINED_SHADOW_MATERIAL",
+                $"Shadow material '{material.Id}' must use an opaque named program. Declare cutout and texture samples in the program.");
+
+        var package = _materialProgramLibrary!.Package(binding.ProgramId);
+        if (UsesForwardVertexAttributes(package) || package.Vertex.Parameters.Any(parameter => parameter.Name == "factor") ||
+            package.Fragment.Parameters.Any(parameter => parameter.Kind == "input" && parameter.Name is "factor" or "sampled"))
+            throw new RenderContractException("RETAINED_SHADOW_INPUTS",
+                $"Shadow material '{material.Id}' requires basic mesh inputs or its own named resources. Color-material factors and custom attribute streams are unavailable.");
+        if (MaterialShaderAuthoring.IsMasked(package.Fragment) && package.Manifest.MaskedShadowVersion != 1)
+            throw new RenderContractException("RETAINED_SHADOW_DISCARD_PRODUCT", $"Cook the cutout shadow product for '{material.Id}'.");
     }
 
     private static void RejectMaterialShadowRadius(ForwardScene scene)

@@ -46,6 +46,9 @@ public sealed partial class RenderSceneDocument
             throw new RenderContractException("GPU_MORPH_SCENE_DOCUMENT_UNSUPPORTED", "Import glTF and recreate the GPU morph binding at runtime.");
         if (source.Meshes.Any(m => m.GpuSkinning is not null))
             throw new RenderContractException("GPU_SKIN_SCENE_DOCUMENT_UNSUPPORTED", "Export glTF and the animation state, then recreate the GPU binding at runtime.");
+        if (source.Instances.Any(instance => instance.RetainedLayers is not null || instance.RetainedShadow is not null))
+            throw new RenderContractException("RETAINED_SCENE_DOCUMENT_UNSUPPORTED",
+                "Recreate retained set layers and shadow caster declarations in the runtime scene.");
         if (source.Meshes.Length<1||source.Materials.Length<1||source.Instances.Length<1||source.DeviceBudget is null&&(source.Meshes.Length>128||source.Materials.Length>128||source.Instances.Length>4096))
             throw ForwardScene.SceneBoundsError(source.Meshes, source.Materials, source.Instances, source.DeviceBudget);
         foreach (var mesh in source.Meshes)
@@ -131,6 +134,12 @@ public sealed partial class RenderSceneDocument
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            if (scene.Instances.Any(instance => instance.RetainedShadow is not null))
+                Reject(coverage.CanonicalTarget == "webgpu" ? "TARGET_WEBGPU_RETAINED_SHADOW_UNSUPPORTED" : "TARGET_RETAINED_SHADOW_FORWARD",
+                    "Retained shadow casters require Windows Vulkan Forward.", "scene:retainedShadow", "Windows Forward", target);
+            if (scene.Instances.Any(instance => instance.RetainedLayers is not null))
+                Reject("TARGET_RETAINED_LAYERS_FORWARD", "Retained set layers require Windows Vulkan Forward.",
+                    "scene:retainedLayers", "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.CullWithVertexDisplacement))
                 Reject("MATERIAL_VERTEX_CULL_DECLARATION", $"Material '{material.Id}' requires Windows Forward to cull displaced vertices.",
                     "material:" + material.Id, "Windows Forward", target);

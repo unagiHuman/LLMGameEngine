@@ -336,7 +336,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection,
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained = null)
     {
-        var mesh = scene.Meshes[instance.MeshIndex];
+        var mesh = scene.Meshes[instance.ShadowMeshIndex];
         var world = instance.World;
         if (instance.DisableFrustumCulling || instance.GpuGrassWind || instance.LodCrossfade is not null
             || mesh.UsesGpuDeformation || HasGeneratedGeometry
@@ -344,9 +344,9 @@ public sealed unsafe partial class ForwardRenderer
             || MeshClipBounds(mesh) is not { } bounds)
             return false;
 
-        var receipt = instance.RetainedGeometry;
+        var receipt = instance.ShadowMeshIndex == instance.MeshIndex ? instance.RetainedGeometry : null;
         if (receipt is not null && retained?.TryGetValue(receipt, out bool groupOutside) == true && groupOutside) return true;
-        var material = scene.Materials[instance.MaterialIndex];
+        var material = scene.Materials[instance.ShadowMaterialIndex];
         var package = _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
         if (material.CullWithVertexDisplacement && package?.Vertex.DisplacementBound is { } displacement)
         {
@@ -435,32 +435,33 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < instances.Count; i++)
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
-            if (layered is not null && (layered.ShadowLayersOf(instances[i].ObjectId) & layerMask) == 0) { layerExcluded++; continue; }
+            if (layered is not null && (layered.ShadowLayersOf(instances[i]) & layerMask) == 0) { layerExcluded++; continue; }
+            var material = input.Scene.Materials[instances[i].ShadowMaterialIndex];
             if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained))
             {
                 culled++;
-                if (profileScene && input.Scene.Materials[instances[i].MaterialIndex].CullWithVertexDisplacement) displacementCulled++;
+                if (profileScene && material.CullWithVertexDisplacement) displacementCulled++;
                 continue;
             }
-            var material = input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(material, instances[i]);
             int count = 1;
             if (input.Instanced && instances[i].BatchInstance)
                 while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
                     instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
+                    instances[i + count].RetainedShadow == instances[i].RetainedShadow &&
                     UsesMirroredFaces(material, instances[i + count]) == mirrored &&
-                    (layered is null || (layered.ShadowLayersOf(instances[i + count].ObjectId) & layerMask) != 0) &&
+                    (layered is null || (layered.ShadowLayersOf(instances[i + count]) & layerMask) != 0) &&
                     (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView, retained)))
                     count++;
             if (sortedDraws is not null)
-                sortedDraws.Add(new(i, count, mirrored, _materials[material.Id].Program?.Id ?? ""));
+                sortedDraws.Add(new(i, count, mirrored, _materials[material.Id].Program?.Id ?? "", instances[i].RetainedShadow));
             else
                 RecordShadowDraw(input.Scene, instances[i], i, count, mirrored, frame, drawTimings,
                     ref boundMask, ref boundNamedMaterial, ref boundNamedMirrored, ref namedBinding, mergeDraws, localGeometry);
             if (profileScene) { casterDraws++; casterInstances += count; }
             if (profileWork)
             {
-                casterTriangles += (long)(_meshes[input.Scene.Meshes[instances[i].MeshIndex].Id].IndexCount / 3) * count;
+                casterTriangles += (long)(_meshes[input.Scene.Meshes[instances[i].ShadowMeshIndex].Id].IndexCount / 3) * count;
                 if (ProfilesCutoutShadow(material)) cutoutDraws++;
             }
             i += count - 1;
@@ -488,7 +489,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!ReferenceEquals(draws, sortedDraws))
             {
                 if (profileScene) casterDraws = draws.Count;
-                if (profileWork) cutoutDraws = draws.Count(draw => ProfilesCutoutShadow(input.Scene.Materials[instances[draw.First].MaterialIndex]));
+                if (profileWork) cutoutDraws = draws.Count(draw => ProfilesCutoutShadow(input.Scene.Materials[instances[draw.First].ShadowMaterialIndex]));
             }
             if (supportsShadowOptimization && coverage && mergeDraws && projection is { } lightProjection)
                 draws = OrderCoverageShadowDraws(input.Scene, instances, draws, lightProjection);
@@ -519,8 +520,8 @@ public sealed unsafe partial class ForwardRenderer
         return draws.Select(draw =>
         {
             var instance = instances[draw.First];
-            var material = scene.Materials[instance.MaterialIndex];
-            Vector4 center = MeshClipBounds(scene.Meshes[instance.MeshIndex])?.Center ?? new(0, 0, 0, 1);
+            var material = scene.Materials[instance.ShadowMaterialIndex];
+            Vector4 center = MeshClipBounds(scene.Meshes[instance.ShadowMeshIndex])?.Center ?? new(0, 0, 0, 1);
             var clip = Vector4.Transform(Vector4.Transform(center, instance.World), projection);
             float depth = clip.Z / clip.W;
             int bin = float.IsFinite(depth) && clip.W > 0 ? (int)(Math.Clamp(depth, 0, 1) * 15) : 15;
@@ -556,7 +557,8 @@ public sealed unsafe partial class ForwardRenderer
         ref ShadowProgramBinding? namedBinding, bool shareBindings, bool localGeometry, NativeBuffer? instanceRows = null)
     {
         timings?.Begin(scene, instance, mirrored);
-        var material = scene.Materials[instance.MaterialIndex];
+        int materialIndex = instance.ShadowMaterialIndex;
+        var material = scene.Materials[materialIndex];
         bool restoreBase = boundMask;
         boundMask = BindSceneEnvironmentMaskShadow(material, frame, mirrored);
         if (!boundMask && (_materialProgramLibrary is not null ||
@@ -568,10 +570,10 @@ public sealed unsafe partial class ForwardRenderer
                 if (_profileForceShadowRebind || namedBinding != binding) BindShadowProgram(binding);
                 namedBinding = binding;
             }
-            else if (_profileForceShadowRebind || boundNamedMaterial != instance.MaterialIndex || boundNamedMirrored != mirrored)
+            else if (_profileForceShadowRebind || boundNamedMaterial != materialIndex || boundNamedMirrored != mirrored)
             {
                 BindMaterialProgram(_materials[material.Id], frame, true, raster: material.RasterState, mirrored: mirrored);
-                boundNamedMaterial = instance.MaterialIndex;
+                boundNamedMaterial = materialIndex;
                 boundNamedMirrored = mirrored;
             }
             if (_materialProgramLibrary is not null) _materialProgramsDrawnShadow.Add(material.Id);
@@ -588,7 +590,8 @@ public sealed unsafe partial class ForwardRenderer
                 boundMask = material.RasterState != default;
             }
         }
-        Draw(scene, instance, first, count, instanceRows: instanceRows, localShadowGeometry: localGeometry);
+        Draw(scene, instance, first, count, instanceRows: instanceRows, localShadowGeometry: localGeometry,
+            meshIndex: instance.RetainedShadow?.MeshIndex);
     }
     private void RecordMainForward(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
         uint uiCount, ref int draws, ref int instanceDraws)
@@ -869,9 +872,9 @@ public sealed unsafe partial class ForwardRenderer
         if (uiCount > 0) CountGpuWorkDraw();
         if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}
     }
-    private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false,NativeBuffer? instanceRows=null,bool localShadowGeometry=false)
+    private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false,NativeBuffer? instanceRows=null,bool localShadowGeometry=false,int? meshIndex=null)
     {
-        var sourceMesh=scene.Meshes[instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
+        var sourceMesh=scene.Meshes[meshIndex??instance.MeshIndex];string meshId=sourceMesh.Id;var mesh=_meshes[meshId];
         if (_gpuProfileRasterInstances is { } instances)
         {
             _gpuProfileRasterInstances = instances + count;

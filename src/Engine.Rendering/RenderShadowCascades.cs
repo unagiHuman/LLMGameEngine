@@ -110,11 +110,12 @@ public sealed partial class RenderDirectionalShadow
     /// <summary>True when WithComparisonSampler selected the comparison sampler.</summary>
     public bool ComparisonSampler {get;}
     /// <summary>Mask of the instance with this object ID for cascade selection.</summary>
-    internal uint ShadowLayersOf(uint objectId)
+    internal uint ShadowLayersOf(ForwardInstance instance)
     {
-        if(instanceLayerEntries.Length==0)return 1u;
+        uint fallback = instance.RetainedLayers ?? 1u;
+        if(instanceLayerEntries.Length==0)return fallback;
         instanceLayerLookup??=instanceLayerEntries.ToDictionary(e=>e.ObjectId,e=>e.Layers);
-        return instanceLayerLookup.GetValueOrDefault(objectId,1u);
+        return instanceLayerLookup.GetValueOrDefault(instance.ObjectId,fallback);
     }
     private Dictionary<uint,uint>? instanceLayerLookup;
     /// <summary>Identity of the instance layer entries, for proving that a reused map selected the same casters.</summary>

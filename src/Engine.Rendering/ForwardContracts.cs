@@ -335,6 +335,13 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             ValidateInstanceVertices(instance, Meshes[instance.MeshIndex],
                 instance.LodCrossfade is { } fade ? Meshes[fade.PreviousMeshIndex] : null,
                 Camera, inverse, reuseVertices, proveBounds);
+            if (instance.RetainedShadow is { } caster)
+            {
+                if ((uint)caster.MeshIndex >= Meshes.Length || (uint)caster.MaterialIndex >= Materials.Length)
+                    throw new RenderContractException("RETAINED_SHADOW_REFERENCE", instance.SourceEntityId);
+                if (caster.MeshIndex != instance.MeshIndex)
+                    ValidateInstanceVertices(instance, Meshes[caster.MeshIndex], null, Camera, inverse);
+            }
         }
         ValidateViewReferences();
     }
@@ -415,7 +422,7 @@ internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
     internal readonly ILookup<int, int> MeshUsers = rows.Select((row, index) => (row.MeshIndex, index))
         .ToLookup(p => p.MeshIndex, p => p.index);
     internal readonly int[] ProgramUsers = rows.Select((row, index) => (row, index))
-        .DistinctBy(p => (p.row.MeshIndex, p.row.MaterialIndex, p.row.GpuGrassWind, p.row.CastShadow))
+        .DistinctBy(p => (p.row.MeshIndex, p.row.MaterialIndex, p.row.GpuGrassWind, p.row.CastShadow, p.row.RetainedShadow))
         .Select(p => p.index).ToArray();
     internal readonly int[] MeshMaterialUsers = rows.Select((row, index) => (row, index))
         .DistinctBy(p => (p.row.MeshIndex, p.row.MaterialIndex))

@@ -193,8 +193,8 @@ public sealed unsafe partial class ForwardRenderer
         var material = scene.Materials[instance.MaterialIndex];
         var views = scene.Views;
         bool singleSampleView = separateSamples && material.Blend == ForwardMaterialBlend.Opaque &&
-            (capturesCube && views!.IncludesCube(views.CubeCapture!, material.Id, instance.ObjectId) ||
-            views!.Views.Any(view => views.Includes(view, material.Id, instance.ObjectId)));
+            (capturesCube && views!.IncludesCube(views.CubeCapture!, material.Id, instance) ||
+            views!.Views.Any(view => views.Includes(view, material.Id, instance)));
         return new(instance.MaterialIndex, singleSampleView, UsesMirroredFaces(material, instance),
             !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty, instance.ReceiveShadow, instance.CastShadow);
     }

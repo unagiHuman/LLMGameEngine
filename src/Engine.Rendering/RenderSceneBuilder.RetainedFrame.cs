@@ -45,7 +45,7 @@ public sealed partial class RenderSceneBuilder
         // Clipping can introduce new rows and meshes. LOD can reference a second mesh.
         // Their existing full validation keeps the original diagnostics when the graph changes.
         bool canPatch = sceneClippingPlanes is null && materials.Values.All(m => m.Material.ClippingPlanes is null) &&
-            frame.OwnedScene.Instances.All(row => row.LodCrossfade is null && !row.GpuGrassWind);
+            frame.OwnedScene.Instances.All(row => row.LodCrossfade is null && !row.GpuGrassWind && row.RetainedShadow is null);
         var rows = frame.OwnedScene.Instances;
         var published = frame.WithRetainedRevision(frame.OwnedScene, binding, Revision,
             lastChange?.Impact ?? RenderSceneChangeImpact.None, new(new object(), null, new(rows), rows, [], []));

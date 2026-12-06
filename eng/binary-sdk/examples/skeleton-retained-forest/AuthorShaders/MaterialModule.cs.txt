@@ -1,0 +1,40 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var color = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var tree = GlslInputs.Material(color, color.Constant(0f)).CompileLitMaterial("""
+            void main() {
+                float crown = smoothstep(0.48, 0.70, vWorldPosition.y);
+                float tip = clamp(vWorldPosition.y / 2.7, 0.0, 1.0);
+                vec3 leaf = mix(vec3(0.038, 0.14, 0.052), vec3(0.20, 0.38, 0.081), tip);
+                materialBaseColor = mix(vec3(0.19, 0.093, 0.042), leaf, crown);
+                materialRoughness = 0.86;
+            }
+            """, "tree-color.glsl");
+
+        var vertexGraph = new ShaderGraphBuilder();
+        var vertex = vertexGraph.BuildVertex(GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f)).CompileVertex("""
+            void main() {
+                transformed = position + vec3(position.y * 0.05, position.y * 0.05, 0.0);
+            }
+            """, displacementBound: .18f, module: "tree-depth.vert.glsl"));
+
+        var depth = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var cutout = GlslInputs.Material(depth, depth.Constant(0f)).CompileLitMaterial("""
+            void main() {
+                float width = vUv.y < 0.24 ? 0.10 : 0.48 * (1.0 - (vUv.y - 0.24) / 0.76);
+                if (abs(vUv.x - 0.5) > width) discard;
+                materialBaseColor = vec3(1.0, 0.0, 0.7);
+            }
+            """, "tree-depth.frag.glsl", vertex);
+        return [new("treeColor", color.BuildSurface("treeColor", tree)),
+            new("treeDepth", depth.BuildSurface("treeDepth", cutout), vertex)];
+    }
+}
