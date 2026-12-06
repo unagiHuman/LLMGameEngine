@@ -61,8 +61,25 @@ public sealed partial class ColorPipelineBuilder
     {
         if (output.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
             throw new RenderContractException("GLSL_TARGET_FORMAT", "GLSL targets use RGBA32F or RGBA16F.");
-        if (output.Extent.Width == 0 || output.Extent.LayerRows != 0 || output.Lifetime != RenderResourceLifetime.Retained)
-            throw new RenderContractException("GLSL_TARGET_LAYOUT", "Declare a fixed, retained 2D GLSL target. See ColorPipelineBuilder.GlslTarget.");
+        if (output.Extent.LayerRows != 0 || (output.Extent.Width == 0
+            ? output.Lifetime != RenderResourceLifetime.FrameTransient : output.Lifetime != RenderResourceLifetime.Retained))
+            throw new RenderContractException("GLSL_TARGET_LAYOUT", "Use a fixed retained GlslTarget or a frame-transient GlslScreenTarget.");
+    }
+
+    /// <summary>Declare a frame-transient GLSL target drawn after the main Forward raster.
+    /// Each axis rounds up after division by 2^renderLevel. Level 1 is half resolution.</summary>
+    public RenderStorageBuffer GlslScreenTarget(string id, int renderLevel,
+        TextureFilter filter = TextureFilter.Nearest, RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
+    {
+        if (!Enum.IsDefined(filter))
+            throw new RenderContractException("GLSL_TARGET_SAMPLER", "Choose nearest or linear for GLSL target sampling.");
+        if (format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
+            throw new RenderContractException("GLSL_TARGET_FORMAT", "GLSL targets use RGBA32F or RGBA16F.");
+        var output = DeclareStorageBuffer(id, RenderBufferExtent.RenderLevel(renderLevel), RenderBufferUsage.All,
+            RenderResourceLifetime.FrameTransient, format, numericTexture: true);
+        output.IsDeclaredGlslTarget = true;
+        output.GlslPostFilter = filter;
+        return output;
     }
 
     private static IReadOnlyDictionary<string, ColorSampleBinding>? GlslHistorySamples(ShaderProgram program, RenderStorageBuffer target,
@@ -164,11 +181,20 @@ public sealed partial class ColorPipelinePlan
 {
     private readonly HashSet<string> glslPrepassIds;
     internal IReadOnlySet<string> GlslPrepassIds => glslPrepassIds;
-    internal bool UsesGlslPasses => glslPrepassIds.Count != 0;
+    internal bool UsesGlslPasses => glslPrepassIds.Count != 0 || UsesGlslScreenPasses;
+    internal bool UsesGlslScreenPasses { get; private set; }
+
+    internal void ValidateGlslScreenTarget(string target, RenderMsaaSamples msaa, bool deferred)
+    {
+        if (UsesGlslScreenPasses && (target != "windows" || deferred || msaa != RenderMsaaSamples.Disabled))
+            throw new RenderContractException("GLSL_SCREEN_TARGET_UNSUPPORTED",
+                "GlslScreenTarget requires Windows Vulkan Forward without MSAA. Current target: " + target
+                + (deferred ? " Deferred" : " Forward") + ", MSAA " + msaa + ".");
+    }
 
     internal bool IsGlslVertexFieldSource(string resource)
         => buffers.Any(b=>b.Resource==resource&&b.DataTexture is not null) ||
-            passes.Any(p=>p.Writes(resource)&&p.Shader?.Program.IsGlslPass==true);
+            passes.Any(p=>p.Writes(resource)&&glslPrepassIds.Contains(p.Id));
 
     private (ColorPassDefinition[] Passes, HashSet<string> Prepasses) OrderGlslPasses(ColorPassDefinition[] definitions)
     {
@@ -179,11 +205,15 @@ public sealed partial class ColorPipelinePlan
         var graphResources = new Dictionary<string, GraphResource>(StringComparer.Ordinal);
         var producers = shaders.SelectMany(pass => pass.OutputResources.Select(resource => (resource, pass)))
             .ToDictionary(pair => pair.resource, pair => pair.pass, StringComparer.Ordinal);
+        var screenPasses = buffers.Where(buffer => buffer.Extent.Width == 0 && producers.ContainsKey(buffer.Resource))
+            .Select(buffer => producers[buffer.Resource].Id).ToHashSet(StringComparer.Ordinal);
+        UsesGlslScreenPasses = screenPasses.Count != 0;
         var dataTextures = buffers.Where(b => b.DataTexture is not null).Select(b => b.Resource).ToHashSet(StringComparer.Ordinal);
         var graphPasses = new List<GraphPass>(shaders.Length);
         foreach (var pass in shaders)
         {
-            prepasses.Add(pass.Id);
+            bool screen = screenPasses.Contains(pass.Id);
+            if (!screen) prepasses.Add(pass.Id);
             var accesses = new List<GraphAccess>();
             foreach (var output in pass.OutputResources)
             {
@@ -193,6 +223,8 @@ public sealed partial class ColorPipelinePlan
             foreach (var (sampleName, sample) in pass.Samples.DistinctBy(binding => binding.Value.Resource))
             {
                 string resource = sample.Resource;
+                if (screen && (sample is { Kind: "depth2D", DepthProducer: null } || sample.ForwardShadowLightId is not null))
+                    continue; // The final render graph owns dependencies on main depth and the Forward shadow maps.
                 if (sample.HistoryHandle is {} history)
                 {
                     if (history.ColorSpace != ShaderSemantic.None || !histories.Any(h => h.Resource == resource
@@ -204,6 +236,8 @@ public sealed partial class ColorPipelinePlan
                     graphResources.TryAdd(resource, new(resource, "buffer", "float32", true, null) { InitialAccess = "transfer-write" });
                 else if (producers.TryGetValue(resource, out var producer))
                 {
+                    if (!screen && screenPasses.Contains(producer.Id))
+                        throw new RenderContractException("GLSL_SCREEN_TARGET_STAGE", "A GLSL prepass cannot read the post-raster target " + resource + ".");
                     if (pass.UpdateMode == RenderComputeUpdateMode.WhenInputsChange && producer.UpdateMode != RenderComputeUpdateMode.WhenInputsChange)
                         throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE: " + resource + "/storageBuffer");
                     graphResources.TryAdd(resource, new(resource, "buffer", "float32", false, null));
@@ -219,7 +253,7 @@ public sealed partial class ColorPipelinePlan
         var graph = RenderGraphCompiler.Compile(new(graphResources.Values.ToArray(), graphPasses.ToArray()),
             capacity, BudgetPolicy.InputBytes, allowForwardReads:true);
         var byId = shaders.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        return (graph.Passes.Select(p => byId[p.Id]).Concat(definitions.Where(p => !prepasses.Contains(p.Id))).ToArray(), prepasses);
+        return (graph.Passes.Select(p => byId[p.Id]).Concat(definitions.Where(p => !byId.ContainsKey(p.Id))).ToArray(), prepasses);
     }
 
     private static bool IsOwnedStepChain(ColorPassDefinition[] shaders, ColorPassDefinition first, string sampler,

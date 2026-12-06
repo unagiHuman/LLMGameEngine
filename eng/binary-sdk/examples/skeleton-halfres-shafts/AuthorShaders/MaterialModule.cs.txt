@@ -1,0 +1,21 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var surface = glsl.CompileLitMaterial("""
+            void main() {
+                materialBaseColor = vec3(0.20, 0.18, 0.16);
+                materialRoughness = 0.9;
+            }
+            """, "stone.glsl");
+        return [new("stone", graph.BuildSurface("stone", surface))];
+    }
+}

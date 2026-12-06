@@ -153,7 +153,7 @@ public sealed partial class ShaderGlslCompiler
     }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
-    /// <summary>Compile fullscreen GLSL main to raw RGBA for a fixed numerical Compute target.</summary>
+    /// <summary>Compile fullscreen GLSL main to raw RGBA for a numerical Compute target.</summary>
     public ShaderExpr<ShaderFloat4> CompilePass(string source,string module="<glsl-pass>")
         => Compile(source,module,false,pass:true);
 

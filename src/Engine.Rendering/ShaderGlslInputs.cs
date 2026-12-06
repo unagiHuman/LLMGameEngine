@@ -64,6 +64,17 @@ public static class GlslInputs
         return compiler;
     }
 
+    /// <summary>Fullscreen Compute inputs for a screen target after the main Forward raster.
+    /// Bind sceneDepth to the main device-depth image and use normalized, upper-left UVs.</summary>
+    public static ShaderGlslCompiler ScreenPass(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time = null)
+    {
+        var compiler = Pass(graph, time);
+        compiler.BindResourceDeferred("sceneDepth", () => graph.Depth2D("sceneDepth"));
+        compiler.BindDeferred("sceneCameraPosition", () => RenderViewShader.Eye(graph));
+        compiler.BindCameraMatrix("cameraInverseViewProjection", true, markPostView: false);
+        return compiler;
+    }
+
     /// <summary>Bind surface UV, world normal and caller-supplied time. A data or linear-color texture can be bound explicitly.
     /// vViewDirection and vMaterialViewDirection, ViewNormal, ViewDepth and DeviceDepth follow the active color camera
     /// in color passes and the light projection in cutout shadows. The orthographic shadow depth starts at its near plane.</summary>

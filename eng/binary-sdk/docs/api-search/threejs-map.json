@@ -2259,11 +2259,12 @@
     {
       "category": "Authored stream techniques",
       "name": "God rays / light shafts",
-      "engine": "ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow",
-      "difference": "Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。少ない step と画素で固定のディザでは、TAA でも消えない模様が残る。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar shader = new RenderShaderBuilder();\nvar glsl = GlslInputs.Post(shader.Graph);\nglsl.BindShadow(\"sunDepth\", shader.ForwardDirectionalShadow(\"sunDepth\", \"sun\"));",
+      "engine": "GlslInputs.ScreenPass / ShaderGlslCompiler.BindShadow / ColorSampleBinding.ForwardDirectionalShadow",
+      "difference": "Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は位相を描画フレームごとに変える 28 ステップの積分、半解像度のぼかし、深度で重みを付けた拡大を GLSL で記述する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.ScreenPass(graph);\nglsl.BindShadow(\"sunDepth\", graph.ShadowCascades2D(\"sunDepth\", RenderShadowFilter.Interpolated));\nvar rgba = glsl.CompilePass(\"uniform sampler2D sceneDepth; uniform sampler2DShadow sunDepth; void main() { float z = texture(sceneDepth, vUv).r; gl_FragColor = vec4(shadowVisibility(sunDepth, vec3(0.0,z,0.0))); }\");\nvar targets = new ColorPipelineBuilder();\nvar rays = targets.GlslScreenTarget(\"rays\", 1);\nusing var cooker = ShaderDevelopmentCooker.CreateDeclarationCapture();\nvar package = cooker.Cook(rays.BuildGlslPass(graph, \"shadowSample\", rgba), RenderShaderKind.Compute).Package;\ntargets.Compute(\"ray\", package, rays, samples: new System.Collections.Generic.Dictionary<string, ColorSampleBinding> { [\"sceneDepth\"] = ColorSampleBinding.Depth(), [\"sunDepth\"] = ColorSampleBinding.ForwardDirectionalShadow(\"sun\") });\n_ = targets.Build(targets.ToneMap(\"tone\", targets.SceneColor));",
       "refs": [
-        "M:Engine.Rendering.Vulkan.RenderShaderBuilder.ForwardDirectionalShadow(System.String,System.String,Engine.Rendering.RenderShadowFilter)"
+        "M:Engine.Rendering.GlslInputs.ScreenPass(Engine.Rendering.ShaderGraphBuilder,System.Nullable{Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat}})",
+        "M:Engine.Rendering.Vulkan.ColorSampleBinding.ForwardDirectionalShadow(System.String,Engine.Rendering.RenderShadowFilter)"
       ],
       "noEquivalent": false,
       "searchTerms": [
@@ -2272,7 +2273,7 @@
         "volumetric light",
         "godrays"
       ],
-      "examplePath": "examples/glsl-shadow-visibility/README.md#color-pass"
+      "examplePath": "examples/skeleton-halfres-shafts/README.md"
     },
     {
       "category": "Authored stream techniques",
@@ -2751,6 +2752,20 @@
         "triplanar"
       ],
       "examplePath": "examples/skeleton-texture-bake/README.md"
+    },
+    {
+      "category": "Post-processing",
+      "name": "EffectComposer / half-size render target",
+      "engine": "ColorPipelineBuilder.GlslScreenTarget / RenderBufferExtent.RenderLevel",
+      "difference": "骨組みの PostModule.ConfigureTargets で宣言する。内部解像度に対する 1/2・1/4 に追従し、端数は各軸で切り上げる。CompilePass で書き、後続の Compute や CompilePost の数値 sampler で読む。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar half = targets.GlslScreenTarget(\"halfImage\", 1);\nvar quarter = targets.GlslScreenTarget(\"quarterImage\", 2);\nif (half.Extent.Resolve(801, 601) != (401, 301) || quarter.Extent.Resolve(801, 601) != (201, 151)) throw new System.InvalidOperationException();",
+      "refs": [
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslScreenTarget(System.String,System.Int32,Engine.Rendering.TextureFilter,Engine.Rendering.Vulkan.RenderBufferFormat)",
+        "M:Engine.Rendering.Vulkan.RenderBufferExtent.RenderLevel(System.Int32)"
+      ],
+      "searchTerms": ["half resolution", "half-size render target", "quarter resolution"],
+      "noEquivalent": false,
+      "examplePath": "examples/skeleton-halfres-shafts/README.md"
     }
   ]
 }
