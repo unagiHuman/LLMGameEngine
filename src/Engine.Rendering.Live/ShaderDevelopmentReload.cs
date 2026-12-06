@@ -154,7 +154,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         internal abstract void Fail(Exception error);
     }
     private sealed record SourceRequest(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
-        CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget, ColorPipelinePlan? AcceptedPost) : Request
+        CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget, ColorPipelinePlan? AcceptedPost, bool SkeletonMaterial) : Request
     {
         internal override void Fail(Exception error)
         {
@@ -238,7 +238,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
     /// <summary>Cook the same MaterialModule with the additional Forward screen-data output.</summary>
     public Task<ShaderDevelopmentResult> RequestMaterialWithScreenDataAsync(string changedFile, CancellationToken cancellation = default)
     {
-        return RequestSkeletonMaterialAsync(changedFile, true, null, cancellation);
+        if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_SCREEN_DATA_MATERIAL_REQUIRED");
+        return Enqueue(changedFile, cancellation, true, null);
     }
 
     /// <summary>Cook the MaterialModule with the owning PostModule's declared budget and screen-data requirements.</summary>
@@ -246,11 +247,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
         CancellationToken cancellation = default)
     {
         if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_SCREEN_DATA_MATERIAL_REQUIRED");
-        return Enqueue(changedFile, cancellation, screenData, budget);
+        return Enqueue(changedFile, cancellation, screenData, budget, skeletonMaterial: true);
     }
 
     private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData,
-        RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null)
+        RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null, bool skeletonMaterial = false)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
@@ -264,7 +265,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost, skeletonMaterial))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -421,7 +422,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
-                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost);
+                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -467,7 +468,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         };
 
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation,
-        bool screenData, RenderBudgetPolicy? materialBudget, ColorPipelinePlan? acceptedPost)
+        bool screenData, RenderBudgetPolicy? materialBudget, ColorPipelinePlan? acceptedPost, bool skeletonMaterial)
     {
         cancellation.ThrowIfCancellationRequested();
         long startedTimestamp = Stopwatch.GetTimestamp();
@@ -578,6 +579,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     var declaration = declarations![i];
                     if (declaration?.Fragment is null)
                         throw new RenderContractException("SHADER_DEV_PROGRAM_REQUIRED", $"Named material declaration {i} requires a fragment.");
+                    AuthorShaderComposition.ValidateSkeletonMaterialShadows(declaration.Fragment, declaration.Id);
 #if SHADER_DEVELOPMENT_WORKER
                     RejectExplicitNativeNonfinite(declaration.Fragment, file);
                     if (declaration.Vertex is { } namedVertex) RejectExplicitNativeNonfinite(namedVertex, file);
@@ -612,6 +614,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
             }
             var shader = (vertex is not null ? ((ISkeletonVertexMaterial)module).BuildShader(vertex) : module.BuildShader())
                 ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
+            if (skeletonMaterial)
+                AuthorShaderComposition.ValidateSkeletonMaterialShadows(shader, shader.EntryPoint);
 #if SHADER_DEVELOPMENT_WORKER
             RejectExplicitNativeNonfinite(shader,file);
 #endif
@@ -632,6 +636,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 material = material.WithDevelopmentSource(shader, vertex);
 #endif
             }
+            var passNotices = new List<RenderLiveDiagnostic>();
+            cooker.ObserveGlslControl = (program, control) =>
+            {
+                string subject = $"pass/{program.EntryPoint}/{program.IrSha256[..8]}/{control.PreferRuntimeBranches}";
+                if (shaderControl.TryAdd(subject, control))
+                    passNotices.AddRange(program.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d => AuthoringWarning(d, file)));
+            };
             RenderBudgetPolicy? budget = null;
             if (module is ISkeletonRenderBudget declared)
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
@@ -708,7 +719,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d => AuthoringWarning(d, file));
             if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
-            return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
+            return new(id, file, true, null, [..compile.Diagnostics,..notices,..passNotices.Distinct()], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl, SourceBytesSha256 = compile.SingleSourceBytesSha256,
 #if SHADER_DEVELOPMENT_WORKER
                     AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
@@ -731,6 +742,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 origin?.Column ?? location?.GetFileColumnNumber() ?? 0) { Hint = shader?.Hint ?? contract?.Hint };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
+        finally { cooker.ObserveGlslControl = null; }
     }
 
     private RenderLiveDiagnostic? ShadowDepthNotice(MaterialShaderPackage? package, string? program = null)

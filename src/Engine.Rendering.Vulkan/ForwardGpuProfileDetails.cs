@@ -11,6 +11,9 @@ public sealed unsafe partial class ForwardRenderer
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DRAWS") == "1";
     private readonly bool _gpuProfileShadowDrawsEnabled = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_DRAWS") == "1";
+    private bool ProfileViewTimings => _gpuProfileDetailsEnabled || _measureWindowProfile;
+    private bool ProfileDrawTimings => _gpuProfileDrawsEnabled || _measureWindowProfile;
+    private bool ProfileShadowDrawTimings => _gpuProfileShadowDrawsEnabled || _measureWindowProfile;
     private const int MaxShadowDrawTimings = 2048;
     private int _remainingShadowDrawTimings;
     private readonly bool _gpuProfileCoverageRequested =
@@ -30,18 +33,18 @@ public sealed unsafe partial class ForwardRenderer
 
     private void InitializeGpuProfileDetails()
     {
-        if (!_gpuProfileActive || !(_gpuProfileDetailsEnabled || _gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled) || _timestampBits == 0) return;
+        if (!_gpuProfileActive || !(ProfileViewTimings || ProfileDrawTimings || ProfileShadowDrawTimings) || _timestampBits == 0) return;
         _gpuProfileDetailIds.Clear();
         _gpuProfileDrawQueries.Clear();
-        _remainingShadowDrawTimings = _gpuProfileShadowDrawsEnabled ? MaxShadowDrawTimings : 0;
+        _remainingShadowDrawTimings = ProfileShadowDrawTimings ? MaxShadowDrawTimings : 0;
         // The profiled shared path is synchronous. All uses of the old pool have completed.
         int capacity = checked(2 * _renderViewTargets.Count + 3); // view raster + publication, main, overlay, shared publication
-        if (_gpuProfileDetailsEnabled && ProfileSceneWork)
+        if (ProfileViewTimings && ProfileSceneWork)
             capacity = checked(capacity + 1 + (_activeLocalShadows?.Layers.Length ?? 0));
         // Each visible instance draws at most twice (two-sided materials). The other
         // queries cover the attachment boundaries, background, UI and MSAA resolve.
-        if (_gpuProfileDrawsEnabled) capacity = checked(capacity + 4 * ForwardGeometryVisibleCount + 5);
-        if (_gpuProfileDrawsEnabled) foreach (var view in _renderViewTargets) capacity = checked(capacity + 2 * view.VisibleCount);
+        if (ProfileDrawTimings) capacity = checked(capacity + 4 * ForwardGeometryVisibleCount + 5);
+        if (ProfileDrawTimings) foreach (var view in _renderViewTargets) capacity = checked(capacity + 2 * view.VisibleCount);
         capacity = checked(capacity + _remainingShadowDrawTimings);
         if (_gpuProfileDetailCapacity >= capacity) return;
         DestroyGpuProfileDetails();
@@ -68,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
         ResetShadowStatistics();
         ResetColorStatistics();
         // Vulkan query resets must be outside a render pass.
-        if (!(_gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled) || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
+        if (!(ProfileDrawTimings || ProfileShadowDrawTimings) || !_gpuProfileActive || _gpuProfileDetailCapacity == 0) return;
         _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, 0, (uint)_gpuProfileDetailCapacity * 2);
         if (_gpuProfileCoverageQueries.Handle != 0)
             _vk.CmdResetQueryPool(_command, _gpuProfileCoverageQueries, 0, (uint)_gpuProfileDetailCapacity);
@@ -76,13 +79,14 @@ public sealed unsafe partial class ForwardRenderer
 
     private int BeginGpuProfileDetail(string id, bool afterExistingCommands = true)
     {
-        if (!_gpuProfileActive || _gpuProfileDetailQueries.Handle == 0) return -1;
+        if (!_gpuProfileActive || !(ProfileViewTimings || ProfileDrawTimings || ProfileShadowDrawTimings) ||
+            _gpuProfileDetailQueries.Handle == 0) return -1;
         int index = _gpuProfileDetailIds.Count;
         if (index >= _gpuProfileDetailCapacity)
             throw new InvalidOperationException("Forward GPU detail query capacity exceeded.");
         _gpuProfileDetailIds.Add(id);
         uint query = (uint)index * 2;
-        if (!(_gpuProfileDrawsEnabled || _gpuProfileShadowDrawsEnabled)) _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
+        if (!(ProfileDrawTimings || ProfileShadowDrawTimings)) _vk.CmdResetQueryPool(_command, _gpuProfileDetailQueries, query, 2);
         _vk.CmdWriteTimestamp(_command, afterExistingCommands ? PipelineStageFlags.BottomOfPipeBit :
             PipelineStageFlags.TopOfPipeBit, _gpuProfileDetailQueries, query);
         return index;

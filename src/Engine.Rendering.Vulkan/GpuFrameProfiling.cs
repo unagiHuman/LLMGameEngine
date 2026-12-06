@@ -133,6 +133,12 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardScene? _profilePreviousPreparationScene;
     private GpuProfileFramePreparation? _profileFramePreparation;
     private bool _measureWindowDraw;
+    private bool _measureWindowProfile;
+#if SHADER_DEVELOPMENT_WORKER
+    private bool _windowProfileStatisticsSupported;
+#else
+    private const bool _windowProfileStatisticsSupported = false;
+#endif
     private readonly GpuProfileOutputWriter? _gpuProfileOutput=GpuProfileOutput.DirectoryPath is null?null:new("producer-"+Environment.ProcessId+".ndjson");
     private void DisposeGpuProfileOutput()=>_gpuProfileOutput?.Dispose();
     private readonly bool _gpuProfileLocalBuffers=GpuProfileOutput.DirectoryPath is not null&&Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS")=="1";
@@ -152,7 +158,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly bool _gpuProfileWorkRequested = Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_WORK") == "1";
     private GpuProfileInstanceWork? _gpuProfileInstanceStart;
     private int _profileTaaMotionRows;
-    private bool ProfileSceneWork => _gpuProfileActive && _gpuProfileSceneRequested && _pipelineSettings is not null && !IsDeferred;
+    private bool ProfileSceneWork => _gpuProfileActive && (_gpuProfileSceneRequested || _measureWindowProfile) &&
+        _pipelineSettings is not null && !IsDeferred;
     private bool RecordShadowWork => ProfileSceneWork || _measureWindowDraw && _pipelineSettings is not null && !IsDeferred;
 
     private long BeginSceneProfile() => ProfileSceneWork ? Stopwatch.GetTimestamp() : 0;
@@ -392,24 +399,31 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    internal (SharedGpuFrame Frame, double PreparationMs, double FenceMs, ForwardPassTiming[] Passes, GpuProfileShadowWork[] ShadowPasses) MeasureWindowDraw(
-        ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId, long sequence)
+    internal (SharedGpuFrame Frame, double PreparationMs, double FenceMs, ForwardPassTiming[] Passes,
+        GpuProfileShadowWork[] ShadowPasses, WindowGpuProfile? GpuProfile) MeasureWindowDraw(
+        ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId, long sequence, bool profile)
     {
         Own();
         _measureWindowDraw = true;
+        _measureWindowProfile = profile;
         try
         {
-            var frame = scene is null ? DrawSharedGpuFrame(input!, sequence) : DrawSharedGpuFrame(scene, sceneId!, sequence);
+            var frame = scene is null ? DrawSharedGpuFrame(input!, sequence)
+                : sceneId is null ? DrawSharedGpuFrame(scene, sequence) : DrawSharedGpuFrame(scene, sceneId, sequence);
             double preparation = 0;
             foreach (var phase in _gpuProfilePhases)
             {
                 if (phase.Name == "draw-submit-and-fence") break;
                 preparation += phase.Milliseconds;
             }
+            var gpu = profile ? new WindowGpuProfile(
+                ReadGpuProfileDetails(),
+                CollectShadowStatistics ? ReadShadowStatistics() : new(false, []),
+                CollectColorStatistics ? ReadColorStatistics() : new(false, [])) : null;
             return (frame, preparation, _gpuProfileFenceWaits.Sum(wait => wait.Milliseconds), _gpuProfilePasses,
-                RecordShadowWork ? _gpuProfileShadows.ToArray() : []);
+                RecordShadowWork ? _gpuProfileShadows.ToArray() : [], gpu);
         }
-        finally { _measureWindowDraw = false; }
+        finally { _measureWindowProfile = _measureWindowDraw = false; }
     }
 
     private void AppendSharedFrameProfile(SharedGpuFrame frame,ForwardScene scene,string sharedCopySubmission,bool split,string? earlyPreparationSkip=null)

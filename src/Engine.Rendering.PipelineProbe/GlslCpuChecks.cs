@@ -81,6 +81,32 @@ internal static partial class Program
                 BranchValue(runtime, -1) == BranchValue(wrappedBranch, -1) && BranchValue(runtime, 1) == BranchValue(wrappedBranch, 1),
                 "the opt-in evaluates the small arithmetic arm only when taken, like the do-while wrapper");
 
+            foreach (bool isPass in new[] { false, true })
+            {
+                ShaderProgram Fullscreen(bool preferBranches, bool wrap)
+                {
+                    var graph = new ShaderGraphBuilder();
+                    var glsl = isPass ? GlslInputs.Pass(graph) : GlslInputs.Post(graph);
+                    glsl.PreferRuntimeBranches = preferBranches;
+                    string body = "float x = 0.25; " + (wrap ? "do { " + smallBranch + " } while (false);" : smallBranch) +
+                        " color = vec4(x, x, x, 1.0);";
+                    return isPass
+                        ? graph.Build("fullscreen", glsl.CompilePass("layout(location=0) out vec4 color; void main() {" + body + "}"))
+                        : graph.Build("fullscreen", GlslOutputs.Color(graph, glsl.CompilePost("void mainImage(out vec4 color, in vec2 pixel) {" + body + "}")));
+                }
+                var plain = Fullscreen(false, false);
+                var enabled = Fullscreen(true, false);
+                var wrappedFullscreen = Fullscreen(false, true);
+                var unowned = ShaderProgram.ParseJson(enabled.CanonicalJson);
+                var emitted = isPass ? ComputeShaderAuthoring.Generate(enabled) : ColorShaderAuthoring.Generate(enabled);
+                Check(isPass ? "glsl-pass-runtime-opt-in" : "glsl-post-runtime-opt-in", emitted.Success &&
+                    ShaderAuthoringInspection.InspectGlslControl(plain) is { Branches: 0, Eager: 1, PreferRuntimeBranches: false } &&
+                    ShaderAuthoringInspection.InspectGlslControl(enabled) is { Branches: 1, Loops: 0, Eager: 0, PreferRuntimeBranches: true } &&
+                    ShaderAuthoringInspection.InspectGlslControl(wrappedFullscreen) is { Branches: 1, Loops: 1 } &&
+                    unowned.IrSha256 == enabled.IrSha256 && ShaderAuthoringInspection.InspectGlslControl(unowned)?.PreferRuntimeBranches is null,
+                    "the opt-in emits the wrapped branch without adding a loop or serializing the authoring preference");
+            }
+
             var derivative = Surface("""
                 void main() {
                     vec3 p = vWorldPosition;
@@ -93,6 +119,24 @@ internal static partial class Program
             var derivativeSource = ShaderCompiler.Generate(derivative, bindingAbi: MaterialShaderAuthoring.AbiFor(derivative));
             Check("glsl-derivative-semantic", derivativeSource.Success && ShaderProgram.ParseJson(derivative.CanonicalJson).IrSha256 == derivative.IrSha256,
                 "local, expression and swizzle derivatives survive material validation, emission and IR round trip");
+
+            var typedDerivativeGraph = new ShaderGraphBuilder();
+            var taggedPosition = typedDerivativeGraph.Input<ShaderFloat3>("worldPosition", ShaderSemantic.WorldPosition);
+            var typedDerivativeSite = new ShaderSourceSpan("typed-derivative.glsl", 4, 12);
+            try
+            {
+                var invalid = typedDerivativeGraph.FragmentDerivativeX(taggedPosition, typedDerivativeSite);
+                var rgba = typedDerivativeGraph.Compose(invalid, typedDerivativeGraph.Constant(1f));
+                var typedSurface = typedDerivativeGraph.BuildSurface("typedDerivative", GlslOutputs.Material(typedDerivativeGraph, rgba));
+                var generated = ShaderCompiler.Generate(typedSurface, bindingAbi: MaterialShaderAuthoring.AbiFor(typedSurface));
+                Check("typed-derivative-hint", generated.Diagnostics.Any(d => d is { Code: "SHADER_FRAGMENT_DERIVATIVE_TYPE", Hint: not null } && d.Source == typedDerivativeSite),
+                    "a typed graph derivative of a tagged position gives a location and rewrite");
+            }
+            catch (ShaderBuildException error) when (error.Diagnostic.Code == "SHADER_FRAGMENT_DERIVATIVE_TYPE")
+            {
+                Check("typed-derivative-hint", error.Diagnostic.Hint is not null && error.Diagnostic.Source == typedDerivativeSite,
+                    "a typed graph derivative of a tagged position gives a location and rewrite");
+            }
 
             var hoisted = Surface(branchMain.Replace("BODY", "vec3 p = vWorldPosition; if (vUv.x > 0.5) x = dFdx(p).x;"), preferBranches: true);
             var fallback = Surface(branchMain.Replace("BODY", "if (vUv.x > 0.5) { vec3 p = vWorldPosition; x = dFdx(p).x; }"), preferBranches: true);

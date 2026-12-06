@@ -236,17 +236,47 @@ public sealed class ForwardWindowPresenter : IDisposable
     public WindowFrameTimings PresentWithTimings(RenderSceneFrame frame, string sceneId)
         => PresentMeasured(null, frame, sceneId);
 
-    private WindowFrameTimings PresentMeasured(ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId)
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Use product submission with the accepted renderer for a development timing sample.</summary>
+    public IDisposable BeginProductPacingSample()
+    {
+        EndPresent();
+        var owner = renderer;
+        owner.SetProductPacingSample(true);
+        return new ProductPacingScope(this, owner);
+    }
+
+    private sealed class ProductPacingScope(ForwardWindowPresenter window, ForwardRenderer owner) : IDisposable
+    {
+        private bool ended;
+
+        public void Dispose()
+        {
+            if (ended) return;
+            ended = true;
+            try { window.EndPresent(); }
+            finally { owner.SetProductPacingSample(false); }
+        }
+    }
+
+    /// <summary>Sample detailed GPU counters on a synchronous frame outside the frame pacing interval.</summary>
+    public WindowFrameTimings PresentWithGpuProfile(RenderSceneFrame frame, string? sceneId)
+        => PresentMeasured(null, frame, sceneId, profile: true);
+#endif
+
+    private WindowFrameTimings PresentMeasured(ForwardFrameInput? input, RenderSceneFrame? scene, string? sceneId,
+        bool profile = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         EndPresent();
         localFrameFallback = "frames-in-flight-synchronous-stats";
-        var draw = renderer.MeasureWindowDraw(input, scene, sceneId, ++sequence);
+        var draw = renderer.MeasureWindowDraw(input, scene, sceneId, ++sequence, profile);
         long start = Stopwatch.GetTimestamp();
         var release = presenter.Present(draw.Frame);
         double present = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         renderer.AcknowledgeSharedGpuRelease(release);
-        return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes) { ShadowPasses = draw.ShadowPasses };
+        return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes)
+        { ShadowPasses = draw.ShadowPasses, GpuProfile = draw.GpuProfile };
     }
     public void Resize(uint width, uint height)
     { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
@@ -343,4 +373,10 @@ public sealed record WindowFrameTimings(double ProducerPreparationMs, double Pro
     double PresentMs, ForwardPassTiming[] Passes)
 {
     public GpuProfileShadowWork[] ShadowPasses { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WindowGpuProfile? GpuProfile { get; init; }
 }
+
+/// <summary>GPU query results from the synchronous diagnostic frame of a pacing sample.</summary>
+public sealed record WindowGpuProfile(ForwardGpuTimestamp[] DetailTimestamps,
+    GpuProfileShadowStatisticsReport ShadowStatistics, GpuProfileColorStatisticsReport ColorStatistics);

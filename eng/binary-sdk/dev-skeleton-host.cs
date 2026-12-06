@@ -188,6 +188,131 @@ internal sealed class DevelopmentFrameSample(int seconds, bool productPacing = f
     }
 }
 
+internal sealed class DevelopmentProductTiming : IDisposable
+{
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+    };
+
+    private readonly IDisposable pacing;
+    private readonly Action<string?> setView;
+    private readonly string?[] views;
+    private readonly int seconds;
+    private readonly string presentMode;
+    private readonly bool markerPipeline;
+    private readonly List<object> results = [];
+    private readonly List<double> intervals = [];
+    private readonly Stopwatch commandClock = Stopwatch.StartNew();
+    private readonly int[] collections = new int[3];
+    private long warmupStarted, started, last, allocated;
+    private double sceneBuild;
+    private int index;
+    private object? sample;
+
+    internal DevelopmentProductTiming(Engine.Rendering.Vulkan.ForwardWindowPresenter window,
+        int seconds, string?[] views, bool markerPipeline, Action<string?> setView)
+    {
+        this.seconds = seconds;
+        this.views = views;
+        this.markerPipeline = markerPipeline;
+        this.setView = setView;
+        presentMode = window.Observation().PresentMode;
+        pacing = window.BeginProductPacingSample();
+        setView(views[0]);
+    }
+
+    internal bool ProfileNextFrame => sample is not null;
+    internal bool Expired => commandClock.Elapsed.TotalSeconds > 80;
+
+    internal void RecordFrame(double sceneBuildMs, int width, int height,
+        Engine.Rendering.Vulkan.ForwardWindowPresenter window)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (warmupStarted == 0) { warmupStarted = now; return; }
+        if (started == 0)
+        {
+            if (Stopwatch.GetElapsedTime(warmupStarted, now).TotalSeconds < 1) return;
+            for (int generation = 0; generation < collections.Length; generation++)
+                collections[generation] = GC.CollectionCount(generation);
+            allocated = GC.GetTotalAllocatedBytes(precise: false);
+            started = last = now;
+            return;
+        }
+
+        intervals.Add(Stopwatch.GetElapsedTime(last, now).TotalMilliseconds);
+        last = now;
+        sceneBuild += sceneBuildMs;
+        double elapsed = Stopwatch.GetElapsedTime(started, now).TotalSeconds;
+        if (elapsed < seconds) return;
+
+        long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocated;
+        int[] gcCollections = collections.Select((count, generation) => GC.CollectionCount(generation) - count).ToArray();
+        intervals.Sort();
+        int count = intervals.Count;
+        double Percentile(double fraction) => intervals[(int)Math.Ceiling(count * fraction) - 1];
+        var framePacing = window.InspectFramePacing();
+        sample = new
+        {
+            view = views[index], requestedSeconds = seconds, seconds = elapsed,
+            warmupSeconds = Stopwatch.GetElapsedTime(warmupStarted, started).TotalSeconds,
+            frames = count, width, height, presentMode, framePacing, fps = count / elapsed,
+            measurement = "product-submission",
+            meanMs = elapsed * 1000 / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
+            cpu = new { sceneBuildMs = sceneBuild / count, allocatedBytes, gcCollections },
+            differenceFactors = new[] { "coreclr-dev-host", "product-parity-iteration-shaders",
+                markerPipeline ? "development-pipeline-layout" : null, framePacing.FallbackReason }
+                .OfType<string>().ToArray()
+        };
+    }
+
+    internal byte[]? RecordProfile(Engine.Rendering.Vulkan.WindowFrameTimings profile)
+    {
+        var gpu = profile.GpuProfile;
+        results.Add(new
+        {
+            stats = sample,
+            gpuProfile = new
+            {
+                measurement = "separate-synchronous-frame",
+                gpuPasses = profile.Passes,
+                profile.ShadowPasses,
+                gpuViews = gpu?.DetailTimestamps.Where(timing => timing.PassId == "view-main" ||
+                    timing.PassId.StartsWith("view-offscreen-", StringComparison.Ordinal))
+                    .Select(timing => new { timing.PassId, gpuMilliseconds = GpuMilliseconds(timing) }).ToArray(),
+                gpu?.DetailTimestamps,
+                gpu?.ShadowStatistics,
+                gpu?.ColorStatistics
+            }
+        });
+        if (++index == views.Length)
+            return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+                new { elapsedMs = commandClock.Elapsed.TotalMilliseconds, samples = results }, JsonOptions);
+
+        setView(views[index]);
+        warmupStarted = started = 0;
+        sceneBuild = 0;
+        intervals.Clear();
+        sample = null;
+        return null;
+    }
+
+    private static double? GpuMilliseconds(Engine.Rendering.ForwardGpuTimestamp timing)
+    {
+        if (timing.QueryResult != 0 || timing.StartTicks is not { } start || timing.EndTicks is not { } end ||
+            timing.ValidBits is 0 or > 64) return null;
+        ulong mask = ulong.MaxValue >> (64 - (int)timing.ValidBits);
+        return (unchecked(end - start) & mask) * (double)timing.PeriodNanoseconds / 1_000_000;
+    }
+
+    public void Dispose()
+    {
+        try { pacing.Dispose(); }
+        finally { setView(null); }
+    }
+}
+
 internal sealed class DevelopmentSkeletonHost : IDisposable
 {
     private readonly string game;
@@ -281,7 +406,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         referenceSet = ownerType.GetMethod("CreateReferenceSet")!.Invoke(null, [referencePaths])!;
         DevelopmentStartupTiming.Mark("rules-compiler-references");
         accepted = ReadSources(out _);
-        owner = CreateOwner(accepted);
+        owner = CreateOwner(accepted, preflightSkeletonScene: true);
         GameShell.DevelopmentFactory = Factory(owner);
         DevelopmentStartupTiming.Mark("rules-compiler-ready");
     }
@@ -318,8 +443,10 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (shellPolicy != programPolicy) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_PAIR");
         bool retainedScene = File.ReadAllText(Path.Combine(game, "GameShell.cs"))
             .Contains("IRetainedSceneRules? RetainedScene", StringComparison.Ordinal);
+        bool productViews = typeof(ISkeletonDevelopmentRules).GetProperty("ProductOptions") is not null;
         sources.Add("__development/adapter.cs", (shellPolicy ? "#define SKELETON_HOST_POLICY\n" : "") +
-            (retainedScene ? "#define SKELETON_RETAINED_SCENE\n" : "") + File.ReadAllText(adapter));
+            (retainedScene ? "#define SKELETON_RETAINED_SCENE\n" : "") +
+            (productViews ? "#define SKELETON_PRODUCT_VIEWS\n" : "") + File.ReadAllText(adapter));
         sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;");
         return sources;
     }
@@ -361,8 +488,8 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         return hashes;
     }
 
-    private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null)
-        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet)!;
+    private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null, bool preflightSkeletonScene = false)
+        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet, preflightSkeletonScene)!;
     private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)

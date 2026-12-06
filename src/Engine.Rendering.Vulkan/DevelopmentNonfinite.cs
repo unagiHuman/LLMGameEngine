@@ -27,7 +27,20 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     /// <summary>Whether this synchronous development owner marks non-finite output.</summary>
-    public bool DevelopmentNonfiniteMarkers => _pipelinePaths?.DevelopmentNonfiniteCompute is not null;
+    public bool DevelopmentNonfiniteMarkers => !ProductPacingSample && _pipelinePaths?.DevelopmentNonfiniteCompute is not null;
+
+#if SHADER_DEVELOPMENT_WORKER
+    private bool ProductPacingSample { get; set; }
+
+    internal void SetProductPacingSample(bool enabled)
+    {
+        CheckOwner();
+        if (enabled) PrepareProductPacingOutputPack();
+        ProductPacingSample = enabled;
+    }
+#else
+    private const bool ProductPacingSample = false;
+#endif
 
     private void InitializeDevelopmentNonfinite()
     {
@@ -94,7 +107,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BeginDevelopmentNonfinite()
     {
-        if (_developmentReports is null) return;
+        if (ProductPacingSample || _developmentReports is null) return;
         ClearDevelopmentBuffer(_developmentReports);
         ClearDevelopmentBuffer(_developmentMask!);
     }
@@ -110,7 +123,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordDevelopmentNonfinite(GraphPass pass)
     {
-        if (_developmentReports is null) return;
+        if (ProductPacingSample || _developmentReports is null) return;
         var parameters = new DevelopmentParameters { OutputWidth = (uint)_pipelineSettings!.OutputWidth, OutputHeight = (uint)_pipelineSettings.OutputHeight };
         if (pass.Id == "ui-pack-pass")
         {
@@ -164,7 +177,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.OutputValidation);
 #endif
-        if (_developmentReadback is null) return false;
+        if (ProductPacingSample || _developmentReadback is null) return false;
         var reports = MemoryMarshal.Cast<byte, uint>(ReadPipelineBuffer(_developmentReadback, checked((int)_developmentReadback.Bytes)));
         bool invalid = false;
         foreach (var (id, output) in _developmentOutputs)

@@ -6,7 +6,7 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
-    private static int ForwardPostShadowParityRun(string shaders, string output)
+    private static int ForwardPostShadowParityRun(string shaders, string output, bool streamCascades = false)
     {
         Directory.CreateDirectory(output);
         string S(string file) => Path.Combine(shaders, file);
@@ -40,6 +40,11 @@ internal static partial class Program
         }, RenderTargetProfile.WindowsLight, setup.Capabilities);
         foreach (var diagnostic in build.Diagnostics) Console.WriteLine($"{diagnostic.Code}: {diagnostic.Message}");
         var plan = build.RequirePlan();
+        if (streamCascades)
+        {
+            CheckStreamCascades(paths, settings, effects with { ColorPipeline = plan });
+            return 0;
+        }
 
         foreach (var size in new[] { 16, 17, 1024, 1536, 2047, 2048 })
             Check("cascade-resolution-" + size, ForwardLightShadow.DirectionalCascades([4f], size).MapSize == size,
@@ -116,5 +121,80 @@ internal static partial class Program
             Check(id + "-teardown", resources is { Live: 0, AllocationBytes: 0 }, "The renderer released all shadow resources.");
         }
         return 0;
+    }
+
+    private static void CheckStreamCascades(ForwardShaderPaths paths, RenderPipelineSettings settings, RenderPipelineShaderPaths effects)
+    {
+        var direction = Vector3.Normalize(new Vector3(.30f, .70f, -.65f));
+        var shadow = ForwardLightShadow.DirectionalCascades([8f, 26f, 80f], 1024, casterDepthPadding: 40, depthBias: .0013f, pcfRadius: 1);
+        int width = settings.RenderWidth, height = settings.RenderHeight;
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, (float)width / height, .04f, 900);
+        lens.M22 = -lens.M22;
+        var camera = ForwardCamera.Create(Vector3.Zero, Vector3.UnitZ, direction * 50, Vector3.Zero) with
+        {
+            ViewProjection = Matrix4x4.CreateLookAt(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY) * lens,
+            LightIntensity = 0,
+            Ambient = 0
+        };
+        var input = Input(new string('0', 64));
+        var builder = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("quad", 0));
+        builder.AddMaterial(input.Scene.Materials[0] with { Id = "receiver", BaseColorLinear = new(ShadowBase, 1), Metallic = .1f, Roughness = .6f });
+        float[] depths = [4f, 16f, 52f];
+        float[] centers = [.2f, .5f, .8f];
+        for (int index = 0; index < depths.Length; index++)
+        {
+            float depth = depths[index];
+            var center = new Vector3((1 - 2 * centers[index]) * depth / lens.M11, 0, depth);
+            var rotation = Matrix4x4.CreateRotationY(MathF.PI);
+            builder.AddInstance($"receiver{index}", "quad", "receiver", Matrix4x4.CreateScale(.44f * depth) * rotation * Matrix4x4.CreateTranslation(center),
+                (uint)(1 + index * 2), castShadow: false);
+            builder.AddInstance($"caster{index}", "quad", "receiver",
+                Matrix4x4.CreateScale(.09f * depth) * rotation * Matrix4x4.CreateTranslation(center + direction * (.15f * depth)), (uint)(2 + index * 2));
+        }
+        var scene = builder.AddCamera("view", camera).BuildFrame(input.Binding, "view", shadowEnabled: false).ToForwardFrameInput();
+        var renderer = ForwardRenderer.CreatePipeline(paths, settings, effects);
+        using (renderer)
+        {
+            (float[] Material, float[] Post) Capture(bool cast, float intensity)
+            {
+                var light = RenderLight.Directional("sun", direction, new(1f, .93f, .82f), intensity, true);
+                var lighting = new ForwardSceneLighting(new([light]), null, null, new Dictionary<string, ForwardLightShadow> { ["sun"] = shadow });
+                renderer.CapturePipeline(scene with { Scene = scene.Scene with
+                {
+                    Lighting = lighting,
+                    Instances = scene.Scene.Instances.Select(instance => cast ? instance : instance with { CastShadow = false }).ToArray()
+                } });
+                return (renderer.ReadPipelineTensor("extracted"), renderer.ReadPipelineTensor("user-color-visibility"));
+            }
+
+            var ambient = Capture(false, 0).Material;
+            var unoccluded = Capture(false, 4.2f).Material;
+            var shaded = Capture(true, 4.2f);
+            for (int index = 0; index < depths.Length; index++)
+            {
+                int center = (int)(centers[index] * width);
+                int count = 0, shadowed = 0, lit = 0;
+                double max = 0;
+                for (int y = height / 2 - 4; y <= height / 2 + 4; y++)
+                for (int x = center - 10; x <= center + 10; x++)
+                {
+                    int pixel = (y * width + x) * 4;
+                    float direct = unoccluded[pixel] - ambient[pixel];
+                    if (direct < .02f) continue;
+                    float material = (shaded.Material[pixel] - ambient[pixel]) / direct;
+                    float post = shaded.Post[pixel];
+                    count++;
+                    if (material < .05f) shadowed++;
+                    if (material > .95f) lit++;
+                    max = Math.Max(max, Math.Abs(material - post));
+                    if (y == height / 2 && (x == center || x == center + 10))
+                        Console.WriteLine(FormattableString.Invariant($"cascade={index + 1} viewDepth={depths[index]} x={x} material={material:F6} post={post:F6}"));
+                }
+                Console.WriteLine(FormattableString.Invariant($"cascade={index + 1} pixels={count} shadowed={shadowed} lit={lit} maxAbs={max:F6}"));
+                Check($"stream-cascade-{index + 1}", count == 189 && shadowed > 0 && lit > 0 && max <= .02,
+                    "The main view's matching surface points include lit and shadowed pixels and use the same PCF visibility.");
+            }
+        }
+        Check("stream-cascade-teardown", renderer.Resources() is { Live: 0, AllocationBytes: 0 }, "All renderer resources were released.");
     }
 }

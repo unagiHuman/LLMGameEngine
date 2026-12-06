@@ -381,7 +381,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         uint size=extent??target.Image.Width;
         bool profileScene = RecordShadowWork;
-        int timing = ProfileSceneWork && _gpuProfileDetailsEnabled
+        int timing = ProfileSceneWork && ProfileViewTimings
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
         string? workId = RecordingGpuWork ? $"shadow/{lightId ?? "camera"}/{face}" : null;
         int mapWork = workId is null ? -1 : BeginGpuWork(workId);
@@ -419,7 +419,7 @@ public sealed unsafe partial class ForwardRenderer
         int boundNamedMaterial = -1;
         bool boundNamedMirrored = false;
         ShadowProgramBinding? namedBinding = null;
-        var drawTimings = _gpuProfileShadowDrawsEnabled && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0
+        var drawTimings = ProfileShadowDrawTimings && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0
             ? new ShadowDrawTimings(this, lightId ?? "camera", face) : null;
         bool supportsShadowOptimization = OperatingSystem.IsWindows() && !IsDeferred && (_recordingGpuFrame is null || RecordingLocalFrame);
         bool coverage = _materialProgramLibrary?.UsesCoverageShadowDepth == true ||
@@ -597,7 +597,7 @@ public sealed unsafe partial class ForwardRenderer
         BeginGpuWork("view-main", statistics: false);
         int firstDraw = draws;
         BeginRasterWork();
-        _recordMainDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled;
+        _recordMainDrawProfile = viewTiming >= 0 && ProfileDrawTimings;
         try { RecordForward(input, target, instances, uiCount, ref draws, ref instanceDraws); }
         finally { _recordMainDrawProfile = false; }
         EndGpuProfileDetail(viewTiming);

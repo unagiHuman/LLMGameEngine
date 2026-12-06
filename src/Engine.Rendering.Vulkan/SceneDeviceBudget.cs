@@ -7,6 +7,9 @@ public sealed unsafe partial class ForwardRenderer
 {
     private void RefreshSceneBufferDescriptors()
     {
+#if SHADER_DEVELOPMENT_WORKER
+        if (_productPacingOutputPack is { } pack) WriteEffectDescriptors(pack, _productPacingOutputPackSet);
+#endif
         foreach(var step in _effectSteps)
         {
             if(_effectSets.TryGetValue(step.Id,out var set))WriteEffectDescriptors(step,set);

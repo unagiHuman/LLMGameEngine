@@ -10,7 +10,7 @@ public sealed partial record ForwardInstance
 {
     private readonly IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes;
 
-    /// <summary>Optional linear RGB tint multiplied by the material factor, retaining material alpha.</summary>
+    /// <summary>Optional finite, nonnegative linear RGB multiplier. Values above one brighten the material; alpha is unchanged.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Vector3? InstanceColor { get; init; }
 
@@ -31,8 +31,8 @@ public sealed partial record ForwardInstance
 
     internal static void ValidateTint(string id, Vector3 tint)
     {
-        if (!RenderMath.Finite(tint) || Vector3.Min(tint, Vector3.Zero) != Vector3.Zero || Vector3.Max(tint, Vector3.One) != Vector3.One)
-            throw new RenderContractException("INSTANCE_COLOR_VALUE", $"Instance '{id}' requires linear RGB in [0,1]. Hint: instance = instance with {{ InstanceColor = null, InstanceAttributes = [new(\"instanceData\", ShaderValueType.Float3, new Vector4(value, 0f))] }}; // value is Vector3; read instanceData in the vertex shader.");
+        if (!RenderMath.Finite(tint) || Vector3.Min(tint, Vector3.Zero) != Vector3.Zero)
+            throw new RenderContractException("INSTANCE_COLOR_VALUE", $"Instance '{id}' requires finite, nonnegative linear RGB. Use values greater than 1 for HDR tint, or a named InstanceAttribute for signed shader data.");
     }
 
     internal void ValidateInstanceValues()

@@ -5,6 +5,14 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed partial class AuthorShaderComposition
 {
+    internal static void ValidateSkeletonMaterialShadows(ShaderProgram program, string programId)
+    {
+        if (MaterialShaderAuthoring.ShadowResources(program).FirstOrDefault() is { } shadow)
+            throw MaterialShaderAuthoring.ShadowBindingFailure(program, shadow.Name,
+                $"Skeleton material '{programId}' reads '{shadow.Name}', but the skeleton does not supply explicit material shadow maps.",
+                "For a lit opaque material, use CompileLitMaterial and enable ReceiveShadow on its instance. For an explicit scene-sun visibility read, bind ColorSampleBinding.ForwardDirectionalShadow in PostModule. A custom Forward host can supply MaterialProgramBinding.Shadows.");
+    }
+
     internal static readonly string[] SceneEnvironmentCubes = ["skeletonsceneEnvironmentDiffuse", "skeletonsceneEnvironmentSpecular"];
     internal static readonly string[] SceneEnvironmentUniforms = ["skeletonsceneEnvironmentSpecularMipCount", "skeletonsceneEnvironmentIntensity", "skeletonsceneEnvironmentYaw"];
     internal static readonly Lazy<TextureCubeAsset> EmptySceneCube = new(() =>
@@ -86,6 +94,7 @@ public sealed partial class AuthorShaderComposition
             ArgumentNullException.ThrowIfNull(declaration);
             var package = declaration.Package;
             ArgumentNullException.ThrowIfNull(package);
+            ValidateSkeletonMaterialShadows(package.Fragment, declaration.Id);
             _ = new MaterialProgramBinding(declaration.Id);
             if (!packages.TryAdd(declaration.Id, package))
                 throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_DUPLICATE", $"Program '{declaration.Id}' is declared more than once.");

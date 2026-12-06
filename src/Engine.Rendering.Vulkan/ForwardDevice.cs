@@ -130,7 +130,12 @@ public sealed unsafe partial class ForwardRenderer
         _gpuWorkStatisticsSupported = _gpuWorkMode == "statistics" && !IsDeferred &&
             !_shadowStatisticsSupported && !_colorStatisticsSupported &&
             !string.IsNullOrWhiteSpace(_gpuIntervalDirectory) && selectedFeatures.PipelineStatisticsQuery;
-        enabledFeatures.PipelineStatisticsQuery = _shadowStatisticsSupported || _colorStatisticsSupported || _gpuWorkStatisticsSupported;
+#if SHADER_DEVELOPMENT_WORKER
+        _windowProfileStatisticsSupported = _gpuPresentation && !IsDeferred &&
+            !_gpuWorkStatisticsSupported && selectedFeatures.PipelineStatisticsQuery;
+#endif
+        enabledFeatures.PipelineStatisticsQuery = _shadowStatisticsSupported || _colorStatisticsSupported ||
+            _gpuWorkStatisticsSupported || _windowProfileStatisticsSupported;
         var deviceCreate = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures

@@ -305,9 +305,9 @@ Example: [vertex streams](../examples/vertex-streams/README.md)
 
 ## INSTANCE_COLOR_VALUE
 
-Instance tint uses linear RGB in [0,1].
+Instance tint uses finite, nonnegative linear RGB. Components may exceed one to brighten the material before tone mapping.
 
-Fix: For numerical data use `instance with { InstanceColor = null, InstanceAttributes = [new("instanceData", ShaderValueType.Float3, new Vector4(value, 0f))] }` and read the named instance input in the vertex shader.
+Fix: Remove negative or non-finite tint components. For signed numerical data use `instance with { InstanceColor = null, InstanceAttributes = [new("instanceData", ShaderValueType.Float3, new Vector4(value, 0f))] }` and read the named instance input in the vertex shader.
 
 API: `Engine.Rendering.ForwardInstance`, `Engine.Rendering.ForwardInstanceAttribute`
 
@@ -615,19 +615,39 @@ Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
 
 ## FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE
 
-A directional cascade map size is outside the supported powers of two.
+A directional cascade map size is outside the inclusive range from 16 to 2048. The development compiler rejects out-of-range constants before starting the renderer.
 
-Fix: Choose a power of two from 16 to 2048, for example 1024 or 2048 for a declaration that used 1536.
+Fix: Choose an integer from 16 to 2048. Sizes like 1024, 1536 and 2048 are valid.
 
 API: `Engine.Rendering.ForwardLightShadow`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
 
+## MATERIAL_SHADOW_BINDING
+
+The material declares a shadow sampler without a matching shadow map. In a custom Forward host match each sampler name with a `RenderDirectionalShadow` in `MaterialProgramBinding.Shadows`.
+
+Fix: In a skeleton, use `CompileLitMaterial` and enable shadow reception on the opaque instance for standard lighting. Use a Color pass in `AuthorShaders/PostModule.cs.txt` with `ColorSampleBinding.ForwardDirectionalShadow` when the shader needs to read the scene sun's visibility explicitly.
+
+API: `Engine.Rendering.MaterialProgramBinding`, `Engine.Rendering.ShaderGlslCompiler`
+
+Example: [explicit shadow visibility](../examples/glsl-shadow-visibility/README.md)
+
+## COLOR_SAMPLE_KIND
+
+A Color or Compute shader sample has a missing binding or its declared resource kind differs from the supplied binding.
+
+Fix: For a skeleton `DataTexture`, use `glsl.BindResource("flow", graph.StorageBuffer("flow"))` and supply `["flow"] = ColorSampleBinding.DataTexture(flow)` in the pass samples. Use a matching image binding for a declared image. Keep the exact sampler name in both places.
+
+API: `Engine.Rendering.Vulkan.ColorSampleBinding`, `Engine.Rendering.ShaderGraphBuilder`
+
+Example: [GLSL targets and numerical textures](../examples/glsl-targets-coast/README.md)
+
 ## SHADER_FRAGMENT_DERIVATIVE_TYPE
 
 A fragment derivative receives a value with a type or semantic the selected derivative overload does not accept.
 
-Fix: Use floating-point fragment expressions with the required untagged semantic. For a rejected vector fwidth expression, take supported scalar component derivatives and combine the results.
+Fix: Convert GLSL integer operands to `float` or `vec2`–`vec4` before `dFdx`, `dFdy` or `fwidth`. The typed graph derivative requires untagged values. Extract numerical components from a tagged world position, normal or color before using that API. Pass untagged `vec2` UV gradients to `textureGrad`, calculated before divergent flow, or use `textureLod` with an explicit scalar level.
 
 API: `Engine.Rendering.ShaderGraphBuilder`, `Engine.Rendering.ShaderGlslCompiler`
 
@@ -697,7 +717,7 @@ Example: [skeleton-named-materials](../examples/glsl-lit-material/README.md)
 
 The skeleton Inspect callback wrote the same JSON key twice. This includes a collision with an existing host field such as tick.
 
-Fix: Choose a unique key for each field when adding to JsonFields. Keep the host's own keys available.
+Fix: Choose a unique key for each field when adding to JsonFields. Rename `tick`, which the host already writes. The development compiler locates constant `tick` writes in `Inspect` before opening a window. The runtime still checks computed keys.
 
 API: `Engine.Gameplay.GameHost`
 
@@ -893,7 +913,7 @@ API: `Engine.Rendering.MaterialProgramBinding`
 
 Example: [glsl-lit-material](../examples/glsl-lit-material/README.md)
 
-Codes: MATERIAL_CLASSIC_MODEL, MATERIAL_CLASSIC_OPAQUE_REQUIRED, MATERIAL_CLASSIC_PARAMETER, MATERIAL_CLASSIC_PHONG_SETTINGS, MATERIAL_CLASSIC_TOON_GRADIENT, MATERIAL_COMBINE, MATERIAL_DEVICE_ABI_MISMATCH, MATERIAL_DEVICE_ABI_REQUIRED, MATERIAL_FORWARD_FOG_PARAMETER, MATERIAL_FORWARD_GEOMETRY_REQUIRED, MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED, MATERIAL_FORWARD_RECT_AREA_PBR_REQUIRED, MATERIAL_FORWARD_RECT_AREA_RECOOK_REQUIRED, MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED, MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED, MATERIAL_GLSL_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING, MATERIAL_GLSL_LIT_ENVIRONMENT_REFLECTION, MATERIAL_GLSL_LIT_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_MASK_REQUIRED, MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED, MATERIAL_GLSL_VARYING_CAPACITY, MATERIAL_GLSL_VERTEX_FIELD_FORWARD_REQUIRED, MATERIAL_GLSL_VERTEX_FIELD_SOURCE, MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED, MATERIAL_LIGHTING_BINDING, MATERIAL_LIGHTING_GPU_LIMIT, MATERIAL_LIGHTING_REFLECTION, MATERIAL_LIGHT_DEVICE_RANGE, MATERIAL_SCENE_READ_LOD, MATERIAL_SCENE_READ_REFLECTION, MATERIAL_SHADOW_BINDING, MATERIAL_SHADOW_LIGHT, MATERIAL_SHADOW_REFLECTION, MATERIAL_SHADOW_REQUIRED, MATERIAL_UNLIT_LIGHTING_MAP
+Codes: MATERIAL_CLASSIC_MODEL, MATERIAL_CLASSIC_OPAQUE_REQUIRED, MATERIAL_CLASSIC_PARAMETER, MATERIAL_CLASSIC_PHONG_SETTINGS, MATERIAL_CLASSIC_TOON_GRADIENT, MATERIAL_COMBINE, MATERIAL_DEVICE_ABI_MISMATCH, MATERIAL_DEVICE_ABI_REQUIRED, MATERIAL_FORWARD_FOG_PARAMETER, MATERIAL_FORWARD_GEOMETRY_REQUIRED, MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED, MATERIAL_FORWARD_RECT_AREA_PBR_REQUIRED, MATERIAL_FORWARD_RECT_AREA_RECOOK_REQUIRED, MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED, MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED, MATERIAL_GLSL_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING, MATERIAL_GLSL_LIT_ENVIRONMENT_REFLECTION, MATERIAL_GLSL_LIT_FORWARD_REQUIRED, MATERIAL_GLSL_LIT_MASK_REQUIRED, MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED, MATERIAL_GLSL_VARYING_CAPACITY, MATERIAL_GLSL_VERTEX_FIELD_FORWARD_REQUIRED, MATERIAL_GLSL_VERTEX_FIELD_SOURCE, MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED, MATERIAL_LIGHTING_BINDING, MATERIAL_LIGHTING_GPU_LIMIT, MATERIAL_LIGHTING_REFLECTION, MATERIAL_LIGHT_DEVICE_RANGE, MATERIAL_SCENE_READ_LOD, MATERIAL_SCENE_READ_REFLECTION, MATERIAL_SHADOW_LIGHT, MATERIAL_SHADOW_REFLECTION, MATERIAL_SHADOW_REQUIRED, MATERIAL_UNLIT_LIGHTING_MAP
 
 ## Physical material values
 

@@ -26,6 +26,18 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private DevelopmentUpdateTiming? timing;
     public AuthorShaderComposition Composition => composition;
 
+    private static readonly System.Text.Json.JsonSerializerOptions GlslControlJsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+    };
+
+    public string GlslControlJson() => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        material = acceptedMaterial.GlslControl,
+        post = acceptedPost.GlslControl
+    }, GlslControlJsonOptions);
+
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false, float renderScale = 1f)
     {
         DevelopmentStartupTiming.Mark("shader-modules-entry");

@@ -12,17 +12,17 @@ public sealed unsafe partial class ForwardRenderer
     private string _fusedOutputPackHash = "";
     private string? _nativeSizeOutputPackInput;
 
-    private bool SupportsStandardOutputPack(SpirvAsset effects)
+    private bool SupportsStandardOutputPack(string effectsHash, bool allowDevelopmentMarkers = false)
         => !IsDeferred && _neuralModel is null && !UpscaleBeforeDisplay && _pipelinePaths!.PresentationUpscale is null
-            && _pipelinePaths.OwnedEffects is null && !DevelopmentNonfiniteMarkers
-            && string.Equals(effects.Sha256, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase)
+            && _pipelinePaths.OwnedEffects is null && (allowDevelopmentMarkers || !DevelopmentNonfiniteMarkers)
+            && string.Equals(effectsHash, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase)
             && Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OUTPUT_PACK") != "1";
 
     private bool CanPackAtNativeSize(SpirvAsset effects, string input)
     {
         if (!_gpuPresentation || ScaledSpatial ||
             Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK") != "1" ||
-            !SupportsStandardOutputPack(effects)) return false;
+            !SupportsStandardOutputPack(effects.Sha256)) return false;
 
         var settings = _pipelineSettings!;
         var extent = (settings.RenderWidth, settings.RenderHeight);
@@ -34,9 +34,9 @@ public sealed unsafe partial class ForwardRenderer
             _pipelineBuffers[input].Bytes == (ulong)extent.RenderWidth * (uint)extent.RenderHeight * 16;
     }
 
-    private SpirvAsset? SelectFusedOutputPack(SpirvAsset effects)
+    private SpirvAsset? SelectFusedOutputPack(string effectsHash, bool allowDevelopmentMarkers = false)
     {
-        if (!SupportsStandardOutputPack(effects)) return null;
+        if (!SupportsStandardOutputPack(effectsHash, allowDevelopmentMarkers)) return null;
         // The additional fixed shader is optional for existing portable packages and custom shader roots.
         string path = Path.Combine(Path.GetDirectoryName(_pipelinePaths!.EffectsCompute) ?? "", "fused-output-pack.comp.spv");
         if (!File.Exists(path)) return null;
@@ -44,6 +44,116 @@ public sealed unsafe partial class ForwardRenderer
         return string.Equals(shader.Sha256, FusedOutputPackSha256, StringComparison.OrdinalIgnoreCase)
             ? shader : null;
     }
+
+    private static GraphPass[] FusedOutputPackGraphPasses(EffectStep step, string shaderHash) =>
+    [
+        new("scale-pass", "Prepare source for fused bilinear scale",
+            [new(step.Input, "compute-read")], [], "ForwardRenderer.ApplyPipelineBarrier", ""),
+        new("ui-pack-pass", "Fused bilinear scale and UI pack",
+            [new(step.Input, "compute-read"), new("ui", "compute-read"), new("scaled", "compute-write"), new(step.Output, "compute-write")],
+            ["scale-pass"], "ForwardRenderer.DispatchFusedOutputPack", shaderHash)
+    ];
+
+    private Pipeline ActiveFusedOutputPack => ProductPacingOutputPackStep is null
+        ? _fusedOutputPackPipeline : ProductPacingOutputPackPipeline;
+
+    private EffectStep? ActiveOutputPackStep => ProductPacingOutputPackStep ??
+        _effectSteps.Find(step => step.Id == (_fusedOutputPackPipeline.Handle != 0 ? FusedOutputPackPass : "ui-pack-pass"));
+
+#if SHADER_DEVELOPMENT_WORKER
+    private Pipeline ProductPacingOutputPackPipeline;
+    private DescriptorPool _productPacingOutputPackPool;
+    private DescriptorSet _productPacingOutputPackSet;
+    private EffectStep? _productPacingOutputPack;
+    private EffectStep? ProductPacingOutputPackStep => ProductPacingSample ? _productPacingOutputPack : null;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CompiledRenderGraph, CompiledRenderGraph> _productPacingOutputGraphs = new();
+
+    private void PrepareProductPacingOutputPack()
+    {
+        if (!DevelopmentNonfiniteMarkers ||
+            Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK") == "1" ||
+            _pipelinePaths?.ColorPipeline is { } plan &&
+                (plan.UsesComputeReuse || plan.Buffers.Any(buffer => buffer.Lifetime == RenderResourceLifetime.FrameTransient)))
+            return;
+        if (_productPacingOutputPack is { } acceptedPack)
+        {
+            // Reload can replace a buffer without replacing the renderer.
+            WriteEffectDescriptors(acceptedPack, _productPacingOutputPackSet);
+            return;
+        }
+        if (SelectFusedOutputPack(_effectShaderHash, allowDevelopmentMarkers: true) is not { } shader ||
+            _effectSteps.Count < 2 ||
+            _effectSteps[^2] is not { Id: "scale-pass", Mode: 4, Output: "scaled", Custom: null } scale ||
+            _effectSteps[^1] is not { Id: "ui-pack-pass", Input: "scaled", Custom: null } pack)
+            return;
+
+        var step = pack with { Id = FusedOutputPackPass, Input = scale.Input };
+        try
+        {
+            DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
+            sizes[0] = new(DescriptorType.SampledImage, 1);
+            sizes[1] = new(DescriptorType.StorageBuffer, 4);
+            var pool = new DescriptorPoolCreateInfo
+            {
+                SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes
+            };
+            CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out _productPacingOutputPackPool), "ProductPacingOutputPackPool");
+            Created();
+            var layout = _effectDescriptorLayout;
+            var allocate = new DescriptorSetAllocateInfo
+            {
+                SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _productPacingOutputPackPool,
+                DescriptorSetCount = 1, PSetLayouts = &layout
+            };
+            CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocate, out _productPacingOutputPackSet), "ProductPacingOutputPackSet");
+            Created();
+            WriteEffectDescriptors(step, _productPacingOutputPackSet);
+            ProductPacingOutputPackPipeline = ComputePipeline(shader, _effectLayout);
+            _productPacingOutputPack = step;
+        }
+        catch
+        {
+            DestroyProductPacingOutputPack();
+            throw;
+        }
+    }
+
+    private CompiledRenderGraph WithProductPacingOutputPack(CompiledRenderGraph graph)
+    {
+        if (ProductPacingOutputPackStep is not { } step) return graph;
+        if (_productPacingOutputGraphs.TryGetValue(graph, out var cached)) return cached;
+        return _productPacingOutputGraphs.GetValue(graph, source =>
+        {
+            var fused = FusedOutputPackGraphPasses(step, FusedOutputPackSha256);
+            var passes = source.Passes.Select(pass => pass.Id switch
+            {
+                "scale-pass" => fused[0],
+                "ui-pack-pass" => fused[1],
+                _ => pass
+            }).ToArray();
+            return RenderGraphCompiler.Compile(new(source.Resources, passes), PipelineGraphCapacity,
+                _pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes) with { Scope = source.Scope };
+        });
+    }
+
+    private void DestroyProductPacingOutputPack()
+    {
+        FreePipeline(ProductPacingOutputPackPipeline);
+        ProductPacingOutputPackPipeline = default;
+        if (_productPacingOutputPackPool.Handle != 0)
+        {
+            _vk.DestroyDescriptorPool(_device, _productPacingOutputPackPool, null);
+            Destroyed();
+            if (_productPacingOutputPackSet.Handle != 0) Destroyed();
+        }
+        _productPacingOutputPackSet = default;
+        _productPacingOutputPackPool = default;
+        _productPacingOutputPack = null;
+    }
+#else
+    private static EffectStep? ProductPacingOutputPackStep => null;
+    private static Pipeline ProductPacingOutputPackPipeline => default;
+#endif
 
     private void DispatchFusedOutputPack(uint uiCount, DescriptorSet? preparedSet = null)
     {
@@ -56,7 +166,10 @@ public sealed unsafe partial class ForwardRenderer
             OutHeight = (uint)settings.OutputHeight,
             UiCount = uiCount
         };
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, _fusedOutputPackPipeline);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, ActiveFusedOutputPack);
+#if SHADER_DEVELOPMENT_WORKER
+        if (ProductPacingOutputPackStep is not null) preparedSet ??= _productPacingOutputPackSet;
+#endif
         var set = preparedSet ?? FrameEffectSet(FusedOutputPackPass);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _effectLayout, 0, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, _effectLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
