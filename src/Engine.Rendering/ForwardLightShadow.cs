@@ -16,6 +16,22 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     internal ForwardShadowCascades? Cascades { get; init; }
     internal RenderDirectionalShadow? ExplicitCascades { get; init; }
     internal int CascadeCount => ExplicitCascades?.CascadeCount ?? Cascades?.FarDepths.Length ?? 0;
+    internal bool PostCompatiblePcf { get; init; }
+
+    /// <summary>Use world-position-only interpolated box PCF for a single directional map, matching the default Forward post shadow lookup.</summary>
+    /// <remarks>Use zero NormalBias and an integer Radius from 0 to 4. The existing normalized depth Bias is kept.</remarks>
+    public ForwardLightShadow WithPostCompatiblePcf()
+    {
+        ValidatePostCompatiblePcf();
+        return this with { PostCompatiblePcf = true };
+    }
+
+    private void ValidatePostCompatiblePcf()
+    {
+        if (DirectionalProjection is null || CascadeCount != 0 || NormalBias != 0 ||
+            !float.IsFinite(Radius) || Radius != MathF.Truncate(Radius) || Radius < 0 || Radius > RenderDirectionalShadow.MaximumCascadePcfRadius)
+            throw new RenderContractException("FORWARD_DIRECTIONAL_POST_PCF", "Use a single directional projection, zero NormalBias and an integer Radius from 0 to 4.");
+    }
 
     /// <summary>Use author-projected directional cascades with independent map sizes and normalized depth biases.</summary>
     /// <param name="projection">Orthographic maps and contiguous view-depth selection intervals.</param>
@@ -28,7 +44,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
         return new(projection.Cascades.Max(map => map.Size)) { ExplicitCascades = projection };
     }
 
-    /// <summary>Fit contiguous view-depth slices of the main camera. Far depths are in world units.</summary>
+    /// <summary>Fit contiguous view-depth slices of the main camera. Far depths are in world units and mapSize accepts every integer from 16 to 2048.</summary>
     /// <remarks>Extra views reuse the main view's maps and select cascades by its view depth.
     /// pcfRadius is the soft-shadow filter radius in shadow-map texels, 0 to 4. Each cascade averages a (2r+1)x(2r+1) texel box,
     /// with bilinear edge weights for Interpolated. Larger radii widen the penumbra and cost (2r+2)^2 depth loads per receiver.</remarks>
@@ -39,8 +55,8 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
         ArgumentNullException.ThrowIfNull(farDepths);
         if (farDepths.Count is < 1 or > RenderDirectionalShadow.MaximumCascades)
             throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_COUNT", "Provide one to four strictly increasing far depths for a directional light.");
-        if (!ValidMapSize(mapSize) || mapSize > RenderDirectionalShadow.MaximumSize)
-            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE", "Use a power-of-two cascade map size from 16 to 2048.");
+        if (mapSize is < RenderDirectionalShadow.MinimumSize or > RenderDirectionalShadow.MaximumSize)
+            throw new RenderContractException("FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE", $"Use a cascade map size from {RenderDirectionalShadow.MinimumSize} to {RenderDirectionalShadow.MaximumSize}.");
         var depths = farDepths.ToArray();
         float previous = nearDepth;
         foreach (float depth in depths)
@@ -101,6 +117,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     internal void Validate(RenderLight light)
     {
+        if (PostCompatiblePcf) ValidatePostCompatiblePcf();
         if (ExplicitCascades is { } authored)
         {
             if (!authored.IsCascaded || light.Type != RenderLightType.Directional || authored.LightId != light.Id ||
