@@ -35,6 +35,7 @@ public sealed unsafe partial class ForwardRenderer
     internal void SetProductPacingSample(bool enabled)
     {
         CheckOwner();
+        if (enabled) PrepareProductPacingOutputPack();
         ProductPacingSample = enabled;
     }
 #else

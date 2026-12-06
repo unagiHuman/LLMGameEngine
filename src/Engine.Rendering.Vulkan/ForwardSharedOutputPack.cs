@@ -12,10 +12,8 @@ public sealed unsafe partial class ForwardRenderer
         slot.SharedOutputRecorded = false;
         // The standard final pack has no History, sampled views or other frame-dependent descriptor writes.
         // Its input and output are produced/consumed in the usual graph order on the producer queue.
-        bool fused = _fusedOutputPackPipeline.Handle != 0;
-        string effectId = fused ? FusedOutputPackPass : "ui-pack-pass";
-        var step = _effectSteps.Find(step => step.Id == effectId && step.Custom is null);
-        if (step is null || !string.Equals(_effectShaderHash, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase) ||
+        var step = ActiveOutputPackStep;
+        if (step is null || step.Custom is not null || !string.Equals(_effectShaderHash, StandardEffectsSha256, StringComparison.OrdinalIgnoreCase) ||
             input.Ui.Length > _pipelineUiBytes.Length / 32)
         {
             _sharedPreparationSkip = "output-pack-recording-unsupported";
@@ -51,7 +49,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             uint uiCount = checked((uint)input.Ui.Length);
-            if (fused) DispatchFusedOutputPack(uiCount, slot.SharedOutputSet);
+            if (step.Id == FusedOutputPackPass) DispatchFusedOutputPack(uiCount, slot.SharedOutputSet);
             else DispatchEffect(step, uiCount, slot.SharedOutputSet);
             Check(_vk.EndCommandBuffer(command), "EndSharedOutputPack");
         }
@@ -123,11 +121,10 @@ public sealed unsafe partial class ForwardRenderer
     private bool CanUseSharedOutputPack(GpuFrameSlot slot, CompiledRenderGraph graph)
     {
         if (!slot.SharedOutputRecorded) return false;
-        string id = _fusedOutputPackPipeline.Handle != 0 ? FusedOutputPackPass : "ui-pack-pass";
-        var step = _effectSteps.Find(step => step.Id == id);
+        var step = ActiveOutputPackStep;
         if (step is null || !ReferenceEquals(slot.SharedOutputInput, _pipelineBuffers[step.Input]) ||
             !ReferenceEquals(slot.SharedOutputPacked, _pipelineBuffers[step.Output]) ||
-            !ReferenceEquals(slot.SharedOutputSecondary, _pipelineBuffers[id == FusedOutputPackPass ? "scaled" : _neuralRgbSource]))
+            !ReferenceEquals(slot.SharedOutputSecondary, _pipelineBuffers[step.Id == FusedOutputPackPass ? "scaled" : _neuralRgbSource]))
         {
             _sharedPreparationSkip = "output-pack-buffer-rebound";
             return false;

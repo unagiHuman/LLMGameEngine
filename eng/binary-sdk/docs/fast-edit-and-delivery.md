@@ -134,26 +134,20 @@ In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in
 ## Measure development frame cost
 <!-- Search terms: dev-game stats; product pacing; frame time; pause resume -->
 
-Use `stats -ProductPacing` for performance decisions during editing. Run `release-game` when preparing delivery. Start a current Windows GPU1 skeleton session and measure its active view, or supply the IDs from the game's `ViewNames` to sample them in order.
+Use `stats -ProductPacing` for performance decisions during editing. Start a current Windows GPU1 skeleton session with `-PresentMode Immediate` for a product comparison. FIFO follows display refresh and can pin a faster frame to about 16.67 ms on a 60 Hz display. IMMEDIATE exposes the difference between those frames. The ordinary session starts in FIFO when the option is omitted.
 
 ```powershell
-& "$sdk/dev-game.ps1" stats 5 -ProductPacing -SessionDirectory $session
-& "$sdk/dev-game.ps1" stats 5 -ProductPacing -Views 1,3,6 -SessionDirectory $session
+& "$sdk/dev-game.ps1" start -Project $game -SessionDirectory $session -PresentMode Immediate
+& "$sdk/dev-game.ps1" stats 10 -ProductPacing -Views 1,3,6 -SessionDirectory $session
 ```
 
-Each view warms up for one second and samples for the requested duration. Supply up to eight distinct view IDs and a total sample duration of at most 60 seconds. Keep the window visible. Read `stats.meanMs`, `stats.p95Ms` and `stats.framePacing`, or `samples[].stats` for a batch. The command uses product submission and strict finite-output validation during the sample. The development session resumes its usual rendering and validation in the same process. For diagnostics of the ordinary development path, use `stats` by itself.
+Each view warms up for one second and samples for the requested duration. Supply up to eight distinct IDs from `ViewNames` and a total sample duration of at most 60 seconds. Omit `-Views` to sample the active view. Keep the window visible. Read `stats.meanMs`, `stats.p95Ms` and `stats.framePacing`, or `samples[].stats` for a batch. The command uses product submission and, on eligible Windows Forward graphs, the fused scale and UI pack. The development session resumes its ordinary rendering and nonfinite markers in the same process. For diagnostics of that path, use `stats` by itself.
 
 The separate synchronous frame in `gpuProfile` returns per-pass and per-view GPU times in `gpuPasses` and `gpuViews`, draw timestamps in `detailTimestamps`, and shadow and color pipeline statistics where supported. Its synchronization and queries are outside the reported frame intervals. Compare matching views, render and window sizes, present mode and warmup. With the current view, `-ProductStatsLog <file>` compares a matching product `GAME_STATS` or `DISTRIBUTION_STATS` line and flags whether both mean and p95 are within 3%. The response also lists differences that can affect parity, including CoreCLR development code, iteration shaders, development pipeline layout and any single-frame fallback.
 
-In the B-5 verification on an RTX 4070 Laptop GPU in P0, the render and window sizes were 1920×1080, the present mode was FIFO and each sample lasted 10 seconds. Times below are mean / p95 in milliseconds. The edited session stayed in the same process for all three combined C# and shader updates.
+For a 1920×1080 comparison, size the development window's client area to 1920×1080 and use the same render settings in both runs. Run the Windows product with `--stats 10 --view 1 --width 1920 --height 1080 --gpu1 --present immediate`. Confirm `presentMode=IMMEDIATE` in `GAME_STATS` and `IMMEDIATE` in each development sample. Explicit mode selection requires support on the active device and surface. Record two alternating repetitions before judging the mean and p95. Run `release-game` when preparing delivery.
 
-| View | NativeAOT product, first | NativeAOT product, repeat | Development, before edits | Development, after edits |
-| --- | --- | --- | --- | --- |
-| 1 | 16.78 / 19.68 | 16.82 / 18.23 | 17.17 / 18.69 | 17.39 / 19.41 |
-| 3 | 16.66 / 19.96 | 16.67 / 20.80 | 16.66 / 19.24 | 16.67 / 19.87 |
-| 6 | 19.47 / 38.53 | 16.67 / 19.95 | 16.67 / 19.22 | 16.67 / 19.22 |
-
-The three-view, five-second command returned in 18.6 seconds on both runs. Mean and p95 did not both meet ±3% on every view. The product's repeat p95 differed by 4.2% to 48.2% in absolute terms across those views. A development session started with the existing `start -ProductPacing` option used the production output-pack layout and measured 16.82 / 18.16 ms at view 1. Use the same session and conditions to compare successive edits.
+In two B-5 comparisons at 1920×1080 and IMMEDIATE on an RTX 4070 Laptop GPU, the mean after three combined updates was within 1.3% of the NativeAOT product across views 1, 3 and 6. The p95 comparison exceeded 3% on at least one repeat of each view. The largest difference was 7.2% at view 1.
 
 Run `dev-game.ps1 pause -SessionDirectory $session` before measuring or capturing a separate product. A successful response confirms that the session drained its pending GPU frames. After the product exits, run `dev-game.ps1 resume -SessionDirectory $session` to continue in the same window.
 

@@ -304,6 +304,14 @@ bool useGpu1 = true, capEnabled = false;
 double? capRate = null;
 bool preferImmediate = product?.StatsSeconds > 0;
 RenderPresentMode presentMode = preferImmediate ? RenderPresentMode.Immediate : RenderPresentMode.Fifo;
+#if SKELETON_DEV
+// SKELETON_DEV_START_PRESENT_MODE_V1: create the swapchain in the requested mode.
+if (devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PRESENT_MODE") is { } devPresentMode)
+{
+    if (!Enum.TryParse(devPresentMode, ignoreCase: true, out presentMode) || !Enum.IsDefined(presentMode))
+        throw new ArgumentException("GAME_DEV_PRESENT_MODE");
+}
+#endif
 for (int i = 2; i < args.Length; i++)
 {
     switch (args[i])

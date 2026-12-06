@@ -76,6 +76,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeParallelStartupHashes=@{'Program.cs'='edb5a5b7c2fbb746442a94dbd925d76a7cb3413af9a4c78f5500100b741be249';'GameShell.cs'='c05fa66d2a017237cfdd911f6f26dc6b32b2766605204ed34f7859c3abf918ce'}
     $beforeProductTiming=$true
     $beforeProductTimingHashes=@{'Program.cs'='521488c27f3b344bce66ef8695aaca233dfe49fe915970d803f8a30b23414ec5';'GameShell.cs'='d2a7147859de290811573be74d48ec57f5dd3dd411af7dfb700b024648971ce4'}
+    $beforeStartPresentMode=$true
+    $beforeStartPresentModeHashes=@{'Program.cs'='c0e3f9510c9980e5276f16216eb549ff1a0352848b227d60eb6a671a14707177';'GameShell.cs'='471e7708930f723fa7550b3f2dc94a6138096e49b3fbc025b0bb13428b31b277'}
     $beforeCombinedUpdate=$true
     $beforeUpdateTiming=$true
     $beforeCandidateReuse=$true
@@ -118,6 +120,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonicalHash -cnotin $beforeSetupDeltaHashes[$name]){$beforeSetupDelta=$false}
         if($canonicalHash -cne $beforeSetupTimingHashes[$name]){$beforeSetupTiming=$false}
         if($canonicalHash -cne $beforeProductTimingHashes[$name]){$beforeProductTiming=$false}
+        if($canonicalHash -cne $beforeStartPresentModeHashes[$name]){$beforeStartPresentMode=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -139,7 +142,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming
+    $useCurrentDevelopmentHost=$beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming
     if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

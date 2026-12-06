@@ -4,6 +4,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stat
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
+      [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[string]$ReviewReference,
       [switch]$Summary)
 $ErrorActionPreference='Stop'
@@ -19,6 +20,7 @@ if(($Views -or $CaptureTicks) -and -not $statsViews -and ($Command -cne 'update'
 }
 if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LOG: pass -ProductStatsLog to stats.'}
 if($ProductPacing -and $Command -and $Command -cnotin @('start','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats -ProductPacing or start -ProductPacing.'}
+if($PresentMode -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRESENT_MODE: pass -PresentMode to start.'}
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
 if(($Review -and $Command -cne 'update') -or ($ReviewReference -and -not $Review)){
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> -Review [-ReviewReference <folder>].'
@@ -35,7 +37,7 @@ if($preparedAction -and ($SessionDirectory -or $SdkRoot -or $DevToolsDirectory -
 if($Command -and !$preparedAction){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
-    foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene','PresentMode')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Views){$forward.Views=$Views -join ','}
     if($Review){$forward.Review=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
@@ -74,6 +76,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
         if($FixedView){$devArgs+=@('-FixedView',$FixedView)}
         if($ProductPacing){$devArgs+='-ProductPacing'}
+        if($PresentMode){$devArgs+=@('-PresentMode',$PresentMode)}
         if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
         if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
         if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
@@ -86,12 +89,14 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($null -ne $FixedTick){$development.FixedTick=$FixedTick}
         if($FixedView){$development.FixedView=$FixedView}
         if($ProductPacing){$development.ProductPacing=$true}
+        if($PresentMode){$development.PresentMode=$PresentMode}
         & $verify -Project $game -Script $hostScript -Dotnet $Dotnet -DevelopmentVerificationCache -DevelopmentArguments $development
     }
     exit $LASTEXITCODE
 }
 if($preparedAction){throw 'GAME_DEV_PREPARED_HOST_PROFILE: requires a Windows game-skeleton development host.'}
 if($ProductPacing){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}
+if($PresentMode){throw 'GAME_DEV_PRESENT_MODE: use a Windows game-skeleton session.'}
 if($FixedView){throw 'GAME_DEV_FIXED_VIEW: use a Windows game-skeleton session.'}
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
 $desktop=Join-Path $game 'Desktop.cs'
