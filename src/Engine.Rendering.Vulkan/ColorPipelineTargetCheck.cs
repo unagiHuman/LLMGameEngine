@@ -72,6 +72,16 @@ public sealed partial class ColorPipelinePlan
     public RenderTargetCheckResult CheckTarget(string target)
     {
         var check=RenderTargetSupport.Check(TargetCheckRequest(),target);
+        if (UsesGlslScreenPasses && (check.CanonicalTarget != "windows" || Deferred is not null ||
+            Composition?.Profile.Msaa is { } screenMsaa && screenMsaa != RenderMsaaSamples.Disabled))
+        {
+            var screen = RenderingAuthoringDiagnostics.Create("GLSL_SCREEN_TARGET_UNSUPPORTED",
+                "GlslScreenTarget requires Windows Vulkan Forward without MSAA.", "target:geometry",
+                "Windows Vulkan Forward without MSAA", check.CanonicalTarget,
+                "Select Windows Forward without MSAA or omit GlslScreenTarget.", target: target);
+            return new(check.Target, check.CanonicalTarget, check.Backend, check.ShaderTarget, check.CompilerImplemented,
+                check.RuntimeImplemented, false, false, check.ExecutionProfile, [..check.Diagnostics, screen], check.StorageBufferBudgets);
+        }
         if (HasRasterOutputs && check.CanonicalTarget != "windows")
         {
             var raster = RenderingAuthoringDiagnostics.Create("MATERIAL_RASTER_MRT_WEBGPU",

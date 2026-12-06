@@ -24,6 +24,7 @@ public sealed class PostShaderPackage
     public string PackagePath { get; }
     private PostShaderPackage(string path,PostShaderManifest manifest,SpirvAsset asset,ShaderProgram program,Dictionary<string,byte[]> files){PackagePath=path;Manifest=manifest;this.asset=asset;Program=program;ownedFiles=files;}
     internal bool DeclarationOnly { get; private init; }
+    internal bool MapsDisplayDepth { get; private init; }
     internal SpirvAsset Asset()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):asset;
     internal static PostShaderPackage Capture(ShaderProgram program,RenderShaderKind kind,bool packed)
     {
@@ -62,6 +63,7 @@ public sealed class PostShaderPackage
         bool color=m.BindingAbi!=Abi,storageCompute=ComputeShaderAuthoring.IsBindingAbi(m.BindingAbi);
         bool packedBuffers=ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi);
         if(program.IrSha256!=m.IrSha256||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
+        bool mapsDisplayDepth = color && !storageCompute && ColorShaderAuthoring.CanMapDisplayDepth(program);
         if (dependency is not null)
         {
             // The current Cook already generated and validated the wrapper, or reused an
@@ -74,13 +76,18 @@ public sealed class PostShaderPackage
             var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
             if(!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi)throw new RenderContractException("POST_PACKAGE_SOURCE");
             string savedSource=System.Text.Encoding.UTF8.GetString(source);
-            string ExpectedSource(bool scalarBuffers)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers):PostShaderAuthoring.Wrap(program,generated);
+            string ExpectedSource(bool scalarBuffers,bool legacyDisplayDepth=false)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers,legacyDisplayDepth):PostShaderAuthoring.Wrap(program,generated);
             // Retain the previous scalar and vector wrappers for portable product loading.
-            if(ExpectedSource(false)!=savedSource&&ExpectedSource(true)!=savedSource)throw new RenderContractException("POST_PACKAGE_SOURCE");
+            if (ExpectedSource(false)!=savedSource && ExpectedSource(true)!=savedSource)
+            {
+                if (!mapsDisplayDepth || ExpectedSource(false,true)!=savedSource && ExpectedSource(true,true)!=savedSource)
+                    throw new RenderContractException("POST_PACKAGE_SOURCE");
+                mapsDisplayDepth = false;
+            }
         }
         ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit,
             program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program));
-        var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned);
+        var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth};
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));

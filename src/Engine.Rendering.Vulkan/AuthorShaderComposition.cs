@@ -386,7 +386,8 @@ public sealed partial class AuthorShaderComposition
                 RenderWidth = (int)MathF.Round(width * renderScale),
                 RenderHeight = (int)MathF.Round(height * renderScale)
             };
-            paths = paths with { UpscaleBeforeDisplay = true, PresentationUpscale = presentation ? RenderSpatialUpscale.Bilinear : null };
+            paths = paths with { UpscaleBeforeDisplay = paths.ColorPipeline?.HasDisplaySrgbOutput == true,
+                PresentationUpscale = presentation ? RenderSpatialUpscale.Bilinear : null };
         }
 #if SHADER_DEVELOPMENT_WORKER
         if (developmentDonor is not null)

@@ -196,7 +196,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-151) |
 | **Authored stream techniques** | | | |
 | `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。岩に適用する例は [砂利と岩の焼き込み](../examples/skeleton-texture-bake/README.md)。 | [C#](#example-152) |
-| `God rays / light shafts` | `ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow` | Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。少ない step と画素で固定のディザでは、TAA でも消えない模様が残る。 | [C#](#example-153) |
+| `God rays / light shafts` | `GlslInputs.ScreenPass / ShaderGlslCompiler.BindShadow / ColorSampleBinding.ForwardDirectionalShadow` | Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は高窓から光が届く範囲の 20 ステップ積分、深度付きの分離ぼかしと拡大を GLSL で記述する。 | [C#](#example-153) |
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-154) |
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps / SunLight` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |
@@ -244,6 +244,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometryUtils.mergeGeometries` | `ForwardGeometry.MergeMeshes / RenderSceneBuilder.AddMesh` | 静的な三角形メッシュと各配置を 1 つの座標系に焼き込み、同じ材質の 1 instance として登録する。UV と属性値を保持し、接線・頂点色・名前付き属性の名前や型が揃わない場合は MESH_MERGE_ATTRIBUTE_MISMATCH。異なる材質や個別に動く物体はグループを分ける。 | [C#](#example-185) |
 | **Texture baking** | | | |
 | `render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps` | `ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField` | GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。 | [C#](#example-186) |
+| **Post-processing** | | | |
+| `EffectComposer / half-size render target` | `ColorPipelineBuilder.GlslScreenTarget / RenderBufferExtent.RenderLevel` | 骨組みの PostModule.ConfigureTargets で宣言する。内部解像度に対する 1/2・1/4 に追従し、端数は各軸で切り上げる。CompilePass で書き、後続の Compute や CompilePost の数値 sampler で読む。 | [C#](#example-187) |
 
 ## Example 1
 
@@ -2143,14 +2145,21 @@ _ = g.BuildSurface("projection", GlslOutputs.Material(g, rgba));
 
 `God rays / light shafts`
 
-[ゲーム側の作例](../examples/glsl-shadow-visibility/README.md#color-pass)
+[ゲーム側の作例](../examples/skeleton-halfres-shafts/README.md)
 
 ```csharp
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
-var shader = new RenderShaderBuilder();
-var glsl = GlslInputs.Post(shader.Graph);
-glsl.BindShadow("sunDepth", shader.ForwardDirectionalShadow("sunDepth", "sun"));
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.ScreenPass(graph);
+glsl.BindShadow("sunDepth", graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated));
+var rgba = glsl.CompilePass("uniform sampler2D sceneDepth; uniform sampler2DShadow sunDepth; void main() { float z = texture(sceneDepth, vUv).r; gl_FragColor = vec4(shadowVisibility(sunDepth, vec3(0.0,z,0.0))); }");
+var targets = new ColorPipelineBuilder();
+var rays = targets.GlslScreenTarget("rays", 1);
+using var cooker = ShaderDevelopmentCooker.CreateDeclarationCapture();
+var package = cooker.Cook(rays.BuildGlslPass(graph, "shadowSample", rgba), RenderShaderKind.Compute).Package;
+targets.Compute("ray", package, rays, samples: new System.Collections.Generic.Dictionary<string, ColorSampleBinding> { ["sceneDepth"] = ColorSampleBinding.Depth(), ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun") });
+_ = targets.Build(targets.ToneMap("tone", targets.SceneColor));
 ```
 
 ## Example 154
@@ -2622,5 +2631,20 @@ var baked = targets.StaticDataTexture("gravel", 2, 2, "seed=2;generator=v1",
 targets.MaterialField("ground", "detail", baked, address: TextureAddress.Repeat);
 // GPU: declare GlslTarget with mipFilter, Cook its CompilePass, then register
 // Compute with RenderComputeUpdateMode.WhenInputsChange and bind via MaterialField.
+```
+
+## Example 187
+
+`EffectComposer / half-size render target`
+
+[ゲーム側の作例](../examples/skeleton-halfres-shafts/README.md)
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var targets = new ColorPipelineBuilder();
+var half = targets.GlslScreenTarget("halfImage", 1);
+var quarter = targets.GlslScreenTarget("quarterImage", 2);
+if (half.Extent.Resolve(801, 601) != (401, 301) || quarter.Extent.Resolve(801, 601) != (201, 151)) throw new System.InvalidOperationException();
 ```
 
