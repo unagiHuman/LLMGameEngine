@@ -18,6 +18,13 @@ public static class TemporalAntiAliasing
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
         ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderSampled2D motion,
         ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold)
+        => Resolve(graph,currentColor,currentSource,previousColor,previousDepth,motion,historyWeight,depthThreshold,null);
+
+    internal static ShaderTemporalResolve Resolve(ShaderGraphBuilder graph,
+        ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
+        ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderSampled2D motion,
+        ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold,ShaderExpr<ShaderFloat2>? jitterDeltaUv,
+        ShaderExpr<ShaderFloat>? stationaryWeight = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         Require(currentSource,"colorBuffer",ShaderSemantic.LinearColor);
@@ -27,7 +34,8 @@ public static class TemporalAntiAliasing
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
         var center=RenderViewShader.TexelUv(graph,uv);
         var reprojection=RenderMotionShader.Sample(graph,motion,center);
-        return ResolveDepthChecked(graph,currentColor,currentSource,previousColor,previousDepth,reprojection,center,historyWeight,depthThreshold);
+        return ResolveDepthChecked(graph,currentColor,currentSource,previousColor,previousDepth,reprojection,center,
+            historyWeight,depthThreshold,jitterDeltaUv,stationaryWeight);
     }
     /// <summary>Resolve explicit typed GPU Motion with the same previous-depth, nearest-donor, 3x3 clamp and weight contract as Resolve.</summary>
     public static ShaderTemporalResolve ResolveMotion(ShaderGraphBuilder graph,
@@ -89,22 +97,51 @@ public static class TemporalAntiAliasing
     private static ShaderTemporalResolve ResolveDepthChecked(ShaderGraphBuilder graph,
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
         ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderMotionSample reprojection,
-        ShaderExpr<ShaderFloat2> center,ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold)
+        ShaderExpr<ShaderFloat2> center,ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold,
+        ShaderExpr<ShaderFloat2>? jitterDeltaUv = null, ShaderExpr<ShaderFloat>? stationaryWeight = null)
     {
         var donor=RenderViewShader.TexelUv(graph,reprojection.PreviousUv);
         var depth=graph.Sample(previousDepth,donor,graph.Constant(0f));
         var accepted=graph.Call<ShaderBool>("temporalDepthAccepted",null,
             ShaderValue.From(reprojection.Valid),ShaderValue.From(depth),
             ShaderValue.From(reprojection.PreviousDeviceDepth),ShaderValue.From(depthThreshold));
-        return ResolveColor(graph,currentColor,currentSource,previousColor,center,donor,accepted,historyWeight,depthThreshold);
+        // Depth was rasterized in the previous jittered projection. Resolved RGB
+        // accumulates samples on the output grid, so its donor excludes jitter.
+        ShaderExpr<ShaderBool>? stationary = null;
+        if (jitterDeltaUv is { } delta)
+        {
+            donor = RenderViewShader.TexelUv(graph, graph.Add(reprojection.PreviousUv, delta));
+            if (stationaryWeight.HasValue)
+            {
+                graph.EnsureNative(new("temporalStationary", ShaderValueType.Bool, ShaderSemantic.None,
+                    [new("motion", ShaderValueType.Float2), new("texel", ShaderValueType.Float2)],
+                    "all(abs(motion)<=texel*0.0625)", [ShaderStage.Compute], []));
+                stationary = graph.Call<ShaderBool>("temporalStationary", null,
+                    ShaderValue.From(graph.Add(reprojection.Delta, delta)), ShaderValue.From(RenderViewShader.TexelSize(graph)));
+            }
+        }
+        return ResolveColor(graph,currentColor,currentSource,previousColor,center,donor,accepted,historyWeight,depthThreshold,
+            stationary,stationaryWeight);
     }
     private static ShaderTemporalResolve ResolveColor(ShaderGraphBuilder graph,
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,ShaderSampled2D previousColor,
         ShaderExpr<ShaderFloat2> center,ShaderExpr<ShaderFloat2> donor,ShaderExpr<ShaderBool> accepted,
-        ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold)
+        ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold,
+        ShaderExpr<ShaderBool>? stationary = null, ShaderExpr<ShaderFloat>? stationaryWeight = null)
     {
         var history=graph.Rgb(graph.Sample(previousColor,donor,graph.Constant(0f)));
         var lo=graph.Rgb(currentColor);var hi=lo;
+        ShaderExpr<ShaderFloat3> lowerMomentBound = default, upperMomentBound = default;
+        ShaderExpr<ShaderFloat3> sum = default, sumSquares = default;
+        if (stationary.HasValue)
+        {
+            // Bound the moment inputs so squaring any finite HDR color stays finite.
+            // The actual neighborhood extrema still come from the original samples.
+            lowerMomentBound = graph.Constant(new Vector3(-1e16f));
+            upperMomentBound = graph.Constant(new Vector3(1e16f));
+            sum = graph.Min(graph.Max(lo, lowerMomentBound), upperMomentBound);
+            sumSquares = graph.Multiply(sum, sum);
+        }
         var size=RenderViewShader.TexelSize(graph);
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
         {
@@ -112,11 +149,36 @@ public static class TemporalAntiAliasing
             var offset=graph.Multiply(size,graph.Constant(new Vector2(x,y)));
             var neighbor=graph.Rgb(graph.Sample(currentSource,graph.Add(center,offset),graph.Constant(0f)));
             lo=graph.Min(lo,neighbor);hi=graph.Max(hi,neighbor);
+            if (stationary.HasValue)
+            {
+                var bounded = graph.Min(graph.Max(neighbor, lowerMomentBound), upperMomentBound);
+                sum = graph.Add(sum, bounded);
+                sumSquares = graph.Add(sumSquares, graph.Multiply(bounded, bounded));
+            }
         }
         var clamped=graph.Min(graph.Max(history,lo),hi);
         var result=graph.Call<ShaderFloat4>("temporalResolveColor",null,
             ShaderValue.From(currentColor),ShaderValue.From(clamped),ShaderValue.From(accepted),
             ShaderValue.From(historyWeight),ShaderValue.From(depthThreshold));
+        if (stationary is { } still && stationaryWeight is { } weight)
+        {
+            var ninth = graph.Constant(1f / 9f);
+            var mean = graph.Scale(sum, ninth);
+            var variance = graph.Subtract(graph.Scale(sumSquares, ninth), graph.Multiply(mean, mean));
+            var radius = graph.Scale(graph.Sqrt(graph.Max(variance, graph.Constant(Vector3.Zero))), graph.Constant(2f));
+            // Keep the existing range and allow a wider interval at subpixel edges.
+            var lower = graph.Min(lo, graph.Subtract(mean, radius));
+            var upper = graph.Max(hi, graph.Add(mean, radius));
+            var limited = graph.Min(graph.Max(history, lower), upper);
+            graph.EnsureNative(new("temporalAccumulateStationary", ShaderValueType.Float4, ShaderSemantic.LinearColor,
+                [new("current", ShaderValueType.Float4, ShaderSemantic.LinearColor),
+                 new("history", ShaderValueType.Float3, ShaderSemantic.LinearColor),
+                 new("weight", ShaderValueType.Float)],
+                "float4(lerp(current.rgb,history,weight),current.a)", [ShaderStage.Compute], []));
+            var accumulated = graph.Call<ShaderFloat4>("temporalAccumulateStationary", null,
+                ShaderValue.From(currentColor), ShaderValue.From(limited), ShaderValue.From(weight));
+            result = graph.Select(accepted, graph.Select(still, accumulated, result), result);
+        }
         return new(result,accepted,donor);
     }
     /// <summary>Pack current device depth for an explicit numeric History Store pass.</summary>

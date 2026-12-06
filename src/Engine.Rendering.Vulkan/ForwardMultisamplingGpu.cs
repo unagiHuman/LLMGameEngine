@@ -28,7 +28,9 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage[] _multisampleAttachments = [];
     private readonly ForwardMsaaShaderProducts? _ownedMsaaShaders;
     private SampleCountFlags ForwardSampleCount => (SampleCountFlags)(Msaa == RenderMsaaSamples.Disabled ? 1 : (int)Msaa);
-    private bool RecordingSingleSampleView => (Msaa != RenderMsaaSamples.Disabled || _recordingCubeFace && CubeUsesFullColorPass) &&
+    private Format RecordingViewColorFormat => _recordingRenderView?.Raster is { } raster && raster.Format != _color.Format
+        ? raster.Format : Format.Undefined;
+    private bool RecordingSingleSampleView => (Msaa != RenderMsaaSamples.Disabled || RecordingViewColorFormat != Format.Undefined) &&
         _recordingRenderView is not null && _recordingOutputViewport is null;
     private bool CanSplitMultisampledForward => UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth;
     private bool UsesMultisampledTransparentPass => Msaa != RenderMsaaSamples.Disabled && CanSplitMultisampledForward;

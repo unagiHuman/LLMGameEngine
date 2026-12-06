@@ -585,14 +585,24 @@ public static partial class RenderSceneDocumentJson
         Numbers(writer, "viewDirection", [camera.ViewDirection.X, camera.ViewDirection.Y, camera.ViewDirection.Z]); writer.WriteBoolean("orthographic", camera.Orthographic);
         Numbers(writer, "lightViewProjection", Matrix(camera.LightViewProjection)); Numbers(writer, "directionToLight", [camera.DirectionToLight.X, camera.DirectionToLight.Y, camera.DirectionToLight.Z]);
         Numbers(writer, "lightColor", [camera.LightColor.X, camera.LightColor.Y, camera.LightColor.Z]); writer.WriteNumber("lightIntensity", camera.LightIntensity); writer.WriteNumber("ambient", camera.Ambient); writer.WriteNumber("exposure", camera.Exposure);
-        Numbers(writer, "jitterPixels", [camera.JitterPixels.X, camera.JitterPixels.Y]); writer.WriteEndObject();
+        Numbers(writer, "jitterPixels", [camera.JitterPixels.X, camera.JitterPixels.Y]);
+        if (camera.ClearColor is { } clear) Numbers(writer, "clearColor", [clear.X, clear.Y, clear.Z, clear.W]);
+        writer.WriteEndObject();
     }
     private static ForwardCamera ReadCamera(JsonElement camera)
     {
-        Fields(camera, "viewProjection", "eye", "viewDirection", "orthographic", "lightViewProjection", "directionToLight", "lightColor", "lightIntensity", "ambient", "exposure", "jitterPixels");
+        string[] fields = ["viewProjection", "eye", "viewDirection", "orthographic", "lightViewProjection", "directionToLight",
+            "lightColor", "lightIntensity", "ambient", "exposure", "jitterPixels"];
+        bool hasClearColor = camera.TryGetProperty("clearColor", out _);
+        Fields(camera, hasClearColor ? [..fields, "clearColor"] : fields);
+        var clear = hasClearColor ? FloatArray(camera, "clearColor", 4, 4) : null;
         var jitter = FloatArray(camera, "jitterPixels", 2, 2);
         return new(MatrixValue(camera, "viewProjection"), Vector3Value(camera, "eye"), Vector3Value(camera, "viewDirection"), camera.GetProperty("orthographic").GetBoolean(), MatrixValue(camera, "lightViewProjection"),
-            Vector3Value(camera, "directionToLight"), Vector3Value(camera, "lightColor"), Number(camera, "lightIntensity"), Number(camera, "ambient"), Number(camera, "exposure")) { JitterPixels = new(jitter[0], jitter[1]) };
+            Vector3Value(camera, "directionToLight"), Vector3Value(camera, "lightColor"), Number(camera, "lightIntensity"), Number(camera, "ambient"), Number(camera, "exposure"))
+        {
+            JitterPixels = new(jitter[0], jitter[1]),
+            ClearColor = clear is null ? null : new(clear[0], clear[1], clear[2], clear[3])
+        };
     }
     private static void Fields(JsonElement value, params string[] fields)
     {

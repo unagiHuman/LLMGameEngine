@@ -222,7 +222,7 @@ public sealed partial class AuthorShaderComposition
             if(post.Program.ColorOutputEncoding != ColorOutputEncoding.DisplaySrgb)
                 throw new RenderContractException("SKELETON_DISPLAY_OUTPUT_REQUIRED", "Declare DisplaySrgb output for a post pass after tone mapping.");
             if (temporal is not null)
-                input = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", input, temporal);
+                input = ForwardTemporalAntialiasing.AddWithStableHistory(target.Colors, cooker!, "post-taa", input, temporal);
             if (motionBlur is not null)
                 input = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", input, motionBlur);
             input = target.ToneMapForDisplay("post-tone", input, cooker!, settings.ToneMap, settings.Exposure);
@@ -271,7 +271,7 @@ public sealed partial class AuthorShaderComposition
         var output = target.Colors.Shader("post", input, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
         if (history is not null) target.Colors.StoreHistory(history, target.Colors.SceneColor);
         if (temporal is not null && settings?.AfterToneMap != true)
-            output = ForwardTemporalAntialiasing.Add(target.Colors, cooker!, "post-taa", output, temporal);
+            output = ForwardTemporalAntialiasing.AddWithStableHistory(target.Colors, cooker!, "post-taa", output, temporal);
         if (motionBlur is not null && settings?.AfterToneMap != true)
             output = ForwardLensEffects.MotionBlur(target.Colors, cooker!, "post-motion-blur", output, motionBlur);
         var profile = deferred ? RenderTargetProfile.WindowsDeferred : temporal is not null ? RenderTargetProfile.WindowsForwardTaa

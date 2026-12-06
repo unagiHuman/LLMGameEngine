@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 36,
+  "id": "game-skeleton-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "GameShell.Create",
+  "serializer": "SkeletonJson",
+  "saveMigration": "game-skeleton-strict-v1",
+  "sourceFiles": [
+    "GameRules.cs.template",
+    "GameShell.cs.template",
+    "SceneDraw.cs.template",
+    "Program.cs.template"
+  ],
+  "contentFiles": [
+    ".editorconfig",
+    "skeleton-render-profile.txt",
+    "AuthorShaders/ThreeScene.cs",
+    "AuthorShaders/MaterialModule.cs.txt",
+    "AuthorShaders/PostModule.cs.txt"
+  ],
+  "publicProjects": [
+    "Engine.Core",
+    "Engine.Contracts",
+    "Engine.Gameplay",
+    "Engine.Assets",
+    "Engine.Gameplay.Scene",
+    "Engine.Platform.Windows",
+    "Engine.Simulation",
+    "Engine.Physics",
+    "Engine.Physics.Session",
+    "Engine.Rendering",
+    "Engine.Rendering.Vulkan"
+  ],
+  "shaderFiles": [
+    "forward.vert.spv",
+    "forward.frag.spv",
+    "shadow.vert.spv",
+    "ui.vert.spv",
+    "ui.frag.spv",
+    "forward.frag.spv.reflection.json",
+    "forward-fxaa.comp.spv",
+    "forward-fxaa.comp.spv.reflection.json",
+    "material-default/package.json",
+    "ui-overlay.vert.spv",
+    "ui-overlay.frag.spv"
+  ],
+  "variant": "game-three"
+}

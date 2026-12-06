@@ -81,6 +81,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
     public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
     internal bool RequireStableSourceRead { get; set; }
+    internal string? SharedSceneModuleFile { get; set; }
 
     internal CSharpCompilation GetCompiledSource(string sourceSha256)
     {
@@ -135,8 +136,16 @@ public sealed partial class RenderLiveCompiler : IDisposable
                     return source;
                 }).ToArray();
                 sourceSha256 = SourceHash(input);
-                string? rawSha256 = RequireStableSourceRead && input.Length == 1
-                    ? Convert.ToHexString(SHA256.HashData(input[0].Bytes)) : null;
+                string? rawSha256 = null;
+                if (RequireStableSourceRead)
+                {
+                    if (input.Length == 1) rawSha256 = Convert.ToHexString(SHA256.HashData(input[0].Bytes));
+                    else if (SharedSceneModuleFile is { } module && input.Length == 2)
+                    {
+                        int api = StringComparer.OrdinalIgnoreCase.Equals(input[0].Path, module) ? 0 : 1;
+                        rawSha256 = ThreeShaderSources.Hash(input[api].Bytes, input[1 - api].Bytes);
+                    }
+                }
                 inputMilliseconds = clock.Elapsed.TotalMilliseconds;
                 bool reused = emission?.SourceSha256 == sourceSha256;
                 if (!reused)

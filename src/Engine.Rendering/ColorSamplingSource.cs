@@ -38,7 +38,15 @@ public static partial class ColorShaderAuthoring
         // UV is normalized before this call, so bilinear taps lie in [-1,size].
         // Explicit wrapping avoids signed remainder lowering at the negative edge.
         text.AppendLine("int _engineSampleIndex(int i,int size,bool repeat){return repeat?(i<0?i+size:(i>=size?i-size:i)):clamp(i,0,size-1);}");
-        if(RenderMotionSampling.RequiresMotion(program))text.Append(MotionSource(5+program.Resources.Length));
+        if(RenderMotionSampling.RequiresMotion(program))
+        {
+            // A DeviceBudget table can hold 2^24 rows. Its final leaf can take
+            // 25 comparisons. Preserve the source of legacy packages exactly.
+            bool budgetedTaa = program.EntryPoint == RenderMotionSampling.ForwardTaaEntry &&
+                program.Resources.Any(r => r.Kind == RenderMotionSampling.Kind && r.Name == RenderMotionSampling.BudgetedTaaResource);
+            int searchSteps = budgetedTaa ? RenderMotionTable.BudgetedObjectCountBits + 1 : 13;
+            text.Append(MotionSource(5+program.Resources.Length, searchSteps));
+        }
         string Previous(string source)=>finalOnly?source.Replace("_engineSampleInvalid=true;return float4(0);","return float4(asfloat(2143289344));",StringComparison.Ordinal):source;
         if(RenderPreviousViewShader.RequiresPreviousView(program))text.Append(Previous(PreviousViewSource()));
         if(RenderPreviousViewShader.RequiresIncidentDirection(program))text.Append(Previous(PreviousViewRaySource()));

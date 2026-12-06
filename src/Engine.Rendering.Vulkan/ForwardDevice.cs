@@ -7,8 +7,12 @@ public sealed unsafe partial class ForwardRenderer
 {
     private bool _independentBlendEnabled,_hdrBlendSupported;
     private bool _wireframeSupported;
-    private Format HdrAttachmentFormat => _pipelineSettings?.HdrColor == RenderHdrColorFormat.Rgba16Float
-        ? Format.R16G16B16A16Sfloat : Format.R32G32B32A32Sfloat;
+    private Format HdrAttachmentFormat => _pipelineSettings?.HdrColor switch
+    {
+        RenderHdrColorFormat.Rgba16Float => Format.R16G16B16A16Sfloat,
+        RenderHdrColorFormat.Rgba8Unorm => Format.R8G8B8A8Unorm,
+        _ => Format.R32G32B32A32Sfloat
+    };
     private const ImageUsageFlags HdrAttachmentUsage =
         ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
     private void CreateDevice()
@@ -178,7 +182,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R32G32B32A32Sfloat, out var hdrCapabilities);
         var mainHdrCapabilities = hdrCapabilities;
-        if (HdrAttachmentFormat == Format.R16G16B16A16Sfloat)
+        if (HdrAttachmentFormat != Format.R32G32B32A32Sfloat)
         {
             _vk.GetPhysicalDeviceFormatProperties(_physical, HdrAttachmentFormat, out mainHdrCapabilities);
             const FormatFeatureFlags requiredHdr = FormatFeatureFlags.ColorAttachmentBit |

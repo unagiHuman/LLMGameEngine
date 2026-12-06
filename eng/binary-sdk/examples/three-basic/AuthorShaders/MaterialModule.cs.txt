@@ -1,0 +1,1 @@
+public sealed class MaterialModule : Engine.Rendering.Live.ThreeMaterialModule<ThreeScene> { public MaterialModule(string identity) { } }

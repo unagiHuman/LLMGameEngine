@@ -111,7 +111,12 @@ public sealed partial class AuthorShaderComposition
 
             var cubes = package.Fragment.Resources.Where(resource => resource.Kind == "textureCube" && SceneEnvironmentCubes.Contains(resource.Name))
                 .ToDictionary(resource => resource.Name, _ => EmptySceneCube.Value, StringComparer.Ordinal);
-            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, cubes, null, FieldsFor(plan, declaration.Id), null, plan.MaterialFieldExtentBudget);
+            var bindingBudget = MaterialShaderAuthoring.UsesDeviceAbi(package.Fragment)
+                ? budget ?? throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED",
+                    $"Program '{declaration.Id}' opts into the DeviceBudget material ABI. Declare a DeviceBudget in PostModule.")
+                : null;
+            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, cubes, null, FieldsFor(plan, declaration.Id),
+                bindingBudget, plan.MaterialFieldExtentBudget);
             Claim(declaration.Id, binding);
             foreach (var id in declaration.MaterialIds ?? [])
                 if (id != declaration.Id) Claim(id, binding);

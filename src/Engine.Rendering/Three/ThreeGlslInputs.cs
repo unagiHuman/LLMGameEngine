@@ -1,0 +1,144 @@
+namespace Engine.Rendering;
+
+public sealed partial class ShaderGraphBuilder
+{
+    private ShaderExpr<ShaderFloat2>? threeFullscreenUv;
+    private ShaderExpr<ShaderFloat2> threeHostUv;
+
+    internal ShaderExpr<ShaderFloat2> ThreeFullscreenUv()
+    {
+        threeHostUv = ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None);
+        return threeFullscreenUv ??= ToThreeTargetUv(threeHostUv);
+    }
+
+    internal ShaderExpr<ShaderFloat2> ToThreeTargetUv(ShaderExpr<ShaderFloat2> uv, ShaderSourceSpan? source = null)
+        => threeFullscreenUv is { } fullscreen && fullscreen.NodeId == uv.NodeId ? threeHostUv
+            : Vector2(Component(uv, 0), Subtract(Constant(1f), Component(uv, 1), source), source);
+
+    internal ShaderExpr<ShaderFloat2> ThreeTargetGradient(ShaderExpr<ShaderFloat2> value, ShaderSourceSpan source)
+        => Vector2(Component(value, 0), Subtract(Constant(0f), Component(value, 1), source), source);
+}
+
+public sealed partial class ShaderGlslCompiler
+{
+    internal bool EnableThreeVertexBuiltins { get; set; }
+    internal bool EnableThreeInstanceBuiltins { get; set; }
+    internal bool QuantizeThreeColorTarget { get; set; }
+
+    private ShaderExpr<ShaderFloat4> StoreThreeUnorm(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
+    {
+        var scale = graph.Constant(new System.Numerics.Vector4(255), source: source);
+        var half = graph.Constant(new System.Numerics.Vector4(.5f), source: source);
+        var packed = graph.Floor(graph.Add(graph.Multiply(graph.Saturate(rgba, source), scale, source), half, source), source);
+        // Keep non-finite outputs visible to the existing GLSL final-value check.
+        return graph.Select(graph.GlslFinite(rgba.NodeId, source), graph.Divide(packed, scale, source), rgba, source);
+    }
+
+    internal void BindThreeObjectMatrices(ShaderExpr<ShaderFloat4>[] view)
+    {
+        ShaderExpr<ShaderFloat4>[] world = Enumerable.Range(0, 4)
+            .Select(i => graph.ReuseInput<ShaderFloat4>("engineThreeModel" + i, ShaderSemantic.None)).ToArray();
+        ShaderExpr<ShaderFloat4>[] model = world;
+        ShaderExpr<ShaderFloat4>[]? inverse = null;
+        if (EnableThreeInstanceBuiltins)
+        {
+            model = Enumerable.Range(0, 4).Select(i => graph.Uniform<ShaderFloat4>("engineThreeBatchModel" + i)).ToArray();
+            inverse = Enumerable.Range(0, 4).Select(i => graph.Uniform<ShaderFloat4>("engineThreeBatchInverse" + i)).ToArray();
+            BindCameraColumns("instanceMatrix", i => Transform(inverse, world[i]));
+            BindDeferred("instanceColor", () => graph.ReuseInput<ShaderFloat3>("engineThreeInstanceColor", ShaderSemantic.None));
+        }
+        BindMatrix("modelMatrix", model);
+
+        // The Forward stream carries the inverse-transpose of the full world matrix.
+        // Recover the affine inverse for world-space vertex displacement, including instances.
+        ShaderExpr<ShaderFloat4>[]? fromWorld = null;
+        BindCameraColumns("engineThreeWorldToLocal", i => (fromWorld ??= WorldToLocal())[i]);
+
+        // Bind lazily so the usual gl_Position shorthand does not evaluate unused matrix products.
+        BindCameraColumns("modelViewMatrix", i => Transform(view, model[i]));
+        var normals = Enumerable.Range(0, 3).Select(i =>
+        {
+            ShaderValue? result = null;
+            return new Bound("vec3", () => result ??= ShaderValue.From(graph.Rgb(Transform(view,
+                graph.Compose(inverse is null
+                    ? graph.ReuseInput<ShaderFloat3>("engineThreeNormal" + i, ShaderSemantic.None)
+                    : graph.Vector3(graph.Component(inverse[0], i), graph.Component(inverse[1], i), graph.Component(inverse[2], i)),
+                    graph.Constant(0f))))));
+        }).ToArray();
+        bindings.Add("normalMatrix", new("mat3", null, Elements: normals));
+
+        ShaderExpr<ShaderFloat4>[] WorldToLocal()
+        {
+            var normal = Enumerable.Range(0, 3).Select(i =>
+                graph.ReuseInput<ShaderFloat3>("engineThreeNormal" + i, ShaderSemantic.None)).ToArray();
+            var result = new ShaderExpr<ShaderFloat4>[4];
+            for (int i = 0; i < 3; i++)
+                result[i] = graph.Compose(graph.Vector3(graph.Component(normal[0], i),
+                    graph.Component(normal[1], i), graph.Component(normal[2], i)), graph.Constant(0f));
+            var offset = Transform([result[0], result[1], result[2], graph.Constant(System.Numerics.Vector4.Zero)],
+                graph.Scale(world[3], graph.Constant(-1f)));
+            result[3] = graph.Compose(graph.Rgb(offset), graph.Constant(1f));
+            return result;
+        }
+    }
+
+    internal void BindThreeInstanceAttribute(string name, ShaderValueType type)
+    {
+        string parameter = MaterialAttributeInputs.ParameterName(name, perInstance: true);
+        switch (type)
+        {
+            case ShaderValueType.Float: BindDeferred(name, () => graph.ReuseInput<ShaderFloat>(parameter, ShaderSemantic.None)); break;
+            case ShaderValueType.Float2: BindDeferred(name, () => graph.ReuseInput<ShaderFloat2>(parameter, ShaderSemantic.None)); break;
+            case ShaderValueType.Float3: BindDeferred(name, () => graph.ReuseInput<ShaderFloat3>(parameter, ShaderSemantic.None)); break;
+            case ShaderValueType.Float4: BindDeferred(name, () => graph.ReuseInput<ShaderFloat4>(parameter, ShaderSemantic.None)); break;
+        }
+    }
+
+    private ShaderExpr<ShaderFloat4> Transform(ShaderExpr<ShaderFloat4>[] columns, ShaderExpr<ShaderFloat4> value)
+        => graph.Add(graph.Add(graph.Scale(columns[0], graph.Component(value, 0)), graph.Scale(columns[1], graph.Component(value, 1))),
+            graph.Add(graph.Scale(columns[2], graph.Component(value, 2)), graph.Scale(columns[3], graph.Component(value, 3))));
+}
+
+internal static class ThreeVertexInputs
+{
+    internal static bool IsThreeProgram(ShaderProgram program)
+        => program.Parameters.Any(p => p.Name == "engineThreeView0" && p.Kind == "uniform" && p.Type == ShaderValueType.Float4
+            || CameraArgument(p) is not null || Argument(p) is not null);
+
+    internal static bool OrdinaryVarying(string name) => name is "vUv" or "vNormal" or "vWorldPosition" or "vViewDirection";
+
+    internal static string? Argument(ShaderParameter p)
+    {
+        if (p.Kind != "input" || p.Semantic != ShaderSemantic.None) return null;
+        return (p.Name, p.Type) switch
+        {
+            ("engineThreeModel0", ShaderValueType.Float4) => "i.m0",
+            ("engineThreeModel1", ShaderValueType.Float4) => "i.m1",
+            ("engineThreeModel2", ShaderValueType.Float4) => "i.m2",
+            ("engineThreeModel3", ShaderValueType.Float4) => "i.m3",
+            ("engineThreeNormal0", ShaderValueType.Float3) => "i.n0.xyz",
+            ("engineThreeNormal1", ShaderValueType.Float3) => "i.n1.xyz",
+            ("engineThreeNormal2", ShaderValueType.Float3) => "i.n2.xyz",
+            ("engineThreeInstanceColor", ShaderValueType.Float3) => "i.color.rgb",
+            _ => null
+        };
+    }
+
+    internal static string? CameraArgument(ShaderParameter p)
+    {
+        if (p.Kind != "input" || p.Semantic != ShaderSemantic.None) return null;
+        return (p.Name, p.Type) switch
+        {
+            ("engineThreeFrameEye", ShaderValueType.Float3) => "frame.eyeExposure.xyz",
+            ("engineThreeFrameView0", ShaderValueType.Float4) => "frame.lightRows[0]",
+            ("engineThreeFrameView1", ShaderValueType.Float4) => "frame.lightRows[1]",
+            ("engineThreeFrameView2", ShaderValueType.Float4) => "frame.lightRows[2]",
+            ("engineThreeFrameView3", ShaderValueType.Float4) => "frame.lightRows[3]",
+            ("engineThreeFrameProjection0", ShaderValueType.Float4) => "float4(frame.viewParameters.x,0,0,0)",
+            ("engineThreeFrameProjection1", ShaderValueType.Float4) => "float4(0,frame.viewParameters.y,0,0)",
+            ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,-1)",
+            ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.w,0)",
+            _ => null
+        };
+    }
+}

@@ -39,7 +39,7 @@ public static partial class ColorShaderAuthoring
         return float4(uv,ndc.z,1);
     }
     """ + "\n";
-    private static string MotionSource(int descriptor)=>"[[vk::binding("+descriptor+",0)]] StructuredBuffer<float> _engineMotionValues;\n"+"""
+    private static string MotionSource(int descriptor, int searchSteps)=>"[[vk::binding("+descriptor+",0)]] StructuredBuffer<float> _engineMotionValues;\n"+$$"""
     float4 _engineMotionTransform(float4 value,uint start)
     {
         float4 r0=float4(_engineMotionValues[start],_engineMotionValues[start+1],_engineMotionValues[start+2],_engineMotionValues[start+3]);
@@ -52,7 +52,7 @@ public static partial class ColorShaderAuthoring
     {
         if(_engineMotionValues[35]==0||id==0||!_engineSampleFinite(depth)||depth<0||depth>=1)return float4(0);
         uint count=uint(_engineMotionValues[39]),lo=0,hi=count,found=count;
-        [loop] for(uint search=0;search<13&&lo<hi;search++)
+        [loop] for(uint search=0;search<{{searchSteps}}&&lo<hi;search++)
         {
             uint middle=lo+(hi-lo)/2,key=asuint(_engineMotionValues[44+middle*20]);
             if(key==id){found=middle;break;}if(key<id)lo=middle+1;else hi=middle;

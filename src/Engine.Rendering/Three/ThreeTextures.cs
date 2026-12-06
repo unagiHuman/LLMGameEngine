@@ -1,0 +1,184 @@
+using Engine.Rendering;
+
+namespace Engine.Three;
+
+public static partial class THREE
+{
+    public enum TextureType { UnsignedByte = 1009, UnsignedInt = 1014, Float = 1015, HalfFloat = 1016 }
+    public enum Filter { Nearest = 1003, Linear = 1006, LinearMipmapLinear = 1008 }
+    public enum Wrapping { Repeat = 1000, ClampToEdge = 1001, MirroredRepeat = 1002 }
+    public enum Format { Rgba = 1023, Depth = 1026 }
+
+    public const TextureType UnsignedByteType = TextureType.UnsignedByte;
+    public const TextureType UnsignedIntType = TextureType.UnsignedInt;
+    public const TextureType FloatType = TextureType.Float;
+    public const TextureType HalfFloatType = TextureType.HalfFloat;
+    public const Filter LinearFilter = Filter.Linear;
+    public const Filter NearestFilter = Filter.Nearest;
+    public const Filter LinearMipmapLinearFilter = Filter.LinearMipmapLinear;
+    public const Wrapping RepeatWrapping = Wrapping.Repeat;
+    public const Wrapping ClampToEdgeWrapping = Wrapping.ClampToEdge;
+    public const Wrapping MirroredRepeatWrapping = Wrapping.MirroredRepeat;
+    public const Format RGBAFormat = Format.Rgba;
+    public const Format DepthFormat = Format.Depth;
+
+    public class Texture
+    {
+        internal Texture() { }
+        public Filter minFilter { get; set; } = LinearFilter;
+        public Filter magFilter { get; set; } = LinearFilter;
+        public Wrapping wrapS { get; set; } = ClampToEdgeWrapping;
+        public Wrapping wrapT { get; set; } = ClampToEdgeWrapping;
+        public bool generateMipmaps { get; set; }
+
+        public TextureFilter SamplingFilter => magFilter == NearestFilter ? TextureFilter.Nearest : TextureFilter.Linear;
+        public TextureAddress SamplingAddress => wrapS == RepeatWrapping ? TextureAddress.Repeat : TextureAddress.Clamp;
+        public TextureMipFilter SamplingMip => generateMipmaps ? TextureMipFilter.Linear : TextureMipFilter.None;
+        internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps);
+
+        internal void CheckSampler(string owner)
+        {
+            if (wrapS != wrapT || wrapS is not (ClampToEdgeWrapping or RepeatWrapping) ||
+                magFilter is not (LinearFilter or NearestFilter) ||
+                (generateMipmaps ? minFilter != LinearMipmapLinearFilter || magFilter != LinearFilter : minFilter != magFilter))
+                throw ThreeContract.Unsupported(owner + " sampler",
+                    "Use matching minFilter and magFilter and matching clamp or repeat wrapping. For mipmaps use LinearMipmapLinearFilter and LinearFilter.");
+        }
+    }
+
+    internal readonly record struct TextureLayout(Filter Min, Filter Mag, Wrapping S, Wrapping T, bool Mip);
+
+    public sealed class DataTexture : Texture
+    {
+        private readonly byte[]? bytes;
+        private readonly float[]? floats;
+        public int width { get; }
+        public int height { get; }
+        public Array data => (Array?)bytes ?? floats!;
+        internal int Version { get; private set; }
+        public bool needsUpdate { set { if (value) Version++; } }
+
+        public DataTexture(byte[] data, int width, int height, Format format = RGBAFormat, TextureType type = UnsignedByteType)
+            : this(data, null, width, height, format, type) { }
+
+        public DataTexture(float[] data, int width, int height, Format format = RGBAFormat, TextureType type = FloatType)
+            : this(null, data, width, height, format, type) { }
+
+        private DataTexture(byte[]? bytes, float[]? floats, int width, int height, Format format, TextureType type)
+        {
+            if (format != RGBAFormat || type != (floats is null ? UnsignedByteType : FloatType))
+                throw ThreeContract.Unsupported("DataTexture.format/type", "Use RGBAFormat with UnsignedByteType (byte[]) or FloatType (float[]).");
+            if (width <= 0 || height <= 0 || checked((long)width * height) > int.MaxValue / 4 ||
+                (bytes?.Length ?? floats?.Length) != 4L * width * height)
+                throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", "DataTexture needs width × height × 4 components.");
+            RenderDeclarationBudget.Check(checked((long)width * height * 16));
+            (this.bytes, this.floats, this.width, this.height) = (bytes, floats, width, height);
+            minFilter = magFilter = NearestFilter;
+        }
+
+        public float[] CopyPixels()
+        {
+            // The numerical sampler reads row zero at v=0. DataTexture's default
+            // flipY=false already puts its first supplied row at that coordinate.
+            if (floats is not null) return (float[])floats.Clone();
+            var result = new float[bytes!.Length];
+            for (int i = 0; i < result.Length; i++) result[i] = bytes[i] / 255f;
+            return result;
+        }
+    }
+
+    public sealed class DepthTexture : Texture
+    {
+        public TextureType type
+        {
+            get => UnsignedIntType;
+            set
+            {
+                if (value != UnsignedIntType)
+                    throw ThreeContract.Unsupported("DepthTexture.type", "Use UnsignedIntType for the host-managed depth attachment.");
+            }
+        }
+        public int width { get; private set; }
+        public int height { get; private set; }
+        internal WebGLRenderTarget? Owner { get; set; }
+
+        public DepthTexture(int width, int height)
+        {
+            Resize(width, height);
+            minFilter = magFilter = NearestFilter;
+        }
+
+        internal void Resize(int width, int height)
+        {
+            RenderViewExtent.Fixed(width, height);
+            (this.width, this.height) = (width, height);
+        }
+    }
+
+    public sealed class WebGLRenderTargetOptions
+    {
+        public TextureType type { get; init; } = UnsignedByteType;
+        public Format format { get; init; } = RGBAFormat;
+        public bool depthBuffer { get; init; } = true;
+        public bool generateMipmaps { get; init; }
+        public Filter minFilter { get; init; } = LinearFilter;
+        public Filter magFilter { get; init; } = LinearFilter;
+        public Wrapping wrapS { get; init; } = ClampToEdgeWrapping;
+        public Wrapping wrapT { get; init; } = ClampToEdgeWrapping;
+    }
+
+    public sealed class RenderTargetTexture : Texture
+    {
+        public WebGLRenderTarget Target { get; }
+        internal RenderTargetTexture(WebGLRenderTarget target) => Target = target;
+    }
+
+    public sealed class WebGLRenderTarget
+    {
+        private DepthTexture? depth;
+        public int width { get; private set; }
+        public int height { get; private set; }
+        public TextureType type { get; }
+        public bool depthBuffer { get; }
+        public RenderTargetTexture texture { get; }
+        public DepthTexture? depthTexture
+        {
+            get => depth;
+            set
+            {
+                if (value is not null && (!depthBuffer || value.Owner is not null && value.Owner != this))
+                    throw new RenderContractException("THREE_TARGET_DEPTH_OWNER", "DepthTexture must belong to one target with depthBuffer enabled.");
+                if (depth is not null) depth.Owner = null;
+                depth = value;
+                if (depth is not null)
+                {
+                    depth.Owner = this;
+                    depth.Resize(width, height);
+                }
+            }
+        }
+
+        public WebGLRenderTarget(int width, int height, WebGLRenderTargetOptions? options = null)
+        {
+            options ??= new();
+            if (options.format != RGBAFormat || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
+                throw new RenderContractException("THREE_TARGET_FORMAT",
+                    "WebGLRenderTarget requires RGBAFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
+            (type, depthBuffer) = (options.type, options.depthBuffer);
+            texture = new(this)
+            {
+                generateMipmaps = options.generateMipmaps,
+                minFilter = options.minFilter, magFilter = options.magFilter,
+                wrapS = options.wrapS, wrapT = options.wrapT
+            };
+            setSize(width, height);
+        }
+
+        public void setSize(int width, int height)
+        {
+            RenderViewExtent.Fixed(width, height);
+            (this.width, this.height) = (width, height);
+            depth?.Resize(width, height);
+        }
+    }
+}
