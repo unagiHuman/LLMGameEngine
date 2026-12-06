@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonPostProcessing, ISkeletonRenderBudget
+{
+    public PostModule(string identity) { }
+
+    // Standard fixed targets stop at 512×512. Include both targets and the rest of the scene.
+    public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 512L << 20, inputBytes: 64L << 20);
+    private const int Size = 1024;
+
+    public SkeletonPostPass ConfigurePost(ColorPipelineBuilder targets, ShaderDevelopmentCooker cooker)
+    {
+        var height = targets.GlslTarget("gravel-height", Size, Size, TextureFilter.Nearest,
+            TextureAddress.Repeat, format: RenderBufferFormat.Rgba16Float);
+        var detail = targets.GlslTarget("gravel-detail", Size, Size, TextureFilter.Linear,
+            TextureAddress.Repeat, TextureMipFilter.Linear, RenderBufferFormat.Rgba16Float);
+
+        var graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.Pass(graph);
+        glsl.Bind("seed", graph.Uniform<ShaderFloat>("seed"));
+        var pixels = glsl.CompilePass(HeightFunction + """
+
+            uniform float seed;
+            void main() {
+                gl_FragColor = vec4(pebbleHeight(vUv, seed), 0.0, 0.0, 1.0);
+            }
+            """, "gravel-height.glsl");
+        targets.Compute("bake-height", Cook(height.BuildGlslPass(graph, "gravelHeight", pixels)), height,
+            RenderComputeUpdateMode.WhenInputsChange, uniforms: new Dictionary<string, float[]> { ["seed"] = [2f] });
+
+        graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        glsl = GlslInputs.Pass(graph);
+        glsl.BindResource("heightField", height.Sampler(graph, "heightField"));
+        pixels = glsl.CompilePass("""
+            uniform sampler2D heightField;
+            void main() {
+                const float texel = 1.0 / 1024.0;
+                vec2 dx = vec2(texel, 0.0), dy = dx.yx;
+                float h = textureLod(heightField, vUv, 0.0).r;
+                float l = textureLod(heightField, vUv - dx, 0.0).r;
+                float r = textureLod(heightField, vUv + dx, 0.0).r;
+                float d = textureLod(heightField, vUv - dy, 0.0).r;
+                float u = textureLod(heightField, vUv + dy, 0.0).r;
+                vec3 n = normalize(vec3(vec2(l - r, d - u) * 7.0, 1.0));
+                float ao = clamp(0.58 + 0.42 * h - 2.0 * max(0.0, (l + r + d + u) * 0.25 - h), 0.38, 1.0);
+                gl_FragColor = vec4(n.xy, ao, h);
+            }
+            """, "gravel-detail.glsl");
+        targets.Compute("bake-detail", Cook(detail.BuildGlslPass(graph, "gravelDetail", pixels)), detail,
+            RenderComputeUpdateMode.WhenInputsChange,
+            samples: new Dictionary<string, ColorSampleBinding>
+            { ["heightField"] = ColorSampleBinding.Buffer(height, TextureFilter.Nearest, TextureAddress.Repeat) });
+        targets.MaterialField("gravel", "detail", detail, address: TextureAddress.Repeat);
+        targets.MaterialField("stone", "detail", detail, address: TextureAddress.Repeat);
+        return new(targets.SceneColor);
+
+        PostShaderPackage Cook(ShaderProgram program) => cooker.Cook(program, RenderShaderKind.Compute).Package;
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        var color = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 c, in vec2 pixel) { c = texture(iChannel0, vUv); }
+            """, "gravel-post.glsl");
+        return graph.Build("gravelPost", GlslOutputs.Color(graph, color));
+    }
+
+    // Wrap cell IDs for the hash and keep neighbor offsets unwrapped across tile edges.
+    private const string HeightFunction = """
+        float pebbleHeight(vec2 uv, float seed) {
+            vec2 p = uv * 12.0;
+            vec2 cell = floor(p), local = fract(p);
+            float height = 0.0;
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    vec2 offset = vec2(float(x), float(y));
+                    vec2 id = mod(cell + offset, 12.0);
+                    vec3 hash = fract(vec3(id.x, id.y, id.x + id.y) * vec3(0.1031, 0.11369, 0.13787) + seed * 0.071);
+                    hash = hash + dot(hash, hash.yzx + 19.19);
+                    vec3 h = fract((hash.xxy + hash.yzz) * hash.zyx);
+                    vec2 q = local - offset - (vec2(0.25) + 0.5 * h.xy);
+                    q = vec2(q.x + (h.z - 0.5) * q.y, q.y);
+                    q = q / vec2(0.35 + 0.17 * h.z, 0.33 + 0.19 * h.x);
+                    float dome = max(0.0, 1.0 - dot(q, q));
+                    height = max(height, dome * dome * (0.52 + 0.48 * h.z));
+                }
+            }
+            return height;
+        }
+        """;
+}
