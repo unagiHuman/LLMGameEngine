@@ -18,6 +18,12 @@ public static class TemporalAntiAliasing
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
         ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderSampled2D motion,
         ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold)
+        => Resolve(graph,currentColor,currentSource,previousColor,previousDepth,motion,historyWeight,depthThreshold,null);
+
+    internal static ShaderTemporalResolve Resolve(ShaderGraphBuilder graph,
+        ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
+        ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderSampled2D motion,
+        ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold,ShaderExpr<ShaderFloat2>? jitterDeltaUv)
     {
         ArgumentNullException.ThrowIfNull(graph);
         Require(currentSource,"colorBuffer",ShaderSemantic.LinearColor);
@@ -27,7 +33,7 @@ public static class TemporalAntiAliasing
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
         var center=RenderViewShader.TexelUv(graph,uv);
         var reprojection=RenderMotionShader.Sample(graph,motion,center);
-        return ResolveDepthChecked(graph,currentColor,currentSource,previousColor,previousDepth,reprojection,center,historyWeight,depthThreshold);
+        return ResolveDepthChecked(graph,currentColor,currentSource,previousColor,previousDepth,reprojection,center,historyWeight,depthThreshold,jitterDeltaUv);
     }
     /// <summary>Resolve explicit typed GPU Motion with the same previous-depth, nearest-donor, 3x3 clamp and weight contract as Resolve.</summary>
     public static ShaderTemporalResolve ResolveMotion(ShaderGraphBuilder graph,
@@ -89,13 +95,18 @@ public static class TemporalAntiAliasing
     private static ShaderTemporalResolve ResolveDepthChecked(ShaderGraphBuilder graph,
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
         ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderMotionSample reprojection,
-        ShaderExpr<ShaderFloat2> center,ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold)
+        ShaderExpr<ShaderFloat2> center,ShaderExpr<ShaderFloat> historyWeight,ShaderExpr<ShaderFloat> depthThreshold,
+        ShaderExpr<ShaderFloat2>? jitterDeltaUv = null)
     {
         var donor=RenderViewShader.TexelUv(graph,reprojection.PreviousUv);
         var depth=graph.Sample(previousDepth,donor,graph.Constant(0f));
         var accepted=graph.Call<ShaderBool>("temporalDepthAccepted",null,
             ShaderValue.From(reprojection.Valid),ShaderValue.From(depth),
             ShaderValue.From(reprojection.PreviousDeviceDepth),ShaderValue.From(depthThreshold));
+        // Depth was rasterized in the previous jittered projection. Resolved RGB
+        // accumulates samples on the output grid, so its donor excludes jitter.
+        if (jitterDeltaUv is { } delta)
+            donor = RenderViewShader.TexelUv(graph, graph.Add(reprojection.PreviousUv, delta));
         return ResolveColor(graph,currentColor,currentSource,previousColor,center,donor,accepted,historyWeight,depthThreshold);
     }
     private static ShaderTemporalResolve ResolveColor(ShaderGraphBuilder graph,

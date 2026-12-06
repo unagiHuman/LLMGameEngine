@@ -598,6 +598,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();
         if (rigidUpload is not null) WriteRigidMotion(rigidUpload); else WriteMotionTable(motionTable);
+        WriteForwardTaaJitter(input.Scene.Camera, motionTable);
         WriteTransparentPreviousView();
         ProfileMark("pipeline-history-motion-upload");
         long sceneProfile = BeginSceneProfile();

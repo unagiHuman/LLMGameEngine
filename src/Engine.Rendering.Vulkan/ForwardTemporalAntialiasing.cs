@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -21,10 +23,19 @@ public static class ForwardTemporalAntialiasing
 {
     internal const string ResolveEntry = "forwardTaaResolve";
     internal const string Implementation = "taa-v1";
+    internal const string HistoryJitterDelta = "taaHistoryJitterDelta";
 
     /// <summary>Build the temporal AA pass and both History stores. Select WindowsForwardTaa when compiling.</summary>
     public static RenderColor Add(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker, string id,
         RenderColor input, ForwardTemporalAntialiasingSettings? settings = null, CancellationToken cancellationToken = default)
+        => AddCore(colors, cooker, id, input, settings, stableHistory: false, cancellationToken);
+
+    internal static RenderColor AddWithStableHistory(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker, string id,
+        RenderColor input, ForwardTemporalAntialiasingSettings settings)
+        => AddCore(colors, cooker, id, input, settings, stableHistory: true, default);
+
+    private static RenderColor AddCore(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker, string id,
+        RenderColor input, ForwardTemporalAntialiasingSettings? settings, bool stableHistory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(colors);
         ArgumentNullException.ThrowIfNull(cooker);
@@ -57,11 +68,14 @@ public static class ForwardTemporalAntialiasing
         }
         var resolve = new RenderShaderBuilder();
         g = resolve.Graph;
+        ShaderExpr<ShaderFloat2>? jitterDelta = stableHistory
+            ? resolve.Uniform(HistoryJitterDelta, Vector2.Zero).Expression : null;
         var result = TemporalAntiAliasing.Resolve(g, g.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor),
             resolve.Color("current", input, TextureFilter.Nearest),
             resolve.History("previousColor", previousColor, TextureFilter.Nearest),
             resolve.NumericHistory("previousDepth", previousDepth),
-            resolve.Motion("motion", colors.SceneMotion), g.Constant(settings.HistoryWeight), g.Constant(settings.DeviceDepthThreshold));
+            resolve.Motion("motion", colors.SceneMotion), g.Constant(settings.HistoryWeight), g.Constant(settings.DeviceDepthThreshold),
+            jitterDelta);
         var shader = resolve.Build(ResolveEntry, result.Color);
         var output = colors.Shader(id, input, cooker.Cook(shader.Program, RenderShaderKind.Color, cancellationToken).Package,
             shader.Uniforms, samples: shader.Samples);
@@ -106,6 +120,21 @@ public sealed unsafe partial class ForwardRenderer
     private bool PreservesTaaAppearance => _privateTaaHistories is [{ PreserveTaaOnValueChange: true }, _];
     private byte[]? _completedTaaAppearanceIdentity;
     private RenderViews? _completedTaaViews;
+
+    private void WriteForwardTaaJitter(ForwardCamera camera, RenderMotionTable? motion)
+    {
+        if (!UsesForwardTaa) return;
+        var pass = _pipelinePaths!.ColorPipeline!.Passes.FirstOrDefault(p =>
+            p.Shader?.Program.EntryPoint == ForwardTemporalAntialiasing.ResolveEntry &&
+            p.Uniforms.ContainsKey(ForwardTemporalAntialiasing.HistoryJitterDelta));
+        if (pass is null) return;
+
+        // The motion table and both histories use the same scheduled predecessor.
+        var delta = motion?.Valid == true && TemporalMotionPrevious is { } previous
+            ? camera.JitterPixels - previous.Camera.JitterPixels : default;
+        Span<float> uv = [delta.X / _renderWidth, delta.Y / _renderHeight];
+        Write(_pipelineBuffers[ColorUniformId(pass.Id)], MemoryMarshal.AsBytes(uv));
+    }
 
     private string? ForwardTaaViewDiscontinuity(RenderViews? next)
     {
