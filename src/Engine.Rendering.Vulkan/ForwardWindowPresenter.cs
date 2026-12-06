@@ -280,6 +280,63 @@ public sealed class ForwardWindowPresenter : IDisposable
     }
     public void Resize(uint width, uint height)
     { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
+
+    /// <summary>Retire queued producer frames without touching the window surface, including when it is minimized.</summary>
+    public void DiscardPendingFrames()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        while (localFrames.Count != 0)
+            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame()));
+        renderer.PauseLocalFrames();
+        if (pendingPresent)
+        {
+            pendingPresent = false;
+            renderer.AcknowledgeSharedGpuRelease(presenter.Discard(renderer.EndDrawSharedGpuFrame()));
+        }
+    }
+
+    /// <summary>Prepare and validate the new output on the window's existing GPU. On success the previous
+    /// renderer is returned to its owner for disposal. The scene callback receives the private candidate.</summary>
+    public ForwardRenderer ReplaceWindowResolution(int width, int height, Func<ForwardRenderer, RenderSceneFrame> build,
+        string? sceneId, Action<ForwardRenderer>? validate, bool resizeSwapchain, out string[] resetHistories)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(build);
+        if (!ForwardRenderer.IsWindowResizeExtent(width, height))
+            throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT", $"requested {width}x{height}; minimum 16x16.");
+        presenter.ValidatePresentationExtent((uint)width, (uint)height);
+        DiscardPendingFrames();
+        var previous = renderer;
+        var candidate = previous.CreateWindowResizeCandidate(width, height);
+        bool beganTrial = false;
+        try
+        {
+            var scene = build(candidate);
+            resetHistories = candidate.ResolutionHistories();
+            return ReplaceRendererCore(candidate, scene.Binding, owner =>
+            {
+                beganTrial = true;
+                return sceneId is null ? owner.DrawSharedGpuFrame(scene, 1) : owner.DrawSharedGpuFrame(scene, sceneId, 1);
+            }, validate, resizeSwapchain, resolutionChange: true);
+        }
+        catch
+        {
+            candidate.Dispose();
+            if (beganTrial) previous.RestoreFixedInputsAfterResizeRejection();
+            throw;
+        }
+    }
+
+    /// <summary>Recreate the window swapchain and aspect-fit the accepted output after a rejected native resize.</summary>
+    public void RestoreWindowSurface(uint width, uint height)
+    {
+        DiscardPendingFrames();
+        presenter.FitOutputToSurface();
+        presenter.Resize(width, height);
+    }
+
+    /// <summary>The renderer currently connected to the window.</summary>
+    public ForwardRenderer ActiveRenderer => renderer;
     /// <summary>Reject unsupported modes before changing the active mode.</summary>
     public void SetPresentMode(RenderPresentMode mode)
     { ObjectDisposedException.ThrowIf(disposed, this); EndPresent(); presenter.SetPresentMode(mode); }
@@ -306,7 +363,8 @@ public sealed class ForwardWindowPresenter : IDisposable
 #endif
 
     private ForwardRenderer ReplaceRendererCore(ForwardRenderer candidate, ForwardBinding binding,
-        Func<ForwardRenderer, SharedGpuFrame> draw, Action<ForwardRenderer>? validateCandidate)
+        Func<ForwardRenderer, SharedGpuFrame> draw, Action<ForwardRenderer>? validateCandidate,
+        bool resizeSwapchain = false, bool resolutionChange = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);
         if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
@@ -329,18 +387,15 @@ public sealed class ForwardWindowPresenter : IDisposable
                 presenter.PrepareLocalConnection(connection);
             prepared = true;
 #if SHADER_DEVELOPMENT_WORKER
-            candidate.CopyDevelopmentHistories(binding);
+            if (!resolutionChange) candidate.CopyDevelopmentHistories(binding);
 #endif
             var publication = draw(candidate);
             validateCandidate?.Invoke(candidate);
-#if SHADER_DEVELOPMENT_WORKER
             candidate.PrepareDevelopmentAssetTransfer(renderer);
-#endif
-            var release=presenter.PresentPreparedLocal(publication);candidate.AcknowledgeSharedGpuRelease(release);
+            var release=presenter.PresentPreparedLocal(publication, resizeSwapchain, resolutionChange);
+            candidate.AcknowledgeSharedGpuRelease(release);
             presenter.CommitPreparedConnection();committed=true;
-#if SHADER_DEVELOPMENT_WORKER
             candidate.AdoptDevelopmentAssets(renderer);
-#endif
             var previous=renderer;renderer=candidate;sequence=1;return previous;
         }
         catch{if(prepared&&!committed)presenter.CancelPreparedConnection();throw;}

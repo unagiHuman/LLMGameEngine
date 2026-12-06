@@ -748,7 +748,7 @@ try{
             if($command.command -ceq 'render-resolution'){
                 $width=0;$height=0
                 if(-not [int]::TryParse([string]$command.width,[ref]$width) -or -not [int]::TryParse([string]$command.height,[ref]$height) -or
-                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080){throw 'GAME_DEV_RENDER_RESOLUTION: width must be 960..1920 and height 540..1080.'}
+                    $width -lt 960 -or $height -lt 540){throw 'GAME_DEV_RENDER_RESOLUTION: minimum 960x540.'}
                 Send-Host $script:active ("render-resolution $width $height")
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'render-resolution.txt') -Raw).Trim().Split(' ')
                 $script:renderWidth=[int]$actual[0];$script:renderHeight=[int]$actual[1]
@@ -1017,6 +1017,11 @@ try{
                 # its own device, window and swapchain and exercises a frame.
                 $candidate=Start-Candidate $product $null $true $true;Wait-Prepared $candidate
                 if($script:activePresentMode -ine $initialPresentMode){Send-Host $candidate ("present-mode "+$script:activePresentMode)}
+                $resolutionFile=Join-Path $script:active.control 'render-resolution.txt'
+                if(Test-Path -LiteralPath $resolutionFile){
+                    $extent=(Get-Content -LiteralPath $resolutionFile -Raw).Trim().Split(' ')
+                    $script:renderWidth=[int]$extent[0];$script:renderHeight=[int]$extent[1]
+                }
                 if($script:renderWidth -ne 1920 -or $script:renderHeight -ne 1080){Send-Host $candidate ("render-resolution $($script:renderWidth) $($script:renderHeight)")}
                 if($command.command -ceq 'reset'){Send-Host $candidate 'prepare-frame'}else{
                     Send-Host $script:active 'preview-snapshot'

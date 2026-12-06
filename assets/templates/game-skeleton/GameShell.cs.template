@@ -106,6 +106,7 @@ public sealed class GameShell : IDisposable
     private Input previous;
     public Input Pending { get; private set; }
     private ForwardRenderer? renderer;
+    internal (int Width, int Height)? WindowOutput { get; set; }
     private readonly string? shaders;
     private readonly string? developmentGame = null;
     private readonly bool hdrForward;
@@ -446,15 +447,12 @@ public sealed class GameShell : IDisposable
         return renderer = NewRenderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256,
             profileInitialization, pipelineCacheDirectory);
     }
-    // Candidate construction and frame validation happen before the current
-    // renderer is retired; the normal Release/NativeAOT owner is unchanged.
+    // The development asset replacement path prepares a private renderer at the accepted resolution.
     public ForwardRenderer DevelopmentResolutionRenderer(int width, int height, bool profileInitialization, string? pipelineCacheDirectory = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         return NewRenderer(true, width, height, profileInitialization, pipelineCacheDirectory);
     }
-    internal void ValidateDevelopmentResolution(ForwardRenderer candidate)
-        => authorComposition?.ValidateFrame(candidate, rejectMarkedOutput: true);
     public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
     {
         ObjectDisposedException.ThrowIf(disposed, this); ArgumentNullException.ThrowIfNull(next);
@@ -470,6 +468,51 @@ public sealed class GameShell : IDisposable
     }
 #endif
 #endif
+    internal string[] ReplaceWindowResolution(ForwardWindowPresenter? window, RenderThreadWindowPresenter? threaded,
+        int width, int height, bool resizeSwapchain)
+    {
+        var oldOutput = WindowOutput;
+        var scene = (sceneBuilder, physicsBinding, retainedDraw, retainedDrawKey, probeActive);
+#if SKELETON_DEV
+        var developmentScene = (DevelopmentLastScene, developmentLastBuilder, developmentLastAuthorOrder,
+            developmentRetainedTick, developmentMaterialSnapshot, developmentMaterialScene);
+#endif
+        ForwardRenderer? retired = null;
+        RenderSceneFrame Build(ForwardRenderer? candidate)
+        {
+            WindowOutput = (width, height);
+            return ApplyAuthorScene(candidate, BuildFrame(width, height, this, resizeTrial: true));
+        }
+        string[] resetHistories;
+        try
+        {
+            if (window is not null)
+                retired = window.ReplaceWindowResolution(width, height, Build,
+                    UsesHdrForward ? AuthorShaderComposition.SceneId : null,
+                    candidate => authorComposition?.ValidateFrame(candidate, rejectMarkedOutput: true), resizeSwapchain, out resetHistories);
+            else
+                resetHistories = threaded!.ReplaceWindowResolution(width, height, Build(null));
+        }
+        catch
+        {
+            WindowOutput = oldOutput;
+            (sceneBuilder, physicsBinding, retainedDraw, retainedDrawKey, probeActive) = scene;
+#if SKELETON_DEV
+            (DevelopmentLastScene, developmentLastBuilder, developmentLastAuthorOrder,
+                developmentRetainedTick, developmentMaterialSnapshot, developmentMaterialScene) = developmentScene;
+#endif
+            throw;
+        }
+        if (retired is not null)
+        {
+            renderer = window!.ActiveRenderer;
+            retired.Dispose();
+            var resources = retired.Resources();
+            if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("GAME_RESIZE_RENDERER_RETAINED");
+        }
+        return resetHistories;
+    }
+
     public ForwardShaderPaths ShaderPaths()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -563,7 +606,8 @@ public sealed class GameShell : IDisposable
         sceneBudget = budget; sceneComposition = shaderOwner.authorComposition; sceneRules = Rules; scenePhysics = Rules.Physics;
         return sceneBuilder;
     }
-    private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null)
+    private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null,
+        bool resizeTrial = false)
     {
 #if SKELETON_DEV
         bool startup = DevelopmentStartupTiming.MeasureScene;
@@ -581,10 +625,11 @@ public sealed class GameShell : IDisposable
 #endif
         var assets = assetCandidate ?? shaderOwner.Assets;
         var key = (width, height, captureView, isCapturing, assets);
-        bool setup = retained is not null && (retainedDraw is null || retainedDrawKey != key || assetCandidate is not null);
-        if (setup)
+        bool setup = retained is not null && (retainedDraw is null || retainedDrawKey != key || assetCandidate is not null || resizeTrial);
+        if (setup || resizeTrial)
             builder = shaderOwner.RenderBudget is { } budget ? new(budget) : new();
-        var draw = retained is not null && !setup ? retainedDraw! : new SceneDraw(width, height, shaderOwner.RenderBudget, builder)
+        var draw = retained is not null && !setup ? retainedDraw! : new SceneDraw(width, height, shaderOwner.RenderBudget, builder,
+            WindowOutput ?? (width, height))
         { CaptureView = captureView, IsCapturing = isCapturing, Assets = assets };
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;

@@ -105,9 +105,20 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         bool profileInitialization=false, string? pipelineCacheDirectory=null) =>
         new(paths,null,null,null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
 
-    /// <summary>True for supported window-sized presentation axes, independently of aspect ratio.</summary>
-    public static bool IsWindowPresentationExtent(int width, int height)
-        => width is >= 960 and <= 1920 && height is >= 540 and <= 1080;
+    /// <summary>Checks the minimum dimensions. The GPU and window surface validate the upper bounds.</summary>
+    public static bool IsWindowPresentationExtent(int width, int height) => width >= 960 && height >= 540;
+
+    internal static bool IsWindowResizeExtent(int width, int height) => width >= 16 && height >= 16;
+
+    private readonly bool _windowPresentationExtent;
+
+    private void ValidatePresentationDeviceExtent(int width, int height, string role)
+    {
+        uint maxWidth = Math.Min(_deviceLimits.MaxImageDimension2D, _deviceLimits.MaxFramebufferWidth);
+        uint maxHeight = Math.Min(_deviceLimits.MaxImageDimension2D, _deviceLimits.MaxFramebufferHeight);
+        if (width > maxWidth || height > maxHeight)
+            throw new RenderContractException("GPU_PRESENT_DEVICE_EXTENT", $"{role} requested {width}x{height}; device maximum {maxWidth}x{maxHeight}.");
+    }
 
     /// <summary>Create the standard Forward renderer with an explicit window-sized output.</summary>
     public static ForwardRenderer CreateDefaultPresentation(ForwardShaderPaths paths, int width, int height,
@@ -143,6 +154,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(settings is null || pipelinePaths is null)throw PipelineArguments(settings,pipelinePaths);
         return new(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory);
     }
+    private static void ValidateSpatialUpscale(RenderPipelineShaderPaths paths, RenderSpatialUpscale upscale)
+    {
+        if (!Enum.IsDefined(upscale)) throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");
+        if (upscale is RenderSpatialUpscale.Fsr1 or RenderSpatialUpscale.Nis &&
+            (!float.IsFinite(paths.PresentationSharpness) || paths.PresentationSharpness is < 0 or > 1))
+            throw new RenderContractException("GPU_PRESENT_UPSCALE_SHARPNESS", "expected a finite value from 0 to 1");
+    }
     private static RenderContractException PipelineArguments(RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths) =>
         new("PIPELINE_ARGUMENTS",$"settings={(settings is null?"null":"provided")}; pipelinePaths={(pipelinePaths is null?"null":"provided")}; required=both provided or both null. Use ForwardRenderer.CreateDefault(paths, gpuPresentation: true), or CreatePipeline(paths, settings, pipelinePaths). See SDK docs/getting-started.md#renderer-construction.");
 
@@ -175,16 +193,17 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
-    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent
-#if SHADER_DEVELOPMENT_WORKER
-        , ForwardRenderer? developmentDonor = null
-#endif
-        )
+    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent,
+        ForwardRenderer? developmentDonor = null, bool resizeCandidate = false)
     {
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
         _forwardShaderDirectory = string.IsNullOrEmpty(paths.Fragment) ? "" : Path.GetDirectoryName(Path.GetFullPath(paths.Fragment))!;
         _requestedPhysicalDeviceIndex=paths.PhysicalDeviceIndex;_profileInitialization=profileInitialization;long initializationStage=InitializationStart();
+        _windowPresentationExtent = presentationExtent.HasValue;
+        _resizeCandidate = resizeCandidate;
+        _windowShaderPaths = gpuPresentation ? paths : null;
+        _windowPipelineCacheDirectory = pipelineCacheDirectory;
         _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;_defaultFxaaShaderPath=paths.DefaultFxaaCompute;
         if(_defaultFxaaShaderPath is not null && (settings is not null || string.IsNullOrWhiteSpace(_defaultFxaaShaderPath)))
             throw new RenderContractException("FORWARD_FXAA_ARGUMENTS", "DefaultFxaaCompute is a nonempty fixed shader path for CreateDefault only.");
@@ -231,25 +250,24 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _renderWidth=(uint)(presentationExtent?.Width??1920);_renderHeight=(uint)(presentationExtent?.Height??1080);
             if (presentationExtent is { } extent)
             {
-                if (!IsWindowPresentationExtent(extent.Width, extent.Height))
+                if (!(resizeCandidate ? IsWindowResizeExtent(extent.Width, extent.Height) : IsWindowPresentationExtent(extent.Width, extent.Height)))
                     throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT",
-                        $"requested {extent.Width}x{extent.Height}; width must be 960..1920 and height 540..1080.");
-                if (pipelinePaths?.PresentationUpscale is not null || scaledDisplay)
+                        $"requested {extent.Width}x{extent.Height}; minimum {(resizeCandidate ? "16x16" : "960x540")}.");
+                if (settings is not null && (settings.RenderWidth != extent.Width || settings.RenderHeight != extent.Height))
                 {
-                    if (settings is null || pipelinePaths?.UpscaleBeforeDisplay != true ||
-                        pipelinePaths.PresentationUpscale != RenderSpatialUpscale.Bilinear ||
-                        settings.RenderWidth < (extent.Width / 2) || settings.RenderWidth > extent.Width ||
-                        settings.RenderHeight < (extent.Height / 2) || settings.RenderHeight > extent.Height ||
+                    if (pipelinePaths?.PresentationUpscale is null ||
+                        settings.RenderWidth < extent.Width / 2 || settings.RenderWidth > extent.Width ||
+                        settings.RenderHeight < extent.Height / 2 || settings.RenderHeight > extent.Height ||
                         Math.Abs((long)settings.RenderWidth * extent.Height - (long)settings.RenderHeight * extent.Width) > Math.Max(extent.Width, extent.Height))
                         throw new RenderContractException("GPU_PRESENT_WINDOW_SCALE",
-                            "Use matching render and output extents, or use 0.5..1 proportional render scale with bilinear reconstruction before an authored DisplaySrgb pass.");
+                            "Use matching render and output extents, or a 0.5..1 proportional render scale with an explicit spatial upscaler.");
                 }
+                if (pipelinePaths?.PresentationUpscale is { } windowUpscale)
+                    ValidateSpatialUpscale(pipelinePaths, windowUpscale);
             }
             else if(pipelinePaths?.PresentationUpscale is {} upscale)
             {
-                if(!Enum.IsDefined(upscale))throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");
-                if(upscale is RenderSpatialUpscale.Fsr1 or RenderSpatialUpscale.Nis && (!float.IsFinite(pipelinePaths.PresentationSharpness)||pipelinePaths.PresentationSharpness<0||pipelinePaths.PresentationSharpness>1))
-                    throw new RenderContractException("GPU_PRESENT_UPSCALE_SHARPNESS", "expected a finite value from 0 to 1");
+                ValidateSpatialUpscale(pipelinePaths, upscale);
                 if(settings is null)throw new RenderContractException("GPU_PRESENT_UPSCALE_SETTINGS_REQUIRED");
                 if(settings.OutputWidth!=1920||settings.OutputHeight!=1080)throw new RenderContractException("GPU_PRESENT_OUTPUT_EXTENT", "output must be 1920x1080");
                 if(settings.RenderWidth<960||settings.RenderHeight<540||settings.RenderWidth>1920||settings.RenderHeight>1080)
@@ -296,7 +314,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
             long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");bytes=checked(bytes+buffer.Bytes((int)_renderWidth,(int)_renderHeight));}
             if(general.PremultipliedLayer is {} late)bytes=checked(bytes+late.LogicalBytes((int)_renderWidth,(int)_renderHeight));if(general.SortedAlphaLayer is {} alphaLayer)bytes=checked(bytes+alphaLayer.LogicalBytes((int)_renderWidth,(int)_renderHeight));
-            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(image.RasterClear.HasValue?image.RasterBytesPerPixel:(int)image.Format*8));}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
+            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(image.RasterClear.HasValue?image.RasterBytesPerPixel:(int)image.Format*8));}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET",
+                presentationExtent is null ? null : $"required {bytes} bytes; available {general.StorageBufferBudget} bytes.");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
@@ -310,7 +329,6 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(paths.InitialForwardFragmentPayload is{} initialFragment){if(settings is not null)throw new RenderContractException("GPU_PRESENT_FRAGMENT_PIPELINE_CONFLICT");var decoded=ForwardReloadPayload.DecodeFragment(initialFragment.ToArray(),paths.InitialForwardFragmentSourceSha256??"");_fragment=SpirvAsset.Decode(Convert.FromBase64String(decoded.SpirvBase64),4,"initial-known-forward-fragment");}
         ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(System.Text.Encoding.UTF8.GetByteCount(ShaderLayoutJson)>(paths.MaterialPackage is {} reflectionMaterial?ShaderProductLimits.For(reflectionMaterial.Fragment,reflectionMaterial.Vertex):1048576))throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
         InitializationStage("validation-shader-assets",ref initializationStage);
-#if SHADER_DEVELOPMENT_WORKER
         if (developmentDonor is not null)
         {
             _borrowsDevelopmentContext = true;
@@ -318,18 +336,25 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _vk = developmentDonor._vk;
         }
         else
-#endif
         {
             _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
         }
         InitializationStage("vulkan-loader",ref initializationStage);
         try
         {
-#if SHADER_DEVELOPMENT_WORKER
             if (developmentDonor is not null) BorrowDevelopmentDevice(developmentDonor);
-            else
-#endif
-                CreateDevice();
+            else CreateDevice();
+            if (presentationExtent is { } requested)
+            {
+                ValidatePresentationDeviceExtent(requested.Width, requested.Height, "output");
+                ValidatePresentationDeviceExtent((int)_renderWidth, (int)_renderHeight, "render");
+                if (settings is not null)
+                {
+                    ulong bytes = (ulong)requested.Width * (uint)requested.Height * 16;
+                    if (bytes > _deviceLimits.MaxStorageBufferRange)
+                        throw new RenderContractException("GPU_PRESENT_STORAGE_RANGE", $"required {bytes} bytes; device range {_deviceLimits.MaxStorageBufferRange} bytes.");
+                }
+            }
             ValidateMsaaDevice();ValidateInitialDeviceBudget(pipelinePaths?.ColorPipeline);pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
             if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
@@ -502,16 +527,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
     {
-#if SHADER_DEVELOPMENT_WORKER
         if (_developmentBorrowedBuffers.Remove(buffer) || _developmentTransferredBuffers.Contains(buffer)) return;
-#endif
         if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
     {
 #if SHADER_DEVELOPMENT_WORKER
         _developmentSampledImages.Remove(image);
-        if (_developmentBorrowedImages.Remove(image) || _developmentTransferredImages.Contains(image)) return;
 #endif
+        if (_developmentBorrowedImages.Remove(image) || _developmentTransferredImages.Contains(image)) return;
         if(image.AttachmentView.Handle!=0&&image.AttachmentView.Handle!=image.View.Handle){_vk.DestroyImageView(_device,image.AttachmentView,null);Destroyed();}image.AttachmentView=default;if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
     private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
     {
@@ -612,8 +635,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     public void Dispose()
     {
-#if SHADER_DEVELOPMENT_WORKER
         if (_developmentTrialPending) throw new RenderContractException("SHADER_DEV_CANDIDATE_PENDING");
+#if SHADER_DEVELOPMENT_WORKER
         DisposeBackgroundColorPipeline();
         DisposeBackgroundMaterialPipeline();
         DisposeBackgroundBoundMaterialPipeline();
@@ -662,9 +685,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             foreach(var buffer in _buffers.ToArray())Free(buffer);
             foreach(var image in _images.ToArray())Free(image);
             DestroyDriverPipelineCache();
-#if SHADER_DEVELOPMENT_WORKER
             if (_developmentDevice is null)
-#endif
             {
                 _vk.DestroyDevice(_device,null);
                 _developmentDeviceDestroyed=true;
@@ -672,7 +693,6 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             Destroyed();
             _assetRegistry.ClearActive();
         }
-#if SHADER_DEVELOPMENT_WORKER
         ReleaseDevelopmentDonor();
         if (_developmentDevice is { } lease)
         {
@@ -680,7 +700,6 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             Destroyed(); // renderer's instance reference
         }
         else if (!_borrowsDevelopmentContext)
-#endif
         {
             if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}
             _vk.Dispose();_context.Dispose();

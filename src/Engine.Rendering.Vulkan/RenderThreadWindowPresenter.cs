@@ -90,9 +90,9 @@ public sealed class RenderThreadWindowPresenter : IDisposable
     }
     private readonly int owner=Environment.CurrentManagedThreadId;
     private readonly RenderThreadHost host;
-    private readonly RenderThreadRenderer renderer;
+    private RenderThreadRenderer renderer;
     private readonly SharedGpuPresenter presenter;
-    private readonly Guid connection;
+    private Guid connection;
     private readonly Queue<Task<RenderFrameCompletion>> pending=new();
     private long sequence;
     private bool disposed;
@@ -156,6 +156,71 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         if(failure is not null)throw failure;
     }
     public void Resize(uint width,uint height) { Own();Drain();presenter.Resize(width,height); }
+
+    /// <summary>Retire submitted frames while the native window is minimized or changing size.</summary>
+    public void DiscardPendingFrames()
+    {
+        Own();
+        while (pending.TryDequeue(out var task))
+        {
+            var frame = task.GetAwaiter().GetResult().Frame;
+            renderer.AcknowledgeSharedGpuReleaseAsync(presenter.Discard(frame)).GetAwaiter().GetResult();
+        }
+    }
+
+    /// <summary>Stage the new Forward output on the render thread and accept it after its first Present.</summary>
+    public string[] ReplaceWindowResolution(int width, int height, RenderSceneFrame frame, string? sceneId = null)
+    {
+        Own();
+        ArgumentNullException.ThrowIfNull(frame);
+        if (!ForwardRenderer.IsWindowResizeExtent(width, height))
+            throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT", $"requested {width}x{height}; minimum 16x16.");
+        presenter.ValidatePresentationExtent((uint)width, (uint)height);
+        DiscardPendingFrames();
+        var previous = renderer;
+        var previousConnection = connection;
+        var candidate = host.CreateWindowResizeCandidateAsync(previous.Id, width, height).GetAwaiter().GetResult();
+        SharedGpuConnection? candidateConnection = null;
+        bool prepared = false, beganTrial = false;
+        string[] histories;
+        try
+        {
+            candidateConnection = candidate.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
+            candidate.ConnectionImportedAsync(candidateConnection.Id).GetAwaiter().GetResult();
+            presenter.PrepareLocalConnection(candidateConnection);
+            prepared = true;
+            beganTrial = true;
+            var publication = host.Control(candidate.Id, owner => sceneId is null
+                ? owner.DrawSharedGpuFrame(frame, 1) : owner.DrawSharedGpuFrame(frame, sceneId, 1)).GetAwaiter().GetResult();
+            histories = host.Control(candidate.Id, owner => owner.ResolutionHistories()).GetAwaiter().GetResult();
+            host.PrepareWindowResizeAssetsAsync(previous.Id, candidate.Id).GetAwaiter().GetResult();
+            var release = presenter.PresentPreparedLocal(publication, resizeSwapchain: true, resolutionChange: true);
+            candidate.AcknowledgeSharedGpuReleaseAsync(release).GetAwaiter().GetResult();
+            presenter.CommitPreparedConnection();
+        }
+        catch
+        {
+            if (prepared) presenter.CancelPreparedConnection();
+            candidate.DisposeAsync(candidateConnection?.Id).GetAwaiter().GetResult();
+            if (beganTrial)
+                host.Control(previous.Id, owner => { owner.RestoreFixedInputsAfterResizeRejection(); return true; }).GetAwaiter().GetResult();
+            throw;
+        }
+        host.AdoptWindowResizeAssetsAsync(previous.Id, candidate.Id).GetAwaiter().GetResult();
+        renderer = candidate;
+        connection = candidateConnection.Id;
+        sequence = 1;
+        previous.DisposeAsync(previousConnection).GetAwaiter().GetResult();
+        return histories;
+    }
+
+    /// <summary>Recreate the surface after a rejected native resize and retain the accepted output's aspect.</summary>
+    public void RestoreWindowSurface(uint width, uint height)
+    {
+        DiscardPendingFrames();
+        presenter.FitOutputToSurface();
+        presenter.Resize(width, height);
+    }
     public RenderGpuInFlightObservation InspectGpuInFlight()
     {Own();return renderer.InspectGpuInFlightAsync().GetAwaiter().GetResult();}
     public string? InspectGpuFrameTimingFailure()

@@ -350,11 +350,10 @@ var map = new InputActionMap(bindings);
 int productWidth = product?.Width ?? 1920, productHeight = product?.Height ?? 1080;
 bool matchWindow = product?.MatchWindow == true;
 var windowOptions = matchWindow
-    ? new GameWindowOptions("Game | F5 save / F9 load / Esc close", productWidth, productHeight) { Resizable = false }
+    ? new GameWindowOptions("Game | F5 save / F9 load / Esc close", productWidth, productHeight) { DeviceSizedClient = true }
     : new GameWindowOptions("Game | F5 save / F9 load / Esc close");
 #if DEBUG
 bool developmentPrewarm = devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PREWARM") == "1";
-int developmentRenderWidth = 1920, developmentRenderHeight = 1080;
 DevelopmentTiming(devControl, "managed-entry", developmentEntry);
 long developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -363,22 +362,22 @@ using var window = new GameWindow(map, windowOptions with { Visible = !developme
 #else
 using var window = new GameWindow(map, windowOptions);
 #endif
-void RequireWindowExtent()
-{
-    if (matchWindow && (window.Width != productWidth || window.Height != productHeight))
-        throw new RenderContractException("GAME_WINDOW_EXTENT",
-            $"requested {productWidth}x{productHeight} but the client is {window.Width}x{window.Height}. Restart with the desired --width and --height.");
-}
-RequireWindowExtent();
-#if DEBUG
-int FrameWidth() => developmentRenderWidth != 1920 || developmentRenderHeight != 1080 ? developmentRenderWidth : window.Width;
-int FrameHeight() => developmentRenderWidth != 1920 || developmentRenderHeight != 1080 ? developmentRenderHeight : window.Height;
+if (matchWindow && (window.Width != productWidth || window.Height != productHeight))
+    throw new RenderContractException("GAME_WINDOW_EXTENT",
+        $"requested {productWidth}x{productHeight}; Windows created a {window.Width}x{window.Height} client.");
+int outputWidth = productWidth, outputHeight = productHeight;
+int frameWidth = window.Width, frameHeight = window.Height;
+int FrameWidth() => frameWidth;
+int FrameHeight() => frameHeight;
+#if SKELETON_DEV
+bool captureAtWindowOutput = matchWindow;
 #endif
 using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate) : null;
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]);
+game.WindowOutput = (outputWidth, outputHeight);
 try
 {
     if (product?.View is { } view) game.ValidateProductView(view);
@@ -521,8 +520,77 @@ if (developmentPrewarm) File.WriteAllText(Path.Combine(devControl!, "prepared.tx
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
 // GPU1 submits with BeginPresent and shows the frame at the next EndPresent; finish it here while the surface still exists.
 // Otherwise the presenter's Dispose presents into a destroyed window and fails with ErrorSurfaceLostKhr.
-window.BeforeClose = () => { threaded?.Drain(); synchronous?.EndPresent(); };
-long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
+window.BeforeClose = () =>
+{
+    if (window.Width == 0 || window.Height == 0)
+    {
+        threaded?.DiscardPendingFrames();
+        synchronous?.DiscardPendingFrames();
+    }
+    else { threaded?.Drain(); synchronous?.EndPresent(); }
+};
+long size = window.SizeRevision;
+var clientExtent = (window.Width, window.Height);
+bool wasMinimized = false;
+void SetOutputExtent(int width, int height, bool resizeSwapchain)
+{
+    if (synchronous is null && !resizeSwapchain) throw new RenderContractException("GAME_RENDER_RESIZE_UNAVAILABLE");
+    if (window.Width == 0 || window.Height == 0) throw new RenderContractException("GAME_RENDER_RESIZE_MINIMIZED");
+    if (width == outputWidth && height == outputHeight)
+    {
+        if (resizeSwapchain) ResizeSurface();
+        (frameWidth, frameHeight) = (width, height);
+#if SKELETON_DEV
+        captureAtWindowOutput = true;
+#endif
+        return;
+    }
+    var histories = game.ReplaceWindowResolution(synchronous, threaded, width, height, resizeSwapchain);
+    renderer = synchronous?.ActiveRenderer;
+    (outputWidth, outputHeight) = (width, height);
+    (frameWidth, frameHeight) = (width, height);
+#if SKELETON_DEV
+    captureAtWindowOutput = true;
+    if (renderer is not null) developmentShaders?.AcceptResolution(renderer);
+    if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "render-resolution.txt"), $"{width} {height}");
+#endif
+    var extent = renderer?.QueryExtentLimits();
+    Console.WriteLine($"GAME_RENDER_RESIZE output={width}x{height} render={extent?.RenderWidth ?? width}x{extent?.RenderHeight ?? height} resetHistories={string.Join(',', histories)}");
+}
+void ResizeSurface(bool retainAspect = false)
+{
+    uint width = (uint)window.Width, height = (uint)window.Height;
+    if (retainAspect)
+    {
+        if (threaded is not null) threaded.RestoreWindowSurface(width, height);
+        else synchronous!.RestoreWindowSurface(width, height);
+    }
+    else if (threaded is not null) threaded.Resize(width, height);
+    else synchronous!.Resize(width, height);
+}
+void FollowWindowExtent()
+{
+    if (size == window.SizeRevision) return;
+    size = window.SizeRevision;
+    if (window.Width == 0 || window.Height == 0)
+    {
+        wasMinimized = true;
+        threaded?.DiscardPendingFrames();
+        synchronous?.DiscardPendingFrames();
+        return;
+    }
+    bool restored = wasMinimized && clientExtent == (window.Width, window.Height);
+    wasMinimized = false;
+    clientExtent = (window.Width, window.Height);
+    if (restored) { ResizeSurface(); return; }
+    try { SetOutputExtent(window.Width, window.Height, resizeSwapchain: true); }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"GAME_RENDER_RESIZE_REJECTED requested={window.Width}x{window.Height} retained={outputWidth}x{outputHeight}: {error.Message}");
+        ResizeSurface(retainAspect: true);
+    }
+}
+var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 var productStats = product is { StatsSeconds: > 0 } ? new SkeletonProductStats(product.StatsSeconds,
     threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode) : null;
@@ -624,7 +692,7 @@ string CaptureOne(string path, string view, bool preserveSetup = false)
     try
     {
         if (view.Length != 0) game.ValidateProductView(view, allowUndeclared: true);
-        if (!game.UsesHdrForward)
+        if (!game.UsesHdrForward && !captureAtWindowOutput)
         {
             game.CaptureDevelopmentPpm(path);
             var resources = renderer!.Resources();
@@ -786,7 +854,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 {
                     var assets = game.DevelopmentAssets.Prepare(hashes, game.RenderBudget);
                     var assetFrame = game.DevelopmentAssetFrame(assets, FrameWidth(), FrameHeight());
-                    candidate = game.DevelopmentResolutionRenderer(developmentRenderWidth, developmentRenderHeight,
+                    candidate = game.DevelopmentResolutionRenderer(outputWidth, outputHeight,
                         developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"));
                     assetFrame = game.ApplyAuthorFrame(candidate, assetFrame);
                     var retired = synchronous.ReplaceRenderer(candidate, assetFrame, developmentShaders is null ? null : developmentShaders.ValidateFrame);
@@ -990,7 +1058,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 answer = "OK"; break;
             case "display-inspect":
                 if (synchronous is null) throw new InvalidOperationException("GAME_DEV_DISPLAY_UNAVAILABLE");
-                File.WriteAllText(Path.Combine(control, "display-state.txt"), $"{developmentRenderWidth} {developmentRenderHeight} {synchronous.Observation().PresentMode}");
+                File.WriteAllText(Path.Combine(control, "display-state.txt"), $"{outputWidth} {outputHeight} {synchronous.Observation().PresentMode}");
                 answer = "OK"; break;
             case string presentation when presentation.StartsWith("present-mode ", StringComparison.Ordinal):
                 if (synchronous is null || !Enum.TryParse(presentation[13..], false, out RenderPresentMode requestedMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE");
@@ -1003,37 +1071,9 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 var requested = resolution.Split(' ', StringSplitOptions.None);
                 if (requested.Length != 3 || !int.TryParse(requested[1], out int renderWidth) || !int.TryParse(requested[2], out int renderHeight)
                     || !ForwardRenderer.IsWindowPresentationExtent(renderWidth, renderHeight))
-                    throw new InvalidOperationException("GAME_DEV_RENDER_RESOLUTION: width must be 960..1920 and height 540..1080.");
-                if (synchronous is null || renderer is null) throw new InvalidOperationException("GAME_DEV_RENDER_RESOLUTION_UNAVAILABLE");
-                if (renderWidth != developmentRenderWidth || renderHeight != developmentRenderHeight)
-                {
-                    var resolutionFrame = renderWidth == 1920 && renderHeight == 1080
-                        ? game.Frame(window.Width, window.Height) : game.Frame(renderWidth, renderHeight);
-                    var nextRenderer =
-#if SKELETON_DEV
-                        developmentShaders?.CreateResolutionRenderer(renderWidth, renderHeight) ??
-#endif
-                        game.DevelopmentResolutionRenderer(renderWidth, renderHeight, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"));
-                    ForwardRenderer retired;
-                    try
-                    {
-                        resolutionFrame = game.ApplyAuthorFrame(nextRenderer, resolutionFrame);
-                        retired = synchronous.ReplaceRenderer(nextRenderer, resolutionFrame, game.ValidateDevelopmentResolution);
-                    }
-                    catch
-                    {
-                        nextRenderer.Dispose();
-                        throw;
-                    }
-                    game.DevelopmentSetRenderer(retired, nextRenderer); renderer = nextRenderer;
-                    developmentRenderWidth = renderWidth; developmentRenderHeight = renderHeight;
-#if SKELETON_DEV
-                    developmentShaders?.AcceptResolution(nextRenderer);
-#endif
-                    retired.Dispose(); var resources = retired.Resources();
-                    if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("GAME_DEV_RENDERER_RETAINED");
-                }
-                File.WriteAllText(Path.Combine(control, "render-resolution.txt"), $"{developmentRenderWidth} {developmentRenderHeight}");
+                    throw new InvalidOperationException("GAME_DEV_RENDER_RESOLUTION: minimum 960x540.");
+                SetOutputExtent(renderWidth, renderHeight, resizeSwapchain: false);
+                File.WriteAllText(Path.Combine(control, "render-resolution.txt"), $"{outputWidth} {outputHeight}");
                 answer = "OK"; break;
             case string resize when resize.StartsWith("resize ", StringComparison.Ordinal):
                 var dimensions = resize.Split(' ', StringSplitOptions.None);
@@ -1096,7 +1136,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 break;
 #endif
             case "capture-window":
-                if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+                if (synchronous is null || window.Width == 0 || window.Height == 0) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                 synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(FrameWidth(), FrameHeight())), captureDiagnostic: true);
                 var captureInfo = synchronous.DiagnosticObservation(); var rgba = synchronous.CaptureDiagnosticRgba();
                 if (rgba.Length != checked((int)(captureInfo.Width * captureInfo.Height * 4))) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_SIZE");
@@ -1149,8 +1189,6 @@ while (window.IsOpen)
     }
 #endif
     framePacer?.Wait();
-    // Retire an older frame before sampling fresh input when the two-slot queue is full.
-    threaded?.WaitForFrameSlot();
 #if SKELETON_DEV
     // A hidden candidate retains its OS messages until the accepted old queue
     // is imported. That gives old messages priority over messages after focus.
@@ -1161,6 +1199,9 @@ while (window.IsOpen)
     var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
     if (snapshot["exit"].Pressed) { window.Close(); break; }
 #endif
+    FollowWindowExtent();
+    // Retire an older frame only after processing a possible HWND size change.
+    if (window.Width > 0 && window.Height > 0) threaded?.WaitForFrameSlot();
 #if DEBUG || SKELETON_DEV
     FlushDevelopmentResponse();
     if (devControl is not null)
@@ -1182,6 +1223,13 @@ while (window.IsOpen)
         }
     }
 #endif
+    if (window.Width == 0 || window.Height == 0)
+    {
+        debt = 0;
+        last = clock.Elapsed.TotalSeconds;
+        Thread.Sleep(16);
+        continue;
+    }
 #if SKELETON_DEV
     SubmitDevelopmentInput();
 #else
@@ -1206,13 +1254,6 @@ while (window.IsOpen)
     if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady))
 #endif
     {
-        if (size != window.SizeRevision)
-        {
-            RequireWindowExtent();
-            if (threaded is not null) threaded.Resize((uint)window.Width,(uint)window.Height);
-            else synchronous!.Resize((uint)window.Width,(uint)window.Height);
-            size=window.SizeRevision;
-        }
 #if DEBUG
         long firstSceneStarted = developmentTiming && devControl is not null && !devReady ? Stopwatch.GetTimestamp() : 0;
 #endif
@@ -1300,7 +1341,7 @@ while (window.IsOpen)
             (firstSceneStarted != 0 ? MeasureInitialScene(() => game.Frame(FrameWidth(), FrameHeight())) : game.Frame(FrameWidth(), FrameHeight()));
 #else
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
-        var scene = game.SceneFrame(window.Width,window.Height);
+        var scene = game.SceneFrame(FrameWidth(),FrameHeight());
 #endif
 #if DEBUG
         if (firstSceneStarted != 0) DevelopmentTiming(devControl, "first-scene", firstSceneStarted);
@@ -1617,7 +1658,7 @@ while (window.IsOpen)
     {
         devFrameSample = null;
         QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
-            finished.Response(developmentRenderWidth, developmentRenderHeight, synchronous!.Observation().PresentMode,
+            finished.Response(outputWidth, outputHeight, synchronous!.Observation().PresentMode,
                 synchronous.InspectFramePacing()));
     }
 #endif
@@ -1784,7 +1825,7 @@ internal sealed class SkeletonProductOptions
         else if (options.CapturePath is not null || seen.Contains("--frames"))
             throw new ArgumentException("GAME_PRODUCT_ARGUMENT: --out and --frames require --capture <seconds>.");
         if (!ForwardRenderer.IsWindowPresentationExtent(options.Width, options.Height))
-            throw new ArgumentException($"GAME_WINDOW_EXTENT: requested {options.Width}x{options.Height}; --width must be 960..1920 and --height 540..1080.");
+            throw new ArgumentException($"GAME_WINDOW_EXTENT: requested {options.Width}x{options.Height}; minimum 960x540.");
         args = host.ToArray();
         return options;
     }

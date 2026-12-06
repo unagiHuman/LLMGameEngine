@@ -79,9 +79,11 @@ public sealed unsafe partial class ForwardRenderer
             if(policy is not null)
             {
                 long next=checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey)+bytes+RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)+policy.ReservedInFlightBytes+Math.Max(0,policy.ReservedUploadBytes-_hostStagingBytes));
-                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
+                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", _windowPresentationExtent
+                    ? $"required {bytes} bytes; remaining {Math.Max(0, policy.NativeBytes - (next - bytes))} bytes; total {next} bytes (active and candidate owners included)."
+                    : $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
             }
-            if(policy is not null || checkHeap)
+            if(policy is not null || checkHeap || _windowPresentationExtent)
             {
                 _vk.GetPhysicalDeviceMemoryProperties(_physical,out var properties);
                 uint heapIndex=properties.MemoryTypes[(int)info.MemoryTypeIndex].HeapIndex;

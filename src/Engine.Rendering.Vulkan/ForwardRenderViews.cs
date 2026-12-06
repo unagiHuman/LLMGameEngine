@@ -218,7 +218,8 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow, bool discardUnusedAttachments = false, bool fullColorCube = false)
+    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow, bool discardUnusedAttachments = false, bool fullColorCube = false,
+        RenderViewTarget? retained = null)
     {
         var target = new RenderViewTarget(key);
         uint width = (uint)key.Width, height = (uint)key.Height;
@@ -240,15 +241,15 @@ public sealed unsafe partial class ForwardRenderer
                     if (convertToHalf)
                         RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit);
                 }
-                target.Raster = Image(width, height, rasterFormat,
+                target.Raster = BorrowResizeImage(retained?.Raster) ?? Image(width, height, rasterFormat,
                     colorUsage, ImageAspectFlags.ColorBit);
                 // The color attachment already has the requested storage and sampling format.
                 // Publishing it directly avoids a nearest blit with no conversion.
                 if (convertToHalf)
-                    target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
+                    target.Conversion = BorrowResizeImage(retained?.Conversion) ?? Image(width, height, Format.R16G16B16A16Sfloat,
                         ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
-                target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
-                target.Depth = Image(width, height, _depthFormat, depthUsage, ImageAspectFlags.DepthBit);
+                target.ObjectIds = BorrowResizeImage(retained?.ObjectIds) ?? Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
+                target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat, depthUsage, ImageAspectFlags.DepthBit);
             }
             target.Uniform = Buffer(ForwardLayout.ViewFrameBytes, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
@@ -340,7 +341,9 @@ public sealed unsafe partial class ForwardRenderer
                 if (!old.Remove(key, out var target))
                 {
                     if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
-                    target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true);
+                    var retained = _resizeCandidate && view.Extent.OutputScale == 0
+                        ? _developmentDonor?._renderViewTargets.FirstOrDefault(prior => prior.Key == key) : null;
+                    target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true, retained: retained);
                     created.Add(target);
                 }
                 next.Add(target);
