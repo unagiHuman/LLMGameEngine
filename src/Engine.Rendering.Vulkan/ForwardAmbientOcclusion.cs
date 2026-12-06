@@ -5,12 +5,18 @@ namespace Engine.Rendering.Vulkan;
 
 public enum ForwardAmbientOcclusionMethod { Ssao, Gtao }
 
+public enum ForwardAmbientOcclusionNormalSource { SceneGuide, DepthReconstruction }
+
 /// <summary>Radius and bias in world units. Strength scales the whole-color modulation.</summary>
 public sealed record ForwardAmbientOcclusionSettings(float Radius = .6f, float Strength = 1f, int Samples = 16,
     bool Blur = true, bool HalfResolution = true, bool VisibilityOnly = false, float Bias = .015f,
-    ForwardAmbientOcclusionMethod Method = ForwardAmbientOcclusionMethod.Ssao);
+    ForwardAmbientOcclusionMethod Method = ForwardAmbientOcclusionMethod.Ssao)
+{
+    /// <summary>When omitted, Add uses SceneGuide and SkeletonPostSettings uses DepthReconstruction.</summary>
+    public ForwardAmbientOcclusionNormalSource? NormalSource { get; init; }
+}
 
-/// <summary>Forward SSAO built from the public scene guide and color pass APIs.</summary>
+/// <summary>Forward SSAO built from the public depth, scene guide and color pass APIs.</summary>
 public static class ForwardAmbientOcclusion
 {
     internal const string VisibilityEntryPoint = "forwardSsaoVisibility";
@@ -26,6 +32,10 @@ public static class ForwardAmbientOcclusion
             throw new RenderContractException("FORWARD_GTAO_UNSUPPORTED", "Choose Ssao or supply a custom post pass.");
         if (settings.Method != ForwardAmbientOcclusionMethod.Ssao)
             throw new RenderContractException("FORWARD_AO_METHOD_UNSUPPORTED");
+        var normalSource = settings.NormalSource ?? ForwardAmbientOcclusionNormalSource.SceneGuide;
+        if (normalSource is not (ForwardAmbientOcclusionNormalSource.SceneGuide or ForwardAmbientOcclusionNormalSource.DepthReconstruction))
+            throw new RenderContractException("FORWARD_AO_SETTINGS", "Choose SceneGuide or DepthReconstruction for NormalSource.");
+        bool reconstructNormal = normalSource == ForwardAmbientOcclusionNormalSource.DepthReconstruction;
         if (!float.IsFinite(settings.Radius) || settings.Radius <= 0f ||
             !float.IsFinite(settings.Bias) || settings.Bias < 0f || settings.Bias >= settings.Radius ||
             !float.IsFinite(settings.Strength) || settings.Strength is < 0f or > 1f)
@@ -40,7 +50,9 @@ public static class ForwardAmbientOcclusion
         var raw = colors.StorageBuffer(rawId, settings.HalfResolution ? RenderBufferExtent.RenderLevel(1) : RenderBufferExtent.Render);
         var occlusion = new RenderShaderBuilder(RenderShaderKind.Compute);
         var g = occlusion.Graph;
-        var visibility = EstimateVisibility(g, occlusion.Depth("depth", colors.SceneDepth), settings);
+        var depth = occlusion.Depth("depth", colors.SceneDepth);
+        var normal = reconstructNormal ? null : occlusion.Normal("normal", colors.SceneNormal);
+        var visibility = EstimateVisibility(g, depth, normal, settings);
         var estimate = occlusion.Build(VisibilityEntryPoint, visibility);
         colors.Compute(rawId, cooker.Cook(estimate.Program, RenderShaderKind.Compute, cancellationToken).Package, raw,
             estimate.Uniforms, estimate.Samples);
@@ -48,8 +60,10 @@ public static class ForwardAmbientOcclusion
         var combine = new RenderShaderBuilder();
         g = combine.Graph;
         var uv = g.Input<ShaderFloat2>("uv");
-        var resolved = ResolveVisibility(g, uv, combine.Depth("depth", colors.SceneDepth),
-            combine.Buffer("visibility", raw, TextureFilter.Nearest), settings);
+        var resolved = reconstructNormal
+            ? ResolveDepthVisibility(g, uv, combine.Depth("depth", colors.SceneDepth),
+                combine.Buffer("visibility", raw, TextureFilter.Nearest), settings)
+            : ResolveGuideVisibility(g, uv, combine.Buffer("visibility", raw, TextureFilter.Linear), settings);
         var color = g.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
         if (settings.VisibilityOnly) color = g.Constant(Vector4.One, ShaderSemantic.LinearColor);
         var composite = combine.Build("forwardSsaoComposite",
@@ -59,15 +73,18 @@ public static class ForwardAmbientOcclusion
     }
 
     private static ShaderExpr<ShaderFloat4> EstimateVisibility(ShaderGraphBuilder g, ShaderSampled2D depth,
-        ForwardAmbientOcclusionSettings settings)
+        ShaderSampled2D? normal, ForwardAmbientOcclusionSettings settings)
     {
         ScreenSpaceShaderFunctions.Register(g);
-        // Limit donors in world space. A depth discontinuity by itself is not contact.
+        // Depth reconstruction limits donors in world space. SceneGuide retains its radius-scaled depth interval.
+        string depthHit = normal is null
+            ? "valid && gap>bias && dot(n,q-p)>bias ? saturate(1.0-length(q-p)/radius) : 0.0"
+            : "valid && gap > radius*(5.0/6.0) && gap*(3.0/25.0) < radius && dot(n,q-p)>bias ? 1.0 : 0.0";
         g.EnsureNative(new("forwardAoDepthHit", ShaderValueType.Float, ShaderSemantic.None,
             [new("valid", ShaderValueType.Bool), new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
                 new("q", ShaderValueType.Float3, ShaderSemantic.WorldPosition), new("n", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
                 new("gap", ShaderValueType.Float), new("radius", ShaderValueType.Float), new("bias", ShaderValueType.Float)],
-            "valid && gap>bias && dot(n,q-p)>bias ? saturate(1.0-length(q-p)/radius) : 0.0",
+            depthHit,
             [ShaderStage.Compute], ["float32"]) { Source = new("<ForwardAmbientOcclusion>", Symbol: "forwardAoDepthHit") });
         g.EnsureNative(new("forwardAoPixelParity", ShaderValueType.Float2, ShaderSemantic.None,
             [new("uv", ShaderValueType.Float2), new("extent", ShaderValueType.Float2)],
@@ -83,7 +100,7 @@ public static class ForwardAmbientOcclusion
             ShaderValue.From(VisibilityExtent(g, settings.HalfResolution)));
         var uv = RenderViewShader.TexelUv(g, outputUv);
         var center = RenderViewShader.Reconstruct(g, uv, g.SampleDepth(depth, uv));
-        var n = ReconstructNormal(g, depth, uv, center);
+        var n = normal is { } guide ? g.SampleNormal(guide, uv) : ReconstructNormal(g, depth, uv, center);
         var radius = g.Constant(settings.Radius);
         var bias = g.Constant(settings.Bias);
         var sum = g.Constant(0f);
@@ -112,6 +129,8 @@ public static class ForwardAmbientOcclusion
             sum = g.Add(sum, hit);
         }
         var visibility = g.Subtract(g.Constant(1f), g.Scale(sum, g.Constant(1f / settings.Samples)));
+        if (normal is not null)
+            return g.Vector4(visibility, visibility, visibility, g.Constant(1f));
         // Store the source depth beside visibility so the full-resolution resolve can reject cross-edge taps.
         return g.Vector4(visibility, g.Select(center.Valid, center.ViewDepth, g.Constant(0f)),
             g.Constant(0f), g.Constant(1f));
@@ -159,7 +178,27 @@ public static class ForwardAmbientOcclusion
         ShaderViewSurface Neighbor(ShaderExpr<ShaderFloat2> at) => RenderViewShader.Reconstruct(g, at, g.SampleDepth(depth, at));
     }
 
-    private static ShaderExpr<ShaderFloat> ResolveVisibility(ShaderGraphBuilder g, ShaderExpr<ShaderFloat2> uv,
+    private static ShaderExpr<ShaderFloat> ResolveGuideVisibility(ShaderGraphBuilder g, ShaderExpr<ShaderFloat2> uv,
+        ShaderSampled2D source, ForwardAmbientOcclusionSettings settings)
+    {
+        var visibility = g.Component(g.Sample(source, uv, g.Constant(0f)), 0);
+        if (!settings.Blur) return visibility;
+
+        var texel = g.Divide(g.Constant(Vector2.One), VisibilityExtent(g, settings.HalfResolution));
+        // The 3x3 tent combines all four kernel rotations with equal weight.
+        visibility = g.Scale(visibility, g.Constant(4f));
+        for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+        {
+            if (x == 0 && y == 0) continue;
+            var neighbor = g.Add(uv, g.Multiply(texel, g.Constant(new Vector2(x, y))));
+            var tap = g.Component(g.Sample(source, neighbor, g.Constant(0f)), 0);
+            visibility = g.Add(visibility, g.Scale(tap, g.Constant(x == 0 || y == 0 ? 2f : 1f)));
+        }
+        return g.Scale(visibility, g.Constant(1f / 16f));
+    }
+
+    private static ShaderExpr<ShaderFloat> ResolveDepthVisibility(ShaderGraphBuilder g, ShaderExpr<ShaderFloat2> uv,
         ShaderSampled2D depth, ShaderSampled2D source, ForwardAmbientOcclusionSettings settings)
     {
         g.EnsureNative(new("forwardAoResolveWeight", ShaderValueType.Float, ShaderSemantic.None,

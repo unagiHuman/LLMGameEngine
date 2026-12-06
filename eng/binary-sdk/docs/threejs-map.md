@@ -158,7 +158,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
-| `SSAOPass` | `SkeletonPostSettings.AmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | 骨組みの PostSettings で宣言する。Windows Vulkan Forward の主ビューの不透明深度から法線を復元する。作者の GLSL・ShaderGraph 材質、保持集合、頂点色、インスタンス色、作者の頂点変形を扱う。不透明材質は深度テストと書き込みが必要。半透明は深度へ寄与しない。反射・霧・トーンマップ前の HDR 色に乗算する。半径・強さ・全／半解像度を指定できる。MSAA・Deferred・WebGPU は未対応。 | [C#](#example-124) |
+| `SSAOPass` | `SkeletonPostSettings.AmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | 骨組みの PostSettings では既定で DepthReconstruction を使い、Windows Vulkan Forward の主ビューの不透明深度から法線を復元する。作者の GLSL・ShaderGraph 材質、保持集合、頂点色、インスタンス色、作者の頂点変形を扱う。不透明材質は深度テストと書き込みが必要。半透明は深度へ寄与しない。反射・霧・トーンマップ前の HDR 色に乗算する。直接追加する場合の既定は従来の SceneGuide で、作者の lit GLSL 材質と併用できない。NormalSource と半径・強さ・全／半解像度を指定できる。骨組みの SSAO は MSAA・Deferred・WebGPU に未対応。 | [C#](#example-124) |
 | **Unavailable: post and target** | | | |
 | `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。画面空間 AO には骨組みの SkeletonPostSettings.AmbientOcclusion で SSAO を選べる。 計画 G8。 | [詳細](#example-125) |
 | **Post-processing** | | | |

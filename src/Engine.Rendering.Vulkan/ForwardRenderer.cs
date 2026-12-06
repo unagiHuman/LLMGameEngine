@@ -323,7 +323,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 presentationExtent is null ? null : $"required {bytes} bytes; available {storageBudget} bytes.");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
-        _usesDepthDerivedForwardAo = plan?.Passes.Any(pass => !pass.ReadsSurface &&
+        // Both SSAO modes share the persisted entry point. Only the depth-derived pass omits surface guides.
+        _usesDepthDerivedForwardAo = plan?.Passes.Any(pass => pass.ReadsDepth && !pass.ReadsSurface &&
             pass.Shader?.Program.EntryPoint == ForwardAmbientOcclusion.VisibilityEntryPoint) == true;
         if (_usesDepthDerivedForwardAo && Msaa != RenderMsaaSamples.Disabled)
             throw new RenderContractException("FORWARD_AO_MSAA_UNSUPPORTED", "Disable MSAA or omit AmbientOcclusion.");

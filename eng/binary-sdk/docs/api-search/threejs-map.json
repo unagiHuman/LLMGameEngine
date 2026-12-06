@@ -1837,7 +1837,7 @@
       "category": "Post-processing",
       "name": "SSAOPass",
       "engine": "SkeletonPostSettings.AmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
-      "difference": "骨組みの PostSettings で宣言する。Windows Vulkan Forward の主ビューの不透明深度から法線を復元する。作者の GLSL・ShaderGraph 材質、保持集合、頂点色、インスタンス色、作者の頂点変形を扱う。不透明材質は深度テストと書き込みが必要。半透明は深度へ寄与しない。反射・霧・トーンマップ前の HDR 色に乗算する。半径・強さ・全／半解像度を指定できる。MSAA・Deferred・WebGPU は未対応。",
+      "difference": "骨組みの PostSettings では既定で DepthReconstruction を使い、Windows Vulkan Forward の主ビューの不透明深度から法線を復元する。作者の GLSL・ShaderGraph 材質、保持集合、頂点色、インスタンス色、作者の頂点変形を扱う。不透明材質は深度テストと書き込みが必要。半透明は深度へ寄与しない。反射・霧・トーンマップ前の HDR 色に乗算する。直接追加する場合の既定は従来の SceneGuide で、作者の lit GLSL 材質と併用できない。NormalSource と半径・強さ・全／半解像度を指定できる。骨組みの SSAO は MSAA・Deferred・WebGPU に未対応。",
       "example": "using Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { AmbientOcclusion = new(Radius: .6f, Strength: .55f, HalfResolution: true) };",
       "refs": [
         "P:Engine.Rendering.Vulkan.SkeletonPostSettings.AmbientOcclusion",

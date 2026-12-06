@@ -245,14 +245,16 @@ public static class RenderTargetSupport
                 Diagnostic("TARGET_WEBGPU_POST_CAMERA_MATRIX_UNSUPPORTED", "These post camera matrix inputs require Windows Vulkan.",
                     "target", "Windows Vulkan", "WebGPU");
             }
-            if (request.Passes.FirstOrDefault(pass => pass.Program?.EntryPoint is
+            if (request.Passes.Any(pass => pass.Program?.EntryPoint is
                 "targetAgxV1" or "targetNeutralV1" or "forwardSsaoVisibility" or "forwardSsaoComposite" or
                 "forwardBokeh" or "forwardSelectionOutline" or "forwardColorLut" or "forwardMotionBlur" or "forwardTaaResolve" or "sceneDepthFog" or
-                "forwardScreenSpaceReflection") is { } forwardEffect)
+                "forwardScreenSpaceReflection"))
             {
                 executable = false; shaderCompatible = false;
+                bool depthDerivedAo = request.Passes.Any(pass => pass.Program is { EntryPoint: "forwardSsaoVisibility" } program &&
+                    program.Resources.Any(resource => resource.Kind == "depth2D") && !RenderSurfaceSampling.RequiresSurface(program));
                 Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED",
-                    forwardEffect.Program?.EntryPoint is "forwardSsaoVisibility" or "forwardSsaoComposite"
+                    depthDerivedAo
                         ? "Forward SSAO requires Windows Vulkan Forward without MSAA. Select Windows or omit AmbientOcclusion."
                         : "This Forward post effect is available on Windows Vulkan.",
                     "target", "Windows Vulkan", "WebGPU");

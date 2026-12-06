@@ -17,7 +17,7 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
     public ForwardDepthFogSettings? DepthFog { get; init; }
     /// <summary>Optional screen-space reflection before the skeleton's author post pass.</summary>
     public ForwardScreenSpaceReflectionSettings? ScreenSpaceReflection { get; init; }
-    /// <summary>Optional Forward SSAO from single-sampled main-view depth, before reflection, fog and the author post pass.</summary>
+    /// <summary>Optional single-sampled Forward SSAO before reflection, fog and author post. Defaults to depth-derived normals when enabled.</summary>
     public ForwardAmbientOcclusionSettings? AmbientOcclusion { get; init; }
 }
 
@@ -207,7 +207,10 @@ public sealed partial class AuthorShaderComposition
             throw new RenderContractException("SKELETON_DEFERRED_FORWARD_EFFECT", "Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog for this Deferred scene. Use FXAA or author compatible passes on the composer.");
         var input = author?.Input ?? target.Colors.SceneColor;
         if (ambientOcclusion is not null)
-            input = ForwardAmbientOcclusion.Add(target.Colors, cooker!, "post-ssao", input, ambientOcclusion);
+        {
+            var normalSource = ambientOcclusion.NormalSource ?? ForwardAmbientOcclusionNormalSource.DepthReconstruction;
+            input = ForwardAmbientOcclusion.Add(target.Colors, cooker!, "post-ssao", input, ambientOcclusion with { NormalSource = normalSource });
+        }
         if (settings?.ScreenSpaceReflection is { } reflection)
             input = ForwardScreenSpaceReflection.Add(target.Colors, cooker!, "post-ssr", input, reflection);
         if (settings?.DepthFog is { } depthFog)
