@@ -14,7 +14,8 @@ public enum ForwardTaaAppearancePolicy
 }
 
 /// <summary>Depth-checked HDR history resolve for the main Windows Forward view.</summary>
-public sealed record ForwardTemporalAntialiasingSettings(float HistoryWeight = .85f, float DeviceDepthThreshold = .001f)
+public sealed record ForwardTemporalAntialiasingSettings(
+    float HistoryWeight = ForwardTemporalAntialiasing.DefaultHistoryWeight, float DeviceDepthThreshold = .001f)
 {
     public ForwardTaaAppearancePolicy AppearancePolicy { get; init; }
 }
@@ -24,6 +25,9 @@ public static class ForwardTemporalAntialiasing
     internal const string ResolveEntry = "forwardTaaResolve";
     internal const string Implementation = "taa-v1";
     internal const string HistoryJitterDelta = "taaHistoryJitterDelta";
+    internal const string StationaryHistoryWeight = "taaStationaryHistoryWeight";
+    internal const float DefaultHistoryWeight = .85f;
+    internal const int StationarySampleLimit = 32;
 
     /// <summary>Build the temporal AA pass and both History stores. Select WindowsForwardTaa when compiling.</summary>
     public static RenderColor Add(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker, string id,
@@ -70,12 +74,16 @@ public static class ForwardTemporalAntialiasing
         g = resolve.Graph;
         ShaderExpr<ShaderFloat2>? jitterDelta = stableHistory
             ? resolve.Uniform(HistoryJitterDelta, Vector2.Zero).Expression : null;
+        // Explicitly lower history weights also reduce stationary accumulation.
+        ShaderExpr<ShaderFloat>? stationaryWeight = stableHistory && settings.HistoryWeight > 0
+            ? g.Multiply(resolve.Uniform(StationaryHistoryWeight, 0f).Expression,
+                g.Constant(Math.Min(settings.HistoryWeight / DefaultHistoryWeight, 1f))) : null;
         var result = TemporalAntiAliasing.Resolve(g, g.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor),
             resolve.Color("current", input, TextureFilter.Nearest),
             resolve.History("previousColor", previousColor, TextureFilter.Nearest),
             resolve.NumericHistory("previousDepth", previousDepth),
             resolve.Motion("motion", colors.SceneMotion), g.Constant(settings.HistoryWeight), g.Constant(settings.DeviceDepthThreshold),
-            jitterDelta);
+            jitterDelta, stationaryWeight);
         var shader = resolve.Build(ResolveEntry, result.Color);
         var output = colors.Shader(id, input, cooker.Cook(shader.Program, RenderShaderKind.Color, cancellationToken).Package,
             shader.Uniforms, samples: shader.Samples);
@@ -121,7 +129,7 @@ public sealed unsafe partial class ForwardRenderer
     private byte[]? _completedTaaAppearanceIdentity;
     private RenderViews? _completedTaaViews;
 
-    private void WriteForwardTaaJitter(ForwardCamera camera, RenderMotionTable? motion)
+    private void WriteForwardTaaUniforms(ForwardCamera camera, RenderMotionTable? motion)
     {
         if (!UsesForwardTaa) return;
         var pass = _pipelinePaths!.ColorPipeline!.Passes.FirstOrDefault(p =>
@@ -132,8 +140,16 @@ public sealed unsafe partial class ForwardRenderer
         // The motion table and both histories use the same scheduled predecessor.
         var delta = motion?.Valid == true && TemporalMotionPrevious is { } previous
             ? camera.JitterPixels - previous.Camera.JitterPixels : default;
-        Span<float> uv = [delta.X / _renderWidth, delta.Y / _renderHeight];
-        Write(_pipelineBuffers[ColorUniformId(pass.Id)], MemoryMarshal.AsBytes(uv));
+        Span<float> values = [delta.X / _renderWidth, delta.Y / _renderHeight, 0f];
+        int count = 2;
+        if (pass.Uniforms.ContainsKey(ForwardTemporalAntialiasing.StationaryHistoryWeight))
+        {
+            // Motion age follows the same predecessor and resets as reprojection.
+            long previousFrames = _scheduledTemporalValid ? _scheduledMotionFrames : _motionFrames;
+            long samples = Math.Min(previousFrames + 1, ForwardTemporalAntialiasing.StationarySampleLimit);
+            values[count++] = 1f - 1f / samples;
+        }
+        Write(_pipelineBuffers[ColorUniformId(pass.Id)], MemoryMarshal.AsBytes(values[..count]));
     }
 
     private string? ForwardTaaViewDiscontinuity(RenderViews? next)
