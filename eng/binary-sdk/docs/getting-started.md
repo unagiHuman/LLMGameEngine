@@ -6,7 +6,7 @@ For familiar Three.js names, see [the mapping](threejs-map.md) or run `find-api.
 
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
 
-Start with `../find-api.ps1 -Type RenderPipelineSettings`, `-Type Engine.Gameplay.Scene.UiDocument`, `-Category "UI / Text"` or `-Code SHAPE_DIMENSIONS`. This returns matching public signatures/defaults, examples and related diagnostics without reading the whole index. `-Json` gives structured output; `-Limit` / `-MaxMembers` explicitly expand truncated results. `-Category Templates` lists exact template paths (also in SDK README and the index), including their actual .cs.template / .csproj.template extensions.
+Start with `../find-api.ps1 -Type RenderPipelineSettings`, `-Type Engine.Gameplay.Scene.UiDocument`, `-Category "UI / Text"` or `-Code SHAPE_DIMENSIONS`. Type search shows short C# signatures. Use `-Member` to show matching signatures alone or `-Json` for full signatures, documentation and related diagnostics. `-Limit` / `-MaxMembers` expand truncated results. `-Category Templates` lists [exact template paths](template-paths.md), including their actual .cs.template / .csproj.template extensions.
 
 Create with new-game.ps1 -Template scene-window -Name MyGame, build with build-game.ps1 -Project MyGame.
 PowerShell 7 and the fixed .NET SDK 10.0.403 are required. The wrappers resolve its host; -Dotnet selects it explicitly.

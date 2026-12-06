@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
       [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
-      [switch]$Summary)
+      [switch]$Summary,[switch]$Json,[switch]$NoWait)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -18,7 +18,10 @@ function Write-Atomic([string]$path,[string]$value) {
 function Read-State {
     $path=[IO.Path]::Combine($control,'state.json')
     if(-not [IO.File]::Exists($path)){throw 'GAME_DEV_SESSION_NOT_FOUND'}
-    ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))
+    $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    $reader=[IO.StreamReader]::new($stream)
+    try{ConvertFrom-Json -InputObject ($reader.ReadToEnd())}
+    finally{$reader.Dispose()}
 }
 function Is-Alive($state) {
     $process=$null
@@ -27,6 +30,73 @@ function Is-Alive($state) {
         return $process.StartTime.ToUniversalTime().Ticks -eq [long]$state.startTicks
     } catch {return $false}
     finally {if($process){$process.Dispose()}}
+}
+function One-Line([string]$value) {
+    ($value -replace '\s+',' ').Trim()
+}
+function Short-Reason([string]$value) {
+    $line=One-Line $value
+    if($line.Length -gt 300){$line.Substring(0,300)+'…'}else{$line}
+}
+function Result-Code($result) {
+    if($result.code){return $result.code}
+    if($result.diagnostic.code){return $result.diagnostic.code}
+    if($result.reason -cmatch '\b((?:GAME|SHADER|SDK|PIPELINE)_[A-Z0-9_]+)\b'){return $Matches[1]}
+    return '-'
+}
+function Format-Diagnostic($diagnostic) {
+    if(!$diagnostic){return}
+    $location=if($diagnostic.file){"$($diagnostic.file):$($diagnostic.line):$($diagnostic.column) "}
+    $hint=if($diagnostic.hint){" HINT: $(One-Line $diagnostic.hint)"}
+    $message=One-Line $diagnostic.message
+    $codePrefix=$diagnostic.code+': '
+    if($message.StartsWith($codePrefix)){$message=$message.Substring($codePrefix.Length)}
+    if($diagnostic.hint -and $message.EndsWith(" ($($diagnostic.hint))")){$message=$message.Substring(0,$message.Length-$diagnostic.hint.Length-3)}
+    "Diagnostic: $($diagnostic.code) $location$message$hint"
+}
+function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
+    # Older hosts carry Roslyn diagnostics as DevelopmentDeltaDiagnostic records in reason.
+    if($reason -cmatch '(?s)DevelopmentDeltaDiagnostic \{ Code = (?<code>CS\d+), Severity = Error, Message = (?<message>.*?), File = (?<file>.*?), Line = (?<line>\d+), Column = (?<column>\d+) \}'){
+        $diagnostic=@{code=$Matches.code;severity='Error';message=$Matches.message;file=$Matches.file;line=[int]$Matches.line;column=[int]$Matches.column}
+    }elseif($compilerLine -cmatch '^\s*(?<file>.+?)\((?<line>\d+),(?<column>\d+)\):\s*error\s+(?<code>CS\d+):\s*(?<message>.*?)(?:\s+\[[^\r\n]+\])?\s*$'){
+        $diagnostic=@{code=$Matches.code;severity='Error';message=$Matches.message;file=$Matches.file;line=[int]$Matches.line;column=[int]$Matches.column}
+    }else{return}
+    if($diagnostic.message -match '\((?<hint>are you [^()]+\?)\)$'){$diagnostic.hint=$Matches.hint}
+    return $diagnostic
+}
+function Format-Update($result) {
+    $applied=if($null -ne $result.applied){([string]$result.applied).ToLowerInvariant()}elseif($result.mode -ceq 'restart'){'true'}else{'false'}
+    $code=Result-Code $result
+    "Update: applied=$applied tier=$($result.tier ?? '-') mode=$($result.mode) code=$code"
+    $diagnostic=Format-Diagnostic $result.diagnostic
+    if($diagnostic){$diagnostic}
+    if($result.failedFile -and !$result.diagnostic.file){"File: $($result.failedFile)"}
+    $reason=One-Line $result.reason
+    if($result.diagnostic -and $reason.StartsWith('GAME_DEV_COMPILE_FAILED: DevelopmentDeltaDiagnostic ')){
+        $reason='GAME_DEV_COMPILE_FAILED'
+    }
+    $diagnosticPrefix="$($result.diagnostic.code) $($result.diagnostic.file):$($result.diagnostic.line):$($result.diagnostic.column):"
+    if($reason -and $reason -cne $code -and $reason -cne (One-Line $result.diagnostic.message) -and !$reason.StartsWith($diagnosticPrefix)){
+        "Reason: $(Short-Reason $reason)"
+    }
+    foreach($field in @('captureError','reviewError')){
+        if($result[$field]){'{0}: {1}' -f $field,(Short-Reason $result[$field])}
+    }
+    foreach($warning in $result.warnings | Select-Object -First 8){Short-Reason $warning}
+    if($result.capture){"Capture: $($result.capture)"}
+    if($result.review){"Review: $($result.review.summary ?? $result.review.folder)"}
+    "Result: $($result.resultPath)"
+}
+function Format-Stats($result) {
+    $samples=if($result.samples){$result.samples}else{@(@{stats=$result.stats})}
+    $summary=foreach($sample in $samples){
+        $viewName=$sample.stats.view ?? $state.fixedView ?? 'default'
+        'view={0} mean={1:F2} ms p95={2:F2} ms fps={3:F2}' -f $viewName,$sample.stats.meanMs,$sample.stats.p95Ms,$sample.stats.fps
+    }
+    $comparison=if($result.comparison){
+        ' | product delta mean={0:+0.0;-0.0;0.0}% p95={1:+0.0;-0.0;0.0}%' -f $result.comparison.meanDeltaPercent,$result.comparison.p95DeltaPercent
+    }
+    "Stats: $($summary -join ' | ')$comparison. Result: $($result.resultPath)"
 }
 function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawCapture,[bool]$batch) {
     if($pngOutput -and $result.capture){
@@ -99,18 +169,43 @@ if($Action -ceq 'start') {
         Write-Host ('GAME_DEV_STARTUP_ENTRY supervisor-dispatch timestamp={0} frequency={1}' -f
             [Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
     }
-    $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru
+    $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WorkingDirectory (Get-Location).ProviderPath -WindowStyle Hidden -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: supervisor exited before publishing its state.'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
-    . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
-    Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) (Join-Path $control 'state.json')
     $statePath=Join-Path $control 'state.json'
-    if($Summary){
-        $state=Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        Write-Output "Development session $($state.state) after $($clock.ElapsedMilliseconds) ms. State: $statePath"
-        Write-Output "Startup and warnings: $(Join-Path $control 'session.log')"
-    }else{
-        Get-Content -LiteralPath $statePath -Raw
+    try {
+        while(-not [IO.File]::Exists($statePath) -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 15){
+            Start-Sleep -Milliseconds 50
+        }
+        $state=if([IO.File]::Exists($statePath)){
+            . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
+            Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) $statePath
+            Read-State
+        }else{[pscustomobject]@{state='failed';error=$null}}
+        while(!$NoWait -and $state.state -ceq 'starting' -and !$state.error -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 300){
+            Start-Sleep -Milliseconds 50
+            $state=Read-State
+        }
+        if($state.state -ceq 'failed' -or (!$NoWait -and $state.state -cne 'ready')){
+            $failedState=$state.state
+            $state.state='failed'
+            if(!$state.error){
+                $failure=if($process.HasExited -or $failedState -ceq 'stopped'){'GAME_DEV_START_FAILED: the session exited before it was ready.'}else{'GAME_DEV_START_TIMEOUT: the session did not become ready.'}
+                $state | Add-Member -NotePropertyName error -NotePropertyValue $failure -Force
+                if(!$process.HasExited){$process.Kill($true);$process.WaitForExit()}
+            }
+        }
+        if($Json -or ($NoWait -and !$Summary)){
+            $state|ConvertTo-Json -Depth 12 -Compress
+        }else{
+            $detail=if($state.error){
+                $diagnostic=Format-Diagnostic $state.diagnostic
+                if($diagnostic){' '+$diagnostic}else{' '+(Short-Reason $state.error)}
+            }
+            "Start: $($state.state) after $($clock.ElapsedMilliseconds) ms.$detail Log: $(Join-Path $control 'session.log')"
+        }
+        if($state.state -ceq 'failed'){exit 1}
+    }finally{
+        $process.Dispose()
     }
     exit 0
 }
@@ -120,23 +215,30 @@ if($Action -ceq 'serve') {
     $policyRoot=if($SdkRoot){[IO.Path]::GetFullPath($SdkRoot)}else{$PSScriptRoot}
     $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
     $gamePath=[IO.Path]::GetFullPath($Project)
-    $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $gamePath 'game-sdk-manifest.json')))
-    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=$gamePath;session=$session;reloadPolicy=$policy;templateId=$manifest.templateId}
-    $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
+    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=$gamePath;session=$session;reloadPolicy=$policy}
+    if($FixedView){$state.fixedView=$FixedView}
+    $statePath=Join-Path $control 'state.json';$log=Join-Path $control 'session.log'
     $child=$null;$pending=$null;$pendingPng=$null;$pendingRaw=$null;$pendingBatch=$false;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     $captureHistory=[Collections.Generic.List[object]]::new()
     $pendingReview=$false;$pendingReviewDetailed=$false;$pendingReference=$null;$pendingView='default'
     $program=Join-Path $state.project 'Program.cs'
     $watchAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
     try {
+        $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $gamePath 'game-sdk-manifest.json')))
+        $state.templateId=$manifest.templateId
+        Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=(Get-Command pwsh -CommandType Application).Source;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
+        $start.WorkingDirectory=(Get-Location).ProviderPath
         $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+        $start.StandardOutputEncoding=[Text.Encoding]::UTF8;$start.StandardErrorEncoding=[Text.Encoding]::UTF8
+        $start.Environment['NO_COLOR']='1'
         foreach($arg in @('-NoProfile','-File',(Join-Path $PSScriptRoot 'dev-game.ps1'),'-Project',$state.project,'-SessionDirectory',$session)){$null=$start.ArgumentList.Add($arg)}
         foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView','PresentMode')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
         if($null -ne $FixedTick){$null=$start.ArgumentList.Add('-FixedTick');$null=$start.ArgumentList.Add($FixedTick.ToString())}
         if($ProductPacing){$null=$start.ArgumentList.Add('-ProductPacing')}
         $child=[Diagnostics.Process]::Start($start);$stdout=$child.StandardOutput.ReadLineAsync();$stderr=$child.StandardError.ReadLineAsync()
-        $requestPath=Join-Path $control 'request.json';$log=Join-Path $control 'session.log'
+        $requestPath=Join-Path $control 'request.json'
+        $startupError=$null
         if($env:ENGINE_BUILD_TIMING -eq '1'){
             $serveLaunched=[Diagnostics.Stopwatch]::GetTimestamp()
             [IO.File]::AppendAllText($log,('GAME_DEV_TIMING supervisor-before-wrapper start={0} end={1} frequency={2} utcTicks={3}' -f
@@ -156,6 +258,15 @@ if($Action -ceq 'serve') {
                 if($null -ne $line){
                     [IO.File]::AppendAllText($log,$line+[Environment]::NewLine)
                     if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
+                    if($state.state -ceq 'starting' -and $line.StartsWith('GAME_DEV_RESULT ')){
+                        $startup=$line.Substring(16)|ConvertFrom-Json -AsHashtable
+                        if($startup.mode -ceq 'rejected'){
+                            $state.error=$startup.reason ?? 'GAME_DEV_START_FAILED'
+                            if($startup.diagnostic){$state.diagnostic=$startup.diagnostic}
+                            Write-Atomic $statePath ($state|ConvertTo-Json -Depth 12 -Compress)
+                        }
+                    }
+                    if(!$startupError -and $state.state -ceq 'starting' -and $line -match '\berror\s+[A-Z]+\d+:'){$startupError=$line.Trim()}
                     if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){
                         $result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}}
                         $result.reloadPolicy=$policy
@@ -172,11 +283,14 @@ if($Action -ceq 'serve') {
                     $stdout=$child.StandardOutput.ReadLineAsync()
                 }else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}
             }
-            if(-not $pending -and $state.state -ceq 'starting' -and $line -and $line.StartsWith('GAME_DEV_RESULT ')){
-                $startup=$line.Substring(16)|ConvertFrom-Json -AsHashtable
-                if($startup.diagnostic){$state.diagnostic=$startup.diagnostic}
+            if($stderr.IsCompleted){
+                $line=$stderr.GetAwaiter().GetResult()
+                if($null -ne $line){
+                    [IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine)
+                    if(!$startupError -and $state.state -ceq 'starting' -and $line -cmatch '\b(?:GAME|SHADER|SDK|PIPELINE)_[A-Z0-9_]+:'){$startupError=$line.Trim(' ','|')}
+                    $stderr=$child.StandardError.ReadLineAsync()
+                }else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}
             }
-            if($stderr.IsCompleted){$line=$stderr.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine);$stderr=$child.StandardError.ReadLineAsync()}else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($watcher){
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){
                     $paths=@($event.SourceEventArgs.FullPath)
@@ -211,9 +325,14 @@ if($Action -ceq 'serve') {
             else{[Threading.Thread]::Sleep(10)}
         }
         if($pending -and $state.state -ceq 'stopping' -and $child.ExitCode -eq 0){Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) (@{mode='stopped'}|ConvertTo-Json -Compress);$pending=$null}
-        $state.state=if($child.ExitCode -eq 0){'stopped'}else{'failed'};$state.exitCode=$child.ExitCode
-    } catch {$state.state='failed';$state.error=$_.Exception.Message;Write-Warning $_.Exception.Message}
-    finally {if($watcher){$watcher.Dispose()};foreach($subscription in $watchSubscriptions){Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue};if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()};Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
+        if($state.state -ceq 'starting' -and !$state.error){
+            $state.error=$startupError ?? "GAME_DEV_START_FAILED: host exited $($child.ExitCode) before it was ready."
+            $diagnostic=Get-CSharpDiagnostic '' $startupError
+            if($diagnostic){$state.diagnostic=$diagnostic}
+        }
+        $state.state=if($child.ExitCode -eq 0 -and !$state.error){'stopped'}else{'failed'};$state.exitCode=$child.ExitCode
+    } catch {$state.state='failed';$state.error=$_.Exception.Message;[IO.File]::AppendAllText($log,'ERROR: '+$state.error+[Environment]::NewLine)}
+    finally {if($watcher){$watcher.Dispose()};foreach($subscription in $watchSubscriptions){Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue};if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()};Write-Atomic $statePath ($state|ConvertTo-Json -Depth 12 -Compress)}
     exit
 }
 $state=Read-State
@@ -279,9 +398,9 @@ try {
             if($CaptureTicks){$command.captureTicks=$CaptureTicks}
         }
     }
-    $summaryLog=Join-Path $control 'session.log'
-    $summaryLogOffset=if($Summary -and $Action -ceq 'update' -and [IO.File]::Exists($summaryLog)){
-        (Get-Item -LiteralPath $summaryLog).Length
+    $sessionLog=Join-Path $control 'session.log'
+    $logOffset=if($Action -ceq 'update' -and [IO.File]::Exists($sessionLog)){
+        (Get-Item -LiteralPath $sessionLog).Length
     }else{0}
     $request=@{id=$id;command=$command;pngOutput=$pngOutput}
     if($reviewEnabled){
@@ -305,22 +424,22 @@ try {
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
         $clientTiming=$result.sessionTiming
-        $result.timings=[ordered]@{
-            saveDetectionMs=$result.saveDetectionMs
-            inputScanMs=$result.inputScanMs
-            buildMs=$result.buildMs
-            host=$result.hostTiming
-            candidateFirstFrame=$result.hostTiming.candidateFirstFrame
-            captureCommandMs=$result.captureCommandMs
-            capture=$result.captureTiming
-            pngEncodeMs=$result.encodeMs
-            clientSetupMs=$(if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0})
-            saveToClientEntryMs=$(if($result.inputTiming.savedUtcTicks -gt 0 -and $clientTiming.clientEntryUtcTicks -ge $result.inputTiming.savedUtcTicks){($clientTiming.clientEntryUtcTicks-$result.inputTiming.savedUtcTicks)/10000.0})
-            requestQueueMs=$(if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0})
-            dispatchToDetectionMs=$(if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0})
-            responseWaitMs=$(if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0})
+        $clientTiming.clientSetupMs=if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0}
+        $clientTiming.saveToClientEntryMs=if($result.inputTiming.savedUtcTicks -gt 0 -and $clientTiming.clientEntryUtcTicks -ge $result.inputTiming.savedUtcTicks){($clientTiming.clientEntryUtcTicks-$result.inputTiming.savedUtcTicks)/10000.0}
+        $clientTiming.requestQueueMs=if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0}
+        $clientTiming.dispatchToDetectionMs=if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0}
+        $clientTiming.responseWaitMs=if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0}
+        . (Join-Path $PSScriptRoot 'command-output.ps1')
+        $result.warnings=@(Get-SdkCommandWarnings $sessionLog $logOffset)
+        $result.sessionLog=$sessionLog
+        if(!$result.diagnostic -and $result.reason -match 'GAME_DEV_(?:BASELINE_)?COMPILE'){
+            $diagnostic=Get-CSharpDiagnostic $result.reason ''
+            if(!$diagnostic){
+                $compilerLine=Get-SdkCommandLogLines $sessionLog $logOffset | Where-Object {$_ -cmatch '\):\s*error CS\d+:'} | Select-Object -First 1
+                $diagnostic=Get-CSharpDiagnostic $result.reason $compilerLine
+            }
+            if($diagnostic){$result.diagnostic=$diagnostic}
         }
-        if($result.Contains('reviewMs')){$result.timings.reviewMs=$result.reviewMs}
     }
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
@@ -335,26 +454,23 @@ try {
             $result.comparison.withinThreePercent=$sameMode -and [Math]::Abs($meanDelta) -le 3 -and [Math]::Abs($p95Delta) -le 3
         }
     }
-    if($result.review){
-        $orderedResult=[ordered]@{review=$result.review}
-        foreach($key in $result.Keys){if($key -cne 'review'){$orderedResult[$key]=$result[$key]}}
-        $json=$orderedResult|ConvertTo-Json -Depth 32 -Compress
-    }else{$json=$result|ConvertTo-Json -Depth 32 -Compress}
-    if($Summary -and $Action -ceq 'update' -and $result.mode -cne 'rejected' -and $result.applied -ne $false -and !$result.captureError -and !$result.reviewError){
-        $clientResult=Join-Path $control ('client-response-'+$id+'.json')
-        Write-Atomic $clientResult $json
-        $path=if($result.capture){$result.capture}else{$Capture}
-        . (Join-Path $PSScriptRoot 'command-output.ps1')
-        $warnings=@(Get-SdkCommandWarnings $summaryLog $summaryLogOffset)
-        if($result.review){
-            foreach($image in $result.review.images){Write-Output "Overview: $($image.overview)  Original-size crops: $($image.crops -join ', ')"}
-            Write-Output $result.review.inspection
+    if($Action -in @('update','stats','pause','resume')){
+        $result.resultPath=Join-Path $control ('client-response-'+$id+'.json')
+        Write-Atomic $result.resultPath ($result|ConvertTo-Json -Depth 32 -Compress)
+        if($Json){
+            if($result.hostTiming){$null=$result.hostTiming.Remove('rendererInitialization')}
+            $result|ConvertTo-Json -Depth 32 -Compress
+        }elseif($Action -ceq 'update'){
+            Format-Update $result
+        }elseif($result.mode -cne $Action){
+            "$($Action): $(Short-Reason $result.reason). Result: $($result.resultPath)"
+        }elseif($Action -ceq 'stats'){
+            Format-Stats $result
+        }else{
+            "$($Action): pid=$($result.pid) paused=$($result.pausedForMeasurement). Result: $($result.resultPath)"
         }
-        Write-Output "Development update $($result.mode) after $($clock.ElapsedMilliseconds) ms ($($warnings.Count) reported warnings). Capture: $path"
-        Write-Output "Result: $clientResult"
-        Write-Output "Session log: $summaryLog"
     }else{
-        $json
+        $result|ConvertTo-Json -Depth 32 -Compress
     }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
     if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}

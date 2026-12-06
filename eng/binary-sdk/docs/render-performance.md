@@ -4,7 +4,7 @@
 
 <!-- Search terms: rendering performance; frame rate; frame time; fps; optimize; slow -->
 
-Start Windows GPU1 development with `dev-game.ps1 start -PresentMode Immediate` and use `stats 10 -ProductPacing -Views 1,3,6 -SessionDirectory $session` to compare frame cost. At 60 Hz, FIFO can hold frames at about 16.67 ms when the GPU finishes earlier. IMMEDIATE lets the same workload expose its frame-interval differences. For a product comparison, pass `--present immediate` with `--stats` and match the camera, render and window sizes, GPU, warmup and sample duration. Check the actual mode in both results and measure with other builds and games stopped. Run `release-game` when preparing delivery. [Development timing commands](fast-edit-and-delivery.md#measure-development-frame-cost).
+Start Windows GPU1 development with `dev-game.ps1 start -PresentMode Immediate` and use `stats 10 -ProductPacing -Views 1,3,6 -SessionDirectory $session -Json` to compare frame cost. At 60 Hz, FIFO can hold frames at about 16.67 ms when the GPU finishes earlier. IMMEDIATE lets the same workload expose its frame-interval differences. For a product comparison, pass `--present immediate` with `--stats` and match the camera, render and window sizes, GPU, warmup and sample duration. Check the actual mode in both results and measure with other builds and games stopped. Run `release-game` when preparing delivery. [Development timing commands](fast-edit-and-delivery.md#measure-development-frame-cost).
 
 1. [Keep static objects registered](#static-objects) in `SetupScene` and update only what changes.
 2. [Use retained instancing](#retained-instancing) for many copies of a mesh. Group trees and other repeated objects by mesh, material and, where useful, visibility or LOD.
