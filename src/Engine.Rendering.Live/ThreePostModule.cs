@@ -13,8 +13,12 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
     public bool EnableFxaa => renderer.Antialias ?? true;
-    public RenderHdrColorFormat HdrColor => Draws[renderer.MainDrawIndex].Target?.type == THREE.HalfFloatType
-        ? RenderHdrColorFormat.Rgba16Float : RenderHdrColorFormat.Rgba32Float;
+    public RenderHdrColorFormat HdrColor => Draws[renderer.MainDrawIndex].Target?.type switch
+    {
+        THREE.HalfFloatType => RenderHdrColorFormat.Rgba16Float,
+        THREE.UnsignedByteType => RenderHdrColorFormat.Rgba8Unorm,
+        _ => RenderHdrColorFormat.Rgba32Float
+    };
 
     public ShaderProgram BuildShader()
     {
@@ -45,7 +49,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
             var dest = colors.GlslTarget(draw.Id, target.width, target.height, texture.SamplingFilter, texture.SamplingAddress,
                 texture.SamplingMip, target.type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-            var rgba = Compile(graph, GlslInputs.Pass(graph), draw);
+            var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true), draw);
             var program = dest.BuildGlslPass(graph, draw.Id, rgba);
             colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(material, program));
             buffers.Add(draw.Id, dest);
@@ -98,7 +102,8 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding)
     {
         var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-        var output = Compile(graph, GlslInputs.Post(graph), draw, encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb);
+        var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false), draw,
+            encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb);
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 
@@ -110,7 +115,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
         foreach (var (name, texture) in material.Samplers)
         {
             var source = renderer.TextureSource(texture);
-            glsl.BindResource(name, source.Kind switch
+            var sampler = source.Kind switch
             {
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip),
                 THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
@@ -119,8 +124,11 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                     source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor),
                 THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => graph.Depth2D(name),
                 _ => graph.ColorBuffer(name)
-            });
+            };
+            sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
+            glsl.BindResource(name, sampler);
         }
+        glsl.QuantizeThreeColorTarget = draw.Target?.type == THREE.UnsignedByteType;
         return glsl.CompilePass(material.FragmentSource(encodeForDisplay), draw.Id + ".frag");
     }
 }

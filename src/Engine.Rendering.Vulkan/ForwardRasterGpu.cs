@@ -11,7 +11,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
-        bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, bool FullColorCube = false,
+        bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, Format ViewColorFormat = Format.Undefined,
         ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled);
 
     private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
@@ -120,7 +120,7 @@ public sealed unsafe partial class ForwardRenderer
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
                 singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
-                _recordingCubeFace && CubeUsesFullColorPass, depthPhase);
+                RecordingViewColorFormat, depthPhase);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -150,7 +150,7 @@ public sealed unsafe partial class ForwardRenderer
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
         else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
             fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
-        var pass = state.SingleSampleView ? OffscreenViewPass(retainDepth: false, fullColorCube: state.FullColorCube) : recipe.Pass;
+        var pass = state.SingleSampleView ? OffscreenViewPass(retainDepth: false, state.ViewColorFormat) : recipe.Pass;
         pipeline = Pipeline(recipe.Vertex, fragment, pass, layout, recipe.Shadow, false, true,
             recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,
             tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state);

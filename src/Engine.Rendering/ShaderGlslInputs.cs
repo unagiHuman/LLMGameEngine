@@ -23,7 +23,10 @@ public static class GlslInputs
     public static ShaderGlslCompiler ScreenPost(ShaderGraphBuilder graph, bool displayColor = false)
         => PostCore(graph, true, displayColor);
 
-    private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor)
+    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical)
+        => numerical ? PassCore(graph, null, three: true) : PostCore(graph, false, false, three: true);
+
+    private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor, bool three = false)
     {
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         ShaderExpr<ShaderFloat2>? uv=null,extent=null,coord=null,resolution=null;
@@ -34,7 +37,8 @@ public static class GlslInputs
         ShaderExpr<ShaderFloat2> Coord()=>coord??=graph.Vector2(graph.Multiply(graph.Component(Uv(),0),graph.Component(Extent(),0)),graph.Multiply(graph.Subtract(graph.Constant(1f),graph.Component(Uv(),1)),graph.Component(Extent(),1)));
         ShaderExpr<ShaderFloat3> Resolution3()=>resolution3??=graph.Vector3(graph.Component(Extent(),0),graph.Component(Extent(),1),graph.Constant(1f));
         ShaderExpr<ShaderFloat2> Resolution()=>resolution??=Extent();
-        compiler.BindDeferred("uv",Uv);compiler.BindDeferred("vUv",Uv);compiler.BindDeferred("fragCoord",Coord);
+        Func<ShaderExpr<ShaderFloat2>> varying = three ? graph.ThreeFullscreenUv : Uv;
+        compiler.BindDeferred("uv",varying);compiler.BindDeferred("vUv",varying);compiler.BindDeferred("fragCoord",Coord);
         compiler.BindDeferred("resolution",Resolution);compiler.BindDeferred("iResolution",Resolution3);
         compiler.BindDeferred("time",Time);compiler.BindDeferred("iTime",Time);
         compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor",
@@ -53,10 +57,14 @@ public static class GlslInputs
     }
     /// <summary>Bind fullscreen texel centers, dispatch dimensions and the live glslTime uniform on demand.</summary>
     public static ShaderGlslCompiler Pass(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time = null)
+        => PassCore(graph, time, three: false);
+
+    private static ShaderGlslCompiler PassCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time, bool three)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var compiler = new ShaderGlslCompiler(graph);
-        compiler.BindDeferred("vUv", () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
+        compiler.BindDeferred<ShaderFloat2>("vUv", three ? graph.ThreeFullscreenUv : () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
+        if (three) compiler.BindDeferred("uv", graph.ThreeFullscreenUv);
         compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
         compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
         if (time is {} clock) compiler.Bind("glslTime", clock);

@@ -78,6 +78,8 @@ public static partial class THREE
 
         public float[] CopyPixels()
         {
+            // The numerical sampler reads row zero at v=0. DataTexture's default
+            // flipY=false already puts its first supplied row at that coordinate.
             if (floats is not null) return (float[])floats.Clone();
             var result = new float[bytes!.Length];
             for (int i = 0; i < result.Length; i++) result[i] = bytes[i] / 255f;
@@ -159,9 +161,9 @@ public static partial class THREE
         public WebGLRenderTarget(int width, int height, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
-            if (options.format != RGBAFormat || options.type is not (FloatType or HalfFloatType))
+            if (options.format != RGBAFormat || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
-                    "WebGLRenderTarget requires RGBAFormat with FloatType or HalfFloatType on Windows Forward.");
+                    "WebGLRenderTarget requires RGBAFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
             (type, depthBuffer) = (options.type, options.depthBuffer);
             texture = new(this)
             {

@@ -20,6 +20,7 @@ public static partial class THREE
         internal N.Matrix4x4 View { get; init; }
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
+        internal HashSet<Object3D>? Hidden { get; init; }
         internal string Label => (Scene is null ? "quad" : "render(scene, camera)") +
             (Target is { } target ? $" → target {target.width}×{target.height}" : " → screen");
     }
@@ -75,7 +76,8 @@ public static partial class THREE
                 : clearRequested ? explicitClearColor : clearColor;
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
-                LoadsTarget = load
+                LoadsTarget = load,
+                Hidden = scene is null ? null : HiddenMeshes(scene)
             };
             if (camera is not null)
             {

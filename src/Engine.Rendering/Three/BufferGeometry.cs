@@ -18,11 +18,14 @@ public static partial class THREE
         public bool needsUpdate { set { if (value) Version++; } }
 
         public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false)
+            : this((IReadOnlyList<float>)array, itemSize, normalized) { }
+
+        public Float32BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false)
         {
             ArgumentNullException.ThrowIfNull(array);
-            if (itemSize <= 0 || array.Length % itemSize != 0)
+            if (itemSize <= 0 || array.Count % itemSize != 0)
                 throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute requires complete items.");
-            this.array = (float[])array.Clone();
+            this.array = array.ToArray();
             this.itemSize = itemSize;
             this.normalized = normalized;
         }
@@ -106,7 +109,9 @@ public static partial class THREE
             return this;
         }
 
-        public BufferGeometry setIndex(int[]? index)
+        public BufferGeometry setIndex(int[]? index) => setIndex((IReadOnlyList<int>?)index);
+
+        public BufferGeometry setIndex(IReadOnlyList<int>? index)
         {
             indices = index?.Select(i => i >= 0 ? (uint)i : throw BadIndex()).ToArray();
             Revision++;

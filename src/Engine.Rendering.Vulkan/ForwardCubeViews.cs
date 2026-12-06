@@ -34,7 +34,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private ForwardCubeTarget? _forwardCube;
     private bool _recordingCubeFace;
-    private bool CubeUsesFullColorPass => HdrAttachmentFormat == Format.R16G16B16A16Sfloat;
+    private bool CubeUsesFullColorPass => HdrAttachmentFormat != Format.R32G32B32A32Sfloat;
     private ForwardCubeInspection? _cubeInspection;
 
     public ForwardCubeInspection? InspectRenderCube()
@@ -217,7 +217,7 @@ public sealed unsafe partial class ForwardRenderer
         if (CubeUsesFullColorPass && target.Faces[0].Input?.Scene.EnvironmentBackground is not null &&
             _fullColorCubeBackgroundPipeline.Handle == 0)
             _fullColorCubeBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
-                ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), OffscreenViewPass(false, fullColorCube: true),
+                ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), OffscreenViewPass(false, Format.R32G32B32A32Sfloat),
                 _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
         _recordingCubeFace = true;
         try

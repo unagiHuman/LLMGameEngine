@@ -6,7 +6,8 @@ namespace Engine.Rendering;
 public enum RenderViewColorFormat
 {
     Rgba16Float,
-    Rgba32Float
+    Rgba32Float,
+    Rgba8Unorm
 }
 
 /// <summary>Size of the additional view, independent of the main view's internal rendering scale.</summary>
@@ -404,7 +405,12 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{view.Id}: {width}x{height}, maximum {maximum}");
             // Reuse the HDR Forward render pass at RGBA32F. Half targets have an additional conversion image.
             // Reserve four bytes each for raster depth and object IDs.
-            int pixelBytes = view.ColorFormat == RenderViewColorFormat.Rgba16Float ? 32 : 24;
+            int pixelBytes = view.ColorFormat switch
+            {
+                RenderViewColorFormat.Rgba16Float => 32,
+                RenderViewColorFormat.Rgba8Unorm => 12,
+                _ => 24
+            };
             if ((long)width * height > (limit - bytes) / pixelBytes)
                 throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET", $"{view.Id}: maximum {limit} bytes");
             bytes += (long)width * height * pixelBytes;

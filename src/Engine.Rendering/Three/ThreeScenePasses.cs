@@ -11,6 +11,8 @@ public static partial class THREE
         private RenderViewInstanceLayers[] instanceLayers = [];
         private ThreeRasterSequence?[] sequences = [];
         private uint[] drawLayers = [];
+        private ThreeDraw[] layerDraws = [];
+        private bool useInstanceLayers;
         private bool layersChanged;
 
         private void FreezeSceneLayers()
@@ -25,21 +27,69 @@ public static partial class THREE
             }
             drawLayers = new uint[declaration.Length];
             sequences = new ThreeRasterSequence?[declaration.Length];
-            for (int i = 0; i < declaration.Length; i++)
-                for (int draw = i; draw < groupEnds[i]; draw++)
-                    if (declaration[draw].Scene is { } scene) drawLayers[i] |= sceneLayers[scene];
         }
 
-        private void RefreshLayers()
+        private readonly Stack<(Object3D Node, bool ParentHidden)> visibilityStack = new();
+
+        private HashSet<Object3D>? HiddenMeshes(Scene scene)
         {
-            foreach (var scene in sceneLayers.Keys) sceneRevisions[scene] = scene.TreeRevision;
-            var layers = new Dictionary<uint, uint>();
-            if (sceneLayers.Count > 1)
+            if (scene.HiddenSubtreeCount == 0) return null;
+            HashSet<Object3D>? hidden = null;
+            visibilityStack.Push((scene, false));
+            while (visibilityStack.TryPop(out var item))
             {
-                uint mask = 0;
+                var (node, parentHidden) = item;
+                bool hide = parentHidden || !node.visible;
+                if (hide && node is Mesh) (hidden ??= []).Add(node);
+                foreach (var child in node.children)
+                    if (hide || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
+            }
+            return hidden;
+        }
+
+        private static bool SameSelection(ThreeDraw first, ThreeDraw second)
+            => first.Scene == second.Scene && (first.Hidden is { } hidden
+                ? second.Hidden is { } other && hidden.SetEquals(other)
+                : second.Hidden is null);
+
+        private void RefreshLayers(bool membershipChanged = true)
+        {
+            if (!membershipChanged && SameVisibility()) return;
+
+            bool hasHidden = commands.Any(draw => draw.Hidden is not null);
+            // Reuse the Scene masks when visibility is unmodified. Otherwise assign one bit
+            // per distinct draw selection so the same scene can have different visible objects.
+            var selections = new List<ThreeDraw>();
+            uint[] masks = new uint[commands.Count];
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var draw = commands[i];
+                if (draw.Scene is null) continue;
+                if (!hasHidden) { masks[i] = sceneLayers[draw.Scene]; continue; }
+                int selection = selections.FindIndex(other => SameSelection(draw, other));
+                if (selection < 0)
+                {
+                    if (selections.Count == 32)
+                        throw new RenderContractException("THREE_SCENE_LAYERS", "One renderer supports at most 32 distinct scene visibility selections per frame.");
+                    selection = selections.Count;
+                    selections.Add(draw);
+                }
+                masks[i] = 1u << selection;
+            }
+
+            foreach (var scene in sceneLayers.Keys) sceneRevisions[scene] = scene.TreeRevision;
+            useInstanceLayers = hasHidden || sceneLayers.Count > 1;
+            var layers = new Dictionary<uint, uint>();
+            if (useInstanceLayers)
+            {
+                Scene root = null!;
                 foreach (var (node, parent) in nodes)
                 {
-                    if (parent < 0) mask = sceneLayers[(Scene)node];
+                    if (parent < 0) root = (Scene)node;
+                    if (node is not Mesh) continue;
+                    uint mask = hasHidden ? 0 : sceneLayers[root];
+                    for (int i = 0; i < selections.Count; i++)
+                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true) mask |= 1u << i;
                     if (node is InstancedMesh batch)
                     {
                         var entry = batches[batch];
@@ -51,11 +101,19 @@ public static partial class THREE
             instanceLayers = layers.Select(row => new RenderViewInstanceLayers(row.Key, row.Value)).ToArray();
             for (int i = 0; i < declaration.Length; i++)
             {
-                if (groupEnds[i] <= i + 1) continue;
-                var masks = commands.Skip(i).Take(groupEnds[i] - i).Select(draw => sceneLayers[draw.Scene!]).ToArray();
-                sequences[i] = new(masks, layers);
+                drawLayers[i] = 0;
+                for (int j = i; j < groupEnds[i]; j++) drawLayers[i] |= masks[j];
+                if (groupEnds[i] > i + 1) sequences[i] = new(masks[i..groupEnds[i]], layers);
             }
+            layerDraws = commands.ToArray();
             layersChanged = true;
+        }
+
+        private bool SameVisibility()
+        {
+            for (int i = 0; i < commands.Count; i++)
+                if (!SameSelection(commands[i], layerDraws[i])) return false;
+            return true;
         }
 
         private ForwardCamera DrawCamera(int index)

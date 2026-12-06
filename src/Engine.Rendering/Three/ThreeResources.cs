@@ -38,9 +38,9 @@ public static partial class THREE
                 if (draw.LoadsTarget || draw.Target is not { } target) continue;
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
-                if (kind == SourceKind.ColorPass && (target.type != FloatType || target.texture.generateMipmaps))
+                if (kind == SourceKind.ColorPass && (target.type == HalfFloatType || target.texture.generateMipmaps))
                     throw ThreeContract.Unsupported(draw.Label + " Color pass target",
-                        "A fullscreen pass after the main camera uses a window-sized FloatType target without mipmaps.");
+                        "A fullscreen pass after the main camera uses a window-sized UnsignedByteType or FloatType target without mipmaps.");
                 sources.Add(target.texture, new(draw.Id, kind, target.texture, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
@@ -100,13 +100,15 @@ public static partial class THREE
         private ShaderSampled2D MaterialSampler(ShaderGraphBuilder graph, string name, ShaderMaterial material)
         {
             var source = sources[material.Samplers[name]];
-            return source.Kind switch
+            var sampler = source.Kind switch
             {
                 SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip),
                 SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
                     ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),
                 _ => graph.Texture2D(name, source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor)
             };
+            sampler.ThreeTarget = source.Kind != SourceKind.Data;
+            return sampler;
         }
 
         private void CheckResourceLayouts()
@@ -145,22 +147,30 @@ public static partial class THREE
                 var draw = commands[i];
                 if (draw.LoadsTarget || draw.Camera is null || draw.Target is not { } target) continue;
                 var cameraValue = DrawCamera(i);
-                var format = target.type == HalfFloatType ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float;
+                var format = target.type switch
+                {
+                    HalfFloatType => RenderViewColorFormat.Rgba16Float,
+                    UnsignedByteType => RenderViewColorFormat.Rgba8Unorm,
+                    _ => RenderViewColorFormat.Rgba32Float
+                };
                 var extent = RenderViewExtent.Fixed(target.width, target.height);
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
                 var previous = offscreenViews[count];
-                if (previous is null || previous.Camera != cameraValue || previous.Extent != extent)
+                uint layers = useInstanceLayers ? drawLayers[i] : uint.MaxValue;
+                if (previous is null || previous.Camera != cameraValue || previous.Extent != extent || previous.Layers != layers)
                 {
                     offscreenViews[count] = new(draw.Id, cameraValue, extent, format,
-                        RetainDepth: target.depthTexture is not null, Layers: sceneLayers.Count == 1 ? uint.MaxValue : drawLayers[i],
+                        RetainDepth: target.depthTexture is not null, Layers: layers,
                         ExcludeReaders: true);
                     dirty = true;
                 }
                 count++;
             }
-            if (dirty && (count > 0 || sceneLayers.Count > 1))
-                views = RenderViews.ForThree(offscreenViews, materialViewInputs, instanceLayers, postViewInputs,
-                    sceneLayers.Count == 1 ? null : drawLayers[mainDraw]);
+            if (dirty)
+                views = count > 0 || useInstanceLayers
+                    ? RenderViews.ForThree(offscreenViews, materialViewInputs, instanceLayers, postViewInputs,
+                        useInstanceLayers ? drawLayers[mainDraw] : null)
+                    : null;
             layersChanged = false;
             return views;
         }

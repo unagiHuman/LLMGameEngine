@@ -161,7 +161,7 @@ public sealed class ThreeScene : THREE.IScene
         varying vec2 vUv;
         void main() {
             float wave = sin(62.0 * vUv.y + 17.0 * vUv.x + 2.4 * uTime);
-            vec2 uv = vec2(1.0 - vUv.x, 1.0 - vUv.y) + vec2(0.014 * wave, 0.006 * wave);
+            vec2 uv = vec2(1.0 - vUv.x, vUv.y) + vec2(0.014 * wave, -0.006 * wave);
             vec3 mirror = texture(tReflection, uv).rgb;
             float skyline = smoothstep(0.96, 1.0, texture(tDepth, uv).r);
             float edge = smoothstep(0.33, 0.5, abs(vUv.x - 0.5));

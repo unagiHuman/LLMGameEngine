@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Engine.Rendering;
 
 /// <summary>Storage format of the main HDR color attachment in Windows Vulkan Forward.</summary>
-public enum RenderHdrColorFormat { Rgba32Float = 0, Rgba16Float = 1 }
+public enum RenderHdrColorFormat { Rgba32Float = 0, Rgba16Float = 1, Rgba8Unorm = 2 }
 
 /// <summary>Opt-in presentation settings. Render/output extents are independent of authoritative simulation.</summary>
 public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHeight = 256,
@@ -27,7 +27,7 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
     public void Validate()
     {
         if (!Enum.IsDefined(HdrColor))
-            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float or Rgba16Float.");
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float, Rgba16Float or Rgba8Unorm.");
         if (!Enum.IsDefined(Msaa))
             throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT", "Select 2, 4, or 8 samples.");
         if (Stencil && Msaa != RenderMsaaSamples.Disabled)

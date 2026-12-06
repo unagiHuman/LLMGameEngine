@@ -1,9 +1,38 @@
 namespace Engine.Rendering;
 
+public sealed partial class ShaderGraphBuilder
+{
+    private ShaderExpr<ShaderFloat2>? threeFullscreenUv;
+    private ShaderExpr<ShaderFloat2> threeHostUv;
+
+    internal ShaderExpr<ShaderFloat2> ThreeFullscreenUv()
+    {
+        threeHostUv = ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None);
+        return threeFullscreenUv ??= ToThreeTargetUv(threeHostUv);
+    }
+
+    internal ShaderExpr<ShaderFloat2> ToThreeTargetUv(ShaderExpr<ShaderFloat2> uv, ShaderSourceSpan? source = null)
+        => threeFullscreenUv is { } fullscreen && fullscreen.NodeId == uv.NodeId ? threeHostUv
+            : Vector2(Component(uv, 0), Subtract(Constant(1f), Component(uv, 1), source), source);
+
+    internal ShaderExpr<ShaderFloat2> ThreeTargetGradient(ShaderExpr<ShaderFloat2> value, ShaderSourceSpan source)
+        => Vector2(Component(value, 0), Subtract(Constant(0f), Component(value, 1), source), source);
+}
+
 public sealed partial class ShaderGlslCompiler
 {
     internal bool EnableThreeVertexBuiltins { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
+    internal bool QuantizeThreeColorTarget { get; set; }
+
+    private ShaderExpr<ShaderFloat4> StoreThreeUnorm(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
+    {
+        var scale = graph.Constant(new System.Numerics.Vector4(255), source: source);
+        var half = graph.Constant(new System.Numerics.Vector4(.5f), source: source);
+        var packed = graph.Floor(graph.Add(graph.Multiply(graph.Saturate(rgba, source), scale, source), half, source), source);
+        // Keep non-finite outputs visible to the existing GLSL final-value check.
+        return graph.Select(graph.GlslFinite(rgba.NodeId, source), graph.Divide(packed, scale, source), rgba, source);
+    }
 
     internal void BindThreeObjectMatrices(ShaderExpr<ShaderFloat4>[] view)
     {

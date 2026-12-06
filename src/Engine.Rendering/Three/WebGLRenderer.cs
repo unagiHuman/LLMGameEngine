@@ -267,6 +267,7 @@ public static partial class THREE
                     foreach (var (name, value) in ThreeMaterialRecipe.ObjectValues(mesh.World))
                         setUniform(recipe.Id, name, value);
             }
+            RefreshLayers(membershipChanged: false);
             return DrawCamera(mainDraw);
         }
 

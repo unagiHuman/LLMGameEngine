@@ -13,7 +13,7 @@ public static partial class THREE
         private N.Vector3 lastPosition, lastScale;
         private N.Quaternion lastRotation;
         private N.Matrix4x4 local;
-        private bool initialized;
+        private bool initialized, isVisible = true;
 
         public Vector3 position { get; } = new();
         public Euler rotation { get; } = new();
@@ -21,9 +21,22 @@ public static partial class THREE
         public Vector3 scale { get; } = new(1, 1, 1);
         public Matrix4 matrix { get; } = new();
         public Vector3 up { get; } = new(0, 1, 0);
+        /// <summary>Include this object and its descendants in subsequent render calls.</summary>
+        public bool visible
+        {
+            get => isVisible;
+            set
+            {
+                if (isVisible == value) return;
+                isVisible = value;
+                int delta = value ? -1 : 1;
+                for (Object3D? node = this; node is not null; node = node.parent) node.HiddenSubtreeCount += delta;
+            }
+        }
         public Object3D? parent { get; private set; }
         public IReadOnlyList<Object3D> children => childView;
         internal int TreeRevision { get; private set; }
+        internal int HiddenSubtreeCount { get; private set; }
         internal N.Matrix4x4 World { get; private set; }
 
         public Object3D()
@@ -42,7 +55,7 @@ public static partial class THREE
             child.removeFromParent();
             child.parent = this;
             nodes.Add(child);
-            MarkTree();
+            MarkTree(child.HiddenSubtreeCount);
             return this;
         }
 
@@ -57,7 +70,7 @@ public static partial class THREE
             if (nodes.Remove(child))
             {
                 child.parent = null;
-                MarkTree();
+                MarkTree(-child.HiddenSubtreeCount);
             }
             return this;
         }
@@ -68,9 +81,13 @@ public static partial class THREE
             return this;
         }
 
-        private void MarkTree()
+        private void MarkTree(int hiddenDelta)
         {
-            for (Object3D? node = this; node is not null; node = node.parent) node.TreeRevision++;
+            for (Object3D? node = this; node is not null; node = node.parent)
+            {
+                node.TreeRevision++;
+                node.HiddenSubtreeCount += hiddenDelta;
+            }
         }
 
         public void updateMatrix()
