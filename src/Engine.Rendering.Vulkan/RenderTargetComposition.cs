@@ -221,6 +221,11 @@ public sealed class RenderCompositionDeclaration
             new(forward+"-lighting","authored-gbuffer-lighting",df.Layout.Attachments.Select(a=>GeometryPlane(a.Id)).Concat([geometryDepth,geometryIdentity,"view:"+view,"deferred-lighting-bindings"]).ToArray(),["extracted"],["deferred-surface-v1"],["gbuffer-lighting-"+forward+"-compute"],df.Lighting.Manifest.CacheKey)
         }:new List<RenderPassDeclaration>{new(forward,"forward-geometry",["scene:"+scene,"view:"+view,"scene-material-bindings"],["color","depth","objectId"],["forward-v1"],["shadow-pass","forward-pass"],null),
             new(forward+"-extract","hdr-extract",["color"],["extracted"],["tone-v1"],["extract-pass"],null)};
+        if (plan.HasRasterOutputs)
+            declarations[0] = declarations[0] with
+            {
+                Outputs = [..declarations[0].Outputs, ..plan.Images.Where(image => image.RasterClear.HasValue).Select(image => image.Resource)]
+            };
         if(plan.Deferred is {} deferredShadow&&deferredShadow.Binding.Shadows.Count>0)
         {
             string root="gbuffer-lighting-"+forward;
@@ -363,7 +368,8 @@ public sealed class RenderCompositionDeclaration
         }
         if(plan.UsesGeometryPreviousWorld)rr.Add(new("geometry-previous-world-invalid","buffer",ColorPipelinePlan.GeometryPreviousWorldAbi,"finite xyz=-1;canonical invalid w=-1;completed-owner fallback","max declared previous-World extent",["transfer-write","vertex-input-read"],"renderer-derived","frame-initialization","geometry-previous-world-invalid"));
         if(plan.UsesTransparentTemporalInputs){foreach(var image in plan.Passes.SelectMany(p=>p.Samples.Values).Select(s=>s.ImageProducer).OfType<RenderImage>().Where(i=>i.ForwardTemporalAttachment is not null).DistinctBy(i=>i.ResourceId))rr.Add(new(image.ResourceId,"image2D",image.StorageFormat,image.ResourceId=="transparent-motion"?"previousUv/deviceDepth/valid":image.ResourceId=="transparent-guide"?"currentDeviceDepth/exactIdentity/coverage/reactive":image.ResourceId=="transparent-color"?"premultiplied-transparent-layer/coverage":"sum-source-coverage","render",["color-write","compute-sampled-read","transfer-read"],"renderer-owned","transparent-pass",image.ResourceId));declarations.Add(new("transparent-pass","premultiplied-temporal-raster",["scene:"+scene,"view:"+view,"scene-material-bindings"],["transparent-motion","transparent-guide","transparent-coverage","transparent-color"],[MaterialShaderAuthoring.TransparentTemporalCapability],["opaque-depth-snapshot","transparent-pass"],null));}
-        rr.AddRange(plan.Images.Select(i=>new RenderResourceDeclaration(i.Resource,"image2D",ForwardRenderer.ImageFormatName(i.Format),i.Semantic.ToString(),i.Extent.Width==0?"render-level:"+i.Extent.RelativeLevel:i.Extent.Width+"x"+i.Extent.Height,["transfer-write","compute-sampled-read","transfer-read"],"plan-owned","user-"+i.Id,i.Resource)));
+        rr.AddRange(plan.Images.Select(i=>new RenderResourceDeclaration(i.Resource,"image2D",ForwardRenderer.ImageFormatName(i.Format),i.Semantic.ToString(),i.Extent.Width==0?"render-level:"+i.Extent.RelativeLevel:i.Extent.Width+"x"+i.Extent.Height,
+            i.RasterClear.HasValue?["color-write","compute-sampled-read","transfer-read"]:["transfer-write","compute-sampled-read","transfer-read"],"plan-owned",i.RasterClear.HasValue?forward:"user-"+i.Id,i.Resource)));
         rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.NextResource,"buffer",h.Format==RenderBufferFormat.Rgba16Float?"float16x4":"float32x4",h.Space.ToString(),h.Extent.Width==0?h.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<h.Extent.RelativeLevel)+")":h.Extent.Width+"x"+h.Extent.Height,["transfer-write","compute-read"],"renderer-history","history-store-"+h.Id,h.NextResource)));
         rr.AddRange(plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null).DistinctBy(s=>s.Resource).Select(s=>new RenderResourceDeclaration(s.Resource,"image2D",s.Asset!.ColorSpace==TextureColorSpace.Srgb?"RGBA8_SRGB":"RGBA8_UNORM",s.Semantic.ToString(),s.Asset.Width+"x"+s.Asset.Height,["compute-sampled-read"],"owned-import","texture:"+s.Asset.ContentSha256,s.Resource)));
         rr.AddRange(plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.CubeAsset is not null).DistinctBy(s=>s.Resource).Select(s=>new RenderResourceDeclaration(s.Resource,"imageCube","RGBA32_SFLOAT","LinearColor;6-faces;+X,-X,+Y,-Y,+Z,-Z;mips="+s.CubeAsset!.MipCount,s.CubeAsset.Size+"x"+s.CubeAsset.Size+"x6",["compute-sampled-read"],"owned-import","cube:"+s.CubeAsset.ContentSha256,s.Resource)));
@@ -390,6 +396,10 @@ public sealed class RenderCompositionDeclaration
         foreach(var b in plan.Buffers)
             if(b.DataTexture is {} texture)identity.Append("|data-texture=").Append(b.Id).Append(':').Append(texture.ContentSha256).Append(':').Append(texture.Filter).Append(':').Append(texture.Address);
         if(plan.UsesNewResources){identity.Append("|resource-profile=").Append(plan.ResourceProfile);foreach(var b in plan.Buffers)identity.Append("|lifetime=").Append(b.Id).Append(":").Append(b.Lifetime);foreach(var i in plan.Images)identity.Append("|image=").Append(i.Id).Append(":").Append(i.Format).Append(":").Append(i.Semantic);}
+        foreach (var image in plan.Images)
+            if (image.RasterClear is { } clear)
+                foreach (float value in new[] { clear.X, clear.Y, clear.Z, clear.W })
+                    identity.Append(':').Append(BitConverter.SingleToUInt32Bits(value).ToString("x8", System.Globalization.CultureInfo.InvariantCulture));
         foreach(var field in plan.MaterialInputs){identity.Append("|material-field=").Append(field.ProgramId).Append('/').Append(field.SampleName).Append(':').Append(field.ResourceId).Append(':').Append(field.Width).Append('x').Append(field.Height).Append(':').Append(field.Filter).Append(':').Append(field.Address);if(field.LayerRows!=0)identity.Append(":layered-rows=").Append(field.LayerRows).Append(":slice-height=").Append(field.SliceHeight);}
         if(plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget)identity.Append("|storage-budget=").Append(plan.StorageBufferBudget);
         foreach(var input in plan.GeometryInputs)
@@ -617,6 +627,7 @@ public sealed class RenderTargetCompositionBuilder
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
+        if (original.HasRasterOutputs) original.ValidateRasterTarget(profile.Target, profile.Msaa);
         if(profile.Msaa!=RenderMsaaSamples.Disabled&&original.Passes.Any(pass=>pass.Kind=="fxaa"))
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit the explicit FXAA pass when selecting MSAA.");
         if(original.UsesGlslPasses&&profile.Target!="windows")throw new RenderContractException("GLSL_PASS_TARGET_UNSUPPORTED","GLSL fullscreen passes require Windows Vulkan.");

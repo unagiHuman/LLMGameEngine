@@ -25,16 +25,31 @@ public sealed unsafe partial class ForwardRenderer
     private void CreatePasses()
     {
         uint count=UsesForwardSurfaceData?4u:3u,depthIndex=count-1;
-        AttachmentDescription* attachments=stackalloc AttachmentDescription[4];
+        AttachmentDescription* attachments=stackalloc AttachmentDescription[7];
         attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(Format.R32Uint,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_mainDepthFormat,ImageLayout.DepthStencilAttachmentOptimal);if(UsesStencil){attachments[depthIndex].StencilLoadOp=AttachmentLoadOp.Clear;attachments[depthIndex].StencilStoreOp=AttachmentStoreOp.Store;}
         if(UsesForwardSurfaceData)attachments[2]=Attachment(_surfaceData!.Format,ImageLayout.ColorAttachmentOptimal);
-        AttachmentReference* colors=stackalloc AttachmentReference[3];colors[0]=new(0,ImageLayout.ColorAttachmentOptimal);colors[1]=new(1,ImageLayout.ColorAttachmentOptimal);colors[2]=new(2,ImageLayout.ColorAttachmentOptimal);var depth=new AttachmentReference(depthIndex,ImageLayout.DepthStencilAttachmentOptimal);
-        var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=count-1,PColorAttachments=colors,PDepthStencilAttachment=&depth};var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};
+        AttachmentReference* colors=stackalloc AttachmentReference[6];colors[0]=new(0,ImageLayout.ColorAttachmentOptimal);colors[1]=new(1,ImageLayout.ColorAttachmentOptimal);colors[2]=new(2,ImageLayout.ColorAttachmentOptimal);var depth=new AttachmentReference(depthIndex,ImageLayout.DepthStencilAttachmentOptimal);
+        uint colorCount = count - 1;
+        if (_rasterOutputs.Length != 0)
+        {
+            if (!UsesForwardSurfaceData) colors[2].Attachment = uint.MaxValue; // VK_ATTACHMENT_UNUSED
+            for (uint index = 0; index < _rasterOutputs.Length; index++)
+            {
+                attachments[count + index] = Attachment(_authoredImages[_rasterOutputs[index].Resource].Format, ImageLayout.ColorAttachmentOptimal);
+                colors[RasterOutputBase + index] = new(count + index, ImageLayout.ColorAttachmentOptimal);
+            }
+            colorCount = RasterOutputBase + (uint)_rasterOutputs.Length;
+            count += (uint)_rasterOutputs.Length;
+        }
+        var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=colorCount,PColorAttachments=colors,PDepthStencilAttachment=&depth};var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};
         if(Msaa!=RenderMsaaSamples.Disabled)CreateMultisampleForwardPass();
         else
         {
             Check(_vk.CreateRenderPass(_device,in create,null,out _forwardPass),"CreateForwardPass");Created();
-            ImageView* views=stackalloc ImageView[4];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=_depth.AttachmentView;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;var fb=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_forwardPass,AttachmentCount=count,PAttachments=views,Width=_color.Width,Height=_color.Height,Layers=1};Check(_vk.CreateFramebuffer(_device,in fb,null,out _forwardFramebuffer),"CreateForwardFramebuffer");Created();
+            ImageView* views=stackalloc ImageView[7];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=_depth.AttachmentView;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;
+            for (uint index = 0; index < _rasterOutputs.Length; index++)
+                views[depthIndex + 1 + index] = _authoredImages[_rasterOutputs[index].Resource].View;
+            var fb=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_forwardPass,AttachmentCount=count,PAttachments=views,Width=_color.Width,Height=_color.Height,Layers=1};Check(_vk.CreateFramebuffer(_device,in fb,null,out _forwardFramebuffer),"CreateForwardFramebuffer");Created();
         }
         var attachment=Attachment(_depthFormat,ImageLayout.DepthStencilAttachmentOptimal);depth.Attachment=0;subpass.ColorAttachmentCount=0;subpass.PColorAttachments=null;create.AttachmentCount=1;create.PAttachments=&attachment;Check(_vk.CreateRenderPass(_device,in create,null,out _shadowPass),"CreateShadowPass");Created();
     }
@@ -151,6 +166,13 @@ public sealed unsafe partial class ForwardRenderer
             if((rasterState.NoColor||rasterState.DepthPhase==ColorDepthPhase.Prepass)&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
             bool multisampledTransparent = UsesMultisampledTransparentPass && pass.Handle == _transparentPass.Handle;
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi||multisampledTransparent?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
+            if (_rasterOutputs.Length != 0 && pass.Handle == _forwardPass.Handle)
+            {
+                var written = fragment?.RasterLocations(inputs: false);
+                blend.AttachmentCount = RasterOutputBase + (uint)_rasterOutputs.Length;
+                for (uint slot = RasterOutputBase; slot < blend.AttachmentCount; slot++)
+                    blendAttachments[slot] = new() { ColorWriteMask = written?.Contains(slot) == true ? blendAttachments[0].ColorWriteMask : 0 };
+            }
             var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=resolveGuides?1u:0u,BasePipelineIndex=-1};
             long timing=InitializationStart();
             Result result=CreateBudgetGraphicsPipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);

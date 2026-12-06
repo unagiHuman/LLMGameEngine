@@ -42,6 +42,7 @@ internal static partial class ShaderGlslSyntax
     {
         internal int TokenCount { get; init; }
         internal ShaderSourceSpan? FragmentDepthSource { get; init; }
+        internal ShaderSourceSpan? LegacyFragmentColorSource { get; init; }
         internal bool HasDiscard { get; init; }
         internal string[] DerivedPostInputs { get; init; } = [];
         internal Structure[] Structures { get; init; } = [];
@@ -77,6 +78,7 @@ internal static partial class ShaderGlslSyntax
         {
             TokenCount = tokens.Count - 1,
             FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span,
+            LegacyFragmentColorSource = tokens.FirstOrDefault(token => token.Text == "gl_FragColor").Span,
             HasDiscard = tokens.Any(token => token.Text == "discard"),
             DerivedPostInputs = tokens.Where(token => token.Text is "fragCoord" or "iResolution" or "cameraPosition")
                 .Select(token => token.Text).Distinct(StringComparer.Ordinal).ToArray()
@@ -265,8 +267,9 @@ internal static partial class ShaderGlslSyntax
                 int? locationIndex = null;
                 if(Current.Text=="layout")
                 {
-                    layout=Next();Expect("(");Expect("location");Expect("=");var index=Number();Expect(")");
+                    layout=Next();Expect("(");Expect("location");Expect("=");bool negative=Take("-");var index=Number();Expect(")");
                     if (int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int location)) locationIndex = location;
+                    if (negative) locationIndex = -locationIndex;
                 }
                 bool flat = false;
                 if(varyingContract)
@@ -293,6 +296,7 @@ internal static partial class ShaderGlslSyntax
                     var q=Next();
                     if(varyingContract&&q.Text=="varying"&&Current.Text is "highp" or "mediump" or "lowp" or "flat" or "centroid" or "sample" or "noperspective" or "smooth")
                         throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"Use varying or smooth varying with an unqualified float or vector type.");
+                    if (q.Text == "out" && layout is not null && Current.Text is "highp" or "mediump" or "lowp") Next();
                     var t=Type();
                     do
                     {

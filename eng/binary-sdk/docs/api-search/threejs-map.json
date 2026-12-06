@@ -1931,25 +1931,26 @@
       "examplePath": "examples/render-views/README.md"
     },
     {
-      "category": "Unavailable: post and target",
+      "category": "Post and target",
       "name": "raster MRT / WebGLMultipleRenderTargets",
-      "engine": "無し",
-      "difference": "ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G5",
+      "engine": "ShaderGlslCompiler.CompileMaterial / CompileLitMaterial / BindRasterOutput / ColorPipelineBuilder.RasterOutput",
+      "difference": "Windows Vulkan の主ビューで、不透明材質の location 0〜3 に対応。追加ターゲットは場面に名前と形式を宣言する。",
+      "example": "targets.RasterOutput(\"inkNormal\", RenderImageFormat.Rgba16Float, Vector4.Zero);\npost.BindRasterOutput(\"inkNormal\");",
+      "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.ColorPipelineBuilder", "T:Engine.Rendering.Vulkan.RenderImageFormat"],
+      "noEquivalent": false,
       "searchTerms": [
         "multiple render targets",
         "layout(location)",
-        "drawBuffers"
+        "drawBuffers",
+        "WebGLRenderTarget count",
+        "MRT"
       ]
     },
     {
       "category": "Post and target",
       "name": "Compute MRT / layout(location)",
       "engine": "ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs",
-      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。",
+      "difference": "Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。材質の raster MRT とは別の入口。",
       "example": "var shader = new RenderShaderBuilder(RenderShaderKind.Compute);\nvar pair = shader.BuildGlslPassPair(\"pair\", \"layout(location=0) out vec4 positions; layout(location=1) out vec4 velocities; void main(){ positions=vec4(vUv,0.0,1.0); velocities=vec4(0.0); }\");",
       "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.RenderShaderBuilder", "T:Engine.Rendering.Vulkan.RenderAuthoringComposer"],
       "noEquivalent": false,

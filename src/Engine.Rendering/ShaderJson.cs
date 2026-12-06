@@ -24,7 +24,15 @@ internal static class ShaderJson
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
-        => program.SurfaceOutputs?.Physical is { } physical ? Json(writer =>
+        => program.SurfaceOutputs?.Raster is { } raster ? Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", ShaderRasterOutputs.Schema);
+            WriteRaster(writer, raster);
+            writer.WritePropertyName("program");
+            writer.WriteRawValue(Write(program.WithRasterOutputs(null)));
+            writer.WriteEndObject();
+        }) : program.SurfaceOutputs?.Physical is { } physical ? Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteNumber("schemaVersion", ShaderPhysicalSurfaceOutputs.Schema);
@@ -41,6 +49,20 @@ internal static class ShaderJson
             writer.WriteRawValue(WriteNumeric(program));
             writer.WriteEndObject();
         }) : WriteNumeric(program);
+
+    private static void WriteRaster(Utf8JsonWriter writer, ShaderRasterOutputs raster)
+    {
+        writer.WriteStartArray("rasterOutputs");
+        writer.WriteStringValue(raster.Color);
+        foreach (var output in raster.Additional())
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", output.Name);
+            writer.WriteNumber("nodeId", output.NodeId);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
 
     private static void WritePhysical(Utf8JsonWriter writer, ShaderPhysicalSurfaceOutputs physical)
     {
@@ -329,6 +351,28 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == ShaderRasterOutputs.Schema)
+            {
+                if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Raster outputs require their outer schema.");
+                Keys(root, "schemaVersion", "rasterOutputs", "program");
+                var outputs = root.GetProperty("rasterOutputs");
+                if (outputs.GetArrayLength() is < 2 or > 4)
+                    throw ShaderErrors.Fail("SHADER_GLSL_RASTER_MRT_COUNT", "Declare two to four raster outputs.");
+                var payload = root.GetProperty("program");
+                if (payload.GetProperty("schemaVersion").GetInt32() == ShaderRasterOutputs.Schema)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Nested raster outputs are invalid.");
+                var inner = Read(payload.GetRawText(), previouslyValidated);
+                if (inner.SurfaceOutputs is null)
+                    throw ShaderErrors.Fail("SHADER_GLSL_RASTER_MRT_ENTRY", "Raster outputs require an opaque Forward surface.");
+                var extra = outputs.EnumerateArray().Skip(1).Select(value =>
+                {
+                    Keys(value, "name", "nodeId");
+                    return new ShaderComputeOutputNode(value.GetProperty("name").GetString()!, value.GetProperty("nodeId").GetInt32());
+                }).ToArray();
+                var program = inner.WithRasterOutputs(new(outputs[0].GetString()!, extra[0], extra.ElementAtOrDefault(1), extra.ElementAtOrDefault(2)));
+                if (!previouslyValidated) ShaderValidation.Program(program);
+                return program;
+            }
             if (schema == ShaderPhysicalSurfaceOutputs.Schema)
             {
                 if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Physical GLSL fields require their outer schema.");
@@ -754,7 +798,7 @@ internal static class ShaderJson
         writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
         writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
         writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
-        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);if(s.Physical is {} physical)WritePhysical(writer,physical);writer.WriteEndObject();}
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);if(s.Physical is {} physical)WritePhysical(writer,physical);if(s.Raster is {} raster)WriteRaster(writer,raster);writer.WriteEndObject();}
         if(manifest.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
         { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }

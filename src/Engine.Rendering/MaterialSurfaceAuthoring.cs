@@ -193,6 +193,8 @@ public static partial class MaterialShaderAuthoring
         if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
         string output = IsAlphaToCoverage(fragment) ? AlphaToCoverageOutput.Replace("max(linear,0)", "float3(0)", StringComparison.Ordinal)
             : " if(_engineAuthoredSurface.baseColor.w<.5)discard; FragmentOutput o;o.color=float4(0,0,0,1);";
+        if (fragment.SurfaceOutputs?.Raster is { } raster)
+            output += string.Concat(raster.Additional().Select((_, index) => $"o.raster{index}=0;"));
         return source + "\n[shader(\"fragment\")] "
             + source[entry..start].Replace("fragmentHdrMain", "colorDepthCoverageMain", StringComparison.Ordinal)
             + source[start..end] + output + "o.objectId=i.objectId;return o;}\n";
@@ -292,9 +294,18 @@ public static partial class MaterialShaderAuthoring
         }
         if(fragment.HasGlslTranslucentMaterial&&vertex.HasGlslVertex)
             vertexInvalid=vertexInvalid.Replace("_engineVertexInvalidColor(i._engineVertexStatus)",ShaderGlslTranslucentChecks.VertexColor(vertex),StringComparison.Ordinal);
+        var raster = fragment.SurfaceOutputs?.Raster?.Additional().ToArray();
+        if (raster is not null)
+        {
+            string clear = string.Concat(raster.Select((_, index) => $"invalid.raster{index}=0;"));
+            invalid = invalid.Replace("return invalid;", clear + "return invalid;", StringComparison.Ordinal);
+            vertexInvalid = vertexInvalid.Replace("return invalid;", clear + "return invalid;", StringComparison.Ordinal);
+        }
         string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":writesDepth
             ? "!isfinite(_engineAuthoredSurface.deviceDepth)||_engineAuthoredSurface.deviceDepth<0||_engineAuthoredSurface.deviceDepth>1||" : "";
         if(taggedFault&&!fragment.HasGlslTranslucentMaterial)invalidSurface="_engineTranslucentFault!=0u||"+invalidSurface;
+        if (raster is not null)
+            invalidSurface += string.Concat(raster.Select((_, index) => $"!_engineSurfaceFinite(_engineAuthoredSurface.raster{index})||"));
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
         bool lit = IsGlslLit(fragment);
@@ -348,6 +359,15 @@ public static partial class MaterialShaderAuthoring
                     source = Once(source, "o.color=float4(encodeSrgb(mapped),1);", "o.color=float4(encodeSrgb(mapped),1);o.depth=_engineAuthoredSurface.deviceDepth;");
                 }
             }
+            if (raster is not null)
+            {
+                string writes = string.Concat(raster.Select((_, index) => $"o.raster{index}=_engineAuthoredSurface.raster{index};"));
+                string entry = hdr ? "FragmentOutput fragmentHdrMain(" : "FragmentOutput fragmentMain(";
+                int signature = source.IndexOf(entry, StringComparison.Ordinal);
+                int result = signature < 0 ? -1 : source.IndexOf("o.objectId=i.objectId;return o;", signature, StringComparison.Ordinal);
+                if (result < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+                source = source.Insert(result, writes);
+            }
             return Once(source,tail,OutputFogExpression(fragment, vertex)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+cutout+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
@@ -365,6 +385,14 @@ public static partial class MaterialShaderAuthoring
         forward=GlslVertexForwardSource(forward,fragment,vertex);
         forward=MaterialAttributeInputs.VertexSource(forward, vertex, fragment);
         forward=Body(forward,false);
+        if (raster is not null)
+            forward = Once(forward, "float4 color:SV_Target0;uint objectId:SV_Target1;",
+                "[[vk::location(0)]] float4 color:SV_Target0;[[vk::location(1)]] uint objectId:SV_Target1;" +
+                string.Concat(raster.Select((_, index) =>
+                {
+                    int location = ShaderRasterOutputs.VulkanLocationBase + index;
+                    return $"[[vk::location({location})]] float4 raster{index}:SV_Target{location};";
+                })));
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
             ? MaterialViewHelpers + "\n" : "";

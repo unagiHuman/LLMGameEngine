@@ -78,7 +78,14 @@ public sealed partial class ColorPipelinePlan
         }
         foreach (var image in images)
         {
-            var e = image.Extent.Resolve(width, height); long bytes = Bytes(e.Width, e.Height, checked((int)image.Format * 4));
+            var e = image.Extent.Resolve(width, height);
+            if (image.RasterClear.HasValue)
+            {
+                Add(image.Resource, "raster-output", e.Width, e.Height, Bytes(e.Width, e.Height, image.RasterBytesPerPixel),
+                    "Sampled Forward color attachment.", DeclaredStorageBudgetId);
+                continue;
+            }
+            long bytes = Bytes(e.Width, e.Height, checked((int)image.Format * 4));
             Add(image.Resource, "authored-image", e.Width, e.Height, bytes, "Owned sampled image; source buffer remains separately owned.", DeclaredStorageBudgetId);
             Add("image-packing-buffer-" + image.Id, "image-packing", e.Width, e.Height, bytes, "Packing buffer has the image's channel count; no source alias.", DeclaredStorageBudgetId);
         }
