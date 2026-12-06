@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Engine.Assets;
 using Engine.Gameplay;
+using Engine.Gameplay.Scene;
 using Engine.Platform.Windows;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
@@ -257,6 +258,13 @@ if (args.Length == 0 || args[0] is not ("--capture-view" or "--capture-views" or
 }
 if (args.Length >= 5 && args[0] == "--capture-views")
 {
+    bool review = true;
+    int noReview = Array.IndexOf(args, "--no-review", 5);
+    if (noReview >= 0)
+    {
+        review = false;
+        args = [..args[..noReview], ..args[(noReview + 1)..]];
+    }
     int options = 5;
     string ticks = "0";
     if (args.Length > 5 && args[5] == "--capture-ticks")
@@ -264,7 +272,7 @@ if (args.Length >= 5 && args[0] == "--capture-views")
         if (args.Length < 7) throw new ArgumentException("SKELETON_CAPTURE_TICKS: supply a tick list.");
         ticks = args[6]; options = 7;
     }
-    releaseBatch = SkeletonCaptureBatch.Parse(args[1], args[2], ticks);
+    releaseBatch = SkeletonCaptureBatch.Parse(args[1], args[2], ticks, review);
     releaseCaptureView = releaseBatch.View;
     releaseCaptureTicks = releaseBatch.Tick;
     args = [args[3], args[4], ..args[options..]];
@@ -501,7 +509,8 @@ using var synchronous = renderer is null ? null : CreatePresenter(mode => render
 #endif
 using var threaded = useGpu1 ? null : CreatePresenter(mode => RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(),
     new() { PresentMode = mode, Width = productWidth, Height = productHeight }));
-Console.WriteLine($"GAME_PRESENT gpu={(useGpu1 ? 1 : 2)} mode={(threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode)} cap={(capEnabled ? capRate?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "display" : "off")} hz={framePacer?.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
+string presentSummary = $"GAME_PRESENT gpu={(useGpu1 ? 1 : 2)} mode={(threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode)} cap={(capEnabled ? capRate?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "display" : "off")} hz={framePacer?.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}";
+if (releaseBatch?.ReviewEnabled != true) Console.WriteLine(presentSummary);
 if (matchWindow)
 {
     var extent = renderer?.QueryExtentLimits();
@@ -1392,7 +1401,11 @@ while (window.IsOpen)
             }
             else releaseBatch.Write(capture, pixels);
             // A History reset by the same input on every frame discards History effects; report it with the capture.
-            if (renderer?.InspectAppearanceReset()?.Warning is { } historyWarning) Console.WriteLine("GAME_RENDER_WARNING " + historyWarning);
+            if (renderer?.InspectAppearanceReset()?.Warning is { } historyWarning)
+            {
+                if (releaseBatch?.ReviewEnabled == true) releaseBatch.Warnings.Add(historyWarning);
+                else Console.WriteLine("GAME_RENDER_WARNING " + historyWarning);
+            }
             if (releaseBatch is not null && releaseBatch.MoveNext())
             {
                 game.ReleaseCaptureView = releaseBatch.View;
@@ -1632,6 +1645,12 @@ var productFramePacing = productStats is not null ? synchronous?.InspectFramePac
 threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
 var native = threaded?.ConsumerRetirement ?? synchronous!.Resources(); var gpu = threaded?.Retirement?.Resources ?? renderer!.Resources();
 if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed || gpu.Live != 0 || gpu.AllocationBytes != 0) throw new Exception("SKELETON_PRESENTER_RETAINED");
+if (releaseBatch?.ReviewEnabled == true)
+{
+    releaseBatch.WriteReview();
+    Console.WriteLine(presentSummary);
+    foreach (string warning in releaseBatch.Warnings) Console.WriteLine("GAME_RENDER_WARNING " + warning);
+}
 Console.WriteLine($"GPU frames={(useGpu1?1:2)}; Present={native.PresentCount}; renderer={gpu.Created}/{gpu.Destroyed}; presenter={native.Created}/{native.Destroyed}; handles={native.NtHandlesOpened}/{native.NtHandlesClosed}; peakBytes={gpu.PeakAllocationBytes}");
 if (releaseSeconds > 0)
 {
@@ -1910,16 +1929,19 @@ internal static class SkeletonCapturePng
 }
 
 // One renderer and one simulation timeline. Views are presented in order for each requested tick.
-internal sealed class SkeletonCaptureBatch(string directory, string[] views, int[] ticks)
+internal sealed class SkeletonCaptureBatch(string directory, string[] views, int[] ticks, bool reviewEnabled)
 {
     private const int MaxImages = 256;
     private const int MaxTick = 600 * 64;
-    private readonly List<string> records = [];
+    private readonly List<(int Tick, string View, string Name)> records = [];
+    private bool complete;
     private int viewIndex, tickIndex;
     public string View => views[viewIndex];
     public int Tick => ticks[tickIndex];
+    public bool ReviewEnabled { get; } = reviewEnabled;
+    public List<string> Warnings { get; } = [];
 
-    public static SkeletonCaptureBatch Parse(string directory, string views, string ticks)
+    public static SkeletonCaptureBatch Parse(string directory, string views, string ticks, bool reviewEnabled = false)
     {
         string[] viewList = Expand(views, 999999, "VIEWS");
         if (viewList.Any(view => view.Length is < 1 or > 64 || view.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '_' and not '-')) ||
@@ -1930,7 +1952,7 @@ internal sealed class SkeletonCaptureBatch(string directory, string[] views, int
             throw new ArgumentException("SKELETON_CAPTURE_TICKS: use strictly increasing ticks.");
         if (viewList.Length * tickList.Length > MaxImages)
             throw new ArgumentException("SKELETON_CAPTURE_BATCH_LIMIT: at most 256 images.");
-        return new(Path.GetFullPath(directory), viewList, tickList);
+        return new(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), viewList, tickList, reviewEnabled);
     }
 
     private static string[] Expand(string text, int max, string kind)
@@ -1993,13 +2015,62 @@ internal sealed class SkeletonCaptureBatch(string directory, string[] views, int
             }
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(rgb); }
-        records.Add(FormattableString.Invariant($"{Tick}\t{View}\t{name}"));
+        records.Add((Tick, View, name));
     }
 
     public void Complete(FileStream receipt)
     {
         using var writer = new StreamWriter(receipt, leaveOpen: true);
         writer.WriteLine("tick\tview\tfile");
-        foreach (string record in records) writer.WriteLine(record);
+        foreach (var record in records) writer.WriteLine(FormattableString.Invariant($"{record.Tick}\t{record.View}\t{record.Name}"));
+        complete = true;
+    }
+
+    public void WriteReview()
+    {
+        if (!complete) return;
+        string output = directory + ".review";
+        string stage = output + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var timer = Stopwatch.StartNew();
+        var receipts = new List<(string Name, CaptureReview.Result Result)>();
+        try
+        {
+            if (Path.Exists(output)) throw new IOException("Choose a new capture path; the review directory already exists.");
+            Directory.CreateDirectory(stage);
+            for (int index = 0; index < records.Count; index++)
+            {
+                var record = records[index];
+                string input = Path.Combine(directory, record.Name);
+                // Records are in tick then view order. Compare with the preceding tick, or the next at the start.
+                int neighbor = index >= views.Length ? index - views.Length : index + views.Length;
+                string? earlier = neighbor < records.Count ? Path.Combine(directory, records[neighbor].Name) : null;
+                var image = CaptureReview.OpenPpm(input);
+                var prior = earlier is null ? null : CaptureReview.OpenPpm(earlier);
+                string name = Path.GetFileNameWithoutExtension(record.Name);
+                string child = Path.Combine(stage, name);
+                Directory.CreateDirectory(child);
+                var review = image.Write(child, prior);
+                CaptureReview.WriteResult(Path.Combine(child, "review.json"), review, input, earlier);
+                receipts.Add((name, review));
+            }
+            Directory.Move(stage, output);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine("SKELETON_CAPTURE_REVIEW: " + error.Message);
+            return;
+        }
+        finally
+        {
+            if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
+        }
+        foreach (var entry in receipts)
+        {
+            string child = Path.Combine(output, entry.Name);
+            Console.WriteLine($"GAME_CAPTURE_REVIEW overview=\"{Path.Combine(child, entry.Result.Overview)}\" crops=" +
+                string.Join(", ", entry.Result.Crops.Select(crop => $"\"{Path.Combine(child, crop.File)}\"")));
+        }
+        Console.WriteLine(CaptureReview.InspectionTip);
+        Console.WriteLine(FormattableString.Invariant($"GAME_CAPTURE_REVIEW_TIMING images={receipts.Count} milliseconds={timer.Elapsed.TotalMilliseconds:F1}"));
     }
 }

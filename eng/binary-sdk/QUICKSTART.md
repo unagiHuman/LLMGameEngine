@@ -20,7 +20,7 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 
 Register your scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. For many static copies of one mesh, register a `RetainedInstanceSet` with `AddRetainedInstances` and replace the affected group only when its contents change. Existing rules can keep `Describe` as a compatibility entry point. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
 
-Read `SceneDraw.CaptureView` to choose a camera preset. Open the 1080p PNGs at 100% and use `capture-image.ps1 crop` for small details. Add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames to find flicker. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
+Read `SceneDraw.CaptureView` to choose a camera preset. Open the review's original-size crops at 100% and use `overview.png` to locate them in the full frame. Add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames to find flicker. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
 
 Use `dev-game.ps1 stats` in the same window to check mean and p95 frame times. Pause the session before a separate product measurement, then resume it. See [Measure development frame cost](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 

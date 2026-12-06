@@ -4,7 +4,10 @@ function Initialize-CaptureImage {
     $references=@(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' -File | ForEach-Object FullName)
     $references+=@('System.Drawing.Common','System.Private.Windows.Core','System.Private.Windows.GdiPlus' |
         ForEach-Object {Join-Path $PSHOME ($_+'.dll')} | Where-Object {Test-Path -LiteralPath $_})
-    Add-Type -Path @((Join-Path $PSScriptRoot 'capture-image.cs'),(Join-Path $PSScriptRoot 'capture-review.cs')) -ReferencedAssemblies $references
+    $core=Join-Path $PSScriptRoot 'capture-review-core.cs'
+    if(-not [IO.File]::Exists($core)){$core=Join-Path $PSScriptRoot '../../src/Engine.Gameplay.Scene/CaptureReview.cs'}
+    Add-Type -Path @($core,(Join-Path $PSScriptRoot 'capture-image.cs'),(Join-Path $PSScriptRoot 'capture-review.cs')) `
+        -ReferencedAssemblies $references -CompilerOptions '/optimize+'
 }
 
 function Get-CaptureReviewRows([string]$Directory,[switch]$SkipMissing) {
@@ -44,20 +47,29 @@ function Find-CaptureReviewReference([string]$Directory,[string]$View) {
 }
 
 function Write-CaptureReviewSummary([string]$InputFile,[string]$Previous,[string]$Reference,[string]$Regions,
-    [int]$Threshold,[int]$Gain,[string]$Directory) {
+    [int]$Threshold,[int]$Gain,[string]$Directory,[string]$PatternFrame,[switch]$Quick) {
+    if($Quick){
+        $image=([CaptureImage]::Open($InputFile)).ForReview()
+        $earlier=if($PatternFrame){([CaptureImage]::Open($PatternFrame)).ForReview()}
+        $report=$image.Write($Directory,$earlier,$null,$true)
+        [Engine.Gameplay.Scene.CaptureReview]::WriteResult((Join-Path $Directory 'review.json'),$report,$InputFile,
+            $(if($PatternFrame){$PatternFrame}else{$null}))
+        return @{files=@{overview=$report.Overview;crops=$report.Crops};flags=@();patterns=$report.Patterns}
+    }
     $image=[CaptureImage]::Open($InputFile)
     $priorImage=if($Previous){[CaptureImage]::Open($Previous)}
     $referenceImage=if($Reference){[CaptureImage]::Open($Reference)}
-    $report=$image.Review($priorImage,$referenceImage,$Directory,$Regions,$Threshold,$Gain)
+    $patternImage=if($PatternFrame){if($PatternFrame -ieq $Previous){$priorImage}else{[CaptureImage]::Open($PatternFrame)}}
+    $report=$image.Review($priorImage,$referenceImage,$Directory,$Regions,$Threshold,$Gain,$patternImage)
     $summary=[ordered]@{schemaVersion=1;input=$InputFile;previous=($Previous ? $Previous : $null);reference=($Reference ? $Reference : $null);
         width=$report.width;height=$report.height;files=$report.files;color=$report.color;crops=$report.crops;
-        difference=$report.difference;flags=@($report.flags)}
+        difference=$report.difference;flags=@($report.flags);patternFrame=($PatternFrame ? $PatternFrame : $Previous);patterns=$report.patterns}
     [IO.File]::WriteAllText((Join-Path $Directory 'review.json'),($summary | ConvertTo-Json -Depth 12))
     return $summary
 }
 
 function Invoke-CaptureReviewExport([string]$InputFile,[string]$Output,[string]$Previous,[string]$Reference,
-    [string]$Regions,[int]$Threshold=0,[int]$Gain=8,$CurrentRows,$PreviousByView) {
+    [string]$Regions,[int]$Threshold=0,[int]$Gain=8,$CurrentRows,$PreviousByView,[string]$PatternFrame,[switch]$Quick) {
     if([IO.Path]::Exists($Output)){throw 'CAPTURE_IMAGE_EXISTS: choose a new output path.'}
     $batch=[IO.Directory]::Exists($InputFile)
     if(-not $CurrentRows -and $batch){$CurrentRows=@(Get-CaptureReviewRows $InputFile)}
@@ -67,6 +79,7 @@ function Invoke-CaptureReviewExport([string]$InputFile,[string]$Output,[string]$
     if($batch -and $Previous -and -not [IO.Directory]::Exists($Previous)){
         throw 'CAPTURE_REVIEW_PREVIOUS: pass a capture folder with captures.tsv for a batch.'
     }
+    if($batch -and $PatternFrame){throw 'CAPTURE_REVIEW_PATTERN_FRAME: supply a single input image with -PatternFrame.'}
     if(($batch -or $CurrentRows) -and $Reference -and -not [IO.Directory]::Exists($Reference)){
         throw 'CAPTURE_REVIEW_REFERENCE: pass a folder for per-view references.'
     }
@@ -80,6 +93,14 @@ function Invoke-CaptureReviewExport([string]$InputFile,[string]$Output,[string]$
     $null=[IO.Directory]::CreateDirectory($stage)
     try {
         if($batch -or $CurrentRows){
+            $neighbors=@{}
+            foreach($group in ($CurrentRows | Group-Object view)){
+                $ordered=@($group.Group | Sort-Object tick)
+                if($ordered.Count -gt 1){
+                    $neighbors[$ordered[0].path]=$ordered[1].path
+                    for($i=1;$i -lt $ordered.Count;$i++){$neighbors[$ordered[$i].path]=$ordered[$i-1].path}
+                }
+            }
             $entries=@(foreach($row in $CurrentRows){
                 $prior=if($PreviousByView){Find-CaptureReviewMatch $PreviousByView[$row.view] $row}
                        elseif($previousRows){Find-CaptureReviewMatch $previousRows $row}
@@ -88,13 +109,17 @@ function Invoke-CaptureReviewExport([string]$InputFile,[string]$Output,[string]$
                 $name=if($batch){[IO.Path]::GetFileNameWithoutExtension($row.path)}else{$row.view}
                 $child=Join-Path $stage $name
                 $null=[IO.Directory]::CreateDirectory($child)
-                $review=Write-CaptureReviewSummary $row.path $prior $comparison $Regions $Threshold $Gain $child
-                [ordered]@{tick=$row.tick;view=$row.view;folder=$name;summary="$name/review.json";flags=$review.flags}
+                $pattern=if($neighbors.ContainsKey($row.path)){$neighbors[$row.path]}else{$prior}
+                $review=Write-CaptureReviewSummary $row.path $prior $comparison $Regions $Threshold $Gain $child $pattern -Quick:$Quick
+                [ordered]@{overview=(Join-Path $Output "$name/overview.png");
+                    crops=@($review.files.crops | ForEach-Object {Join-Path $Output "$name/$($_.File)"});
+                    tick=$row.tick;view=$row.view;folder=$name;summary="$name/review.json";flags=$review.flags;
+                    patternCount=@($review.patterns | Where-Object Flagged).Count}
             })
             $summary=[ordered]@{schemaVersion=1;input=$InputFile;files=@($entries.summary);images=$entries}
             [IO.File]::WriteAllText((Join-Path $stage 'review.json'),($summary | ConvertTo-Json -Depth 12))
         }else{
-            $summary=Write-CaptureReviewSummary $InputFile $Previous $Reference $Regions $Threshold $Gain $stage
+            $summary=Write-CaptureReviewSummary $InputFile $Previous $Reference $Regions $Threshold $Gain $stage $PatternFrame -Quick:$Quick
         }
         [IO.Directory]::Move($stage,$Output)
     }finally{

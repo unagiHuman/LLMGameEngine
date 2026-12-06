@@ -15,7 +15,7 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Use `-Review` on each update, with `-ReviewReference <folder>` when reference images are available.
+Open the returned `overview.png` to locate the crops, then open the original-size `crop-*.png` files at 100% to check 1–2 pixel detail. Use `-NoReview` to skip review or `-ReviewReference <folder>` for a reference comparison.
 
 Read `SceneDraw.CaptureView` in `SetupScene` to choose each camera. Use `-Views 'wide,near'` for named presets or `-CaptureTicks '0..3'` for consecutive ticks. Look for `captures.tsv` and the PPMs in the capture directory. For large static meshes, opt in by reusing a `RetainedForwardMesh` and calling `draw.Builder.AddRetainedMesh`. Find the commands with `find-api.ps1 -Code scene-capture` and the API with `find-api.ps1 -Type RenderSceneBuilder -Member AddRetainedMesh`.
 

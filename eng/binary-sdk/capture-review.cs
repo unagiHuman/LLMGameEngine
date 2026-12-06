@@ -7,6 +7,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Engine.Gameplay.Scene;
 
 public sealed partial class CaptureImage
 {
@@ -17,7 +18,7 @@ public sealed partial class CaptureImage
     private record ColorFlag(string Region, string Metric, string Direction, double Current, double Reference, double Difference);
 
     public object Review(CaptureImage? previous, CaptureImage? reference, string directory, string? regions,
-        int threshold, int gain)
+        int threshold, int gain, CaptureImage? patternFrame)
     {
         bool comparable = previous is not null && previous.Width == Width && previous.Height == Height;
         RegionChoice[] choices = string.IsNullOrEmpty(regions)
@@ -33,7 +34,10 @@ public sealed partial class CaptureImage
         }).ToArray();
 
         using var currentBitmap = ToBitmap();
-        SaveContactSheet(currentBitmap, choices, Path.Combine(directory, "overview.png"));
+        var detail = ForReview().Write(directory, (patternFrame ?? previous)?.ForReview(), choices.Select(choice =>
+            new CaptureReview.Rectangle(choice.Region.X, choice.Region.Y, choice.Region.Width, choice.Region.Height)).ToArray(),
+            writeOverview: false);
+        SaveContactSheet(currentBitmap, choices, detail.Patterns, Path.Combine(directory, "overview.png"));
         object? difference = null;
         if (previous is not null)
         {
@@ -48,11 +52,11 @@ public sealed partial class CaptureImage
         return new
         {
             width = Width, height = Height, color, crops, flags,
-            difference,
+            difference, patterns = detail.Patterns,
             files = new
             {
                 overview = "overview.png", difference = comparable ? "diff.png" : null,
-                reference = reference is null ? null : "reference.png", summary = "review.json"
+                reference = reference is null ? null : "reference.png", summary = "review.json", crops = detail.Crops
             }
         };
     }
@@ -237,7 +241,7 @@ public sealed partial class CaptureImage
         return new(panel.X + (panel.Width - w) / 2, panel.Y + (panel.Height - h) / 2, w, h);
     }
 
-    private void SaveContactSheet(Bitmap source, RegionChoice[] choices, string path)
+    private void SaveContactSheet(Bitmap source, RegionChoice[] choices, CaptureReview.Pattern[] patterns, string path)
     {
         const int gap = 12, caption = 24, maxOverviewWidth = 900;
         int previewWidth = Math.Min(Width, maxOverviewWidth);
@@ -268,6 +272,14 @@ public sealed partial class CaptureImage
             graphics.DrawRectangle(pen, x, y, Math.Max(0, (float)(region.Width * scaleX) - 1), Math.Max(0, (float)(region.Height * scaleY) - 1));
             graphics.DrawString((i + 1).ToString(CultureInfo.InvariantCulture), font, Brushes.Black, x + 2, y + 2);
             graphics.DrawString((i + 1).ToString(CultureInfo.InvariantCulture), font, Brushes.Gold, x + 1, y + 1);
+        }
+        using var patternPen = new Pen(Color.OrangeRed, 1);
+        foreach (var pattern in patterns)
+        {
+            if (!pattern.Flagged) continue;
+            var patch = pattern.Patch;
+            graphics.DrawRectangle(patternPen, preview.X + (float)(patch.X * scaleX), preview.Y + (float)(patch.Y * scaleY),
+                (float)(patch.Width * scaleX), (float)(patch.Height * scaleY));
         }
 
         int rowY = preview.Bottom + gap;
