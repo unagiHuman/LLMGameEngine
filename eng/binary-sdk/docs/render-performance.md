@@ -12,6 +12,8 @@ Start Windows GPU1 development with `dev-game.ps1 start -PresentMode Immediate` 
 4. [Limit planar reflections](#planar-reflection) to the necessary layers and resolution.
 5. [Measure again](fast-edit-and-delivery.md#measure-development-frame-cost) after each change. Check the images as well as the timings.
 
+Replace expensive per-pixel procedural patterns with [baked mipmapped textures](../examples/skeleton-texture-bake/README.md).
+
 ## Rendering opt-ins
 
 <!-- Search terms: faster; performance; frame time; msaa; alpha-to-coverage; half float; rgba16f; taa; gpu2; two frames in flight -->

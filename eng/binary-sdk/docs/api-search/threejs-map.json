@@ -1247,7 +1247,7 @@
       "category": "Environment and post",
       "name": "UnrealBloomPass (multi-scale)",
       "engine": "MultiScaleBloomAuthoring.Build",
-      "difference": "tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。",
+      "difference": "tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。骨組みの GLSL Color pass に汎用の半解像度指定はない。個別の downsample／blur は、型付き Compute で SceneColor から RenderBufferExtent.RenderLevel(1) の作業バッファへ縮小し、blur 後に Color pass で原寸へ合成する。Bloom ならこの公開 composition を使う。",
       "example": "using Engine.Rendering.Vulkan;\nvar bloom = new MultiScaleBloomOptions { Threshold = .65f, Intensity = 1.4f, MaximumPrefilterLevel = 1 };\nbloom.Validate();\n// MultiScaleBloomAuthoring.Build(composer, \"bloom\", view.Color, bloom).Color;",
       "refs": [
         "T:Engine.Rendering.Vulkan.MultiScaleBloomAuthoring",
@@ -1259,7 +1259,9 @@
         "multiScaleBloom",
         "wide bloom",
         "UnrealBloomPass.radius",
-        "UnrealBloomPass.threshold"
+        "UnrealBloomPass.threshold",
+        "half resolution post",
+        "downsample blur"
       ]
     },
     {
@@ -1835,7 +1837,7 @@
       "category": "Post-processing",
       "name": "SSAOPass",
       "engine": "ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
-      "difference": "Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。",
+      "difference": "Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。骨組みでは組み込み SSAO を使えない。接地にはシーンの方向光の影や作者の接地用デカールを使い、砂利の微細な凹みには [焼き込み AO](../examples/skeleton-texture-bake/README.md) を使う。",
       "example": "using Engine.Rendering.Vulkan;\nvar ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);",
       "refs": [
         "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusion",
@@ -1845,7 +1847,8 @@
       "searchTerms": [
         "SSAO",
         "ambient occlusion",
-        "Forward SSAO"
+        "Forward SSAO",
+        "contact shadow"
       ],
       "examplePath": "examples/tonemap/README.md#forward-ssao"
     },
@@ -2240,7 +2243,7 @@
       "category": "Authored stream techniques",
       "name": "Triplanar / biplanar",
       "engine": "ShaderGlslCompiler.CompileMaterial",
-      "difference": "ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。",
+      "difference": "ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。岩に適用する例は [砂利と岩の焼き込み](../examples/skeleton-texture-bake/README.md)。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nglsl.BindResource(\"detail\", g.StorageBuffer(\"detail\", TextureMipFilter.Linear));\nvar rgba = glsl.CompileMaterial(\"\"\"\n#include \"llmge/noise-v1.glsl\"\nuniform sampler2D detail;\nvoid main(){\n  vec3 p = vWorldPosition;\n  vec3 w = abs(normalize(vNormal));\n  vec3 r = vec3(textureNoTile(detail,p.zy).r, textureNoTile(detail,p.xz).r, textureNoTile(detail,p.xy).r);\n  gl_FragColor = vec4(vec3(dot(w, r) / max(dot(w, vec3(1)), 0.001)), 1);\n}\n\"\"\");\n_ = g.BuildSurface(\"projection\", GlslOutputs.Material(g, rgba));",
       "refs": [
         "T:Engine.Rendering.GlslInputs"
@@ -2257,7 +2260,7 @@
       "category": "Authored stream techniques",
       "name": "God rays / light shafts",
       "engine": "ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow",
-      "difference": "Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。",
+      "difference": "Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。少ない step と画素で固定のディザでは、TAA でも消えない模様が残る。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar shader = new RenderShaderBuilder();\nvar glsl = GlslInputs.Post(shader.Graph);\nglsl.BindShadow(\"sunDepth\", shader.ForwardDirectionalShadow(\"sunDepth\", \"sun\"));",
       "refs": [
         "M:Engine.Rendering.Vulkan.RenderShaderBuilder.ForwardDirectionalShadow(System.String,System.String,Engine.Rendering.RenderShadowFilter)"
@@ -2558,7 +2561,7 @@
       "category": "Terrain and vegetation",
       "name": "MeshSurfaceSampler / scatter / grass",
       "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances",
-      "difference": "SetupScene で VegetationPlacement.Scatter を使って高さ場へ決定的に配置し、固定の草は AddRetainedInstances でまとめる。GPU の配置・風は InstancedMesh の草の行を参照。",
+      "difference": "VegetationPlacement.Scatter は高さ場の歩ける斜面に、間隔 0.5 m 以上の格子状で最大 1,024 本の草を置く。向きの法線合わせと埋め込みは行わない。岩は作者が CPU で位置を抽選し、高さと法線を求めて回転・埋め込みを含む変換を作り、SetupScene の AddRetainedInstances に渡す。",
       "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);\nvar blades = VegetationMeshBuilder.Cards(\"blades\", 2, .22f);",
       "refs": [
         "T:Engine.Rendering.VegetationPlacement",
@@ -2568,7 +2571,9 @@
       "searchTerms": [
         "MeshSurfaceSampler",
         "grass",
-        "scatter"
+        "scatter",
+        "scatter rocks",
+        "align to normal"
       ],
       "examplePath": "examples/retained-instances/README.md#static-instances-in-the-game-skeleton"
     },
@@ -2722,6 +2727,30 @@
       ],
       "searchTerms": ["mergeGeometries", "merge meshes", "merge static meshes", "combine meshes"],
       "examplePath": "examples/forward-raster-state/README.md#静的メッシュを結合する"
+    },
+    {
+      "category": "Texture baking",
+      "name": "render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps",
+      "engine": "ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField",
+      "difference": "GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar baked = targets.StaticDataTexture(\"gravel\", 2, 2, \"seed=2;generator=v1\",\n    () => [.1f, 0, 0, 1, .5f, 0, 0, 1, .5f, 0, 0, 1, .1f, 0, 0, 1],\n    mipFilter: TextureMipFilter.Linear, address: TextureAddress.Repeat);\ntargets.MaterialField(\"ground\", \"detail\", baked, address: TextureAddress.Repeat);\n// GPU: declare GlslTarget with mipFilter, Cook its CompilePass, then register\n// Compute with RenderComputeUpdateMode.WhenInputsChange and bind via MaterialField.",
+      "refs": [
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslTarget(System.String,System.Int32,System.Int32,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.TextureMipFilter,Engine.Rendering.Vulkan.RenderBufferFormat,System.String,System.Numerics.Vector4)",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.StaticDataTexture(System.String,System.Int32,System.Int32,System.String,System.Func{System.Single[]},Engine.Rendering.TextureMipFilter,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.MaterialField(System.String,System.String,Engine.Rendering.Vulkan.RenderStorageBuffer,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress)",
+        "F:Engine.Rendering.Vulkan.RenderComputeUpdateMode.WhenInputsChange"
+      ],
+      "searchTerms": [
+        "bake texture",
+        "render to texture once",
+        "procedural texture",
+        "gravel",
+        "pebbles",
+        "rock texture",
+        "generate mipmaps",
+        "triplanar"
+      ],
+      "examplePath": "examples/skeleton-texture-bake/README.md"
     }
   ]
 }
