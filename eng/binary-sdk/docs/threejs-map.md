@@ -1842,8 +1842,16 @@ var views = new RenderViews([monitor], [new("screen", null, monitor.Id)]);
 `raster MRT / WebGLMultipleRenderTargets`
 
 ```csharp
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var targets = new ColorPipelineBuilder(); // PostModule.ConfigureTargets の targets
 targets.RasterOutput("inkNormal", RenderImageFormat.Rgba16Float, Vector4.Zero);
+var graph = new ShaderGraphBuilder();
+var post = GlslInputs.Post(graph);
 post.BindRasterOutput("inkNormal");
+_ = post.CompilePost("uniform sampler2D inkNormal; void mainImage(out vec4 c, in vec2 p) { c = textureLod(inkNormal, vUv, 0.0); }");
+// 材質の GLSL：layout(location = 1) out vec4 inkNormal;
 ```
 
 ## Example 133

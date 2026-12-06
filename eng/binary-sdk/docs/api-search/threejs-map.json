@@ -1935,7 +1935,7 @@
       "name": "raster MRT / WebGLMultipleRenderTargets",
       "engine": "ShaderGlslCompiler.CompileMaterial / CompileLitMaterial / BindRasterOutput / ColorPipelineBuilder.RasterOutput",
       "difference": "Windows Vulkan の主ビューで、不透明材質の location 0〜3 に対応。追加ターゲットは場面に名前と形式を宣言する。",
-      "example": "targets.RasterOutput(\"inkNormal\", RenderImageFormat.Rgba16Float, Vector4.Zero);\npost.BindRasterOutput(\"inkNormal\");",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder(); // PostModule.ConfigureTargets の targets\ntargets.RasterOutput(\"inkNormal\", RenderImageFormat.Rgba16Float, Vector4.Zero);\nvar graph = new ShaderGraphBuilder();\nvar post = GlslInputs.Post(graph);\npost.BindRasterOutput(\"inkNormal\");\n_ = post.CompilePost(\"uniform sampler2D inkNormal; void mainImage(out vec4 c, in vec2 p) { c = textureLod(inkNormal, vUv, 0.0); }\");\n// 材質の GLSL：layout(location = 1) out vec4 inkNormal;",
       "refs": ["T:Engine.Rendering.ShaderGlslCompiler", "T:Engine.Rendering.Vulkan.ColorPipelineBuilder", "T:Engine.Rendering.Vulkan.RenderImageFormat"],
       "noEquivalent": false,
       "searchTerms": [
