@@ -7,6 +7,9 @@ namespace Engine.Rendering;
 /// <summary>A conservative world-space box enclosing one retained instance set.</summary>
 public readonly record struct RetainedInstanceBounds(Vector3 Minimum, Vector3 Maximum);
 
+/// <summary>Use a registered named material and, optionally, a registered proxy mesh in shadow maps.</summary>
+public sealed record RetainedShadowCaster(string MaterialId, string? MeshId = null);
+
 /// <summary>An immutable group of instances sharing geometry, material and shadow flags.
 /// Keep this object and redeclare it while its rows stay fixed. Construct a new set to change them.</summary>
 public sealed class RetainedInstanceSet
@@ -75,6 +78,11 @@ public sealed class RetainedInstanceSet
     public uint FirstObjectId { get; }
     public int Count => rows.Length;
     public RetainedInstanceBounds? Bounds { get; }
+    /// <summary>Shared visibility mask. A view or shadow's explicit object-ID entry takes precedence.
+    /// The default for unlisted objects is bit 1. Zero hides the set from layer-filtered passes.</summary>
+    public uint? Layers { get; init; }
+    /// <summary>Optional depth caster for this set on Windows Vulkan Forward. Color uses MeshId and MaterialId.</summary>
+    public RetainedShadowCaster? ShadowCaster { get; init; }
     internal ulong EndObjectId => (ulong)FirstObjectId + (ulong)Count;
     internal long LogicalBytes { get; }
     internal bool CastShadow => rows[0].CastShadow;
@@ -155,15 +163,18 @@ public sealed class RetainedInstanceSet
     private RenderContractException UnprovenBounds() => new("RETAINED_INSTANCE_BOUNDS",
         $"Retained set '{Id}' cannot prove that every '{MeshId}' position is inside the supplied world bounds. Enlarge the box or omit it to use computed bounds where supported.");
 
-    internal ForwardInstance[] Bind(int meshIndex, int materialIndex, string motionIdentity, GeometryReceipt receipt)
+    internal ForwardInstance[] Bind(int meshIndex, int materialIndex, string motionIdentity, GeometryReceipt receipt,
+        BoundRetainedShadowCaster? shadowCaster)
     {
         var bound = new ForwardInstance[Count];
+        var draw = Layers is not null || shadowCaster is not null ? new RetainedDrawOptions(Layers, shadowCaster) : null;
         for (int i = 0; i < bound.Length; i++)
             bound[i] = rows[i] with
             {
                 MeshIndex = meshIndex,
                 MaterialIndex = materialIndex,
                 MotionIdentity = motionIdentity,
+                RetainedDraw = draw,
                 RetainedGeometry = receipt
             };
         return bound;

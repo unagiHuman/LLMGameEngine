@@ -19,6 +19,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args is ["render-views", var viewShaders, var viewOutput]) return RenderViewsRun(viewShaders, viewOutput);
+        if (args is ["retained-shadow-contract"]) return CoastalFocusedRun(RetainedShadowContractChecks);
         if (args is ["render-view-instance-streams", var streamShaders, var streamOutput, var streamCook])
             return RenderViewInstanceStreamsRun(streamShaders, streamOutput, streamCook);
         if (args is ["taa-views-shadow", var taaShaders, var taaOutput]) return TaaViewsShadowRun(taaShaders, taaOutput);

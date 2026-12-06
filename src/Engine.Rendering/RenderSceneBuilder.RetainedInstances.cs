@@ -8,15 +8,16 @@ public sealed partial class RenderSceneBuilder
     private sealed class RetainedSetEntry(RetainedInstanceSet set)
     {
         internal RetainedInstanceSet Set { get; } = set;
-        private (int Mesh, int Material, string Motion, RetainedInstanceSet.GeometryReceipt Geometry,
+        private (int Mesh, int Material, string Motion, RetainedInstanceSet.GeometryReceipt Geometry, BoundRetainedShadowCaster? Shadow,
             ForwardInstance[] Rows)? bound;
 
-        internal ForwardInstance[] Bind(int mesh, int material, string motion, RetainedInstanceSet.GeometryReceipt geometry)
+        internal ForwardInstance[] Bind(int mesh, int material, string motion, RetainedInstanceSet.GeometryReceipt geometry,
+            BoundRetainedShadowCaster? shadow)
         {
             if (bound is { } previous && previous.Mesh == mesh && previous.Material == material &&
-                previous.Motion == motion && ReferenceEquals(previous.Geometry, geometry)) return previous.Rows;
-            var rows = Set.Bind(mesh, material, motion, geometry);
-            bound = (mesh, material, motion, geometry, rows);
+                previous.Motion == motion && ReferenceEquals(previous.Geometry, geometry) && previous.Shadow == shadow) return previous.Rows;
+            var rows = Set.Bind(mesh, material, motion, geometry, shadow);
+            bound = (mesh, material, motion, geometry, shadow, rows);
             return rows;
         }
     }
@@ -115,7 +116,7 @@ public sealed partial class RenderSceneBuilder
         // Only consecutive registrations on a private development scene can
         // reuse the last complete check. A different edit or any ambiguity
         // uses TryEdit and preserves its diagnostic and rollback behavior.
-        if (retainedFrame is not null || transactionActive || stagingClosed || Revision == long.MaxValue ||
+        if (retainedFrame is not null || transactionActive || stagingClosed || Revision == long.MaxValue || set.ShadowCaster is not null ||
             initialRetainedRegistration is not { } accepted || accepted.Revision != Revision ||
             set.FirstObjectId < accepted.EndObjectId || retainedSets.ContainsKey(set.Id) ||
             deviceBudget is null && instances.Count + accepted.Rows + set.Count > 4096)
@@ -166,6 +167,16 @@ public sealed partial class RenderSceneBuilder
                 throw new RenderContractException("RETAINED_INSTANCE_MATERIAL",
                     $"Retained set '{set.Id}' with material '{set.MaterialId}' requires Opaque when casting shadows and disallows Premultiplied.");
             set.CheckGeometry(mesh);
+            if (set.ShadowCaster is { } caster &&
+                (string.IsNullOrWhiteSpace(caster.MaterialId) || !materials.ContainsKey(caster.MaterialId) ||
+                caster.MeshId is { } proxy && !meshes.ContainsKey(proxy)))
+                throw new RenderContractException("RETAINED_SHADOW_REFERENCE",
+                    $"Set '{set.Id}' requires registered shadow material '{caster.MaterialId}' and mesh '{caster.MeshId ?? set.MeshId}'.");
+            if (set.ShadowCaster is { } shadow &&
+                (sceneClippingPlanes is not null || material.Material.ClippingPlanes is not null ||
+                materials[shadow.MaterialId].Material.ClippingPlanes is not null))
+                throw new RenderContractException("RETAINED_SHADOW_CLIPPING",
+                    $"Set '{set.Id}' uses a shadow caster with CPU clipping, which is unsupported.");
         }
         foreach (var (id, instance) in instances)
         {
@@ -201,9 +212,11 @@ public sealed partial class RenderSceneBuilder
             var set = entry.Set;
             var generation = Generation(retainedKind, pair.Key);
             int mesh = meshIndices[set.MeshId];
+            BoundRetainedShadowCaster? shadow = set.ShadowCaster is { } caster
+                ? new(materialIndices[caster.MaterialId], caster.MeshId is { } proxy ? meshIndices[proxy] : mesh) : null;
             string motion = owner.MotionId + ":" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return (Generation: generation,
-                Rows: entry.Bind(mesh, materialIndices[set.MaterialId], motion, set.CheckGeometry(meshArray[mesh])));
+                Rows: entry.Bind(mesh, materialIndices[set.MaterialId], motion, set.CheckGeometry(meshArray[mesh]), shadow));
         });
         if (!authorOrder)
             return ordinary.Concat(groups.SelectMany(group => group.Rows)).OrderBy(row => row.SourceEntityId, StringComparer.Ordinal).ToArray();

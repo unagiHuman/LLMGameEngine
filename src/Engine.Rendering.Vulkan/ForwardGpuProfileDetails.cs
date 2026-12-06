@@ -102,7 +102,7 @@ public sealed unsafe partial class ForwardRenderer
 
         public void Begin(ForwardScene scene, ForwardInstance instance, bool mirrored)
         {
-            var key = (instance.MaterialIndex, instance.MeshIndex, mirrored);
+            var key = (instance.ShadowMaterialIndex, instance.ShadowMeshIndex, mirrored);
             if (_key == key) return;
             renderer.EndGpuProfileDetail(_query);
             _query = -1;
@@ -113,9 +113,9 @@ public sealed unsafe partial class ForwardRenderer
                 return;
             }
             renderer._remainingShadowDrawTimings--;
-            string material = scene.Materials[instance.MaterialIndex].Id;
+            string material = scene.Materials[instance.ShadowMaterialIndex].Id;
             string program = renderer._materials[material].Program?.Id ?? "default";
-            string mesh = scene.Meshes[instance.MeshIndex].Id;
+            string mesh = scene.Meshes[instance.ShadowMeshIndex].Id;
             _query = renderer.BeginGpuProfileDetail($"shadow-draw/{lightId}/{face}/{material}/{program}/{mesh}/{(mirrored ? 1 : 0)}");
         }
 

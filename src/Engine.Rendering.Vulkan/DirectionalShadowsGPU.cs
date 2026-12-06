@@ -211,11 +211,25 @@ public sealed unsafe partial class ForwardRenderer
             if (projection is { } view && OutsideShadowMap(scene, instances[i], view))
             {
                 culled++;
-                if (RecordShadowWork && scene.Materials[instances[i].MaterialIndex].CullWithVertexDisplacement) displacementCulled++;
+                if (RecordShadowWork && scene.Materials[instances[i].ShadowMaterialIndex].CullWithVertexDisplacement) displacementCulled++;
                 continue;
             }
             int count=1;if(_grassBatching&&instances[i].GpuGrassWind)while(i+count<instances.Count&&instances[i+count].GpuGrassWind&&instances[i+count].CastShadow&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
-            string material=scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[material],depth.Set,true);Draw(scene,instances[i],i,count);target.CasterDraws++;_materialProgramsDrawnShadow.Add(material);
+            var instance = instances[i];
+            var material = scene.Materials[instance.ShadowMaterialIndex];
+            if (instance.RetainedShadow is { } caster)
+            {
+                BindMaterialProgram(_materials[material.Id], depth.Set, true, raster: material.RasterState,
+                    mirrored: UsesMirroredFaces(material, instance));
+                Draw(scene, instance, i, count, meshIndex: caster.MeshIndex);
+            }
+            else
+            {
+                BindMaterialProgram(_materials[material.Id], depth.Set, true);
+                Draw(scene, instance, i, count);
+            }
+            target.CasterDraws++;
+            _materialProgramsDrawnShadow.Add(material.Id);
             casters+=count;
             if(instances[i].GpuGrassWind){_grassShadowInstances+=count;_grassShadowDraws++;}i+=count-1;
         }

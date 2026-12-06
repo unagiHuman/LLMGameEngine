@@ -138,7 +138,7 @@ public sealed unsafe partial class ForwardRenderer
             string? missing = material.PbrMaps?.UsesTransmission == true ? "a view-local transmission pass" :
                 split && material.Blend != ForwardMaterialBlend.Opaque ? "a view-local transparent pass" : null;
             if (missing is null) continue;
-            if (SelectedAdditionalView(views, material.Id, instance.ObjectId) is { } view)
+            if (SelectedAdditionalView(views, material.Id, instance) is { } view)
                 throw new RenderContractException(view.Cube ? "TARGET_RENDER_CUBE_TRANSPARENT" : "TARGET_RENDER_VIEWS_FORWARD",
                     $"View '{view.Id}', instance '{instance.SourceEntityId}' (object {instance.ObjectId}), material '{material.Id}' requires {missing}. " +
                     "Exclude the instance with the view layer mask.");
@@ -156,14 +156,14 @@ public sealed unsafe partial class ForwardRenderer
             (previous.CubeCapture?.Id, previous.CubeCapture?.Layers, previous.CubeCapture?.ExcludeObjectId) ==
             (next.CubeCapture?.Id, next.CubeCapture?.Layers, next.CubeCapture?.ExcludeObjectId);
 
-    private (string Id, bool Cube)? SelectedAdditionalView(RenderViews views, string materialId, uint objectId)
+    private (string Id, bool Cube)? SelectedAdditionalView(RenderViews views, string materialId, ForwardInstance instance)
     {
         foreach (var view in views.Views)
-            if (views.Includes(view, materialId, objectId)) return (view.Id, false);
-        if (views.CubeCapture is { } cube && WillCaptureCube(cube) && views.IncludesCube(cube, materialId, objectId))
+            if (views.Includes(view, materialId, instance)) return (view.Id, false);
+        if (views.CubeCapture is { } cube && WillCaptureCube(cube) && views.IncludesCube(cube, materialId, instance))
             return (cube.Id, true);
         foreach (var output in views.OutputViews)
-            if (output.EffectiveScissor is { Width: > 0, Height: > 0 } && views.IncludesOutput(output, objectId))
+            if (output.EffectiveScissor is { Width: > 0, Height: > 0 } && views.IncludesOutput(output, instance))
                 return (output.Id, false);
         return null;
     }
@@ -537,7 +537,7 @@ public sealed unsafe partial class ForwardRenderer
         return true;
 
         bool UsesRow(ForwardInstance row) => row.ObjectId == view.Reflection?.ObjectId ||
-            views.Includes(view, next.Materials[row.MaterialIndex].Id, row.ObjectId);
+            views.Includes(view, next.Materials[row.MaterialIndex].Id, row);
     }
 
     private void ApplyPreparedOffscreenView(RenderViewTarget target, PreparedOffscreenView prepared, uint shadowSize,
@@ -582,7 +582,7 @@ public sealed unsafe partial class ForwardRenderer
         camera = camera with { ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
             Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
-                views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
+                views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance)).ToArray() };
         return (main with { Scene = scene }, skipReason, reverseWinding);
     }
 

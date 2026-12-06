@@ -119,7 +119,7 @@ public sealed unsafe partial class ForwardRenderer
             if (update)
             {
                 var instances = input.Scene.Instances.Where(instance =>
-                    views.IncludesCube(capture, input.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray();
+                    views.IncludesCube(capture, input.Scene.Materials[instance.MaterialIndex].Id, instance)).ToArray();
                 for (int index = 0; index < 6; index++)
                 {
                     var camera = capture.Camera(input.Scene.Camera, (CubeFace)index);
