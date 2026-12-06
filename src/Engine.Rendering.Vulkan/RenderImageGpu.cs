@@ -12,7 +12,8 @@ public sealed unsafe partial class ForwardRenderer
     private static string ImagePackingResource(string id)=>"image-packing-buffer-"+id;
     private static string ImagePackingPass(string id)=>"image-packing-pass-"+id;
     internal static string ImageFormatName(RenderImageFormat format)=>format switch
-    {RenderImageFormat.R32Float=>"R32_SFLOAT",RenderImageFormat.Rg32Float=>"RG32_SFLOAT",RenderImageFormat.Rgba32Float=>"RGBA32_SFLOAT",_=>throw new RenderContractException("RENDER_IMAGE_FORMAT")};
+    {RenderImageFormat.R32Float=>"R32_SFLOAT",RenderImageFormat.Rg32Float=>"RG32_SFLOAT",RenderImageFormat.Rgba32Float=>"RGBA32_SFLOAT",
+     RenderImageFormat.Rgba8Unorm=>"RGBA8_UNORM",RenderImageFormat.Rgba16Float=>"RGBA16_SFLOAT",_=>throw new RenderContractException("RENDER_IMAGE_FORMAT")};
     private void CreateAuthoredImage(ColorPassDefinition pass)
     {
         var definition=_pipelinePaths!.ColorPipeline!.Images.Single(i=>i.Resource==pass.Output);
@@ -39,12 +40,13 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
         if(resourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color")return ReadTransparentTemporalImage(resourceId);
         var definition=_pipelinePaths?.ColorPipeline?.Images.SingleOrDefault(i=>i.Resource==resourceId)??throw new RenderContractException("PIPELINE_IMAGE_ID");
-        var image=_authoredImages[resourceId];ulong bytes=(ulong)image.Width*image.Height*(uint)definition.Format*4;
+        bool raster = definition.RasterClear.HasValue;
+        var image=_authoredImages[resourceId];ulong bytes=(ulong)image.Width*image.Height*(uint)(raster?definition.RasterBytesPerPixel:(int)definition.Format*4);
         Wait();var staging=EnsureTensorReadback(bytes);Begin();
         bool sampled=_pipelineGraph!.Passes.SelectMany(p=>p.Accesses).Last(a=>a.ResourceId==resourceId).Access=="compute-sampled-read";
-        var oldLayout=sampled?ImageLayout.ShaderReadOnlyOptimal:ImageLayout.TransferDstOptimal;
-        var oldStage=sampled?PipelineStageFlags.ComputeShaderBit:PipelineStageFlags.TransferBit;
-        var oldMask=sampled?AccessFlags.ShaderReadBit:AccessFlags.TransferWriteBit;
+        var oldLayout=sampled?ImageLayout.ShaderReadOnlyOptimal:raster?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferDstOptimal;
+        var oldStage=sampled?PipelineStageFlags.ComputeShaderBit:raster?PipelineStageFlags.ColorAttachmentOutputBit:PipelineStageFlags.TransferBit;
+        var oldMask=sampled?AccessFlags.ShaderReadBit:raster?AccessFlags.ColorAttachmentWriteBit:AccessFlags.TransferWriteBit;
         Transition(image,oldLayout,ImageLayout.TransferSrcOptimal,oldStage,PipelineStageFlags.TransferBit,oldMask,AccessFlags.TransferReadBit);
         var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(image.Width,image.Height,1)};
         _vk.CmdCopyImageToBuffer(_command,image.Handle,ImageLayout.TransferSrcOptimal,staging.Handle,1,in copy);
@@ -52,6 +54,15 @@ public sealed unsafe partial class ForwardRenderer
         var mapped=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=staging.Handle,Size=bytes};
         _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,in mapped,0,null);Submit();
         _pipelineTensorReadbackObservation=new([new(resourceId,0,bytes)],bytes,_submitted,_completed);
-        byte[] raw=ReadPipelineBuffer(staging,checked((int)bytes));return System.Runtime.InteropServices.MemoryMarshal.Cast<byte,float>(raw).ToArray();
+        byte[] raw=ReadPipelineBuffer(staging,checked((int)bytes));
+        if (definition.Format == RenderImageFormat.Rgba8Unorm) return raw.Select(value => value / 255f).ToArray();
+        if (definition.Format == RenderImageFormat.Rgba16Float)
+        {
+            var half = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(raw);
+            var values = new float[half.Length];
+            for (int index = 0; index < half.Length; index++) values[index] = (float)half[index];
+            return values;
+        }
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte,float>(raw).ToArray();
     }
 }

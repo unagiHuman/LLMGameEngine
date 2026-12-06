@@ -608,7 +608,12 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
         _boundForwardShadowSets = default;
-        uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
+        uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[7];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
+        foreach (var output in _rasterOutputs)
+        {
+            var clear = output.RasterClear!.Value;
+            clears[clearCount++] = new() { Color = new ClearColorValue(clear.X, clear.Y, clear.Z, clear.W) };
+        }
         uint width = _recordingRenderView?.Raster?.Width ?? _renderWidth;
         uint height = _recordingRenderView?.Raster?.Height ?? _renderHeight;
         var outputViewport = _recordingOutputViewport;

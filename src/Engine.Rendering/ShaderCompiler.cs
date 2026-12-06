@@ -56,6 +56,8 @@ public static class ShaderCompiler
                 throw ShaderErrors.Fail(ShaderGlslControl.WebGpuDiagnostic, "Runtime GLSL loops require Windows Vulkan.", hint: "Select Windows or use a bounded constant for loop.");
             if (profile.Backend != "spirv" && PostImageSampling.Names(program).Length != 0)
                 throw ShaderErrors.Fail(PostImageSampling.TargetDiagnostic, "PostTexture2D requires Windows Vulkan image samplers.");
+            if (profile.Backend != "spirv" && program.SurfaceOutputs?.Raster is not null)
+                throw ShaderErrors.Fail("MATERIAL_RASTER_MRT_WEBGPU", "Use Windows Vulkan Forward for raster MRT.");
             if (program.UsesGlslTypedNumeric && profile.Backend != "spirv")
                 throw ShaderErrors.Fail(ShaderGlslTypedNumeric.WebGpuDiagnostic, "Typed GLSL numerical operations require Windows Vulkan.", hint: "Select the Windows target.");
             if(program.UsesOutlinedComputeValidation&&(profile.CompilerId!="slang-2026.19"||profile.Backend!="spirv"||profile.Profile!="spirv_1_3"))
@@ -357,8 +359,10 @@ public static class ShaderCompiler
             if(program.VertexNormalNodeId is not null)
                 lines.Add("struct _engineVertexResult { float4 position; float3 normal; "+(glslVertex?"uint fault; "+
                     string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
+            var raster = program.SurfaceOutputs?.Raster?.Additional().ToArray();
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+
-                (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+"};");
+                (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+
+                (raster is null ? "" : string.Concat(raster.Select((_, index) => $"float4 raster{index}; ")))+"};");
             if(paired)
             {
                 var multiple = program.ComputePairOutputs!;
@@ -542,7 +546,8 @@ public static class ShaderCompiler
                 +(outputs.Physical is {} p
                     ? $"{resultName}.coatAnisotropy=_engineN{p.CoatAnisotropy};{resultName}.coatNormal=_engineN{p.CoatNormal};"
                         + $"{resultName}.film=_engineN{p.Film};{resultName}.specular=_engineN{p.Specular};{resultName}.ior=_engineN{p.Ior};{resultName}.sheen=_engineN{p.Sheen};"
-                    : "")+$"return {resultName};");}
+                    : "")+(raster is null ? "" : string.Concat(raster.Select((output, index) =>
+                        $"{resultName}.raster{index}=_engineN{output.NodeId};")))+$"return {resultName};");}
             else if(program.VertexNormalNodeId is {} vertexNormal)
             {
                 if(!glslVertex)lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position=_engineN{program.OutputNodeId};_engineVertexOutput.normal=_engineN{vertexNormal};return _engineVertexOutput;");
@@ -780,6 +785,25 @@ internal static class ShaderValidation
             void Output(int id,ShaderValueType type,ShaderSemantic semantic,string name)
             {if(id<0||id>=previous.Count||previous[id].Type!=type||previous[id].Semantic!=semantic)throw ShaderErrors.Fail("SHADER_SURFACE_OUTPUT","Surface field has invalid node, type or semantic.",expected:name+":"+type+":"+semantic,actual:id.ToString(CultureInfo.InvariantCulture));}
             Output(s.BaseColor,ShaderValueType.Float4,ShaderSemantic.LinearColor,"BaseColor");Output(s.Metallic,ShaderValueType.Float,ShaderSemantic.None,"Metallic");Output(s.Roughness,ShaderValueType.Float,ShaderSemantic.None,"Roughness");Output(s.Emission,ShaderValueType.Float3,ShaderSemantic.LinearColor,"Emission");Output(s.Normal,ShaderValueType.Float3,ShaderSemantic.WorldNormal,"Normal");
+            if (s.Raster is { } raster)
+            {
+                if (raster.First is null || raster.Third is not null && raster.Second is null ||
+                    s.Temporal is not null || program.HasGlslTranslucentMaterial)
+                    throw ShaderErrors.Fail("SHADER_GLSL_RASTER_MRT_ENTRY", "Use consecutive raster outputs on an opaque Forward surface.");
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                void Name(string name)
+                {
+                    if (name is null || !ShaderTypes.Identifier(name) || !names.Add(name))
+                        throw ShaderErrors.Fail("SHADER_GLSL_RASTER_MRT_NAME", "Use distinct GLSL identifiers for raster outputs.");
+                }
+                Name(raster.Color);
+                foreach (var output in raster.Additional())
+                {
+                    Name(output.Name);
+                    if (output.NodeId < 0 || output.NodeId >= previous.Count || previous[output.NodeId].Type != ShaderValueType.Float4)
+                        throw ShaderErrors.Fail("SHADER_GLSL_RASTER_MRT_TYPE", "Raster outputs require vec4 nodes.");
+                }
+            }
             if(s.LightingRadiance is {} light)Output(light,ShaderValueType.Float3,ShaderSemantic.LinearColor,"LightingRadiance");
             if (s.Physical is { } physical)
             {

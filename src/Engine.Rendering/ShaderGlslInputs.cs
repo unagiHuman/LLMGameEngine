@@ -166,7 +166,8 @@ public static class GlslOutputs
         }
         return new(baseColor,zero,graph.Constant(1f),emission,normal)
         {
-            GlslCoverage = coverage, GlslFragmentDepth = graph.GlslFragmentDepth(rgba), GlslOpaque = glslOpaque
+            GlslCoverage = coverage, GlslFragmentDepth = graph.GlslFragmentDepth(rgba), GlslOpaque = glslOpaque,
+            GlslRasterOutputs = graph.GlslRasterOutputs(rgba)
         };
     }
     public static ShaderMaterialSurface Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)

@@ -10,7 +10,9 @@ public static partial class MaterialShaderAuthoring
         if(fragment.EntryPoint=="fragmentSurfaceMain"||fragment.NativeFunctions.Any(f=>f.Name=="fragmentSurfaceMain"))throw new RenderContractException("MATERIAL_SCREEN_DATA_RESERVED_SYMBOL");
         const string declaration="uint objectId:SV_Target1;";
         if(!source.Contains(declaration,StringComparison.Ordinal))throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-        source=source.Replace(declaration,declaration+"float4 surfaceData:SV_Target2;",StringComparison.Ordinal);
+        string surfaceData = fragment.SurfaceOutputs?.Raster is null ? "float4 surfaceData:SV_Target2;"
+            : "[[vk::location(2)]] float4 surfaceData:SV_Target2;";
+        source=source.Replace(declaration,declaration+surfaceData,StringComparison.Ordinal);
         string roughness=fragment.SurfaceOutputs is not null?"_engineAuthoredSurface.roughness":"i.material.y";
         const string result="o.objectId=i.objectId;return o;";
         foreach(string entry in new[]{"fragmentMain","fragmentHdrMain"})

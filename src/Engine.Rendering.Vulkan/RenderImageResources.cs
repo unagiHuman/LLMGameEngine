@@ -1,4 +1,5 @@
 using Engine.Rendering;
+using System.Numerics;
 
 namespace Engine.Rendering.Vulkan;
 
@@ -29,9 +30,18 @@ internal static class RenderResourceLimits
     internal static int FixedResourceReservation(RenderResourceProfile profile)=>profile is RenderResourceProfile.DeviceBudget or RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry?0:18;
 }
 public enum RenderResourceLifetime { Retained, FrameTransient }
-public enum RenderImageFormat { R32Float=1, Rg32Float=2, Rgba32Float=4 }
+public enum RenderImageFormat { R32Float=1, Rg32Float=2, Rgba32Float=4, Rgba8Unorm=5, Rgba16Float=6 }
 public sealed record RenderImageInspection(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic);
-internal sealed record RenderImageDefinition(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic);
+internal sealed record RenderImageDefinition(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic)
+{
+    internal Vector4? RasterClear { get; init; }
+    internal int RasterBytesPerPixel => Format switch
+    {
+        RenderImageFormat.Rgba8Unorm => 4,
+        RenderImageFormat.Rgba16Float => 8,
+        _ => 16
+    };
+}
 internal sealed record RenderDeferredAttachmentInput(string ProducerId,string AttachmentId,string LayoutHash,string Format);
 public sealed class RenderImage
 {
@@ -72,15 +82,46 @@ public sealed partial class ColorPipelineBuilder
     {
         ReadBuffer(source,RenderBufferUsage.StorageRead);
         if(source.Format!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_IMAGE_PACKED_BUFFER_UNSUPPORTED");
-        if(!Enum.IsDefined(format))throw new RenderContractException("RENDER_IMAGE_FORMAT");
+        if(format is not (RenderImageFormat.R32Float or RenderImageFormat.Rg32Float or RenderImageFormat.Rgba32Float))
+            throw new RenderContractException("RENDER_IMAGE_FORMAT");
         if(semantic==ShaderSemantic.SrgbColor)throw new RenderContractException("RENDER_IMAGE_SRGB_UNSUPPORTED");
         if(semantic is not(ShaderSemantic.None or ShaderSemantic.LinearColor))throw new RenderContractException("RENDER_IMAGE_SEMANTIC");
         if(semantic!=ShaderSemantic.None&&format!=RenderImageFormat.Rgba32Float)throw new RenderContractException("RENDER_IMAGE_COLOR_CHANNELS");
+        if (images.Any(image => image.RasterClear.HasValue && image.Id == id))
+            throw new RenderContractException("COLOR_RASTER_MRT_NAME", "Use a different name for the packed image and the raster output.");
         ChargeDeclaration(id); if(ResourceProfile!=RenderResourceProfile.DeviceBudget&&images.Count>=8||passes.Count>=PassCapacity)throw new RenderContractException("RENDER_IMAGE_CAPACITY");
         if(!ValidId(id)||!ids.Add(id))throw new RenderContractException("COLOR_PLAN_ID");
         var image=new RenderImageDefinition(id,"user-image-"+id,source.ResourceId,source.Extent,format,semantic);
         images.Add(image);passes.Add(new("user-"+id,"image",source.ResourceId,null,image.Resource,semantic,null,[],new(StringComparer.Ordinal)));
         return new(this,image);
+    }
+
+    /// <summary>Declare the next GLSL raster location after the main color. The image has the main render extent.</summary>
+    public RenderImage RasterOutput(string name, RenderImageFormat format, Vector4 clear)
+    {
+        if (!ShaderRasterOutputs.TargetName(name) || name == "scene" || images.Any(image => image.Id == name))
+            throw new RenderContractException("COLOR_RASTER_MRT_NAME", "Choose a unique GLSL sampler name of at most 48 characters.");
+        if (images.Count(image => image.RasterClear.HasValue) == 3)
+            throw new RenderContractException("COLOR_RASTER_MRT_COUNT", "Declare at most three extra raster targets.");
+        if (format is not (RenderImageFormat.Rgba8Unorm or RenderImageFormat.Rgba16Float or RenderImageFormat.Rgba32Float))
+            throw new RenderContractException("COLOR_RASTER_MRT_FORMAT", "Use Rgba8Unorm, Rgba16Float or Rgba32Float.");
+        float min = format == RenderImageFormat.Rgba8Unorm ? 0 : format == RenderImageFormat.Rgba16Float ? -65504 : -float.MaxValue;
+        float max = format == RenderImageFormat.Rgba8Unorm ? 1 : format == RenderImageFormat.Rgba16Float ? 65504 : float.MaxValue;
+        if (!new[] { clear.X, clear.Y, clear.Z, clear.W }.All(value => float.IsFinite(value) && value >= min && value <= max))
+            throw new RenderContractException("COLOR_RASTER_MRT_CLEAR", "Choose finite clear values representable in the target format.");
+        ChargeDeclaration(name);
+        var definition = new RenderImageDefinition(name, "raster-output-" + name, "forward-pass",
+            RenderBufferExtent.Render, format, ShaderSemantic.None) { RasterClear = clear };
+        images.Add(definition);
+        return new(this, definition);
+    }
+
+    internal ColorSampleBinding RequireRasterOutputSample(string name)
+    {
+        var definition = images.FirstOrDefault(image => image.RasterClear.HasValue && image.Id == name);
+        if (definition is null)
+            throw new RenderContractException("COLOR_RASTER_MRT_SAMPLE_UNDECLARED", $"Declare RasterOutput(\"{name}\", ...) in ConfigureTargets.");
+        return ColorSampleBinding.Image(new(this, definition));
     }
     internal void OwnImage(ColorSampleBinding binding)
     {if(binding.ImageProducer is {} image&&image.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");}

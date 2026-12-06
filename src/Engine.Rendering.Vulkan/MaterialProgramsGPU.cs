@@ -108,6 +108,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateMaterialProgramsCore(ForwardScene scene,RenderDirectionalShadow? pendingShadow)
     {
+        ValidateRasterFrame(scene);
         if (IsDeferred) RejectMaterialShadowRadius(scene);
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");

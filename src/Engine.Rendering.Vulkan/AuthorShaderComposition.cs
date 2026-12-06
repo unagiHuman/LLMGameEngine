@@ -247,6 +247,8 @@ public sealed partial class AuthorShaderComposition
                 samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.MipFilter,data.Filter,data.Address,data.Format)));
             else if (resource.Kind == "storageBuffer" && target.Colors.FindGlslPostSample(resource.Name) is {} sample)
                 samples.Add(resource.Name, sample);
+            else if (resource.Kind == "texture2D" && resource.Name.StartsWith(ShaderRasterOutputs.SamplerPrefix, StringComparison.Ordinal))
+                samples.Add(resource.Name, target.Colors.RequireRasterOutputSample(resource.Name[ShaderRasterOutputs.SamplerPrefix.Length..]));
         }
         if(dataTextures is not null)
             foreach(var name in dataTextures.Keys)

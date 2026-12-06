@@ -155,7 +155,9 @@ Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 �
 
 ### 数値出力とサブステップ
 
-`CompilePassOutputs`（composition では `RenderShaderBuilder.BuildGlslPassOutputs` と `ComputeOutputs`）は、`layout(location=n) out vec4` の2〜4変数を一回の Windows Vulkan GPU dispatch で書く。location は0から連続し、`RenderComputeOutputBinding` は location 順。宣言順は問わない。異なる同寸・同寿命の RGBA32F target が必要で、出力を同じパスの入力にはできない。3・4出力だけは専用 binding ABI を使い、追加資源を予算に含める。`CompilePassPair` と `ComputePair` は引き続き2出力専用。材質の raster MRT は `SHADER_GLSL_RASTER_MRT_UNSUPPORTED`。
+`CompilePassOutputs`（composition では `RenderShaderBuilder.BuildGlslPassOutputs` と `ComputeOutputs`）は、`layout(location=n) out vec4` の2〜4変数を一回の Windows Vulkan GPU dispatch で書く。location は0から連続し、`RenderComputeOutputBinding` は location 順。宣言順は問わない。異なる同寸・同寿命の RGBA32F target が必要で、出力を同じパスの入力にはできない。3・4出力だけは専用 binding ABI を使い、追加資源を予算に含める。`CompilePassPair` と `ComputePair` は引き続き2出力専用。
+
+材質の raster MRT は `CompileMaterial` と `CompileLitMaterial` で location 0 から連続する2〜4個の `vec4` に対応する。lit の location 0 は基本色と opacity を供給する。`ColorPipelineBuilder.RasterOutput` で location 1 以後を順番に宣言し、`BindRasterOutput` で post の同名 sampler に接続する。不透明の主 Vulkan Forward pass が対象。 [骨組み作例](../examples/GlslRasterMrt/README.md)
 
 ### 不透明材質の深度
 

@@ -279,6 +279,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _ownedMsaaShaders=paths.OwnedMsaaShaders;
         _pipelineSettings=settings is not null && (settings.Msaa!=Msaa || settings.HdrColor!=hdrColor) ? settings with { Msaa=Msaa, HdrColor=hdrColor } : settings;
         _pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
+        _rasterOutputs = plan?.Images.Where(image => image.RasterClear.HasValue).ToArray() ?? [];
+        ValidateRasterPrograms();
         if(Msaa!=RenderMsaaSamples.Disabled && UsesTransparentTemporal)
             throw new RenderContractException("FORWARD_MSAA_TRANSPARENT_TEMPORAL", "The transparent temporal guide attachments require single-sampled Forward.");
         if(Msaa!=RenderMsaaSamples.Disabled && UsesStencil)
@@ -294,7 +296,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
             long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");bytes=checked(bytes+buffer.Bytes((int)_renderWidth,(int)_renderHeight));}
             if(general.PremultipliedLayer is {} late)bytes=checked(bytes+late.LogicalBytes((int)_renderWidth,(int)_renderHeight));if(general.SortedAlphaLayer is {} alphaLayer)bytes=checked(bytes+alphaLayer.LogicalBytes((int)_renderWidth,(int)_renderHeight));
-            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)image.Format*8);}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
+            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(image.RasterClear.HasValue?image.RasterBytesPerPixel:(int)image.Format*8));}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
@@ -351,7 +353,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _uniform=Buffer(ForwardLayout.ViewFrameBytes,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
-            CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);
+            CreateRasterOutputs();CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);
             // Deferred rasterizes through its authored G-buffer pipelines. Keep the loaded
             // products and compatible base layouts, but do not compile unused Forward/UI
             // pipelines on every private candidate Device. Generic/material shadows still
