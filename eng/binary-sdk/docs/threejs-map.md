@@ -169,10 +169,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-130) |
 | **Render views** | | | |
 | `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。主カメラのマップを共有し、主ビューの TAA と独立した投影で描く。 | [C#](#example-131) |
-| **Unavailable: post and target** | | | |
-| `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。 | [詳細](#example-132) |
 | **Post and target** | | | |
-| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。一般 raster MRT は未対応。 | [C#](#example-133) |
+| `raster MRT / WebGLMultipleRenderTargets` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial / BindRasterOutput / ColorPipelineBuilder.RasterOutput` | Windows Vulkan の主ビューで、不透明材質の location 0〜3 に対応。追加ターゲットは場面に名前と形式を宣言する。 | [C#](#example-132) |
+| `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。材質の raster MRT とは別の入口。 | [C#](#example-133) |
 | `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-134) |
 | `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-135) |
 | **Texture and geometry** | | | |
@@ -213,7 +212,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `sampler2DShadow / PCFShadowMap` | `RenderDirectionalShadow.WithComparisonSampler` | Windows Forward のカスケード影で、Interpolated の各 tap を比較つきの sampler（線形 filter、LESS_OR_EQUAL）で 1 命令ずつ読む。半径 r の (2r+1)² tap が、深度を 1 つずつ読む今の Interpolated と同じ重みになり、違いは sampler の重みの精度の分だけ（数値で 1 段階ほど）。既定ではない。map の端で 2×2 が map の外に出る tap は、今の読み方で読む。遠い段は pcfRadius 0 にすると 1 回の読み込みになる（Three.js で遠くを 1 回の shadow2D で読むのに当たる）。Interpolated 以外は RENDER_SHADOW_COMPARISON_FILTER、深度の線形 filter が使えない device は FORWARD_SHADOW_COMPARISON_UNSUPPORTED。 | [C#](#example-163) |
 | `Cheaper shadow lookups while rendering a reflection` | `RenderView2D.ShadowPcfRadius` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ、平行光のカスケード影の PCF 半径を 0〜4 texel に置き換える。0 は受信点ごとに 2×2 を 1 回読むだけになる。主ビューにはビュー指定がなく、null（既定）は各段の半径を使う。材質にも指定があれば、両方の値があるときは小さいほう、片方だけならその値を使う。Three.js では反射を描く前に材質の影の読み方を切り替える自作の分岐に当たる（例：uRefl で 1 回の shadow2D にする）。点光源・spot・単一 map の影は今の filter のまま。範囲外は RENDER_VIEW_SHADOW_PCF。 | [C#](#example-164) |
 | `Cheaper shadow lookup in one material` | `ForwardMaterial.ShadowPcfRadius` | Windows Forward で平行光カスケード影の PCF 半径を材質単位で 0〜4 texel に設定する。名前付き lit GLSL を SelectedCascade で Cook し、葉に半径 0 を指定すると、選んだ段の比較サンプラーを 1 回読む。既存のソフトウェア補間とマップ端では Gather を使う。段の移行帯は 2 段を読む。ビューにも値があれば小さいほうを使い、両方が null なら各段の半径を使う。点光源・spot・単一 map は各フィルターを使う。範囲外は MATERIAL_SHADOW_PCF、Deferred と WebGPU は MATERIAL_SHADOW_PCF_UNSUPPORTED。 | [C#](#example-165) |
-| `object.layers for shadow cascades` | `RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Forward のカスケード影で、段ごとに描く物を層で選ぶ。物の層は RenderViewInstanceLayers（object id と mask）で渡し、載っていない物は mask 1。段の Layers と共通の bit がある物だけを、その段の map に描く。小石は近い段だけ、遠くの木は遠い段だけ、のように影の描画を減らせる。ビューの Layers と同じ形。 | [C#](#example-166) |
+| `object.layers for shadow cascades` | `RetainedInstanceSet.Layers / RenderShadowCascade.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows Vulkan Forward では、保持集合の Layers を各段の Layers と照合する。影側の WithInstanceLayers の個別指定が優先され、どちらにも指定がなければ mask 1。集合の行は影ごとの個別指定 1,024 件の枠を消費しない。 | [C#](#example-166) |
 | `ShadowMaterial` | `ForwardMaterial.Shadow` | Windows HDR Forward。受けた影だけを描く透明な面（例：見えない床に物の影だけを落とす）。色は線形、alpha = opacity × (1 − 影)。影は影を持つ全ての光の可視度の積（Three.js の getShadowMask）で、影を持つ光が無ければ全く見えない。標準 PBR の面の AlphaBlend なので HDR Forward が要る（骨組みでは skeleton-render-profile.txt の hdr-forward、author shader、MSAA のどれか。既定の LDR では MATERIAL_ALPHA_FORMAT_UNSUPPORTED）。castShadow: false で置く。基本色・基本色画像の alpha・opacity だけを使う（ほかの map は MATERIAL_SHADOW_ONLY_MAPS）。WebGPU は TARGET_WEBGPU_SHADOW_MATERIAL_UNSUPPORTED。 | [C#](#example-167) |
 | **Shader** | | | |
 | `Changing a material uniform before rendering a view` | `RenderView2D.MaterialValues / GlslInputs.RenderViewValues` | Windows Forward で、追加のビュー（平面反射など）を描く間だけ材質が読む 4 つの値を、RenderView2D.MaterialValues で決める。GLSL 材質は uniform vec4 uRenderView で読み、主ビューと影の map では 0。別の名前で読むには Bind(name, GlslInputs.RenderViewValues(graph)) とする。Three.js で反射を描く前に material.uniforms.uRefl.value = 1 とする書き方に当たる。値で分岐すれば、選ばれない側の texture は読まれない。この入力を読む材質だけが 224 byte の frame を宣言し、他の材質の文は変わらない。ReceiveShadow=false の物は MATERIAL_RENDER_VIEW_RECEIVE_SHADOW、WebGPU は WEBGPU_MATERIAL_RENDER_VIEW_UNSUPPORTED。engine が計算する照明と影は、ビューごとには変わらない。 | [C#](#example-168) |
@@ -223,7 +222,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Geometry** | | | |
 | `InstancedMesh.setMatrixAt / instanceMatrix.needsUpdate / updateRange / frustumCulled / LOD` | `RenderSceneBuilder.SetInstanceTransforms / ReplaceRetainedInstances` | 固定集合は SetupScene の AddRetainedInstances で登録し、変わった集合だけ ReplaceRetainedInstances で置き換える。可動行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更した連続範囲を渡す。主・反射・影が同じ行を参照する。 | [C#](#example-171) |
 | **Render views** | | | |
-| `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderViews.ForMainLayers / RenderView2D.Layers / RenderDirectionalShadow.WithInstanceLayers` | Windows HDR Forward では WithMainLayers と RenderView2D.Layers で色ビューを選ぶ。object ID の色マスク 0 は色から除外、未指定はマスク 1。影の代理は WithInstanceLayers と RenderShadowCascade.Layers で選ぶ。通常の切り抜き材質から ShadowDepthMode で coverage と変形の深度版を生成する。独立した customDepthMaterial 相当を割り当てる用途では、色マスク 0 の別 caster に希望の材質を指定する。 | [C#](#example-172) |
+| `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD` | `RenderViews.WithMainLayers / RenderView2D.Layers / RetainedInstanceSet.Layers / RetainedInstanceSet.ShadowCaster` | Windows Vulkan Forward では、主ビューと追加ビューを集合のマスクで選べる。色側の個別指定が優先。ShadowCaster の登録済み名前付き材質と任意の代理メッシュは、影パスで頂点と discard を評価する。色パスは元のメッシュと材質を使う。WebGPU と点光源の cube 影は拒否する。 | [C#](#example-172) |
 | **GLSL inputs** | | | |
 | `CanvasTexture / ShaderMaterial.uniforms sampler2D` | `ShaderGraphBuilder.Texture2D / ShaderGlslCompiler.BindResource / MaterialProgramBinding` | Canvas の draw 結果に相当する RGBA8 をゲームが供給する。色には Srgb と LinearColor、数値には Data と None を選び、GLSL と結び付けに同じ名前を使う。標準の色 map は BaseTexture。[画像の結び付け](render-diagnostics.md#material_texture_binding)。 | [C#](#example-173) |
 | **Camera and input** | | | |
@@ -1842,7 +1841,18 @@ var views = new RenderViews([monitor], [new("screen", null, monitor.Id)]);
 
 `raster MRT / WebGLMultipleRenderTargets`
 
-無し。ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。具体的に SHADER_GLSL_RASTER_MRT_UNSUPPORTED。GLSL 数値 Compute の2出力は別の行を参照。 計画 G5。
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var targets = new ColorPipelineBuilder(); // PostModule.ConfigureTargets の targets
+targets.RasterOutput("inkNormal", RenderImageFormat.Rgba16Float, Vector4.Zero);
+var graph = new ShaderGraphBuilder();
+var post = GlslInputs.Post(graph);
+post.BindRasterOutput("inkNormal");
+_ = post.CompilePost("uniform sampler2D inkNormal; void mainImage(out vec4 c, in vec2 p) { c = textureLod(inkNormal, vUv, 0.0); }");
+// 材質の GLSL：layout(location = 1) out vec4 inkNormal;
+```
 
 ## Example 133
 
@@ -2323,6 +2333,8 @@ var foliage = new ForwardMaterial("foliage", new(.2f, .5f, .15f, 1), 0, .8f,
 
 `object.layers for shadow cascades`
 
+[ゲーム側の作例](../examples/skeleton-retained-forest/README.md)
+
 ```csharp
 using System.Numerics;
 using Engine.Rendering;
@@ -2408,13 +2420,19 @@ scene.SetInstanceTransforms("tiles", 1, [Matrix4x4.CreateTranslation(0, 1, 0)]);
 
 `Camera.layers / camera.layers.set / customDepthMaterial / shadow proxy LOD`
 
-[ゲーム側の作例](../examples/shadow-proxy-lod/README.md)
+[ゲーム側の作例](../examples/skeleton-retained-forest/README.md)
 
 ```csharp
+using System.Numerics;
 using Engine.Rendering;
-RenderViewInstanceLayers[] layers = [new(101, 2), new(102, 0)];
+// Register the detailed and optional proxy meshes and both materials before adding the set.
+var forest = new RetainedInstanceSet("forest", "tree", "treeColor", [Matrix4x4.Identity], 101)
+{
+    Layers = 2,
+    ShadowCaster = new RetainedShadowCaster("treeDepth", "crossed-cards")
+};
 var reflection = new RenderView2D("reflection", ForwardCamera.Patch, RenderViewExtent.Fixed(512, 288), Layers: 2);
-_ = new RenderViews([reflection], instanceLayers: layers).WithMainLayers(1);
+var views = new RenderViews([reflection]).WithMainLayers(1 | 2);
 ```
 
 ## Example 173

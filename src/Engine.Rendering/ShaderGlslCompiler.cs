@@ -56,6 +56,14 @@ public sealed partial class ShaderGlslCompiler
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
         if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
+    /// <summary>Expose a ColorPipelineBuilder.RasterOutput as a named sampler2D in CompilePost.</summary>
+    public void BindRasterOutput(string name)
+    {
+        if (!ShaderRasterOutputs.TargetName(name))
+            throw ShaderErrors.Fail("COLOR_RASTER_MRT_NAME", "Use a GLSL identifier of at most 48 characters.", actual: name);
+        ShaderSampled2D? image = null;
+        BindResourceDeferred(name, () => image ??= graph.Texture2D(ShaderRasterOutputs.SamplerPrefix + name, ShaderSemantic.None));
+    }
     /// <summary>Connect a directional map or cascade set to a sampler2DShadow read with shadowVisibility.</summary>
     /// <remarks>Material samplers require explicit MaterialProgramBinding.Shadows in a custom Forward host.
     /// To read the skeleton's scene sun explicitly, use ForwardDirectionalShadow in PostModule.</remarks>
@@ -231,6 +239,15 @@ public sealed partial class ShaderGlslCompiler
             var coverage = lower.Coverage();
             var fragmentDepth = lower.ReadFragmentDepth();
             var surface = lower.LitSurface;
+            if (lower.RasterOutputs is { } rasterRoots && coverage is { } cutout)
+            {
+                var alpha = graph.Component(rasterRoots[0].Value, 3);
+                var zero = graph.Constant(0f);
+                var outside = graph.Or(graph.Less(alpha, zero), graph.Less(graph.Constant(1f), alpha));
+                var inRange = graph.And(graph.GlslFinite(alpha.NodeId, lower.Current), graph.Not(outside));
+                var valid = graph.And(inRange, graph.Not(graph.Less(cutout, zero)));
+                coverage = graph.Select(valid, graph.Multiply(cutout, alpha), graph.Constant(-1f));
+            }
             if (fragmentDepth is not null && coverage is not null)
                 throw ShaderErrors.Fail("SHADER_GLSL_FRAG_DEPTH_DISCARD", "Authored depth cannot be combined with discard.", source: unit.FragmentDepthSource,
                     hint: "Use a separate opaque Forward material without discard.");
@@ -248,7 +265,7 @@ public sealed partial class ShaderGlslCompiler
                         coverage = graph.Select(invalid, maskValue, graph.Multiply(maskValue, graph.Component(color, 3)));
                     }
                 }
-                surface = surface with { GlslCoverage = coverage, GlslFragmentDepth = fragmentDepth };
+                surface = surface with { GlslCoverage = coverage, GlslFragmentDepth = fragmentDepth, GlslRasterOutputs = lower.RasterOutputs };
             }
             else if (coverage is { } mask)
             {
@@ -261,6 +278,14 @@ public sealed partial class ShaderGlslCompiler
             {
                 result = graph.Compose(graph.Rgb(result), graph.Component(result, 3));
                 graph.NoteGlslFragmentDepth(result, depthResult);
+            }
+            if (surface is null && lower.RasterOutputs is { } raster)
+            {
+                var original = result;
+                result = graph.Compose(graph.Rgb(result), graph.Component(result, 3));
+                if (graph.GlslCoverage(original) is { } rasterCoverage) graph.NoteGlslCoverage(result, rasterCoverage);
+                if (graph.GlslFragmentDepth(original) is { } rasterDepth) graph.NoteGlslFragmentDepth(result, rasterDepth);
+                graph.NoteGlslRasterOutputs(result, raster);
             }
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
@@ -806,6 +831,35 @@ public sealed partial class ShaderGlslCompiler
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
         internal ShaderComputeOutput[]? PairedOutputs { get; private set; }
+        internal ShaderComputeOutput[]? RasterOutputs { get; private set; }
+
+        private Token[]? RasterOutputDeclarations(bool translucent)
+        {
+            var outputs = unit.Declarations.Where(d => d.Qualifier.Text == "out").ToArray();
+            if (outputs.Length <= 1 && !outputs.Any(d => d.OutputLocation is int location && location != 0)) return null;
+            var at = outputs[0].Identifier.Span;
+            if (translucent)
+                throw Error("SHADER_GLSL_RASTER_MRT_TRANSLUCENT", at, "Declare multiple outputs only in an opaque GLSL material.");
+            if (outputs.Length > 4)
+                throw Error("SHADER_GLSL_RASTER_MRT_COUNT", at, "Declare at most four raster outputs including location zero.");
+            if (unit.LegacyFragmentColorSource is { } legacy)
+                throw Error("SHADER_GLSL_RASTER_MRT_LEGACY_COLOR", legacy, "Assign the declared location-zero variable in place of gl_FragColor.");
+            foreach (var declaration in outputs)
+            {
+                if (declaration.Type.Text != "vec4")
+                    throw Error("SHADER_GLSL_RASTER_MRT_TYPE", declaration.Type.Span, "Declare each raster output as vec4.", declaration.Type.Text);
+                if (declaration.OutputLocation is < 0 or > 3)
+                    throw Error("SHADER_GLSL_RASTER_MRT_RANGE", declaration.Identifier.Span, "Raster output locations must be in [0,3].", declaration.Identifier.Text);
+            }
+            var ordered = outputs.OrderBy(d => d.OutputLocation).ToArray();
+            if (ordered.GroupBy(d => d.OutputLocation).Any(group => group.Key.HasValue && group.Count() > 1))
+                throw Error("SHADER_GLSL_RASTER_MRT_DUPLICATE", at, "Give each raster output a distinct location.");
+            if (ordered.Where((d, index) => d.OutputLocation != index).Any())
+                throw Error("SHADER_GLSL_RASTER_MRT_GAP", at, "Declare consecutive raster locations starting at zero.");
+            if (LitPhysical)
+                throw Error("SHADER_GLSL_RASTER_MRT_ENTRY", at, "Use CompileLitMaterial for lit raster MRT.");
+            return ordered.Select(d => d.Identifier).ToArray();
+        }
 
         internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit,int outputLimit)
         {
@@ -816,9 +870,7 @@ public sealed partial class ShaderGlslCompiler
             {
                 ValidateFunctions();
                 if (lit) BindLitFields(new(module, 1, 1));
-                if (lit && unit.Declarations.Count(declaration => declaration.Qualifier.Text == "out") > 1)
-                    throw Error("SHADER_GLSL_RASTER_MRT_UNSUPPORTED", unit.Declarations.First(declaration => declaration.Qualifier.Text == "out").Identifier.Span,
-                        "Multiple raster outputs are not supported in this entry.", "MRT", "Use CompilePassOutputs for a two- to four-output numerical Compute pass.");
+                var raster = !post && !pass ? RasterOutputDeclarations(translucent) : null;
                 if (unit.FragmentDepthSource is { } depth && !globals.TryAdd("gl_FragDepth", new("float", new Data("float",
                     ShaderGlslArithmetic.From(graph.ReuseInput<ShaderFloat>("fragmentDeviceDepth", ShaderSemantic.None))))))
                     throw Error("SHADER_GLSL_FRAG_DEPTH_ENTRY", depth, "gl_FragDepth is a built-in output; do not bind it.", hint: "Assign gl_FragDepth directly in the material.");
@@ -837,7 +889,7 @@ public sealed partial class ShaderGlslCompiler
                     if (declaration.Qualifier.Text == "private") { DeclarePrivateGlobal(declaration); continue; }
                     if(declaration.Qualifier.Text=="out")
                     {
-                        if (lit) throw TypeError(declaration.Identifier.Span, "Write the built-in lit material fields instead of declaring a fragment output.", declaration.Identifier.Text);
+                        if (lit && raster is null) throw TypeError(declaration.Identifier.Span, "Write the built-in lit material fields instead of declaring a fragment output.", declaration.Identifier.Text);
                         if(post||declaration.Type.Text!="vec4"||globals.ContainsKey(declaration.Identifier.Text))throw TypeError(declaration.Identifier.Span,"Material output must be one unbound vec4.");
                         globals.Add(declaration.Identifier.Text,new("vec4",Zero("vec4",declaration.Identifier.Span)));continue;
                     }
@@ -873,6 +925,7 @@ public sealed partial class ShaderGlslCompiler
                         orderedOutputs = ordered.Select(value => value.Identifier).ToArray();
                         output = orderedOutputs[0];
                     }
+                    else if (raster is not null) output = raster[0];
                     else
                     {
                         if (outputs.Length > 1)
@@ -883,9 +936,17 @@ public sealed partial class ShaderGlslCompiler
                     if(outputs.Length==0&&!lit)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
                 }
                 frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();
+                ShaderExpr<ShaderFloat4> ReadOutput(Token name) =>
+                    math.As<ShaderFloat4>(Numeric(Lookup(name).Value, name.Span), name.Span);
+                if (raster is not null)
+                {
+                    if (lit && (globals["materialBaseColor"].Written || globals["materialOpacity"].Written))
+                        throw Error("SHADER_GLSL_RASTER_MRT_LIT_COLOR", raster[0].Span, "Write lit base color and opacity through location zero.");
+                    RasterOutputs = raster.Select(name => new ShaderComputeOutput(name.Text, ReadOutput(name))).ToArray();
+                }
                 if (lit)
                 {
-                    LitSurface = ReadLitFields(function.Identifier.Span);
+                    LitSurface = ReadLitFields(function.Identifier.Span, RasterOutputs?[0].Value);
                     return LitSurface.BaseColor;
                 }
                 var result=Lookup(output).Value;scopeFloors.Pop();Pop();
@@ -960,11 +1021,12 @@ public sealed partial class ShaderGlslCompiler
             Field("materialSheenColor", "vec3", () => Zero("vec3", at));
         }
 
-        private ShaderMaterialSurface ReadLitFields(ShaderSourceSpan at)
+        private ShaderMaterialSurface ReadLitFields(ShaderSourceSpan at, ShaderExpr<ShaderFloat4>? rasterColor = null)
         {
-            var rgb = math.As<ShaderFloat3>(Numeric(globals["materialBaseColor"].Value, at), at);
-            var opacity = math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at);
-            var color = graph.Add(graph.Compose(rgb, opacity, at), graph.Constant(Vector4.Zero, ShaderSemantic.LinearColor, at), at);
+            var rgba = rasterColor ?? graph.Compose(
+                math.As<ShaderFloat3>(Numeric(globals["materialBaseColor"].Value, at), at),
+                math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at), at);
+            var color = graph.Add(rgba, graph.Constant(Vector4.Zero, ShaderSemantic.LinearColor, at), at);
             var normal = math.As<ShaderFloat3>(globals["materialWorldNormal"].Value.Number, at);
             if (graph.Node(normal.NodeId).Semantic != ShaderSemantic.WorldNormal)
                 normal = graph.Add(normal, graph.Constant(Vector3.Zero, ShaderSemantic.WorldNormal, at), at);

@@ -46,6 +46,7 @@ public sealed partial class RenderAuthoringComposer
         var source=composer.Resources.BuildLinear(output);
         if(source.UsesGlslPasses)throw new RenderContractException("COMMON_EXPORT_GLSL_PASS_UNSUPPORTED","Use the Windows Vulkan composition and DevelopmentPipelinePackage for GLSL passes.");
         if(source.UsesDataTextures)throw new RenderContractException("COMMON_EXPORT_DATA_TEXTURE_UNSUPPORTED","Use the Windows Vulkan composition and DevelopmentPipelinePackage for CPU data textures.");
+        if(source.HasRasterOutputs)throw new RenderContractException("MATERIAL_RASTER_MRT_WEBGPU", "Use the Windows Vulkan composition and DevelopmentPipelinePackage for RasterOutput.");
         if(source.Images.Count!=0)throw new RenderContractException("COMMON_EXPORT_IMAGE_COPY_UNSUPPORTED");
         var builder=new RenderAuthoringBuilder(RenderAuthoringResourceProfile.BoundedComposition);
         builder.StorageBudget(source.StorageBufferBudget);

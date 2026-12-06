@@ -197,6 +197,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         if (!Enum.IsDefined(ShadowDepth)) throw new RenderContractException("MATERIAL_SHADOW_DEPTH_MODE");
         if (!Enum.IsDefined(ColorShadowReceiver)) throw new RenderContractException("MATERIAL_COLOR_SHADOW_RECEIVER");
         var shadowDepth = MaterialShaderAuthoring.CastsMaskedShadow(fragment) ? ShadowDepth : ShadowDepthMode.Legacy;
+        if (shadowDepth == ShadowDepthMode.Legacy && fragment.SurfaceOutputs?.Raster is not null &&
+            MaterialShaderAuthoring.CastsMaskedShadow(fragment))
+            shadowDepth = ShadowDepthMode.Coverage;
         var receiver = localShadows ? ColorShadowReceiver : ColorShadowReceiver.Legacy;
         bool colorDepth = CookColorDepthCoverage && MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment);
         if (declarationOnly)
@@ -558,7 +561,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             products.Add(CompileEntry(("color-depth", "colorDepthCoverageMain", "fragment"), depthPath));
             colorDepthHash = HashFile(depthPath);
         }
-        var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash};
+        var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash,RasterOutputNames=MaterialShaderPackage.RasterNames(fragment)};
         manifest = manifest with { CacheKey = MaterialShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
 #if SHADER_DEVELOPMENT_WORKER

@@ -1,0 +1,31 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var material = new RenderShaderBuilder(RenderShaderKind.Material);
+        var graph = material.Graph;
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var surface = glsl.CompileLitMaterial("""
+            varying vec3 vNormal;
+            varying vec3 vWorldPosition;
+            layout(location = 0) out vec4 paintedColor;
+            layout(location = 1) out vec4 inkNormal;
+
+            void main() {
+                vec3 normal = normalize(vNormal);
+                float tint = smoothstep(-0.8, 0.8, vWorldPosition.x);
+                paintedColor = vec4(mix(vec3(0.04, 0.55, 0.44), vec3(0.95, 0.39, 0.12), tint), 1.0);
+                materialRoughness = 0.65;
+                inkNormal = vec4(normal * 0.5 + 0.5, 1.0);
+            }
+            """, "ink-material.glsl");
+        return [new("inkMrt", material.BuildSurface("inkSurface", surface).Program)];
+    }
+}

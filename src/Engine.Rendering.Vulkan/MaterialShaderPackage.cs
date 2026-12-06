@@ -7,8 +7,8 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record MaterialShaderProduct(string Name,string Entry,string Stage,string BinarySha256,string ReflectionSha256);
 public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha256,string BindingAbi,string FragmentIrSha256,string VertexIrSha256,string SourceSha256,MaterialShaderProduct[] Products,string CacheKey)
-{internal bool HasVertexInterface=>SchemaVersion is >=5 and <=8;
- internal int BaseSchema=>SchemaVersion is >=13 and <=16?SchemaVersion-12:SchemaVersion is >=9 and <=12?SchemaVersion-8:HasVertexInterface?SchemaVersion-4:SchemaVersion;
+{private int LegacySchema=>SchemaVersion is >=17 and <=32?SchemaVersion-16:SchemaVersion;
+ internal int BaseSchema=>LegacySchema is >=1 and <=16?1+(LegacySchema-1)%4:LegacySchema;
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MaskedShadowVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ShadowDepthMode ShadowDepth {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ColorShadowReceiver ColorShadowReceiver {get;init;}
@@ -16,7 +16,8 @@ public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SurfaceSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TextureSamplingVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? FacingSourceSha256 {get;init;}
- [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? SceneLightSourceSha256 {get;init;}}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? SceneLightSourceSha256 {get;init;}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? RasterOutputNames {get;init;}}
 
 /// <summary>Validated owned graphics products. Cooked developer shaders are not a hostile-code GPU sandbox.</summary>
 public sealed class MaterialShaderPackage
@@ -35,7 +36,7 @@ public sealed class MaterialShaderPackage
     public ShaderProgram Vertex { get; }
     public bool HasScreenData=>manifest.BaseSchema is 2 or 4;
     public bool SupportsIndependentBaseSampler=>manifest.TextureSamplingVersion==IndependentTextureSampling.Version;
-    public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray(),SceneLightSourceSha256=manifest.SceneLightSourceSha256?.ToArray()};
+    public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray(),SceneLightSourceSha256=manifest.SceneLightSourceSha256?.ToArray(),RasterOutputNames=manifest.RasterOutputNames?.ToArray()};
     /// <summary>Repair guidance when an authored cutout still uses the legacy complete-Surface shadow shader.</summary>
     public ShaderDiagnostic? ShadowDepthDiagnostic => manifest.MaskedShadowVersion == 1 && manifest.ShadowDepth == ShadowDepthMode.Legacy
         ? new("MATERIAL_SHADOW_DEPTH_LEGACY", "warning", "This cutout uses the legacy shadow shader.",
@@ -60,10 +61,13 @@ public sealed class MaterialShaderPackage
     internal static MaterialShaderPackage Capture(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
     {
         MaterialShaderAuthoring.Validate(fragment,vertex);
-        return new("<uncooked-declaration>",new(SchemaFor(fragment,vertex,screenData),"",MaterialShaderAuthoring.AbiFor(fragment,vertex),fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256),fragment,vertex,new(),"",new()) {DeclarationOnly=true};
+        return new("<uncooked-declaration>",new(SchemaFor(fragment,vertex,screenData),"",MaterialShaderAuthoring.AbiFor(fragment,vertex),fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256)
+            { RasterOutputNames = RasterNames(fragment) },fragment,vertex,new(),"",new()) {DeclarationOnly=true};
     }
     internal static int SchemaFor(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
-        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0);
+        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0)+(fragment.SurfaceOutputs?.Raster is null?0:16);
+    internal static string[]? RasterNames(ShaderProgram fragment) => fragment.SurfaceOutputs?.Raster is { } raster
+        ? [raster.Color, ..raster.Additional().Select(output => output.Name)] : null;
     private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
     {PackagePath=path;manifest=m;Fragment=fragment;Vertex=vertex;assets=binaries;Reflection=reflection;ownedFiles=files;}
 #if SHADER_DEVELOPMENT_WORKER
@@ -144,6 +148,10 @@ public sealed class MaterialShaderPackage
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        var rasterNames = RasterNames(fragment);
+        if (rasterNames is null ? m.RasterOutputNames is not null :
+            m.RasterOutputNames is null || !rasterNames.SequenceEqual(m.RasterOutputNames, StringComparer.Ordinal))
+            throw new RenderContractException("MATERIAL_PACKAGE_RASTER_OUTPUTS");
         if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||verifiedRectAreaLights is null &&
             !MatchesMaterialSource(m, fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource),
                 Encoding.UTF8.GetString(source)))
@@ -220,8 +228,20 @@ public sealed class MaterialShaderPackage
                     m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
-            assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit,
-                checkedHashes is not null ? product.BinarySha256 : null));if(name=="fragment")reflection=layoutText;
+            var asset = SpirvAsset.Decode(binary,execution,path,productLimit,
+                checkedHashes is not null ? product.BinarySha256 : null);
+            if (rasterNames is not null && stage == "fragment" && name is not ("shadow-fragment" or "color-depth"))
+            {
+                var locations = asset.RasterLocations(inputs: false);
+                int builtinCount = name == "surface" ? 3 : 2;
+                if (locations.Count != builtinCount + rasterNames.Length - 1 ||
+                    Enumerable.Range(0, builtinCount).Any(location => !locations.Contains((uint)location)) ||
+                    Enumerable.Range(ShaderRasterOutputs.VulkanLocationBase, rasterNames.Length - 1)
+                        .Any(location => !locations.Contains((uint)location)))
+                    throw new RenderContractException("MATERIAL_PACKAGE_RASTER_LOCATIONS",
+                        $"'{name}' must preserve the declared Vulkan raster output locations.");
+            }
+            assets.Add(name,asset);if(name=="fragment")reflection=layoutText;
         }
         if (m.ShadowDepth != ShadowDepthMode.Legacy &&
             !assets["shadow"].RasterLocations(inputs: false).SetEquals(assets["shadow-fragment"].RasterLocations(inputs: true)))

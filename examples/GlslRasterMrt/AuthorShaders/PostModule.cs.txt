@@ -1,0 +1,36 @@
+using System;
+using System.Numerics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonShaderTargets
+{
+    public PostModule(string identity) { }
+
+    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass) =>
+        targets.RasterOutput("inkNormal", RenderImageFormat.Rgba16Float, Vector4.Zero);
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        post.BindRasterOutput("inkNormal");
+        var pixels = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            uniform sampler2D inkNormal;
+
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec2 stepUv = vec2(2.0) / iResolution.xy;
+                vec4 left = texture(inkNormal, vUv - vec2(stepUv.x, 0.0));
+                vec4 right = texture(inkNormal, vUv + vec2(stepUv.x, 0.0));
+                vec4 top = texture(inkNormal, vUv - vec2(0.0, stepUv.y));
+                vec4 bottom = texture(inkNormal, vUv + vec2(0.0, stepUv.y));
+                float edge = smoothstep(0.15, 0.48, max(length(right - left), length(bottom - top)));
+                vec3 scene = texture(iChannel0, vUv).rgb;
+                color = vec4(mix(scene, vec3(0.009, 0.015, 0.026), edge * 0.94), 1.0);
+            }
+            """, "ink-outline.glsl");
+        return graph.Build("inkOutline", GlslOutputs.Color(graph, pixels));
+    }
+}

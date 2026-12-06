@@ -491,7 +491,7 @@ public sealed unsafe partial class ForwardRenderer
                     continue;
                 }
                 RecordShadow(input, target.Layers[layer].Depth, instances, size, light.Id, face,
-                    explicitMaps?.UsesDrawOptions == true ? explicitMaps : null, maps?[face].Layers ?? uint.MaxValue, update);
+                    explicitMaps, maps?[face].Layers ?? uint.MaxValue, update);
                 if (_localShadowReadbackEnabled) target.Layers[layer].Depth.LastDrawnSize = size;
             }
         }

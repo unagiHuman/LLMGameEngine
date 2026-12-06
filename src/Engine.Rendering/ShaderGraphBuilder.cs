@@ -511,6 +511,12 @@ public sealed partial class ShaderGraphBuilder
 
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
         =>BuildSurface(entry,surface,false);
+
+    private Dictionary<int, ShaderComputeOutput[]>? glslRasterOutputs;
+    internal void NoteGlslRasterOutputs(ShaderExpr<ShaderFloat4> color, ShaderComputeOutput[] outputs) =>
+        (glslRasterOutputs ??= [])[color.NodeId] = outputs;
+    internal ShaderComputeOutput[]? GlslRasterOutputs(ShaderExpr<ShaderFloat4> color) =>
+        glslRasterOutputs?.GetValueOrDefault(color.NodeId);
     /// <summary>Build a Forward cutout with fractional main-view coverage and a binary 0.5 cutoff in single-sample views and shadows.</summary>
     public ShaderProgram BuildAlphaToCoverageSurface(string entry, ShaderMaterialSurface surface, bool deviceMaterialAbi = false)
     {
@@ -568,6 +574,14 @@ public sealed partial class ShaderGraphBuilder
         if(displayColorOutput is not null)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
+        if (surface.GlslRasterOutputs is { } raster)
+        {
+            if (glslTranslucent is not null || surface.Temporal is not null ||
+                MaterialShaderAuthoring.IsPremultipliedEntry(entry) || MaterialShaderAuthoring.IsStraightAlphaEntry(entry))
+                throw new RenderContractException("SHADER_GLSL_RASTER_MRT_TRANSLUCENT", "Use an opaque Forward material for raster MRT.");
+            var extra = raster.Skip(1).Select(output => new ShaderComputeOutputNode(output.Name, Own(output.Value).Id)).ToArray();
+            outputs = outputs with { Raster = new(raster[0].Name, extra[0], extra.ElementAtOrDefault(1), extra.ElementAtOrDefault(2)) };
+        }
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
         if (surface.GlslFragmentDepth is { } depth) outputs = outputs with { FragmentDepth = Own(depth).Id };
         if (surface.GlslPhysical is { } physical)

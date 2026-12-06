@@ -102,6 +102,7 @@ public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,Sh
     internal ForwardClassicLighting? ClassicLighting { get; init; }
     internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
     internal ShaderExpr<ShaderFloat>? GlslFragmentDepth {get;init;}
+    internal ShaderComputeOutput[]? GlslRasterOutputs { get; init; }
 }
 /// <summary>Explicit previous corresponding world point and exact nonzero identity. Invalid/newborn points reject History;
 /// Reactive is a finite unit confidence loss. This does not change authoritative simulation state.</summary>
@@ -115,6 +116,24 @@ public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughne
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? FragmentDepth {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ShaderPhysicalSurfaceOutputs? Physical { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderRasterOutputs? Raster { get; init; }
+}
+/// <summary>The authored GLSL names in location order. Location zero uses the normal Forward color path.</summary>
+public sealed record ShaderRasterOutputs(string Color, ShaderComputeOutputNode First,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ShaderComputeOutputNode? Second = null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ShaderComputeOutputNode? Third = null)
+{
+    internal const int Schema = 57;
+    internal const int VulkanLocationBase = 3;
+    internal const string SamplerPrefix = "rasterMrt_";
+    internal static bool TargetName(string name) => ShaderTypes.Identifier(name) && name.Length <= 48;
+    public IEnumerable<ShaderComputeOutputNode> Additional()
+    {
+        yield return First;
+        if (Second is not null) yield return Second;
+        if (Third is not null) yield return Third;
+    }
 }
 /// <summary>One named numeric float4 root of a same-graph Compute pair.</summary>
 public readonly record struct ShaderComputeOutput(string Name, ShaderExpr<ShaderFloat4> Value);
@@ -157,7 +176,7 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    public int IrSchemaVersion => SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
     public bool UsesGlslRuntimeControl => nodes.Any(ShaderGlslControl.IsOperation)
         || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslControl.IsOperation));
     public bool UsesGlslTypedNumeric => nodes.Any(ShaderGlslTypedNumeric.IsOperation)
@@ -368,6 +387,13 @@ public sealed class ShaderProgram
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity, InputBudgetBytes,
             UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
             glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget);
+    internal ShaderProgram WithRasterOutputs(ShaderRasterOutputs? raster)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs! with { Raster = raster }, ComputePairOutputs,
+            UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi,
+            ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
+            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget)
+        { DevelopmentCheckedFunction = DevelopmentCheckedFunction };
     internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
         => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,

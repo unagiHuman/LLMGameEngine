@@ -64,7 +64,7 @@ public sealed unsafe partial class ForwardRenderer
                     created.Add(target);
                 }
                 ForwardInstance[] picked = scissor.Width <= 0 || scissor.Height <= 0 ? [] : input.Scene.Instances
-                    .Where(instance => views.IncludesOutput(output, instance.ObjectId)).ToArray();
+                    .Where(instance => views.IncludesOutput(output, instance)).ToArray();
                 var view = new RenderView2D(output.Id, output.Camera, RenderViewExtent.Fixed(rect.Width, rect.Height));
                 PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked, packed);
                 next.Add(new(target, rect, scissor));

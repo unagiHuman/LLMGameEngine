@@ -94,7 +94,7 @@ public sealed unsafe partial class ForwardRenderer
         for(int index=0;index<ShadowMapCount(values);index++)foreach(var instance in scene.Instances.Where(i=>i.CastShadow))
         {
             var clip=instance.World*ShadowMapProjection(values,index);
-            if(!RenderMath.Finite(clip)||scene.Meshes[instance.MeshIndex].Vertices.Any(v=>!RenderMath.Finite(System.Numerics.Vector4.Transform(new System.Numerics.Vector4(v.Position,1),clip))))throw new RenderContractException(geometryCode);
+            if(!RenderMath.Finite(clip)||scene.Meshes[instance.ShadowMeshIndex].Vertices.Any(v=>!RenderMath.Finite(System.Numerics.Vector4.Transform(new System.Numerics.Vector4(v.Position,1),clip))))throw new RenderContractException(geometryCode);
         }
     }
     /// <summary>Atomically accept projection/sampling/selection values of an existing producer. No Cook, native resource creation, draw or History reset. Original ownership handles and the exact current value hash are accepted; other hashes are rejected.</summary>

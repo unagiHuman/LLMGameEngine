@@ -72,6 +72,14 @@ public sealed partial class ColorPipelinePlan
     public RenderTargetCheckResult CheckTarget(string target)
     {
         var check=RenderTargetSupport.Check(TargetCheckRequest(),target);
+        if (HasRasterOutputs && check.CanonicalTarget != "windows")
+        {
+            var raster = RenderingAuthoringDiagnostics.Create("MATERIAL_RASTER_MRT_WEBGPU",
+                "Raster outputs require opaque Windows Vulkan Forward.", "target:geometry", "Windows Vulkan Forward",
+                check.CanonicalTarget, "Select Windows or remove the RasterOutput declarations.", target: target);
+            check = new(check.Target, check.CanonicalTarget, check.Backend, check.ShaderTarget, check.CompilerImplemented,
+                check.RuntimeImplemented, false, false, check.ExecutionProfile, [..check.Diagnostics, raster], check.StorageBufferBudgets);
+        }
         if (Composition?.Profile.HdrColor == RenderHdrColorFormat.Rgba16Float && check.CanonicalTarget != "windows")
         {
             var hdr = RenderingAuthoringDiagnostics.Create("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED",

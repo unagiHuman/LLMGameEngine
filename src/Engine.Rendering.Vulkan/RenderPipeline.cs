@@ -155,7 +155,7 @@ public sealed unsafe partial class ForwardRenderer
             var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=_effectPool,DescriptorSetCount=1,PSetLayouts=&dsl};Check(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateEffectSet");Created();_effectSets.Add(step.Id,set);
             WriteEffectDescriptors(step,set);
         }
-        if(_authoredImages.Count>0){var pack=_pipelinePaths!.OwnedImagePacking??SpirvAsset.Read(_pipelinePaths.ImagePackingCompute??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,"resource-pack.comp.spv"),5);_imagePackingShaderHash=pack.Sha256;_imagePackingPipeline=ComputePipeline(pack,_effectLayout);}
+        if(_pipelinePaths!.ColorPipeline?.HasPackedImages == true){var pack=_pipelinePaths!.OwnedImagePacking??SpirvAsset.Read(_pipelinePaths.ImagePackingCompute??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,"resource-pack.comp.spv"),5);_imagePackingShaderHash=pack.Sha256;_imagePackingPipeline=ComputePipeline(pack,_effectLayout);}
         _effectShaderHash=effectShader.Sha256;
         // An older/custom effects binary does not implement the reconstruction selector. Never
         // silently run its bilinear path when the caller explicitly asks for this capability.
@@ -285,6 +285,14 @@ public sealed unsafe partial class ForwardRenderer
         var passes=new List<GraphPass>{new("shadow-pass","Directional shadow",[new("shadow","depth-write")],[],"ForwardRenderer.RecordShadow",_shadow.Sha256),new("forward-pass","Linear HDR opaque GGX",[new("shadow","sampled-read"),new("color","color-write"),new("depth","depth-write"),new("objectId","color-write")],["shadow-pass"],"ForwardRenderer.RecordForward",_fragment.Sha256)};
         if(IsDeferred)passes.Clear();if(_pipelinePaths!.ColorPipeline?.UsesGenericShadows==true)AddGenericShadowGraph(resources,passes);
         if(UsesForwardSurfaceData){int forward=passes.FindIndex(p=>p.Id=="forward-pass");passes[forward]=passes[forward] with{Accesses=passes[forward].Accesses.Append(new GraphAccess("surface-data","color-write")).ToArray()};}
+        if (_rasterOutputs.Length != 0)
+        {
+            int forward = passes.FindIndex(pass => pass.Id == "forward-pass");
+            passes[forward] = passes[forward] with
+            {
+                Accesses = [..passes[forward].Accesses, .._rasterOutputs.Select(output => new GraphAccess(output.Resource, "color-write"))]
+            };
+        }
         if(_deferredGuides is not null&&UsesSurfaceImage)passes.Add(new("deferred-guide-copy","GPU numeric Surface guide buffer to sampled image",[new(DeferredGuideBuffer,"transfer-read"),new("surface-data","transfer-write")],[],"ForwardRenderer.RecordDeferredGuideCopy",_pipelinePaths!.ColorPipeline!.Deferred!.Guides!.Manifest.CacheKey));
         foreach(var step in _effectSteps)
         {

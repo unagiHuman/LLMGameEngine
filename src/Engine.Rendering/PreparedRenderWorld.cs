@@ -96,7 +96,7 @@ public sealed class PreparedRenderWorld
         var mainLayers = scene.Views is { MainLayers: not null } views ? views : null;
         foreach(var instance in scene.Instances)
         {
-            if (mainLayers is not null && !mainLayers.IncludesMain(instance.ObjectId))
+            if (mainLayers is not null && !mainLayers.IncludesMain(instance))
             {
                 CulledCount++;
                 continue;
@@ -149,7 +149,7 @@ public sealed class PreparedRenderWorld
             var before = previous.Instances[index];
             var after = next.Instances[index];
             if (before.RetainedGeometry is not null || Compare(before, after) != 0) return null;
-            if (next.Views?.IncludesMain(after.ObjectId) == false) continue;
+            if (next.Views?.IncludesMain(after) == false) continue;
             int visibleIndex = Array.BinarySearch(visible, 0, VisibleCount, before, DrawOrder);
             float radius = displacement.IsEmpty ? 0 : displacement[after.MaterialIndex];
             bool isVisible = IsVisible(next, after, 0, radius, true, bounds);
@@ -192,7 +192,7 @@ public sealed class PreparedRenderWorld
         bool SameVisibility(ForwardInstance instance, ReadOnlySpan<float> radii)
         {
             if (ReferenceEquals(previous.Meshes[instance.MeshIndex], next.Meshes[instance.MeshIndex]) ||
-                next.Views?.IncludesMain(instance.ObjectId) == false) return true;
+                next.Views?.IncludesMain(instance) == false) return true;
             if (instance.RetainedGeometry is not null) return false;
             float radius = radii.IsEmpty ? 0 : radii[instance.MaterialIndex];
             return IsVisible(previous, instance, 0, radius, validatedFrame, bounds) ==

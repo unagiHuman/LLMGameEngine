@@ -9,6 +9,8 @@ public sealed record RenderAuthoringMaterialProgram(string Id, ShaderProgram Fra
         var diagnostics = new List<RenderingAuthoringDiagnostic>(); string subject = "material-program:" + Id;
         void Reject(string code, string message, string expected, string actual) => diagnostics.Add(RenderingAuthoringDiagnostics.Create(code,
             message, subject, expected, actual, target: "webgpu", connectionPath: [subject]));
+        if (Fragment.SurfaceOutputs?.Raster is not null)
+            Reject("MATERIAL_RASTER_MRT_WEBGPU", "Raster MRT is available in opaque Windows Vulkan Forward.", "Windows Vulkan Forward", "WebGPU");
         if (Vertex.CanonicalJson != MaterialShaderAuthoring.Vertex().CanonicalJson)
             Reject("TARGET_MATERIAL_VERTEX_UNSUPPORTED", "The common Browser Material requires the identity Vertex program."
                 +(Vertex.HasGlslVertex?" "+ShaderGlslVaryings.ForwardSupport:""), "identity Vertex", Vertex.EntryPoint);

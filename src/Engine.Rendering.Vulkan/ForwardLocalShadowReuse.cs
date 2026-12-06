@@ -109,8 +109,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             var material = scene.Materials[instance.MaterialIndex];
             if (!instance.CastShadow || material.PbrMaps?.UsesTransmission == true) continue;
-            if ((maps.ShadowLayersOf(instance.ObjectId) & cascade.Layers) == 0) continue;
+            if ((maps.ShadowLayersOf(instance) & cascade.Layers) == 0) continue;
             if (OutsideShadowMap(scene, instance, cascade.ViewProjection)) continue;
+            if (instance.RetainedShadow is not null) { unprovable = "material-caster"; return null; }
             var mesh = scene.Meshes[instance.MeshIndex];
             if (mesh.UsesGpuDeformation || instance.GpuGrassWind) { unprovable = "animated-caster"; return null; }
             if (material.AlphaCutoff is not null || _materials[material.Id].Program is not null || _materialProgramLibrary is not null)

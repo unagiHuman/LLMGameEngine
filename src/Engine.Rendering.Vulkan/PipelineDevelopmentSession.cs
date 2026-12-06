@@ -33,7 +33,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
             ?SpirvAsset.Read(paths.GeometryValidationCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,DevelopmentPipelinePackage.GeometryValidationName),5):null),
         OwnedTransientValidation=paths.OwnedTransientValidation??(paths.ColorPipeline?.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient)==true
             ?SpirvAsset.Read(paths.TransientValidationCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,DevelopmentPipelinePackage.TransientValidationName),5):null),
-        OwnedImagePacking=paths.OwnedImagePacking??(paths.ColorPipeline?.Images.Count>0
+        OwnedImagePacking=paths.OwnedImagePacking??(paths.ColorPipeline?.HasPackedImages==true
             ?SpirvAsset.Read(paths.ImagePackingCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,DevelopmentPipelinePackage.ImagePackingName),5):null)};
     public PipelineFrameCapture Capture(ForwardFrameInput input){Own();return current.CapturePipeline(input);}
     public ForwardNativeResources Resources()=>current.Resources();

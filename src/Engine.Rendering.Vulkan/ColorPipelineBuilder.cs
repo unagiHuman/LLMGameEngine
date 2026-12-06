@@ -205,6 +205,8 @@ public sealed partial class ColorPipelinePlan
     public bool UsesDeferredAttachments=>passes.Any(p=>p.Samples.Values.Any(s=>s.ImageProducer?.DeferredAttachment is not null));
     private readonly RenderImageDefinition[] images;
     internal IReadOnlyList<RenderImageDefinition> Images=>images;
+    internal bool HasRasterOutputs => images.Any(image => image.RasterClear.HasValue);
+    internal bool HasPackedImages => images.Any(image => !image.RasterClear.HasValue);
     internal bool UsesNewResources=>images.Length!=0||ResourceProfile!=RenderResourceProfile.Standard||buffers.Any(b=>b.Lifetime!=RenderResourceLifetime.Retained)||UsesPackedBuffers||UsesBufferGuides||UsesGenericShadows||UsesCubes||UsesComputeReuse||UsesComputePairOutputs||UsesExtentHistory;
     internal bool UsesPackedBuffers=>buffers.Any(b=>b.Format!=RenderBufferFormat.Rgba32Float);
     public bool UsesNumericTextures => buffers.Any(b => b.Format == RenderBufferFormat.Rgba16Float || b.MipFilter != TextureMipFilter.None);
@@ -439,6 +441,10 @@ public sealed partial class ColorPipelineBuilder
                 continue;
             }
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
+            if (r.Kind == "texture2D" && r.Name.StartsWith(ShaderRasterOutputs.SamplerPrefix, StringComparison.Ordinal) &&
+                (s.ImageProducer?.Definition is not { RasterClear: not null } raster ||
+                 raster.Id != r.Name[ShaderRasterOutputs.SamplerPrefix.Length..]))
+                throw new RenderContractException("COLOR_RASTER_MRT_SAMPLE_UNDECLARED", $"Bind '{r.Name}' to its declared RasterOutput.");
             s.RequirePostImageSampler(r.Name, nativeImages.Contains(r.Name, StringComparer.Ordinal));
             s.RequireNumericLayout(r);
             if(s.Producer is {} producer)Own(producer);

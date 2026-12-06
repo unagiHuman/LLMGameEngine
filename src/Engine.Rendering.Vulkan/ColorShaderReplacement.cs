@@ -83,6 +83,9 @@ public static class ColorShaderReplacement
         ColorShaderReplacementInspection Reject(string code)=>new(false,code);
         try
         {
+            if (!accepted.Images.Where(image => image.RasterClear.HasValue).SequenceEqual(
+                    candidate.Images.Where(image => image.RasterClear.HasValue)))
+                return Reject("COLOR_RASTER_MRT_REBUILD_REQUIRED");
 #if !SHADER_DEVELOPMENT_WORKER
             if(accepted.Histories.Count!=0||candidate.Histories.Count!=0)
                 return Reject("COLOR_SHADER_REPLACEMENT_HISTORY_UNSUPPORTED");
