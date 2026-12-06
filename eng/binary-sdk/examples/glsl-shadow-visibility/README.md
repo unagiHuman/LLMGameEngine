@@ -26,6 +26,16 @@ var binding = new MaterialProgramBinding("glass",
 
 `sun` は `ForwardSceneLighting` に渡した `ForwardLightShadow.DirectionalCascades` の光源 ID です。マップ、投影、選択用の主ビュー深度境界を同じ GPU フレームから読みます。
 
+表面の照り返しやコースティクスを遮る場合は、対象の表面位置で可視率を評価し、その寄与にだけ掛けます。`vWorldPosition` は現在の深度から復元した位置です。水面より下の地形が深度に入っている場合は、実際の水面位置を材質から引き渡すか、水面の材質で評価します。下の光芒例は視線上の別の点 `a` と `b` を使うので、表面とは別の影を描きます。
+
+```glsl
+// Use this when the depth at the pixel belongs to the surface that receives the glint.
+float visibility = vSurfaceValid ? shadowVisibility(sunDepth, vWorldPosition) : 0.0;
+color = vec4(scene + glint * visibility, 1.0);
+```
+
+カスケードの `filter` は光源と `ForwardDirectionalShadow` でそろえます。材質やビューで PCF 半径を上書きした場合、Color pass は光源の半径を読みます。単独の `ForwardLightShadow.Directional` で表面と Color pass に同じフィルターを使う場合は、光源の設定に `.WithPostCompatiblePcf()` を追加します。両方が位置だけで補間付きのボックス PCF を評価します。`normalBias` は 0、`filterRadius` は 0〜4 の整数を指定します。
+
 ```csharp
 var shader = new RenderShaderBuilder();
 var graph = shader.Graph;

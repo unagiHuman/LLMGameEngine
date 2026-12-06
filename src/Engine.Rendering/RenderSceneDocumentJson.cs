@@ -358,6 +358,7 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteNumber("far", shadow.Far);
                 if (shadow.Filter != ForwardLocalShadowFilter.Legacy) writer.WriteString("filter", shadow.Filter.ToString());
                 if (shadow.DirectionalProjection is { } projection) Numbers(writer, "directionalProjection", Matrix(projection));
+                if (shadow.PostCompatiblePcf) writer.WriteBoolean("postCompatiblePcf", true);
                 if (shadow.Cascades is { } cascades)
                 {
                     writer.WriteStartObject("cascades");
@@ -388,8 +389,10 @@ public static partial class RenderSceneDocumentJson
             string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
             bool filtered = shadow.TryGetProperty("filter", out _);
             bool directional = shadow.TryGetProperty("directionalProjection", out _);
+            bool postCompatible = shadow.TryGetProperty("postCompatiblePcf", out var postPcf);
             if (filtered) fields = [.. fields, "filter"];
             if (directional) fields = [.. fields, "directionalProjection"];
+            if (postCompatible) fields = [.. fields, "postCompatiblePcf"];
             bool cascaded = shadow.TryGetProperty("cascades", out var cascades);
             if (cascaded) fields = [.. fields, "cascades"];
             bool explicitCascaded = shadow.TryGetProperty("explicitCascades", out var explicitCascades);
@@ -400,6 +403,7 @@ public static partial class RenderSceneDocumentJson
             {
                 Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
                 DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null,
+                PostCompatiblePcf = postCompatible && postPcf.GetBoolean(),
                 Cascades = cascaded ? ReadForwardShadowCascades(shadow, cascades) : null,
                 ExplicitCascades = explicitCascaded ? RenderDirectionalShadow.ParseJson(explicitCascades.GetRawText()) : null
             });

@@ -14,13 +14,17 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (!UsesForwardPostShadows) return;
         _forwardPostShadows.Clear();
-        foreach (var lightId in _pipelinePaths!.ColorPipeline!.Passes.SelectMany(pass => pass.Samples.Values)
-                     .Select(sample => sample.ForwardShadowLightId).OfType<string>().Distinct(StringComparer.Ordinal))
+        foreach (var sample in _pipelinePaths!.ColorPipeline!.Passes.SelectMany(pass => pass.Samples.Values)
+                     .Where(sample => sample.ForwardShadowLightId is not null))
         {
+            string lightId = sample.ForwardShadowLightId!;
             if (scene.Lighting is null || !scene.Lighting.LocalShadows.TryGetValue(lightId, out var shadow)
                 || shadow.DirectionalProjection is null && shadow.CascadeCount == 0)
                 throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_LIGHT",
                     $"Post requests '{lightId}'. Declare that sun with SceneDraw.DirectionalLight and a Directional or DirectionalCascades shadow.");
+            if (shadow.PostCompatiblePcf && sample.Kind != RenderShadowSampling.InterpolatedCascadeKind)
+                throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_POST_PCF",
+                    $"Use the Interpolated filter to read '{lightId}' with WithPostCompatiblePcf.");
         }
     }
 
@@ -33,7 +37,8 @@ public sealed unsafe partial class ForwardRenderer
         var data = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
         Matrix(data, 0, projection);
         // The local single-map PCF adds bias. The typed post comparison subtracts it.
-        Vector(data, 16, new(0, -shadow.Bias, shadow.Radius == 0 ? 0 : 1, shadow.MapSize));
+        float radius = shadow.PostCompatiblePcf ? shadow.Radius : shadow.Radius == 0 ? 0 : 1;
+        Vector(data, 16, new(0, -shadow.Bias, radius, shadow.MapSize));
         // Zero view plane selects this map at every world position. Its clip volume supplies the coverage test.
         data[84] = 1;
         data[92] = 1;
