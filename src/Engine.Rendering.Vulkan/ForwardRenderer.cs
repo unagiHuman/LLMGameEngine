@@ -215,7 +215,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if (pipelinePaths?.UpscaleBeforeDisplay == true && (display is null || model is not null || pipelinePaths.ColorPipeline!.Deferred is not null ||
             pipelinePaths.PresentationUpscale is not (null or RenderSpatialUpscale.Bilinear) ||
             display.Input != "extracted" && pipelinePaths.ColorPipeline.Passes.FirstOrDefault(p => p.Output == display.Input)?.OutputSpace != ShaderSemantic.LinearColor ||
-            display.AuxiliaryInput is not null || RenderViewInputs.RequiresImplicitDepth(display.Shader!.Program) ||
+            display.AuxiliaryInput is not null || RenderViewInputs.RequiresImplicitDepth(display.Shader!.Program)
+                && !display.Shader.MapsDisplayDepth ||
             display.Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")))
             throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "Scaled DisplaySrgb requires Forward, a linear HDR primary input, and normalized screen samplers for depth.");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
@@ -294,6 +295,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
              plan?.Composition is { Profile.Target: not "windows" }))
             throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float main HDR requires Windows Vulkan Forward.");
         Msaa=SelectMsaa(settings,plan);
+        plan?.ValidateGlslScreenTarget(OperatingSystem.IsWindows() ? "windows" : "other", Msaa, plan.Deferred is not null);
         _ownedMsaaShaders=paths.OwnedMsaaShaders;
         _pipelineSettings=settings is not null && (settings.Msaa!=Msaa || settings.HdrColor!=hdrColor) ? settings with { Msaa=Msaa, HdrColor=hdrColor } : settings;
         _pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;

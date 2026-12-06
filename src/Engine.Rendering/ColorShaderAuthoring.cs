@@ -96,7 +96,7 @@ public static partial class ColorShaderAuthoring
     private static bool Color(ShaderSemantic value) => value is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor;
     public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
         =>Wrap(program,generated,LegacyScalarBufferSampling);
-    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers)
+    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false)
     {
         Validate(program);
         if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || ComputeShaderAuthoring.WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
@@ -111,7 +111,7 @@ public static partial class ColorShaderAuthoring
         }
         string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
         bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
-        if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers);
+        if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth);
         // The generated function remains first so its SourceMap lines keep their original positions.
         return generated.GeneratedSource + "\n" + """
         [[vk::binding(0,0)]] Texture2D<float> depthValues;

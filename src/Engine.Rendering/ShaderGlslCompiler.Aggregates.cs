@@ -53,10 +53,10 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
     }
 
-    internal void BindCameraMatrix(string name, bool inverse)
+    internal void BindCameraMatrix(string name, bool inverse, bool markPostView = true)
         => BindCameraColumns(name, column =>
         {
-            graph.NoteGlslPostView();
+            if (markPostView) graph.NoteGlslPostView();
             return RenderViewShader.MatrixColumn(graph, column, inverse);
         });
 

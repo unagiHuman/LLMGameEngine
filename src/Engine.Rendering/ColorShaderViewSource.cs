@@ -109,7 +109,10 @@ public static partial class ColorShaderAuthoring
         return text.ToString();
     }
 
-    private static string WrapView(ShaderProgram program,ShaderBuildResult generated,string args,int uniformFloats,bool sampled,bool scalarBuffers)
+    internal static bool CanMapDisplayDepth(ShaderProgram program) => program.UsesGlslPostView
+        && program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb && RenderViewInputs.RequiresImplicitDepth(program);
+
+    private static string WrapView(ShaderProgram program,ShaderBuildResult generated,string args,int uniformFloats,bool sampled,bool scalarBuffers,bool legacyDisplayDepth)
     {
         // Keep the generated function first: adding View support must not shift its source-map lines.
         string output=sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;";
@@ -140,7 +143,23 @@ public static partial class ColorShaderAuthoring
             float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;
             _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);
         """+"\n"+(guarded?"    _engineSampleInvalid=false;\n":"")+"    float4 result="+program.EntryPoint+"("+args+");\n"+store+"}\n";
-        if (!program.UsesGlslPostView || RenderViewInputs.RequiresImplicitDepth(program)) return source;
+        if (!program.UsesGlslPostView) return source;
+        if (RenderViewInputs.RequiresImplicitDepth(program))
+        {
+            if (legacyDisplayDepth || !CanMapDisplayDepth(program)) return source;
+            return source.Replace("    float depth=depthValues.Load(int3(tid.xy,0));", "", StringComparison.Ordinal)
+                .Replace("    _engineViewInvalid=false;", """
+                    _engineViewInvalid=false;
+                    uint depthWidth,depthHeight;
+                    depthValues.GetDimensions(depthWidth,depthHeight);
+                    uint2 depthExtent=uint2(depthWidth,depthHeight);
+                    uint2 depthPixel=all(depthExtent==uint2(p.outWidth,p.outHeight)) ? tid.xy : min(uint2(uv*float2(depthExtent)),depthExtent-1);
+                    float2 depthUv=all(depthExtent==uint2(p.outWidth,p.outHeight)) ? uv : (float2(depthPixel)+.5)/float2(depthExtent);
+                    float depth=depthValues.Load(int3(depthPixel,0));
+                """, StringComparison.Ordinal)
+                .Replace("_engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);",
+                    "_engineViewReconstruct(depthUv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);", StringComparison.Ordinal);
+        }
         source = source.Replace("    float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;", "", StringComparison.Ordinal)
             .Replace("    _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);", "", StringComparison.Ordinal);
         return program.Parameters.Any(parameter => parameter is { Kind: "input", Name: "depth" }) ? source

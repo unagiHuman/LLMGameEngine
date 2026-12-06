@@ -466,6 +466,7 @@ public sealed class RenderCompositionDeclaration
     }
     private void ValidatePlan(ColorPipelinePlan plan)
     {
+        plan.ValidateGlslScreenTarget(Profile.Target, Profile.Msaa, plan.Deferred is not null);
         int taaPasses = plan.Passes.Count(p => p.Shader?.Program.EntryPoint == ForwardTemporalAntialiasing.ResolveEntry);
         bool taa = selections.Any(s => s.Requirement == "anti-aliasing" && s.Selected == ForwardTemporalAntialiasing.Implementation);
         if (taaPasses > 0 && Profile.Target != "windows") throw new RenderContractException("TARGET_WEBGPU_TAA_UNSUPPORTED");
@@ -485,8 +486,9 @@ public sealed class RenderCompositionDeclaration
             throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
         if (plan.UsesForwardShadows && (Profile.Target != "windows" || plan.Deferred is not null || !CompiledAgainst.DepthAttachmentSampled))
             throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_TARGET", "Sample a named sun shadow in Windows HDR Forward.");
-        if (plan.Passes.Any(pass => pass.Kind != "shader" && pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null)))
-            throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE", "Read the frame's sun from an authored color post pass.");
+        if (plan.Passes.Any(pass => pass.Kind != "shader" && pass.Shader?.Program.IsGlslPass != true
+            && pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null)))
+            throw new RenderContractException("COLOR_FORWARD_DIRECTIONAL_SHADOW_STAGE", "Read the frame's sun from an authored color post pass or GlslScreenTarget.");
         var generic=plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).Select(s=>s.ShadowProducer!).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
         if(generic.Length>RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         if(generic.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
@@ -627,6 +629,7 @@ public sealed class RenderTargetCompositionBuilder
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
+        original.ValidateGlslScreenTarget(profile.Target, profile.Msaa, original.Deferred is not null);
         if (original.HasRasterOutputs) original.ValidateRasterTarget(profile.Target, profile.Msaa);
         if(profile.Msaa!=RenderMsaaSamples.Disabled&&original.Passes.Any(pass=>pass.Kind=="fxaa"))
             throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit the explicit FXAA pass when selecting MSAA.");

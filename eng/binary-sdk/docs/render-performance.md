@@ -14,6 +14,8 @@ Start Windows GPU1 development with `dev-game.ps1 start -PresentMode Immediate` 
 
 Replace expensive per-pixel procedural patterns with [baked mipmapped textures](../examples/skeleton-texture-bake/README.md).
 
+A half-resolution `GlslScreenTarget` dispatch shades about one quarter as many pixels; step count, full-resolution resolve and scene rendering still contribute to the total. [Depth-aware shafts example](../examples/skeleton-halfres-shafts/README.md)
+
 ## Rendering opt-ins
 
 <!-- Search terms: faster; performance; frame time; msaa; alpha-to-coverage; half float; rgba16f; taa; gpu2; two frames in flight -->

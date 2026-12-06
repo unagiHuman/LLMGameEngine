@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonShaderTargets
+{
+    private static readonly bool FixedDither = Environment.GetEnvironmentVariable("M2_FIXED_DITHER") == "1";
+    public PostModule(string identity) { }
+
+    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass)
+    {
+        var rays = targets.GlslScreenTarget("rays", FixedDither ? 0 : 1);
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.ScreenPass(graph);
+        glsl.BindShadow("sunDepth", graph.ShadowCascades2D("sunDepth", RenderShadowFilter.Interpolated));
+        glsl.Bind("phase", graph.Uniform<ShaderFloat>("phase"));
+        string count = FixedDither ? "4" : "28";
+        string jitter = FixedDither
+            ? "fract(dot(mod(floor(gl_FragCoord.xy), 4.0), vec2(0.25, 0.5)))"
+            : "fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)) + phase))";
+        var scatter = glsl.CompilePass($$"""
+            uniform sampler2D sceneDepth;
+            uniform sampler2DShadow sunDepth;
+            uniform float phase;
+            void main() {
+                float z = min(texture(sceneDepth, vUv).r, 0.9999);
+                vec4 end = cameraInverseViewProjection * vec4(vUv * 2.0 - 1.0, z, 1.0);
+                vec3 ray = end.xyz / end.w - sceneCameraPosition;
+                float span = min(length(ray), 28.0);
+                vec3 direction = normalize(ray);
+                float stride = span / float({{count}});
+                float jitter = {{jitter}};
+                float sum = 0.0;
+                for (int i = 0; i < {{count}}; ++i) {
+                    float t = (float(i) + jitter) * stride;
+                    vec3 p = sceneCameraPosition + t * direction;
+                    float density = exp(-0.35 * max(p.y - 0.2, 0.0));
+                    sum += density * exp(-0.12 * t) * shadowVisibility(sunDepth, p);
+                }
+                gl_FragColor = vec4(sum * stride * 0.12, span, 0.0, 1.0);
+            }
+            """, "shafts-march.glsl");
+        targets.Compute("shaft-ray", cookPass(rays.BuildGlslPass(graph, "shaftMarch", scatter)), rays,
+            new Dictionary<string, float[]> { ["phase"] = [0f] },
+            new Dictionary<string, ColorSampleBinding>
+            {
+                ["sceneDepth"] = ColorSampleBinding.Depth(),
+                ["sunDepth"] = ColorSampleBinding.ForwardDirectionalShadow("sun")
+            });
+        if (FixedDither) return;
+
+        var blurred = targets.GlslScreenTarget("blurredRays", 1);
+        graph = new ShaderGraphBuilder();
+        glsl = GlslInputs.Pass(graph);
+        glsl.BindResource("rays", rays.Sampler(graph, "rays"));
+        var filter = glsl.CompilePass("""
+            uniform sampler2D rays;
+            void main() {
+                vec2 texel = 1.0 / vec2(textureSize(rays, 0));
+                vec2 center = texture(rays, vUv).rg;
+                float sum = 0.0;
+                float weight = 0.0;
+                for (int y = -1; y <= 1; ++y) {
+                    for (int x = -1; x <= 1; ++x) {
+                        vec2 tap = texture(rays, vUv + vec2(float(x), float(y)) * texel).rg;
+                        float spatial = 1.0 / (1.0 + float(x*x + y*y));
+                        float w = spatial * max(0.0, 1.0 - 2.0 * abs(center.y - tap.y));
+                        weight += w;
+                        sum += tap.x * w;
+                    }
+                }
+                gl_FragColor = vec4(sum / weight, center.y, 0.0, 1.0);
+            }
+            """, "shafts-blur.glsl");
+        targets.Compute("shaft-blur", cookPass(blurred.BuildGlslPass(graph, "shaftBlur", filter)), blurred,
+            samples: new Dictionary<string, ColorSampleBinding> { ["rays"] = ColorSampleBinding.Buffer(rays) });
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        string target = FixedDither ? "rays" : "blurredRays";
+        glsl.BindResource(target, graph.StorageBuffer(target));
+        string resolve = FixedDither ? "return texture(rays, uv).r;" : """
+            vec2 size = vec2(textureSize(blurredRays, 0));
+            vec2 pixel = uv * size - 0.5;
+            vec2 basePixel = floor(pixel);
+            vec2 blend = fract(pixel);
+            float sum = 0.0;
+            float weight = 0.0;
+            for (int y = 0; y < 2; ++y) {
+                for (int x = 0; x < 2; ++x) {
+                    vec2 corner = vec2(float(x), float(y));
+                    vec2 tap = texture(blurredRays, (basePixel + corner + 0.5) / size).rg;
+                    vec2 linearWeight = 1.0 - abs(blend - corner);
+                    float w = linearWeight.x * linearWeight.y * max(0.0, 1.0 - 2.0 * abs(tap.y - depth));
+                    weight += w;
+                    sum += tap.x * w;
+                }
+            }
+            return sum / max(weight, 0.0001);
+            """;
+        var rgba = glsl.CompilePost($$"""
+            uniform sampler2D iChannel0;
+            uniform sampler2D {{target}};
+            float upsample(vec2 uv, float depth) {
+                {{resolve}}
+            }
+            void mainImage(out vec4 color, in vec2 pixel) {
+                float depth = vSurfaceValid ? min(length(vWorldPosition - cameraPosition), 28.0) : 28.0;
+                vec3 sky = mix(vec3(0.055, 0.094, 0.15), vec3(0.17, 0.27, 0.35), vUv.y);
+                vec3 scene = vSurfaceValid ? texture(iChannel0, vUv).rgb : sky;
+                vec3 hdr = scene + vec3(0.95, 0.58, 0.29) * upsample(vUv, depth);
+                color = vec4(pow(hdr / (1.0 + hdr), vec3(1.0 / 2.2)), 1.0);
+            }
+            """, "shafts-resolve.glsl");
+        return graph.Build("shaftResolve", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
+    }
+}
