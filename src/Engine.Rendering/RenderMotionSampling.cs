@@ -8,6 +8,9 @@ public static class RenderMotionSampling
     public const string Kind="motion2D";
     public const string ResourceId="objectId";
     public const string TableResourceId="temporal-motion-table";
+    // New skeleton TAA packages opt in without changing the generated source of saved packages.
+    internal const string BudgetedTaaResource = "taaBudgetedMotion";
+    internal const string ForwardTaaEntry = "forwardTaaResolve";
     public static bool RequiresMotion(ShaderProgram program)=>program.Resources.Any(r=>r.Kind==Kind);
     public static bool RequiresSurfaceIdentity(ShaderProgram program)=>program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity);
 }
