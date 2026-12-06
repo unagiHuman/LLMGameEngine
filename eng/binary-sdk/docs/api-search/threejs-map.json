@@ -1836,11 +1836,11 @@
     {
       "category": "Post-processing",
       "name": "SSAOPass",
-      "engine": "ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
-      "difference": "Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。骨組みでは組み込み SSAO を使えない。接地にはシーンの方向光の影や作者の接地用デカールを使い、砂利の微細な凹みには [焼き込み AO](../examples/skeleton-texture-bake/README.md) を使う。",
-      "example": "using Engine.Rendering.Vulkan;\nvar ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);",
+      "engine": "SkeletonPostSettings.AmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion",
+      "difference": "骨組みの PostModule の PostSettings で宣言する。Windows Vulkan Forward の深度と法線で可視率を求め、反射・霧・トーンマップ前の HDR 色に乗算する。半径・強さ・全／半解像度を指定できる。MSAA・Deferred・WebGPU は未対応。法線出力に対応する材質で、地面色に焼いた AO を併用できる。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = new SkeletonPostSettings { AmbientOcclusion = new(Radius: .6f, Strength: .55f, HalfResolution: true) };",
       "refs": [
-        "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusion",
+        "P:Engine.Rendering.Vulkan.SkeletonPostSettings.AmbientOcclusion",
         "T:Engine.Rendering.Vulkan.ForwardAmbientOcclusionSettings"
       ],
       "noEquivalent": true,
@@ -1850,18 +1850,19 @@
         "Forward SSAO",
         "contact shadow"
       ],
-      "examplePath": "examples/tonemap/README.md#forward-ssao"
+      "examplePath": "examples/skeleton-surface-scatter/README.md"
     },
     {
       "category": "Unavailable: post and target",
       "name": "GTAOPass",
       "engine": "無し",
-      "difference": "FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。",
+      "difference": "FORWARD_GTAO_UNSUPPORTED。画面空間 AO には骨組みの SkeletonPostSettings.AmbientOcclusion で SSAO を選べる。",
       "example": "",
       "refs": [],
       "noEquivalent": true,
       "plannedGroup": "G8",
-      "searchTerms": ["GTAO"]
+      "searchTerms": ["GTAO"],
+      "examplePath": "examples/skeleton-surface-scatter/README.md"
     },
     {
       "category": "Post-processing",

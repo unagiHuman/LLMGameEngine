@@ -17,6 +17,8 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
     public ForwardDepthFogSettings? DepthFog { get; init; }
     /// <summary>Optional screen-space reflection before the skeleton's author post pass.</summary>
     public ForwardScreenSpaceReflectionSettings? ScreenSpaceReflection { get; init; }
+    /// <summary>Optional Forward SSAO before reflection, fog and the author post pass. Requires single sampling.</summary>
+    public ForwardAmbientOcclusionSettings? AmbientOcclusion { get; init; }
 }
 
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
@@ -177,6 +179,10 @@ public sealed partial class AuthorShaderComposition
         if (temporal?.AppearancePolicy == ForwardTaaAppearancePolicy.Default)
             temporal = temporal with { AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange };
         var motionBlur = settings?.MotionBlur;
+        var ambientOcclusion = settings?.AmbientOcclusion;
+        if (ambientOcclusion is not null && msaa != RenderMsaaSamples.Disabled)
+            throw new RenderContractException("FORWARD_AO_MSAA_UNSUPPORTED",
+                "Disable MSAA to use SkeletonPostSettings.AmbientOcclusion, or omit AmbientOcclusion.");
         if (temporal is not null)
         {
             if (msaa != RenderMsaaSamples.Disabled) throw new RenderContractException("FORWARD_TAA_PROFILE_CONFLICT",
@@ -193,10 +199,15 @@ public sealed partial class AuthorShaderComposition
         var author = composer is null ? configurePost?.Invoke(target.Colors) : configureScene!(composer);
         if ((configurePost is not null || composer is not null) && author is null) throw new RenderContractException("SKELETON_POST_PASS_REQUIRED");
         bool deferred = target.IsDeferred;
+        if (deferred && ambientOcclusion is not null)
+            throw new RenderContractException("FORWARD_AO_DEFERRED_UNSUPPORTED",
+                "SkeletonPostSettings.AmbientOcclusion requires Forward scene geometry. Omit AmbientOcclusion for Deferred.");
         if (deferred && (temporal is not null || msaa != RenderMsaaSamples.Disabled || motionBlur is not null
             || settings?.ScreenSpaceReflection is not null || settings?.DepthFog is not null || hdrColor != RenderHdrColorFormat.Rgba32Float))
             throw new RenderContractException("SKELETON_DEFERRED_FORWARD_EFFECT", "Select RGBA32F and omit Forward TAA, MSAA, motion blur, SSR and depth fog for this Deferred scene. Use FXAA or author compatible passes on the composer.");
         var input = author?.Input ?? target.Colors.SceneColor;
+        if (ambientOcclusion is not null)
+            input = ForwardAmbientOcclusion.Add(target.Colors, cooker!, "post-ssao", input, ambientOcclusion);
         if (settings?.ScreenSpaceReflection is { } reflection)
             input = ForwardScreenSpaceReflection.Add(target.Colors, cooker!, "post-ssr", input, reflection);
         if (settings?.DepthFog is { } depthFog)
