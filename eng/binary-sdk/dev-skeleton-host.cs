@@ -634,6 +634,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             }
             if (staticStateReason is not null) pathReason = staticStateReason;
             else if (declarationsChanged) pathReason = "C# declarations or static initializers require an assembly replacement";
+            else if (privateOwner) pathReason = "Combined shader validation requires a private rules assembly";
             else if (sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
@@ -644,7 +645,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                     string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
                     RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
-                if (classification == "method-body" && staticStateReason is null && !privateOwner && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
+                if (classification == "method-body" && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
                     return new(owner, next, 1, "method-body delta", ruleHash, prepared)
                     {
                         SetupDecision = decision, SetupReason = setupReason,
@@ -690,7 +691,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         finally { GameShell.DevelopmentFactory = old; }
     }
-    private void ValidateSources(Preparation preparation)
+    internal void ValidateSources(Preparation preparation)
     {
         if (preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources(out var hashes)) ||
             !HashesEqual(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(preparation.RuleHash!, JsonOptions)!, hashes))

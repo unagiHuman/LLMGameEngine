@@ -466,29 +466,43 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         }
         MaterialShaderProduct CompileMainEntry((string name, string entry, string stage) item)
             => CompileEntry(item, item.name == "shadow" ? shadowVertexPath : null);
-        bool parallelEntries = profile == ShaderCookProfile.ProductParityIteration;
+        bool parallelCompiler = false;
 #if SHADER_DEVELOPMENT_WORKER
-        parallelEntries |= developmentCompiler is IParallelShaderDevelopmentCompiler;
+        parallelCompiler = developmentCompiler is IParallelShaderDevelopmentCompiler;
 #endif
-        void AddEntries(int count, Func<int, MaterialShaderProduct> compile)
-        {
-            if (!parallelEntries)
-            {
-                for (int i = 0; i < count; i++) products.Add(compile(i));
-                return;
-            }
+        List<Func<MaterialShaderProduct>>? pendingEntries = profile == ShaderCookProfile.ProductParityIteration ? [] : null;
+        // Keep the existing four-job bound for large generated sources. On a larger
+        // machine, smaller development variants can use up to half the logical CPUs.
+        int parallelism = pendingEntries is not null && source.Length <= 256 * 1024
+            ? Math.Clamp(Environment.ProcessorCount / 2, 4, 8) : 4;
 
+        void CompileParallelEntries(int count, Func<int, MaterialShaderProduct> compile)
+        {
             var completed = new MaterialShaderProduct[count];
             var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[count];
             // Slang jobs write independent files. Wait for all jobs before disposing the compiler
             // or publishing a package, and keep the same product and diagnostic order.
-            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = parallelism }, i =>
             {
                 try { completed[i] = compile(i); }
                 catch (Exception error) { errors[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
             });
             foreach (var error in errors) error?.Throw();
             products.AddRange(completed);
+        }
+
+        void AddEntries(int count, Func<int, MaterialShaderProduct> compile)
+        {
+            if (pendingEntries is not null)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int index = i;
+                    pendingEntries.Add(() => compile(index));
+                }
+            }
+            else if (parallelCompiler && count > 1) CompileParallelEntries(count, compile);
+            else for (int i = 0; i < count; i++) products.Add(compile(i));
         }
         AddEntries(entries.Length, i => CompileMainEntry(entries[i]));
         string? surfaceHash=null;
@@ -498,24 +512,31 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             if(Encoding.UTF8.GetByteCount(surfaceSource)>ShaderProductLimits.For(fragment,vertex!))throw new RenderContractException("MATERIAL_SOURCE_SIZE");
             string surfacePath=Path.Combine(output,"surface.slang"),binary=Path.Combine(output,"surface.spv"),reflection=Path.Combine(output,"surface.reflection.json");
             File.WriteAllText(surfacePath,surfaceSource,new UTF8Encoding(false));
-            Compile(compiler,surfacePath,binary,"fragmentSurfaceMain","fragment",Path.Combine(output,"surface.compiler.log"),cancellation,
-                (log,line)=>{var origin=sourceMap.FirstOrDefault(m=>line>=m.GeneratedLineStart&&line<=m.GeneratedLineEnd);return new("MATERIAL_COMPILER","error",log,origin?.NodeId,origin?.Source,Hint:"Product=surface; generatedLine="+line);},reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(fragment,vertex!),profile
+            AddEntries(1, _ =>
+            {
+                Compile(compiler,surfacePath,binary,"fragmentSurfaceMain","fragment",Path.Combine(output,"surface.compiler.log"),cancellation,
+                    (log,line)=>{var origin=sourceMap.FirstOrDefault(m=>line>=m.GeneratedLineStart&&line<=m.GeneratedLineEnd);return new("MATERIAL_COMPILER","error",log,origin?.NodeId,origin?.Source,Hint:"Product=surface; generatedLine="+line);},reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(fragment,vertex!),profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler
+                    ,developmentCompiler
 #endif
-                , program: fragment);
-            products.Add(new("surface","fragmentSurfaceMain","fragment",HashFile(binary),HashFile(reflection)));surfaceHash=HashFile(surfacePath);
+                    , program: fragment);
+                return new("surface","fragmentSurfaceMain","fragment",HashFile(binary),HashFile(reflection));
+            });
+            surfaceHash=HashFile(surfacePath);
         }
-        if (shadowFragment is not null) products.Add(shadowFragment);
+        if (shadowFragment is { } compiledShadow) AddEntries(1, _ => compiledShadow);
         else if(masked){
-            string binary=Path.Combine(output,"shadow-fragment.spv"),reflection=Path.Combine(output,"shadow-fragment.reflection.json");
-            Compile(compiler,sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
-                (log,line)=>new("MATERIAL_COMPILER","error",log,Hint:"masked shadow; line="+line),reflection,compilerStarted,compilerCompleted,reflectionEncoding,ShaderProductLimits.For(fragment,vertex!),profile
+            AddEntries(1, _ =>
+            {
+                string binary=Path.Combine(output,"shadow-fragment.spv"),reflection=Path.Combine(output,"shadow-fragment.reflection.json");
+                Compile(compiler,sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
+                    (log,line)=>new("MATERIAL_COMPILER","error",log,Hint:"masked shadow; line="+line),reflection,compilerStarted,compilerCompleted,reflectionEncoding,ShaderProductLimits.For(fragment,vertex!),profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler
+                    ,developmentCompiler
 #endif
-                , program: fragment);
-            products.Add(new("shadow-fragment","maskedShadowFragmentMain","fragment",HashFile(binary),HashFile(reflection)));
+                    , program: fragment);
+                return new("shadow-fragment","maskedShadowFragmentMain","fragment",HashFile(binary),HashFile(reflection));
+            });
         }
         string? facingHash = null;
         if (facing)
@@ -555,9 +576,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 throw new RenderContractException("MATERIAL_SOURCE_SIZE");
             string depthPath = Path.Combine(output, "color-depth.slang");
             File.WriteAllText(depthPath, depthSource, new UTF8Encoding(false));
-            products.Add(CompileEntry(("color-depth", "colorDepthCoverageMain", "fragment"), depthPath));
+            AddEntries(1, _ => CompileEntry(("color-depth", "colorDepthCoverageMain", "fragment"), depthPath));
             colorDepthHash = HashFile(depthPath);
         }
+        // Coverage reflection above is a dependency of the shadow vertex source.
+        // Other development entries can share the compiler slots without waiting for each group.
+        if (pendingEntries is not null) CompileParallelEntries(pendingEntries.Count, i => pendingEntries[i]());
         var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash};
         manifest = manifest with { CacheKey = MaterialShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
