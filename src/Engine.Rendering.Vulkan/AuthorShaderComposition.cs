@@ -17,7 +17,7 @@ public sealed record SkeletonPostSettings(ToneMapOperator? ToneMap = null, float
     public ForwardDepthFogSettings? DepthFog { get; init; }
     /// <summary>Optional screen-space reflection before the skeleton's author post pass.</summary>
     public ForwardScreenSpaceReflectionSettings? ScreenSpaceReflection { get; init; }
-    /// <summary>Optional Forward SSAO before reflection, fog and the author post pass. Requires single sampling.</summary>
+    /// <summary>Optional Forward SSAO from single-sampled main-view depth, before reflection, fog and the author post pass.</summary>
     public ForwardAmbientOcclusionSettings? AmbientOcclusion { get; init; }
 }
 

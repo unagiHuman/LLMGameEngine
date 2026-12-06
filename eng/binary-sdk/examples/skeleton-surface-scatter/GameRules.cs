@@ -10,7 +10,6 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
     private const int TriangleCount = 2 * TerrainCells * TerrainCells;
     private const int RockCount = 180;
     private const int PebbleCount = 20_000;
-    private const int GroundRampSize = 256;
     private static readonly Vector3 Sun = Vector3.Normalize(new(-4, 5, 3));
 
     public sealed class StateData { }
@@ -38,25 +37,19 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
             NormalAlignment = .95f, MaximumTiltRadians = .09f, MinimumEmbed = .22f, MaximumEmbed = .38f
         });
         var pebbles = ScatterPebbles(terrain, Bounds(pebble), rocks.Footprints);
+        var tints = new Vector3[pebbles.Transforms.Length];
+        for (int i = 0; i < tints.Length; i++)
+        {
+            float tone = (VegetationPlacement.Hash((uint)i) >> 8) * (1f / (1 << 24));
+            tints[i] = Vector3.Lerp(new(.19f, .20f, .19f), new(.55f, .46f, .35f), tone);
+        }
 
         draw.Builder.AddMesh(rock).AddMesh(pebble)
-            .AddMaterial(Surface("stone", new(.34f, .30f, .25f, 1)))
-            .AddMaterial(Surface("soil", new(.46f, .35f, .23f, 1)) with { BaseTexture = GroundRamp() });
-        for (int i = 0; i < rocks.Transforms.Length; i++)
-            draw.Builder.AddInstance($"rock-{i}", rock.Id, "stone", rocks.Transforms.Span[i], (uint)(10 + i));
-
-        string[] pebbleMaterials = ["pebbles-dark", "pebbles-medium", "pebbles-light"];
-        for (int tone = 0; tone < pebbleMaterials.Length; tone++)
-        {
-            var tint = Vector3.Lerp(new(.19f, .20f, .19f), new(.55f, .46f, .35f), (tone + .5f) / pebbleMaterials.Length);
-            draw.Builder.AddMaterial(Surface(pebbleMaterials[tone], new(tint, 1)));
-        }
-        for (int i = 0; i < pebbles.Transforms.Length; i++)
-        {
-            uint tone = (VegetationPlacement.Hash((uint)i) >> 8) % (uint)pebbleMaterials.Length;
-            draw.Builder.AddInstance($"pebble-{i}", pebble.Id, pebbleMaterials[tone], pebbles.Transforms.Span[i],
-                (uint)(1000 + i), castShadow: false);
-        }
+            .AddMaterial(Surface("stone", Vector4.One))
+            .AddMaterial(Surface("pebble", Vector4.One))
+            .AddMaterial(Surface("soil", new(.46f, .35f, .23f, 1)) with { VertexColors = true })
+            .AddRetainedInstances(new("rocks", rock.Id, "stone", rocks.Transforms.Span, 10))
+            .AddRetainedInstances(new("pebbles", pebble.Id, "pebble", pebbles.Transforms.Span, 1000, tints, castShadow: false));
 
         uint objectId = 1;
         for (int z = 0; z < TerrainCells; z += PatchCells)
@@ -64,17 +57,17 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
         {
             string id = $"ground-{x}-{z}";
             var patch = TerrainMeshBuilder.Patch(terrain, id, x, z, PatchCells);
-            // Carry the baked per-vertex tint through the surface guide pass's base texture UV.
-            foreach (ref var vertex in patch.Vertices.AsSpan())
-            {
-                float tint = GroundTint(vertex.Position, rocks.Footprints.Span);
-                vertex.Uv = new((.5f + tint * (GroundRampSize - 1)) / GroundRampSize, .5f);
-            }
-            draw.Builder.AddMesh(patch)
+            var colors = new Vector4[patch.Vertices.Length];
+            for (int i = 0; i < colors.Length; i++)
+                colors[i] = GroundColor(patch.Vertices[i].Position, rocks.Footprints.Span);
+            draw.Builder.AddMesh(patch with { VertexColors = colors })
                 .AddInstance(id, id, "soil", Matrix4x4.Identity, objectId++, castShadow: false);
         }
 
-        draw.ShadowsEnabled = true;
+        draw.DirectionalLight("sun", Sun, new(1, .93f, .81f),
+            ForwardLightShadow.Directional(Sun, new(0, 0, 1), 11, mapSize: 1024, filterRadius: 1), intensity: 2.15f);
+        draw.HemisphereLight(new(.67f, .76f, .93f), new(.37f, .28f, .2f), .7f);
+        draw.ShadowsEnabled = false; // The named sun supplies the shadow.
     }
 
     public void UpdateScene(SceneDraw draw)
@@ -83,13 +76,11 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
         var target = new Vector3(-.8f, Height(-.8f, 1.8f) + .12f, 1.8f);
         var lens = Matrix4x4.CreatePerspectiveFieldOfView(.86f, draw.Aspect, .075f, 55);
         lens.M22 = -lens.M22;
-        var lightTarget = new Vector3(0, 0, 1);
-        draw.Camera = ForwardCamera.Create(eye, target, lightTarget + Sun * 12, lightTarget) with
+        draw.Camera = ForwardCamera.Create(eye, target, Sun * 10, Vector3.Zero) with
         {
             ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * lens,
-            LightColor = new(1, .93f, .81f),
-            LightIntensity = 2.15f,
-            Ambient = .36f
+            LightIntensity = 0,
+            Ambient = 0
         };
     }
 
@@ -110,7 +101,7 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
             }
         });
 
-    private static float GroundTint(Vector3 point, ReadOnlySpan<SurfaceScatterFootprint> rocks)
+    private static Vector4 GroundColor(Vector3 point, ReadOnlySpan<SurfaceScatterFootprint> rocks)
     {
         float occlusion = 0;
         foreach (var rock in rocks)
@@ -121,19 +112,7 @@ public sealed class GameRules : IRetainedSceneRules, ISkeletonProductOptions
         }
         float mottling = .80f + .09f * MathF.Sin(1.8f * point.X + .7f * point.Z)
             + .08f * MathF.Cos(2.5f * point.Z - 2.1f * point.X);
-        return mottling * (1 - .55f * occlusion);
-    }
-
-    private static Texture2DAsset GroundRamp()
-    {
-        var rgba = new byte[GroundRampSize * 4];
-        for (int i = 0; i < GroundRampSize; i++)
-        {
-            float value = (float)i / (GroundRampSize - 1);
-            rgba[4 * i] = rgba[4 * i + 1] = rgba[4 * i + 2] = (byte)MathF.Round(RenderMath.EncodeSrgb(value) * 255f);
-            rgba[4 * i + 3] = 255;
-        }
-        return new(GroundRampSize, 1, rgba, filter: TextureFilter.Linear);
+        return new(new Vector3(mottling * (1 - .55f * occlusion)), 1);
     }
 
     private static float PlanarDistanceSquared(Vector3 a, Vector3 b) =>

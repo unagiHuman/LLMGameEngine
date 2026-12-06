@@ -1,9 +1,0 @@
-using Engine.Rendering;
-using Engine.Rendering.Live;
-
-public sealed class MaterialModule : IShaderDevelopmentModule
-{
-    public MaterialModule(string identity) { }
-
-    public ShaderProgram BuildShader() => MaterialShaderAuthoring.SurfaceFragment();
-}
