@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Engine.Reload.CoreClr;
 
@@ -10,6 +11,47 @@ namespace Engine.Reload.CoreClr;
 /// </summary>
 public static class SkeletonDevelopmentSafety
 {
+    internal static void ValidateStartupDeclarations(CSharpCompilation compilation)
+    {
+        var lightShadow = compilation.GetTypeByMetadataName("Engine.Rendering.ForwardLightShadow");
+        var map = compilation.GetTypeByMetadataName("Engine.Rendering.RenderDirectionalShadow");
+        var inspectFields = compilation.GetTypeByMetadataName("JsonFields");
+        int? minimum = map?.GetMembers("MinimumSize").OfType<IFieldSymbol>().SingleOrDefault()?.ConstantValue as int?;
+        int? maximum = map?.GetMembers("MaximumSize").OfType<IFieldSymbol>().SingleOrDefault()?.ConstantValue as int?;
+
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var semantics = compilation.GetSemanticModel(tree);
+            foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var name = call.Expression is MemberAccessExpressionSyntax member ? member.Name : call.Expression as SimpleNameSyntax;
+                string? method = name?.Identifier.ValueText;
+                bool cascadeCall = method == "DirectionalCascades" && lightShadow is not null && minimum.HasValue && maximum.HasValue;
+                bool inspectCall = method == "Add" && inspectFields is not null &&
+                    call.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { Identifier.ValueText: "Inspect" };
+                if ((!cascadeCall && !inspectCall) || semantics.GetOperation(call) is not IInvocationOperation operation) continue;
+
+                if (cascadeCall && SymbolEqualityComparer.Default.Equals(operation.TargetMethod.ContainingType, lightShadow) &&
+                    operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "mapSize") is
+                        { IsImplicit: false, Value.ConstantValue: { HasValue: true, Value: int size } } mapSize &&
+                    (size < minimum || size > maximum))
+                    throw new InvalidOperationException($"FORWARD_DIRECTIONAL_CASCADE_MAP_SIZE: {Location(mapSize)}: " +
+                        $"mapSize {size} is outside [{minimum}, {maximum}]. Choose a cascade map size within that range.");
+
+                if (inspectCall && SymbolEqualityComparer.Default.Equals(operation.TargetMethod.ContainingType, inspectFields) &&
+                    operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0) is
+                        { Value.ConstantValue: { HasValue: true, Value: "tick" } } field)
+                    throw new InvalidOperationException($"SKELETON_INSPECT_DUPLICATE: {Location(field)}: 'tick' is reserved by the host. Rename the field in Inspect.");
+            }
+        }
+
+        static string Location(IArgumentOperation argument)
+        {
+            var span = argument.Syntax.GetLocation().GetLineSpan();
+            return $"{span.Path}:{span.StartLinePosition.Line + 1}:{span.StartLinePosition.Character + 1}";
+        }
+    }
+
     public static bool IsSafe(string source, string standard)
     {
         var candidate = CSharpSyntaxTree.ParseText(source).GetRoot();

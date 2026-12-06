@@ -84,6 +84,12 @@ split planes and blend widths to the post shader. The filter on the binding must
 match the shader resource's filter. This route supports Windows HDR Forward color
 post passes.
 
+For a surface-to-surface comparison in GLSL, sample `shadowVisibility(sunDepth, vWorldPosition)`
+where `vSurfaceValid` is true. Cascade selection uses the main camera's view depth.
+Points marched along a ray for fog or light shafts can lie in a different cascade
+and see different occluders from the visible surface. Compare the visibility factor at
+the same world point before applying lighting, fog, and tone mapping.
+
 ### Batches in reflection views
 
 Use `AddInstances` with transforms for repeated meshes shared by the main and

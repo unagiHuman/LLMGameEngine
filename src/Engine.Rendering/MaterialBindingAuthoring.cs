@@ -38,7 +38,16 @@ public static partial class MaterialShaderAuthoring
         var resources=TextureResources(program);
         if(MaterialLighting.RequiresLights(program)!=(binding.Lighting is not null))throw new RenderContractException("MATERIAL_LIGHTING_BINDING");
         var shadowResources=ShadowResources(program);var shadows=binding.Shadows;
-        if(shadowResources.Length!=shadows.Count||shadowResources.Any(r=>!shadows.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_SHADOW_BINDING");
+        if (shadowResources.FirstOrDefault(resource => !shadows.ContainsKey(resource.Name)) is { } missingShadow)
+            throw ShadowBindingFailure(program, missingShadow.Name,
+                $"Material program '{binding.ProgramId}' has no shadow binding for '{missingShadow.Name}'.",
+                "Supply a RenderDirectionalShadow with the same name in MaterialProgramBinding.Shadows.");
+        if (shadowResources.Length != shadows.Count)
+        {
+            var extra = shadows.Keys.Except(shadowResources.Select(resource => resource.Name), StringComparer.Ordinal);
+            throw new RenderContractException("MATERIAL_SHADOW_BINDING", $"Material program '{binding.ProgramId}' has unused shadow bindings: {string.Join(", ", extra)}.")
+            { Hint = "Remove the unused entries from MaterialProgramBinding.Shadows or read them in the shader." };
+        }
         ValidateShadowKind(program,shadows,"MATERIAL_SHADOW_KIND");
         if(binding.Lighting is {} lighting)
         {
@@ -66,6 +75,25 @@ public static partial class MaterialShaderAuthoring
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
             throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
         foreach(var field in fieldBindings.Values)field.Validate(binding.FieldExtentBudget);
+    }
+
+    internal static RenderContractException ShadowBindingFailure(ShaderProgram program, string sampler, string detail, string hint)
+    {
+        var node = FindSite(program.NodeData, sampler);
+        if (node is null)
+            foreach (var function in program.GraphFunctionData)
+                if ((node = FindSite(function.NodeData, sampler)) is not null) break;
+        return node?.Source is { } source
+            ? new RenderContractException("MATERIAL_SHADOW_BINDING", detail, source, node.Id) { Hint = hint }
+            : new RenderContractException("MATERIAL_SHADOW_BINDING", detail) { Hint = hint };
+
+        static ShaderNode? FindSite(ReadOnlySpan<ShaderNode> nodes, string name)
+        {
+            foreach (var node in nodes)
+                if (node.Name == name && node.Operation is ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed)
+                    return node;
+            return null;
+        }
     }
     private static string TextureBindingDetail(ShaderProgram program, MaterialProgramBinding binding, ShaderResourceBinding[] resources,
         IReadOnlyDictionary<string, Texture2DAsset> textures, IReadOnlyDictionary<string, TextureCubeAsset> cubes, string? materialId)

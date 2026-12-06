@@ -29,7 +29,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 従来の `for (int i=C0; i<C1; i++)` は256回・2段まで既存の展開経路を使う。Compute で既存の条件に合えば FoldRange を使う。ランタイムループの外にある `if` は、既定では腕の演算見積もりやサンプルで実分岐を選び、それ以外は両腕を評価して値を選ぶ。
 
-Windows Vulkan の材質フラグメントでは、コンパイル前に `glsl.PreferRuntimeBranches = true` を指定すると、小さな `if`／`else` も GPU の分岐を優先する。微分の入力を分岐前に用意できない場合や、`discard` の被覆率を切り抜き影で使う場合は、両腕を評価し `SHADER_GLSL_CONTROL_EAGER` の警告に理由と書き直し方を出す。画面微分は分岐前に計算し、分岐内のテクスチャには事前計算した勾配で `textureGrad`、または明示レベルで `textureLod` を使える。
+Windows Vulkan の材質フラグメント、後処理、作者のパスでは、コンパイル前に `glsl.PreferRuntimeBranches = true` を指定すると、小さな `if`／`else` も GPU の分岐を優先する。微分の入力を分岐前に用意できない場合や、`discard` の被覆率を切り抜き影で使う場合は、両腕を評価し `SHADER_GLSL_CONTROL_EAGER` の警告に理由と書き直し方を出す。ビルドの `SHADER_GLSL_CONTROL` と開発セッションの `glslControl` で、両腕を評価する作者ソース位置の件数を確認できる。画面微分は分岐前に計算し、分岐内のテクスチャには事前計算した勾配で `textureGrad`、または明示レベルで `textureLod` を使える。
 
 変数を境界に使う `for`、`<=`・`+=`・`--` を使う `for`、`while`／`do` は、Windows Vulkan の型付きループに下ろす。ループ内の `if` は実分岐で、`break`、`continue`、`return` は選択した経路だけを実行する。`continue` 後は `for` の更新または `do` の条件へ進む。既定はループごとに256回、`RuntimeLoopIterationLimit` で1〜2048回を指定できる。ランタイムループは16段まで、1シェーダー呼び出しのループ本体は合計8192回まで。限界で次の本体を実行しなかった場合、読み取り専用の `engineLoopLimitReached` が真になる。`SHADER_GLSL_LOOP_RUNTIME` と `LastCost.Loops` に設定上限を出す。
 

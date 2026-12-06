@@ -37,7 +37,7 @@ public sealed partial class ShaderGlslCompiler
     internal bool KeepLegacyControlForTest { get; set; }
     public int RuntimeLoopIterationLimit { get; set; } = ShaderGlslControl.DefaultIterations;
 
-    /// <summary>Prefer GPU control flow for plain if/else in Windows Vulkan material fragments, including small arithmetic branches.</summary>
+    /// <summary>Prefer GPU control flow for plain if/else in Windows Vulkan material fragments, post shaders and authored passes.</summary>
     /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
     public bool PreferRuntimeBranches { get; set; }
     internal bool UseLitVertexColors { get; set; }
@@ -57,6 +57,8 @@ public sealed partial class ShaderGlslCompiler
         if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
     /// <summary>Connect a directional map or cascade set to a sampler2DShadow read with shadowVisibility.</summary>
+    /// <remarks>Material samplers require explicit MaterialProgramBinding.Shadows in a custom Forward host.
+    /// To read the skeleton's scene sun explicitly, use ForwardDirectionalShadow in PostModule.</remarks>
     public void BindShadow(string name, ShaderShadowMap2D shadow)
     {
         if (!ShaderTypes.Identifier(name))
@@ -220,7 +222,7 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         {
             LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
-            PreferRuntimeBranches = PreferRuntimeBranches && !post && !pass
+            PreferRuntimeBranches = PreferRuntimeBranches
         };
         try
         {
@@ -275,7 +277,7 @@ public sealed partial class ShaderGlslCompiler
                 numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" {choice} Use PerNode to locate intermediate NaN.";
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
-            graph.NoteGlslControlDiagnostics(diagnostics);
+            graph.NoteGlslControlDiagnostics(diagnostics, PreferRuntimeBranches);
             graph.NoteGlslOutput(result);
             if (!post && !pass && !translucent && !lit && graph.NumericChecks == ShaderNumericChecks.FinalOutput)
                 graph.NoteGlslMaterialOutput(result);
@@ -1088,7 +1090,7 @@ public sealed partial class ShaderGlslCompiler
                     try { return ExecuteEagerBranch(branch, mask); }
                     finally { eagerControlDepth--; }
                 }
-                return ExecuteEagerBranch(branch, mask);
+                return ExecuteEagerBranch(branch, mask, report: materialFragment || post || passEntry);
             }
             if(statement is For loop)return ExecuteFor(loop,mask);
             if(statement is While runtimeLoop)return ExecuteRuntimeLoop(runtimeLoop,mask);
@@ -1103,9 +1105,19 @@ public sealed partial class ShaderGlslCompiler
             throw Error("SHADER_GLSL_SYNTAX",statement.Span,"Unknown statement.");
         }
 
-        private Flow ExecuteEagerBranch(If branch, Mask mask)
+        private Flow ExecuteEagerBranch(If branch, Mask mask, bool report = false)
         {
                 Mask condition=Condition(Evaluate(branch.Condition,mask),branch.Condition.Span);
+                if (report && mask.Constant != false && condition.Constant is null && eagerBranchSites.Add(branch.Span))
+                {
+                    if (PreferRuntimeBranches && loopDepth != 0 && eagerControlDepth == 0)
+                        NoteEagerControl(branch, "the branch exits a statically expanded loop",
+                            "Use a runtime loop, or move the break, continue or return outside the branch.");
+                    else
+                        diagnostics.Add(new("SHADER_GLSL_CONTROL_EAGER", "info", "GLSL control keeps eager evaluation.",
+                            Source: branch.Span, Actual: eagerControlDepth != 0 ? "inside an eager fallback" :
+                                loopDepth != 0 ? "inside a statically expanded loop" : "the default branch heuristic kept a select"));
+                }
                 var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
         }

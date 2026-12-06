@@ -16,6 +16,7 @@ public sealed partial class ShaderGlslCompiler
         };
         private readonly Dictionary<string, bool> functionSamples = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> functionControlCosts = new(StringComparer.Ordinal);
+        private readonly HashSet<ShaderSourceSpan> eagerBranchSites = [];
         private int eagerControlDepth;
         internal bool KeepLegacyControl { get; init; }
         internal bool PreferRuntimeBranches { get; init; }

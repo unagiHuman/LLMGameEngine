@@ -281,7 +281,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         referenceSet = ownerType.GetMethod("CreateReferenceSet")!.Invoke(null, [referencePaths])!;
         DevelopmentStartupTiming.Mark("rules-compiler-references");
         accepted = ReadSources(out _);
-        owner = CreateOwner(accepted);
+        owner = CreateOwner(accepted, preflightSkeletonScene: true);
         GameShell.DevelopmentFactory = Factory(owner);
         DevelopmentStartupTiming.Mark("rules-compiler-ready");
     }
@@ -361,8 +361,8 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         return hashes;
     }
 
-    private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null)
-        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet)!;
+    private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null, bool preflightSkeletonScene = false)
+        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet, preflightSkeletonScene)!;
     private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)

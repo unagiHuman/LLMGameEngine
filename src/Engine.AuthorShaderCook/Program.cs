@@ -25,7 +25,8 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
         Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
     foreach (var (subject, control) in result.GlslControl)
     {
-        Console.WriteLine($"{module}: SHADER_GLSL_CONTROL {subject} branches={control.Branches} loops={control.Loops} eager={control.EagerSites.Length}");
+        string enabled = control.PreferRuntimeBranches is { } preference ? (preference ? "true" : "false") : "n/a";
+        Console.WriteLine($"{module}: SHADER_GLSL_CONTROL {subject} branches={control.Branches} loops={control.Loops} eager={control.Eager} optIn={control.OptIn} enabled={enabled}");
         foreach (var site in control.EagerSites)
             Console.WriteLine($"{module}: SHADER_GLSL_CONTROL_EAGER {subject} {site.Source?.File}:{site.Source?.Line}:{site.Source?.Column} {site.Reason}");
         foreach (var site in control.LegacyDerivativeSites)

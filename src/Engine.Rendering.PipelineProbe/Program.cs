@@ -24,6 +24,8 @@ internal static partial class Program
         if (args is ["taa-views-shadow", var taaShaders, var taaOutput]) return TaaViewsShadowRun(taaShaders, taaOutput);
         if (args is ["forward-post-shadow-parity", var shadowShaders, var shadowOutput])
             return ForwardPostShadowParityRun(shadowShaders, shadowOutput);
+        if (args is ["forward-post-shadow-parity", var streamCascadeShaders, var streamCascadeOutput, "--stream-cascades"])
+            return ForwardPostShadowParityRun(streamCascadeShaders, streamCascadeOutput, streamCascades: true);
         if (args is ["taa-history", var historyShaders, var historyOutput]) return TaaHistoryRun(historyShaders, historyOutput);
         if (args is ["taa-history", var appearanceShaders, var appearanceOutput, "--appearance-only"])
             return TaaHistoryRun(appearanceShaders, appearanceOutput, appearanceOnly: true);
