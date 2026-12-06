@@ -146,6 +146,13 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
 
     private static void ValidateSurfaceExtent(SurfaceCapabilitiesKHR capabilities, uint width, uint height)
     {
+        // A fixed Win32 surface can expose min=max=the current client size. Its
+        // swapchain uses that size while the producer image has its own device limits.
+        if (capabilities.CurrentExtent.Width != uint.MaxValue)
+        {
+            width = capabilities.CurrentExtent.Width;
+            height = capabilities.CurrentExtent.Height;
+        }
         var maximum = capabilities.MaxImageExtent;
         if (width > maximum.Width || height > maximum.Height)
             throw new RenderContractException("GPU_PRESENT_SURFACE_EXTENT", $"requested {width}x{height}; surface maximum {maximum.Width}x{maximum.Height}.");
