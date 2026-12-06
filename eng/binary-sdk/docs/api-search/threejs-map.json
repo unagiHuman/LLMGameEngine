@@ -2560,13 +2560,16 @@
     },
     {
       "category": "Terrain and vegetation",
-      "name": "MeshSurfaceSampler / scatter / grass",
-      "engine": "VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances",
-      "difference": "VegetationPlacement.Scatter は高さ場の歩ける斜面に、間隔 0.5 m 以上の格子状で最大 1,024 本の草を置く。向きの法線合わせと埋め込みは行わない。岩は作者が CPU で位置を抽選し、高さと法線を求めて回転・埋め込みを含む変換を作り、SetupScene の AddRetainedInstances に渡す。",
-      "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);\nvar blades = VegetationMeshBuilder.Cards(\"blades\", 2, .22f);",
+      "name": "MeshSurfaceSampler / scatter / pebbles",
+      "engine": "SurfaceScatter.Scatter / RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances",
+      "difference": "高さ場と三角形メッシュを面積で重み付けして CPU で抽選する。seed、個数または密度、配置間隔、マスク、寸法、法線合わせ、傾き、回転、埋める深さを指定し、保持インスタンス用の行列と接地 AO 用の足跡を受け取る。試行数・面数・出力数は明示予算を使う。",
+      "example": "using Engine.Rendering;\nvar terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);\nvar settings = new SurfaceScatterOptions(117u, new(32, 256, 8), new(-.5f, 1, .6f)) {\n    Count = 32, MinimumDistance = .16f, MinimumScale = .08f, MaximumScale = .18f,\n    NormalAlignment = .9f, MaximumTiltRadians = .1f, MinimumEmbed = .15f, MaximumEmbed = .35f\n};\nvar scatter = SurfaceScatter.Scatter(terrain, settings);\nvar stones = new RetainedInstanceSet(\"pebbles\", \"mesh\", \"stone\", scatter.Transforms.Span, 1);",
       "refs": [
-        "T:Engine.Rendering.VegetationPlacement",
-        "T:Engine.Rendering.VegetationMeshBuilder",
+        "T:Engine.Rendering.SurfaceScatter",
+        "T:Engine.Rendering.SurfaceScatterOptions",
+        "T:Engine.Rendering.SurfaceScatterBudget",
+        "T:Engine.Rendering.SurfaceScatterResult",
+        "T:Engine.Rendering.RetainedInstanceSet",
         "T:Engine.Rendering.RenderSceneBuilder"
       ],
       "searchTerms": [
@@ -2574,9 +2577,11 @@
         "grass",
         "scatter",
         "scatter rocks",
-        "align to normal"
+        "pebbles",
+        "align to normal",
+        "embed"
       ],
-      "examplePath": "examples/retained-instances/README.md#static-instances-in-the-game-skeleton"
+      "examplePath": "examples/skeleton-surface-scatter/README.md"
     },
     {
       "category": "Terrain and vegetation",

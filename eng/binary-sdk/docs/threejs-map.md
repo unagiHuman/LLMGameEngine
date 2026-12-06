@@ -229,7 +229,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OrthographicCamera` | `ForwardCamera.Orthographic / ForwardCamera.ViewProjection` | 正射影の `ViewProjection` と `Orthographic = true` を一緒に設定する。クリップ深度は 0〜1、Y は下向き。骨組みでは `SceneDraw.Camera` に渡す。 | [C#](#example-174) |
 | `Raycaster` | `RenderScenePicker / PointerInput.Ray` | `RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。 | [C#](#example-175) |
 | **Terrain and vegetation** | | | |
-| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances` | VegetationPlacement.Scatter は高さ場の歩ける斜面に、間隔 0.5 m 以上の格子状で最大 1,024 本の草を置く。向きの法線合わせと埋め込みは行わない。岩は作者が CPU で位置を抽選し、高さと法線を求めて回転・埋め込みを含む変換を作り、SetupScene の AddRetainedInstances に渡す。 | [C#](#example-176) |
+| `MeshSurfaceSampler / scatter / pebbles` | `SurfaceScatter.Scatter / RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances` | 高さ場と三角形メッシュを面積で重み付けして CPU で抽選する。seed、個数または密度、配置間隔、マスク、寸法、法線合わせ、傾き、回転、埋める深さを指定し、保持インスタンス用の行列と接地 AO 用の足跡を受け取る。試行数・面数・出力数は明示予算を使う。 | [C#](#example-176) |
 | `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight` | mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。 | [C#](#example-177) |
 | `InstancedMesh / wind grass` | `RenderGrassPopulation / RenderGrassWind` | 骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
 | **Local lighting and atmosphere** | | | |
@@ -2488,15 +2488,19 @@ var ray = PointerInput.Ray(ForwardCamera.Game, new Engine.Rendering.PointerSampl
 
 ## Example 176
 
-`MeshSurfaceSampler / scatter / grass`
+`MeshSurfaceSampler / scatter / pebbles`
 
-[ゲーム側の作例](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton)
+[ゲーム側の作例](../examples/skeleton-surface-scatter/README.md)
 
 ```csharp
 using Engine.Rendering;
 var terrain = new TerrainHeightfield(3, 3, -2000, -2000, 2000, [0, 0, 0, 0, 280, 0, 0, 0, 0]);
-var roots = VegetationPlacement.Scatter(terrain, 117u, 2, 1000, 0, 0, 400, 150);
-var blades = VegetationMeshBuilder.Cards("blades", 2, .22f);
+var settings = new SurfaceScatterOptions(117u, new(32, 256, 8), new(-.5f, 1, .6f)) {
+    Count = 32, MinimumDistance = .16f, MinimumScale = .08f, MaximumScale = .18f,
+    NormalAlignment = .9f, MaximumTiltRadians = .1f, MinimumEmbed = .15f, MaximumEmbed = .35f
+};
+var scatter = SurfaceScatter.Scatter(terrain, settings);
+var stones = new RetainedInstanceSet("pebbles", "mesh", "stone", scatter.Transforms.Span, 1);
 ```
 
 ## Example 177
