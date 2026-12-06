@@ -22,7 +22,7 @@ public sealed record ForwardTemporalAntialiasingSettings(
 
 public static class ForwardTemporalAntialiasing
 {
-    internal const string ResolveEntry = "forwardTaaResolve";
+    internal const string ResolveEntry = RenderMotionSampling.ForwardTaaEntry;
     internal const string Implementation = "taa-v1";
     internal const string HistoryJitterDelta = "taaHistoryJitterDelta";
     internal const string StationaryHistoryWeight = "taaStationaryHistoryWeight";
@@ -78,11 +78,14 @@ public static class ForwardTemporalAntialiasing
         ShaderExpr<ShaderFloat>? stationaryWeight = stableHistory && settings.HistoryWeight > 0
             ? g.Multiply(resolve.Uniform(StationaryHistoryWeight, 0f).Expression,
                 g.Constant(Math.Min(settings.HistoryWeight / DefaultHistoryWeight, 1f))) : null;
+        string motionName = stableHistory && colors.SceneScaleBudget is not null
+            ? RenderMotionSampling.BudgetedTaaResource : "motion";
         var result = TemporalAntiAliasing.Resolve(g, g.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor),
             resolve.Color("current", input, TextureFilter.Nearest),
             resolve.History("previousColor", previousColor, TextureFilter.Nearest),
             resolve.NumericHistory("previousDepth", previousDepth),
-            resolve.Motion("motion", colors.SceneMotion), g.Constant(settings.HistoryWeight), g.Constant(settings.DeviceDepthThreshold),
+            resolve.Motion(motionName, colors.SceneMotion),
+            g.Constant(settings.HistoryWeight), g.Constant(settings.DeviceDepthThreshold),
             jitterDelta, stationaryWeight);
         var shader = resolve.Build(ResolveEntry, result.Color);
         var output = colors.Shader(id, input, cooker.Cook(shader.Program, RenderShaderKind.Color, cancellationToken).Package,

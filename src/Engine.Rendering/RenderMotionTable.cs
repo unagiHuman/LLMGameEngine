@@ -110,6 +110,7 @@ public sealed class RenderMotionTable
 {
     public const int HeaderFloatCount=44,ObjectFloatCount=20,MaximumObjects=4096;
     public const int MaximumFloatCount=HeaderFloatCount+MaximumObjects*ObjectFloatCount;
+    internal const int BudgetedObjectCountBits = 24;
     public const int PreviousViewRayTailFloatCount=17;
     private readonly float[] data;
     private readonly RenderViewInputs current;
@@ -161,7 +162,7 @@ public sealed class RenderMotionTable
         var view=RenderViewInputs.Create(current.Camera);var old=previous is null?null:RenderViewInputs.Create(previous.Camera);
         var a=current.Binding;var b=previous?.Binding;
         bool valid=allowPrevious&&b is not null&&a.RunId==b.RunId&&a.BuildHash==b.BuildHash&&a.AssetHash==b.AssetHash&&a.SimEpoch==b.SimEpoch&&a.RenderEpoch==b.RenderEpoch&&a.Tick>=b.Tick&&current.Camera.Orthographic==previous!.Camera.Orthographic;
-        if(count>16777216)throw new RenderContractException("MOTION_OBJECT_COUNT_FLOAT_PRECISION");
+        if(count>(1<<BudgetedObjectCountBits))throw new RenderContractException("MOTION_OBJECT_COUNT_FLOAT_PRECISION");
         if(current.DeviceBudget is null&&count>MaximumObjects)throw new RenderContractException("MOTION_OBJECTS");
         current.DeviceBudget?.ValidateInput(checked((long)HeaderFloatCount*4+(long)count*ObjectFloatCount*4+PreviousViewRayTailFloatCount*4));
         var values=new float[tail+(includePreviousViewRay?PreviousViewRayTailFloatCount:0)];WriteMatrix(values,0,view.InverseViewProjection);
