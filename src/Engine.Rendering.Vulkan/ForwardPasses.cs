@@ -57,7 +57,8 @@ public sealed unsafe partial class ForwardRenderer
     private void CreateShadow(uint size)
     {
         uint extent=CompactDeferredAllocations?1u:size;
-        var target=new ShadowTarget();_shadows.Add(size,target);target.Image=Image(extent,extent,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
+        var target=new ShadowTarget();_shadows.Add(size,target);target.Image=BorrowResizeImage(_developmentDonor?._shadows.GetValueOrDefault(size)?.Image)
+            ?? Image(extent,extent,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
         ImageView view=target.Image.View;var fb=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_shadowPass,AttachmentCount=1,PAttachments=&view,Width=extent,Height=extent,Layers=1};Check(_vk.CreateFramebuffer(_device,in fb,null,out target.Framebuffer),"CreateShadowFramebuffer");Created();
         DescriptorSetLayout layout=_frameLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=_framePool,DescriptorSetCount=1,PSetLayouts=&layout};Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Set),"AllocateFrameSet");Created();
         var uniform=new DescriptorBufferInfo(_uniform.Handle,0,ForwardLayout.ViewFrameBytes);DescriptorImageInfo* images=stackalloc DescriptorImageInfo[3];images[0]=new(){ImageView=target.Image.View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};images[1]=new(){Sampler=_sampler};images[2]=new(){ImageView=_opaqueDepth?.View??default,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[5];

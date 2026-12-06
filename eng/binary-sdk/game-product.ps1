@@ -50,6 +50,7 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
             if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
                 (Get-FileHash -LiteralPath $file.FullName).Hash -cnotin @((Get-FileHash -LiteralPath $template).Hash,
+                    '2894BF3BAB905128DB4B201E9B6582613E551CB18F8E29F223B3EAE062B8042B',
                     '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA',
                     '4A54826C678A269A5655E04E67AA919B60501B7F484A248EFA62C3D55B02E5D0')){
                 $location=Format-SkeletonCodeLocation $relative $source $word.offset
@@ -78,6 +79,8 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
+    $beforeWindowResolution=$true
+    $beforeWindowResolutionHashes=@{'Program.cs'='3472bba80559c552320ead95021d22e0dfd4d4cabf49f1d8ba4ab917f031f9a3';'GameShell.cs'='471e7708930f723fa7550b3f2dc94a6138096e49b3fbc025b0bb13428b31b277'}
     $current=$true;$preRelease=$true;$previousSession=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true;$stage3Resolution=$true
     $preReleaseHashes=@{'Program.cs'='7854cc352e45c324ba1be94fffe02975c6da13f65aa122d62ea279a10408cc1e';'GameShell.cs'='7e9f0b6cf8f8fe63c93c21b5191f412e19dd843d530cf9126b4ab51c8997b069'}
     $previousSessionHashes=@{'Program.cs'='97f07bd27d82b87b0c4c8f7dc72eb3d7f5920b39985e165af782b362f628e74e';'GameShell.cs'='7e9f0b6cf8f8fe63c93c21b5191f412e19dd843d530cf9126b4ab51c8997b069'}
@@ -108,6 +111,13 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeProductTimingHashes=@{'Program.cs'='521488c27f3b344bce66ef8695aaca233dfe49fe915970d803f8a30b23414ec5';'GameShell.cs'='d2a7147859de290811573be74d48ec57f5dd3dd411af7dfb700b024648971ce4'}
     $beforeStartPresentMode=$true
     $beforeStartPresentModeHashes=@{'Program.cs'='c0e3f9510c9980e5276f16216eb549ff1a0352848b227d60eb6a671a14707177';'GameShell.cs'='471e7708930f723fa7550b3f2dc94a6138096e49b3fbc025b0bb13428b31b277'}
+    $beforeCaptureReview=$true
+    $beforeCaptureReviewHashes=@{'Program.cs'='3472bba80559c552320ead95021d22e0dfd4d4cabf49f1d8ba4ab917f031f9a3';'GameShell.cs'='471e7708930f723fa7550b3f2dc94a6138096e49b3fbc025b0bb13428b31b277'}
+    $beforePrivateCombined=$true
+    $beforePrivateCombinedHashes=@{'Program.cs'='3472bba80559c552320ead95021d22e0dfd4d4cabf49f1d8ba4ab917f031f9a3';'GameShell.cs'=$beforeStartPresentModeHashes['GameShell.cs']}
+    # DS1-generated games also need the current host to restore combined method deltas.
+    $privateCombined=$true
+    $privateCombinedHashes=@{'Program.cs'='837eebe6c911466c570af52f1139b2ecfc813c8cee3ee4ae6624ec3a78d28aff';'GameShell.cs'='4612f62cc9da42750128ce8f52809f8da6dd31a8d719fdd04d699c7309839300'}
     $beforeCombinedUpdate=$true
     $beforeUpdateTiming=$true
     $beforeCandidateReuse=$true
@@ -143,6 +153,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
+        if($canonicalHash -cne $beforeWindowResolutionHashes[$name]){$beforeWindowResolution=$false}
         if($canonicalHash -cne $beforeStartupSplitHashes[$name]){$beforeStartupSplit=$false}
         if($canonicalHash -cne $beforeParallelStartupHashes[$name]){$beforeParallelStartup=$false}
         if($canonicalHash -cne $beforeUpdateTimingHashes[$name]){$beforeUpdateTiming=$false}
@@ -154,6 +165,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonicalHash -cne $beforeGlslControlHashes[$name]){$beforeGlslControl=$false}
         if($canonicalHash -cne $beforeProductTimingHashes[$name]){$beforeProductTiming=$false}
         if($canonicalHash -cne $beforeStartPresentModeHashes[$name]){$beforeStartPresentMode=$false}
+        if($canonicalHash -cne $beforeCaptureReviewHashes[$name]){$beforeCaptureReview=$false}
+        if($canonicalHash -cne $beforePrivateCombinedHashes[$name]){$beforePrivateCombined=$false}
+        if($canonicalHash -cne $privateCombinedHashes[$name]){$privateCombined=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -175,8 +189,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
-    if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
+    $useCurrentDevelopmentHost=$privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }
     if($PassThru -and $useCurrentDevelopmentHost){return 'before-combined-update'}

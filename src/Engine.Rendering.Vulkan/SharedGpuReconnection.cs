@@ -41,7 +41,7 @@ public sealed unsafe partial class SharedGpuPresenter
                 || (local ? connection.ProducerProcessId != Environment.ProcessId : connection.ProducerProcessId == Environment.ProcessId)
                 || connection.DeviceUuid != previous.DeviceUuid || connection.DriverUuid != previous.DriverUuid
                 || (!local && (connection.Width != previous.Width || connection.Height != previous.Height))
-                || (local && !ForwardRenderer.IsWindowPresentationExtent((int)connection.Width, (int)connection.Height))
+                || (local && !ForwardRenderer.IsWindowResizeExtent((int)connection.Width, (int)connection.Height))
                 || descriptors.Length != 3 || received.Count != 9
                 || descriptors.Where((s, i) => s is null || s.Index != i || s.AllocationSize == 0 || s.MemoryHandle <= 0 || s.ReadyHandle <= 0 || s.ReleasedHandle <= 0).Any())
                 throw new RenderContractException("GPU_SHARED_RECONNECT_METADATA");
@@ -58,13 +58,20 @@ public sealed unsafe partial class SharedGpuPresenter
         _preparedConnection = new(_connection, _slots);
         _connection = previous; _slots = previousSlots; _pendingHandles = previousPending;
     }
-    internal SharedGpuRelease PresentPreparedLocal(SharedGpuFrame frame)
+    internal SharedGpuRelease PresentPreparedLocal(SharedGpuFrame frame, bool resizeSwapchain = false, bool resolutionChange = false)
     {
         Own(true);var pending=_preparedConnection??throw new RenderContractException("GPU_SHARED_RECONNECT_NOT_PREPARED");
         var previous=_connection;var previousSlots=_slots;long lastSequence=_lastSequence,lastCompleted=_lastCompletedSequence;
         int lastSlot=_lastSlot,lastCompletedSlot=_lastCompletedSlot;
         _connection=pending.Connection;_slots=pending.Slots;_preparedConnection=null;_lastSequence=0;_lastSlot=-1;_lastCompletedSequence=0;_lastCompletedSlot=-1;
-        try{return Present(frame);}
+        bool fit = _fitOutputToSurface;
+        try
+        {
+            if (resolutionChange) _fitOutputToSurface = true;
+            if (resizeSwapchain) Resize(frame.Width, frame.Height);
+            return PresentCore(frame, false, false, 1, requirePresent: resolutionChange);
+        }
+        catch { _fitOutputToSurface = fit; throw; }
         finally{_connection=previous;_slots=previousSlots;_preparedConnection=pending;_lastSequence=lastSequence;_lastSlot=lastSlot;_lastCompletedSequence=lastCompleted;_lastCompletedSlot=lastCompletedSlot;}
     }
     /// <summary>No allocation or submission. Call after producer adoption succeeds, then acknowledge

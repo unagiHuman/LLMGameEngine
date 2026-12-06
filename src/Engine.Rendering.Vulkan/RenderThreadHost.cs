@@ -238,18 +238,39 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                 gpuPresentation: descriptor.GpuPresentation, profileInitialization: descriptor.ProfileInitialization,
                 pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory,
                 presentationExtent: descriptor.WindowExtent);
-            try
-            {
-                renderer.ConfigureGpuFramesInFlight(descriptor.GpuFramesInFlight);
-                renderer.ConfigureCpuJobs(s.CpuJobs!);
-                long id = checked(++s.NextId);
-                var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled,
-                    renderer.DeferredFrameSubmissionMode);
-                s.Renderers.Add(id, new(renderer, handle)); return handle;
-            }
-            catch { s.DisposeCandidate(renderer); throw; }
+            return RegisterRenderer(s, renderer, descriptor.GpuFramesInFlight);
         });
     }
+    private RenderThreadRenderer RegisterRenderer(State state, ForwardRenderer renderer, int framesInFlight)
+    {
+        try
+        {
+            renderer.ConfigureGpuFramesInFlight(framesInFlight);
+            renderer.ConfigureCpuJobs(state.CpuJobs!);
+            long id = checked(++state.NextId);
+            var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled,
+                renderer.DeferredFrameSubmissionMode);
+            state.Renderers.Add(id, new(renderer, handle));
+            return handle;
+        }
+        catch { state.DisposeCandidate(renderer); throw; }
+    }
+
+    internal Task<RenderThreadRenderer> CreateWindowResizeCandidateAsync(long accepted, int width, int height)
+        => lane.EnqueueControl(state =>
+        {
+            if (state.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
+            var previous = state.Require(accepted);
+            previous.DrainGpuFrames();
+            return RegisterRenderer(state, previous.CreateWindowResizeCandidate(width, height), 2);
+        });
+
+    internal Task PrepareWindowResizeAssetsAsync(long accepted, long candidate)
+        => lane.EnqueueControl(state => { state.Require(candidate).PrepareDevelopmentAssetTransfer(state.Require(accepted)); return true; });
+
+    internal Task AdoptWindowResizeAssetsAsync(long accepted, long candidate)
+        => lane.EnqueueControl(state => { state.Require(candidate).AdoptDevelopmentAssets(state.Require(accepted)); return true; });
+
     public Task<RenderThreadRenderer> CreateRendererAsync(DevelopmentPipelinePackage package,
         bool gpuPresentation = true, string? pipelineCacheDirectory = null,int gpuFramesInFlight=1)
         => CreateRendererWithTimingAsync(package,gpuPresentation,pipelineCacheDirectory,gpuFramesInFlight,null);

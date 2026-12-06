@@ -68,13 +68,20 @@ public sealed unsafe partial class ForwardRenderer
             for(int index=0;index<count;index++)if((uint)ShadowMapSize(definition,index)>properties.Limits.MaxImageDimension2D)throw new RenderContractException("RENDER_SHADOW_GPU_LIMIT");
             var target=new DirectionalShadowTarget{Definition=definition,Declaration=definition,Maps=Enumerable.Range(0,count).Select(_=>new DirectionalShadowMapTarget()).ToArray()};
             _directionalShadows.Add(definition.Id,target);
-            for(int index=0;index<count;index++)CreateDirectionalShadowMap(target.Maps[index],ShadowMapSize(definition,index));
+            var previous = _resizeCandidate ? _developmentDonor?._directionalShadows.GetValueOrDefault(definition.Id) : null;
+            for (int index = 0; index < count; index++)
+            {
+                int size = ShadowMapSize(definition, index);
+                var image = previous is not null && index < previous.Maps.Length && previous.Maps[index].Depth.Image.Width == size
+                    ? previous.Maps[index].Depth.Image : null;
+                CreateDirectionalShadowMap(target.Maps[index], size, image);
+            }
         }
     }
-    private void CreateDirectionalShadowMap(DirectionalShadowMapTarget target,int mapSize)
+    private void CreateDirectionalShadowMap(DirectionalShadowMapTarget target,int mapSize,NativeImage? previous = null)
     {
         uint size=(uint)mapSize;
-        target.Depth.Image=Image(size,size,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
+        target.Depth.Image=BorrowResizeImage(previous) ?? Image(size,size,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
         ImageView view=target.Depth.Image.View;var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_shadowPass,AttachmentCount=1,PAttachments=&view,Width=size,Height=size,Layers=1};
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out target.Depth.Framebuffer),"CreateDirectionalShadowFramebuffer");Created();
         bool attributes = _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;

@@ -59,6 +59,14 @@ public sealed unsafe partial class ForwardRenderer
             var destination = _pipelineBuffers[declaration.Resource];
             var staging = Buffer(destination.Bytes, BufferUsageFlags.TransferSrcBit);
             var texture = new DataTextureGpu(declaration, destination, staging);
+            if (_resizeCandidate && _developmentDonor?._dataTexturesById.GetValueOrDefault(declaration.Id) is { } previous)
+            {
+                previous.Values.CopyTo(texture.Values, 0);
+                texture.Encoded = previous.Encoded;
+                texture.Generation = previous.Generation;
+                if (ReferenceEquals(previous.Destination, destination))
+                    texture.SubmittedGeneration = previous.SubmittedGeneration;
+            }
             _dataTexturesById.Add(declaration.Id, texture);
             _dataTexturesByResource.Add(declaration.Resource, texture);
         }

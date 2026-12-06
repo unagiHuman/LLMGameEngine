@@ -152,9 +152,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         return renderer;
     }
 
-    internal ForwardRenderer CreateResolutionRenderer(int width, int height)
-        => CreateRenderer(composition, outputWidth: width, outputHeight: height);
-
     internal void AcceptResolution(ForwardRenderer renderer)
     {
         var extent = renderer.QueryExtentLimits();
@@ -166,9 +163,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate, Action<string>? rejectDiagnosticFailure = null,
-        int? outputWidth = null, int? outputHeight = null, ForwardRenderer? previous = null)
+        ForwardRenderer? previous = null)
     {
-        int width = outputWidth ?? settings.OutputWidth, height = outputHeight ?? settings.OutputHeight;
+        int width = settings.OutputWidth, height = settings.OutputHeight;
         bool profile = profileInitialization || timing is not null;
         var renderer = previous is null
             ? candidate.CreateRenderer(width, height, renderScale, presentation: true, development: true,

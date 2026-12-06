@@ -56,14 +56,24 @@ public sealed unsafe partial class ForwardRenderer
                 $"{capture.Id}: set Update for the first capture, or enable CaptureIfMissing.");
     }
 
+    private static bool IsCompletedCube(ForwardCubeTarget? target, RenderCubeCapture capture)
+        => target is { Generation: > 0 } && target.Key.Id == capture.Id &&
+            target.Key.Size == capture.FaceSize && target.Key.Prefilter == capture.Prefilter;
+
+    private ForwardCubeTarget? RetainedResizeCube(RenderCubeCapture capture)
+    {
+        var prior = _resizeCandidate && !capture.Update ? _developmentDonor?._forwardCube : null;
+        return IsCompletedCube(prior, capture) ? prior : null;
+    }
+
     private bool HasCompletedCube(RenderCubeCapture capture)
-        => _forwardCube is { Generation: > 0 } previous && previous.Key.Id == capture.Id
-            && previous.Key.Size == capture.FaceSize && previous.Key.Prefilter == capture.Prefilter;
+        => IsCompletedCube(_forwardCube, capture) || RetainedResizeCube(capture) is not null;
 
     private bool WillCaptureCube(RenderCubeCapture capture)
         => capture.Update || capture.CaptureIfMissing && !HasCompletedCube(capture);
 
-    private ForwardCubeTarget CreateForwardCubeTarget(ForwardCubeKey key, RenderCubeCapture capture, ShadowTarget shadow)
+    private ForwardCubeTarget CreateForwardCubeTarget(ForwardCubeKey key, RenderCubeCapture capture, ShadowTarget shadow,
+        ForwardCubeTarget? retained)
     {
         var target = new ForwardCubeTarget(key);
         try
@@ -74,15 +84,17 @@ public sealed unsafe partial class ForwardRenderer
             NativeImage CubeImage(uint dimension, uint mips)
                 => Image(dimension, dimension, Format.R32G32B32A32Sfloat, usage, ImageAspectFlags.ColorBit, mips, cube: true);
 
-            target.Source = CubeImage(size, (uint)capture.SourceMips);
+            target.Source = BorrowResizeImage(retained?.Source) ?? CubeImage(size, (uint)capture.SourceMips);
+            target.Generation = retained?.Generation ?? 0;
             for (int face = 0; face < 6; face++)
                 target.Faces.Add(CreateRenderViewTarget(new(capture.Id, key.Size, key.Size, RenderViewColorFormat.Rgba32Float,
                     false, key.Instances, key.ShadowSize, key.Shadowless), shadow,
-                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled, fullColorCube: CubeUsesFullColorPass));
+                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled, fullColorCube: CubeUsesFullColorPass,
+                    retained: retained?.Faces[face]));
             if (capture.Prefilter is { } options)
             {
-                target.Diffuse = CubeImage((uint)options.DiffuseSize, 1);
-                target.Specular = CubeImage(size, (uint)capture.SpecularMips);
+                target.Diffuse = BorrowResizeImage(retained?.Diffuse) ?? CubeImage((uint)options.DiffuseSize, 1);
+                target.Specular = BorrowResizeImage(retained?.Specular) ?? CubeImage(size, (uint)capture.SpecularMips);
                 CreateSceneEnvironmentLayout();
                 EnsureCubeFilterPipelines();
                 CreateCubeFilterJobs(target, capture);
@@ -107,10 +119,13 @@ public sealed unsafe partial class ForwardRenderer
         var views = input.Scene.Views;
         var previous = _forwardCube;
         bool update = WillCaptureCube(capture);
+        // An updating cube needs private storage until its trial frame passes. A captured
+        // cube whose update was skipped can keep its finished images and generation.
+        var retained = !update ? RetainedResizeCube(capture) : null;
         int count = Math.Max(previous?.Key.Instances ?? 0, input.Scene.Instances.Length);
         var key = new ForwardCubeKey(capture.Id, capture.FaceSize, count, shadowSize, _needsShadowlessFrame, capture.Prefilter);
         var target = previous is not null && (!update || previous.Key == key)
-            ? previous : CreateForwardCubeTarget(key, capture, shadow);
+            ? previous : CreateForwardCubeTarget(key, capture, shadow, retained);
         try
         {
             if (!update && target.Generation == 0)

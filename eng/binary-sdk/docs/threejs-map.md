@@ -46,7 +46,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `multiple ShaderMaterial programs` | `AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder` | Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-33) |
 | `onBeforeCompile` | `ShaderGlslCompiler.CompileLitMaterial` | 標準の照明を受ける材質値を GLSL で上書き。候補 graph の失敗時は旧版を保持。任意の shader chunk 差し替えは未対応。 | [C#](#example-34) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-35) |
-| `renderer size / renderer.setSize / setPixelRatio` | `RenderPipelineSettings.OutputWidth / OutputHeight` | Windows の骨組みは起動時の --width と --height で窓・描画出力を指定する。自動起動の既定は1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[評価・配布の起動指定](fast-edit-and-delivery.md#evaluation-and-distribution-launch-options)。 | [C#](#example-36) |
+| `renderer.setSize / setPixelRatio / window resize` | `GameWindow.Width / Height / SizeRevision / ForwardRenderer.IsWindowPresentationExtent` | Windows の骨組みでは --width と --height で起動時の出力を指定し、窓の変更・最大化・復元に追従する。SceneDraw.Width／Height で出力の pixel 数、Aspect で投影の縦横比を読む。受理は Vulkan の image・surface 上限と DeviceBudget の残りで決まり、AuthorRenderScale は内部だけを縮小する。[窓と描画の解像度](fast-edit-and-delivery.md#window-size-and-render-resolution)。 | [C#](#example-36) |
 | **Time and loop** | | | |
 | `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight` | 初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。 | [C#](#example-37) |
 | **Background and fog** | | | |
@@ -97,7 +97,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `CubeTexture (scene environment in GLSL)` | `RenderShaderBuilder.GlslMaterial` | 場面に指定した ForwardEnvironment を渡し、鏡面・拡散の cube、鏡面 mip 数、強度、yaw を固定名で読む。 | [C#](#example-75) |
 | `CubeCamera / WebGLCubeRenderTarget` | `RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube` | 6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。 | [C#](#example-76) |
 | `PMREMGenerator.fromScene` | `ForwardEnvironment.FromScene / RenderCubePrefilter` | 同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。 | [C#](#example-77) |
-| `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。 | [C#](#example-78) |
+| `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。Windows の骨組みは window resize に追従し、pixel ratio に相当する内部倍率は AuthorRenderScale で指定する。出力の最大寸法と必要な確保量は Vulkan device・surface と予算で検査する。 | [C#](#example-78) |
 | `3D label / CSS2DObject / SDF text` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。 | [C#](#example-79) |
 | `TextGeometry / Text3D` | `WindowsTextRasterizer.Extrude / TextExtrudeOptions` | Windows DirectWrite のインストール済みフォントを整形し、字形の輪郭と穴を通常の ForwardMesh にする。size・depth・bevel をワールド単位で指定する。 | [C#](#example-80) |
 | `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-81) |
@@ -680,12 +680,13 @@ var time = graph.Uniform<ShaderFloat>("time");
 
 ## Example 36
 
-`renderer size / renderer.setSize / setPixelRatio`
+`renderer.setSize / setPixelRatio / window resize`
 
 ```csharp
-using Engine.Rendering;
-var settings = new RenderPipelineSettings();
-int width = settings.OutputWidth, height = settings.OutputHeight;
+using Engine.Platform.Windows;
+using Engine.Rendering.Vulkan;
+var options = new GameWindowOptions(Width: 2560, Height: 1440) { DeviceSizedClient = true };
+if (!ForwardRenderer.IsWindowPresentationExtent(options.Width, options.Height)) throw new System.InvalidOperationException();
 ```
 
 ## Example 37

@@ -123,7 +123,11 @@ public sealed unsafe partial class ForwardRenderer
         if (previous is not null && RecordingLocalFrame) DrainBeforeSceneSnapshotChange();
         try
         {
-            CreateLocalShadowTarget(candidate, size, valueBytes);
+            var oldImage = _resizeCandidate && _developmentDonor is { } donor
+                ? donor._localShadowTargets.GetValueOrDefault(donor._synchronousLightTarget)?.Image : null;
+            var retained = oldImage is not null && oldImage.Width == size && oldImage.Layers == layers
+                ? BorrowResizeImage(oldImage) : null;
+            CreateLocalShadowTarget(candidate, size, valueBytes, retained);
         }
         catch
         {
@@ -204,12 +208,12 @@ public sealed unsafe partial class ForwardRenderer
     private static int LocalShadowLayerCount(RenderLight light, ForwardLightShadow shadow)
         => shadow.CascadeCount != 0 ? shadow.CascadeCount : light.Type == RenderLightType.Point ? 6 : 1;
 
-    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes)
+    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes, NativeImage? retained)
     {
         EnsureLocalShadowLayout();
         var usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
         if (_localShadowReadbackEnabled) usage |= ImageUsageFlags.TransferSrcBit;
-        var image = target.Image = Image(size, size, _depthFormat, usage,
+        var image = target.Image = retained ?? Image(size, size, _depthFormat, usage,
             ImageAspectFlags.DepthBit, arrayLayers: (uint)target.Layers.Length, arrayView: true);
         for (uint layer = 0; layer < target.Layers.Length; layer++)
         {

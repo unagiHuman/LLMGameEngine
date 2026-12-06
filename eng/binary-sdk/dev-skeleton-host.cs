@@ -557,7 +557,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false, bool supportsSetupDelta = false)
+    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -573,7 +573,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         pending = Task.Run(() =>
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var prepared = Prepare(previous, next, expectedSourceHashes, privateOwner, supportsSetupDelta);
+            var prepared = Prepare(previous, next, expectedSourceHashes, supportsSetupDelta);
             return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
         });
     }
@@ -609,7 +609,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
     private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash,
-        bool privateOwner, bool supportsSetupDelta)
+        bool supportsSetupDelta)
     {
         object? candidate = null;
         string decision = "unknown", setupReason = "C# source set or host policy changed";
@@ -644,7 +644,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                     string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
                     RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
-                if (classification == "method-body" && staticStateReason is null && !privateOwner && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
+                if (classification == "method-body" && (decision == "unaffected" || supportsSetupDelta && decision == "affected"))
                     return new(owner, next, 1, "method-body delta", ruleHash, prepared)
                     {
                         SetupDecision = decision, SetupReason = setupReason,

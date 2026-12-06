@@ -38,12 +38,26 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<ulong,long> _budgetAllocations=new();
     private long _hostStagingBytes;
     private RenderBudgetPolicy? ActiveDeviceBudget=>_pipelinePaths?.ColorPipeline is {ResourceProfile:RenderResourceProfile.DeviceBudget} plan?plan.BudgetPolicy:null;
+    private long EffectiveStorageBudget(ColorPipelinePlan plan)
+    {
+        // At larger window sizes the default storage slice follows the declared native budget.
+        // Explicit storage limits and the serialized declaration are kept as authored.
+        if (!_windowPresentationExtent || IsDeferred || plan.ResourceProfile != RenderResourceProfile.DeviceBudget ||
+            plan.StorageBufferBudget != ColorPipelineBuilder.DefaultStorageBufferBudget ||
+            _pipelineSettings is not { } settings || settings.OutputWidth <= 1920 && settings.OutputHeight <= 1080)
+            return plan.StorageBufferBudget;
+        var policy = plan.BudgetPolicy;
+        return Math.Max(0, policy.NativeBytes - policy.ReservedInFlightBytes - policy.ReservedUploadBytes);
+    }
     private void ValidateInitialDeviceBudget(ColorPipelinePlan? plan)
     {
         if(plan?.ResourceProfile!=RenderResourceProfile.DeviceBudget)return;
         var inspection=plan.InspectResourceBudget((int)_renderWidth,(int)_renderHeight,(int)DepthBytes,_materialProgramLibrary);
-        if(!inspection.IsWithinKnownByteLimits)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",
-            string.Join("; ",inspection.Budgets.Where(b=>!b.IsWithinLimit).Select(b=>$"{b.Id}: 必要量={b.UsedBytes} byte、予算={b.LimitBytes} byte")));
+        long storageBudget = EffectiveStorageBudget(plan);
+        var rejected = inspection.Budgets.Select(b => b.Id is ColorPipelinePlan.DeclaredStorageBudgetId or ColorPipelinePlan.GeometryStorageBudgetId
+            ? b with { LimitBytes = storageBudget } : b).Where(b => !b.IsWithinLimit).ToArray();
+        if(rejected.Length != 0)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",
+            string.Join("; ",rejected.Select(b=>$"{b.Id}: 必要量={b.UsedBytes} byte、予算={b.LimitBytes} byte")));
     }
     public RenderRuntimeBudgetInspection InspectResourceBudget()
     {
@@ -79,9 +93,11 @@ public sealed unsafe partial class ForwardRenderer
             if(policy is not null)
             {
                 long next=checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey)+bytes+RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)+policy.ReservedInFlightBytes+Math.Max(0,policy.ReservedUploadBytes-_hostStagingBytes));
-                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
+                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", _windowPresentationExtent
+                    ? $"required {bytes} bytes; remaining {Math.Max(0, policy.NativeBytes - (next - bytes))} bytes; total {next} bytes (active and candidate owners included)."
+                    : $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
             }
-            if(policy is not null || checkHeap)
+            if(policy is not null || checkHeap || _windowPresentationExtent)
             {
                 _vk.GetPhysicalDeviceMemoryProperties(_physical,out var properties);
                 uint heapIndex=properties.MemoryTypes[(int)info.MemoryTypeIndex].HeapIndex;
