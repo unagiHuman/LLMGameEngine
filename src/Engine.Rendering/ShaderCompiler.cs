@@ -862,6 +862,10 @@ internal static class ShaderValidation
         if (ShaderGlslTypedNumeric.Extended(node.Type))
             throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "This value type requires a typed GLSL operation. Cast to float before binding through the existing ABI.", node);
         void Require(bool valid, string code = "SHADER_TYPE_MISMATCH") { if (!valid) throw ShaderErrors.Fail(code, "The operation does not match its explicit operands and result.", node); }
+        void RequireDerivative(bool valid, string hint)
+        {
+            if (!valid) throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_TYPE", "The screen derivative operands or result do not match this operation.", node, hint: hint);
+        }
         ShaderNode A(int index) => previous[node.Arguments[index]];
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
         void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
@@ -954,24 +958,26 @@ internal static class ShaderValidation
                 Count(1);
                 // A GLSL float vector can retain the engine semantic of its varying or uniform.
                 // A screen-space difference has no engine semantic, regardless of its operand.
-                Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None,
-                    "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                RequireDerivative(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None,
+                    "Use a float or vec2–vec4 in dFdx, dFdy or fwidth in the material fragment. Convert integer operands to floating point first.");
                 break;
             case ShaderOperation.FragmentDerivativeX:
             case ShaderOperation.FragmentDerivativeY:
                 Count(1);
-                Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None
-                    && A(0).Semantic == ShaderSemantic.None, "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                RequireDerivative(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None
+                    && A(0).Semantic == ShaderSemantic.None, "Pass an untagged float or float vector to the typed graph derivative. Extract numerical components from tagged positions, normals or colors before taking their difference.");
                 break;
             case ShaderOperation.GlslGradientLod when node.Arguments.Length == 0:
-                Require(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None, "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                RequireDerivative(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None,
+                    "A texture mip level is an untagged scalar. Rebuild an explicit-LOD read with textureLod or regenerate the cooked shader from source.");
                 break;
             case ShaderOperation.GlslGradientLod:
             case ShaderOperation.TextureFootprintLod:
                 Count(2);
-                Require(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None
+                RequireDerivative(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None
                     && A(0).Type == ShaderValueType.Float2 && A(1).Type == ShaderValueType.Float2
-                    && A(0).Semantic == ShaderSemantic.None && A(1).Semantic == ShaderSemantic.None, "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                    && A(0).Semantic == ShaderSemantic.None && A(1).Semantic == ShaderSemantic.None,
+                    "Use untagged vec2 UV coordinates and vec2 gradients for textureGrad. Prepare those gradients before divergent control flow, or use textureLod with an explicit scalar level.");
                 break;
             case ShaderOperation.SampleBufferTexel:
                 if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var texelResource))

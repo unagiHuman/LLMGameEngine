@@ -69,6 +69,10 @@ public sealed class DevelopmentDelta : IDisposable
         : this(assemblyName, sources, CreateReferenceSet(referencePaths)) { }
 
     public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, DevelopmentReferenceSet referenceSet)
+        : this(assemblyName, sources, referenceSet, preflightSkeletonScene: false) { }
+
+    public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, DevelopmentReferenceSet referenceSet,
+        bool preflightSkeletonScene)
     {
         if (!System.Reflection.Metadata.MetadataUpdater.IsSupported) throw new InvalidOperationException("METHOD_UPDATE_DISABLED");
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
@@ -80,6 +84,7 @@ public sealed class DevelopmentDelta : IDisposable
         this.referenceSet = referenceSet;
         references = referenceSet.References;
         compilation = Compile(sources);
+        if (preflightSkeletonScene) SkeletonDevelopmentSafety.ValidateStartupDeclarations(compilation);
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
         var emitted = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));

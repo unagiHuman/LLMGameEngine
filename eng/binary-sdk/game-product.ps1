@@ -2,6 +2,28 @@
 function Get-SkeletonHostRecovery {
     'Create a fresh game-skeleton with the pinned SDK, start its standard host, and move game code to GameRules.cs and shader declarations to AuthorShaders. For the custom host, use build-game.ps1 and its product capture or launch workflow. See docs/fast-edit-and-delivery.md#custom-product-hosts.'
 }
+function Find-SkeletonCodeWord([string]$Source, [string]$Pattern, [int]$Offset=0) {
+    # PowerShell 7 ships Roslyn. Parse interpolations as code, and scan inactive
+    # #if branches as well so the checks are independent of the build symbols.
+    $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Source,$null,'',$null,[Threading.CancellationToken]::None)
+    $root=$tree.GetRoot()
+    foreach($token in $root.DescendantTokens($null,$false)){
+        if($token.RawKind -eq [Microsoft.CodeAnalysis.CSharp.SyntaxKind]::IdentifierToken -and $token.ValueText -match $Pattern){
+            return @{word=$token.Text;offset=$Offset+$token.SpanStart}
+        }
+    }
+    foreach($trivia in $root.DescendantTrivia($null,$false)){
+        if($trivia.RawKind -eq [Microsoft.CodeAnalysis.CSharp.SyntaxKind]::DisabledTextTrivia){
+            $match=Find-SkeletonCodeWord $trivia.ToString() $Pattern ($Offset+$trivia.SpanStart)
+            if($match){return $match}
+        }
+    }
+}
+function Format-SkeletonCodeLocation([string]$File, [string]$Source, [int]$Offset) {
+    $line=1+[regex]::Matches($Source.Substring(0,$Offset),"`r`n|`r|`n").Count
+    $column=if($Offset -eq 0){1}else{$Offset-[Math]::Max($Source.LastIndexOf("`n",$Offset-1),$Source.LastIndexOf("`r",$Offset-1))}
+    '{0}:{1}:{2}' -f $File,$line,$column
+}
 function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='', [IO.FileInfo[]]$InputFiles) {
     if(-not $PSBoundParameters.ContainsKey('InputFiles')){$InputFiles=Get-ChildItem -LiteralPath $Game -File -Recurse -Force}
     foreach($file in $InputFiles){
@@ -14,18 +36,24 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
         }
         if($file.Extension -ine '.cs'){continue}
         $source=[IO.File]::ReadAllText($file.FullName)
-        if($source -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
-            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative contains '$($Matches[0])', a shader or render-plan type outside the standard development adapter. $(Get-SkeletonHostRecovery)"
+        $externalTypes='^(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)$'
+        $bridgeTypes='^(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)$'
+        $pattern=if($relative -cin @('GameShell.cs','Program.cs')){$externalTypes}else{"$externalTypes|$bridgeTypes"}
+        $word=Find-SkeletonCodeWord $source $pattern
+        if(-not $word){continue}
+        if($word.word -match $externalTypes){
+            $location=Format-SkeletonCodeLocation $relative $source $word.offset
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $location contains '$($word.word)', a shader or render-plan type outside the standard development adapter. $(Get-SkeletonHostRecovery)"
         }
-        if($relative -cnotin @('GameShell.cs','Program.cs') -and $source -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
-            $typeName=$Matches[0]
+        if($relative -cnotin @('GameShell.cs','Program.cs')){
             # Only the SDK-owned, byte-identical adapter may contain the bridge's shader types.
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
             if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
                 (Get-FileHash -LiteralPath $file.FullName).Hash -cnotin @((Get-FileHash -LiteralPath $template).Hash,
                     '0D6697086E6F632F7676946A8BEC84ACA75B17C1CFC85715B68FEC08454DE9BA',
                     '4A54826C678A269A5655E04E67AA919B60501B7F484A248EFA62C3D55B02E5D0')){
-                throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative contains '$typeName', which is reserved for the standard shader adapter in a development session. $(Get-SkeletonHostRecovery)"
+                $location=Format-SkeletonCodeLocation $relative $source $word.offset
+                throw "GAME_DEV_RENDER_PLAN_FORMAT: $location contains '$($word.word)', which is reserved for the standard shader adapter in a development session. $(Get-SkeletonHostRecovery)"
             }
         }
     }
@@ -41,9 +69,11 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
     # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
     if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
-    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
+    $word=Find-SkeletonCodeWord $body '^(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)$'
+    if($word){
         $hostFile=if($Kind -ceq 'PROGRAM'){'Program.cs'}else{'GameShell.cs'}
-        throw "GAME_DEV_RENDER_PLAN_FORMAT: $hostFile contains '$($Matches[0])' in its $Kind policy region. $(Get-SkeletonHostRecovery)"
+        $location=Format-SkeletonCodeLocation $hostFile $Actual ($a+$begin.Length+$word.offset)
+        throw "GAME_DEV_RENDER_PLAN_FORMAT: $location contains '$($word.word)' in its $Kind policy region. $(Get-SkeletonHostRecovery)"
     }
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
@@ -81,6 +111,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $beforeSetupAnalysis=$true
     $beforeSetupDelta=$true
     $beforeSetupTiming=$true
+    $beforeGlslControl=$true
+    $beforeGlslControlHashes=@{'Program.cs'='521488c27f3b344bce66ef8695aaca233dfe49fe915970d803f8a30b23414ec5';'GameShell.cs'='d2a7147859de290811573be74d48ec57f5dd3dd411af7dfb700b024648971ce4'}
     $beforeSetupTimingHashes=@{'Program.cs'='521488c27f3b344bce66ef8695aaca233dfe49fe915970d803f8a30b23414ec5';'GameShell.cs'='c05fa66d2a017237cfdd911f6f26dc6b32b2766605204ed34f7859c3abf918ce'}
     $beforeSetupDeltaHashes=@{'Program.cs'=@('93349a36e4ab39a464f4622aebeaa82b6234d7b2d3754784587bf704b7cfe442',
         'c5ba517420d58cfe734cbf6278d5279c694b4ecc89a2bea07246ff8d15d760db');'GameShell.cs'='2edfd7a1e694e5c7b7d61c23fed6fbfa43a58401ab841e395b11189ad4d27098'}
@@ -115,6 +147,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonicalHash -cne $beforeSetupAnalysisHashes[$name]){$beforeSetupAnalysis=$false}
         if($canonicalHash -cnotin $beforeSetupDeltaHashes[$name]){$beforeSetupDelta=$false}
         if($canonicalHash -cne $beforeSetupTimingHashes[$name]){$beforeSetupTiming=$false}
+        if($canonicalHash -cne $beforeGlslControlHashes[$name]){$beforeGlslControl=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -136,7 +169,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming
+    $useCurrentDevelopmentHost=$beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
     if(-not $current -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

@@ -29,6 +29,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private readonly Dictionary<string, Dictionary<string, byte[]>> materialCache = new(StringComparer.Ordinal);
     private int attempt;
     private readonly bool declarationOnly;
+    internal Action<ShaderProgram, ShaderGlslControlInspection>? ObserveGlslControl { get; set; }
 #if SHADER_DEVELOPMENT_WORKER
     private IShaderDevelopmentCompiler? developmentCompiler;
     public double DevelopmentMaterialPackageCheckMilliseconds { get; private set; }
@@ -115,8 +116,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
+        var control = ShaderAuthoringInspection.InspectGlslControl(program);
+        if (control is not null) ObserveGlslControl?.Invoke(program, control);
         ShaderCookProduct Product(PostShaderPackage package, string key, bool cacheHit)
-            => new(package, key, cacheHit) { GlslControl = ShaderAuthoringInspection.InspectGlslControl(program) };
+            => new(package, key, cacheHit) { GlslControl = control };
         if (declarationOnly)
         {
             if (packedBuffers && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
