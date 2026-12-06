@@ -769,7 +769,9 @@ internal static class ShaderValidation
         foreach(var varying in program.GlslVaryingData)
         {
             bool vertexProgram=program.HasGlslVertex;
-            if(!ShaderTypes.Identifier(varying.Name)||ShaderGlslVaryings.BoundName(varying.Name)||!varyingNames.Add(varying.Name)||
+            if(!ShaderTypes.Identifier(varying.Name)||
+               ShaderGlslVaryings.BoundName(varying.Name)&&!(ThreeVertexInputs.IsThreeProgram(program)&&ThreeVertexInputs.OrdinaryVarying(varying.Name))||
+               !varyingNames.Add(varying.Name)||
                !Enum.IsDefined(varying.Type)||!ShaderTypes.Numeric(varying.Type)||
                !vertexProgram&&program.Stage!=ShaderStage.Fragment||
                varying.NodeId is null&&!vertexProgram||

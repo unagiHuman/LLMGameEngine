@@ -9,11 +9,13 @@ string game = Path.GetFullPath(args[0]), sdk = Path.GetFullPath(args[1]), output
 var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iteration" => ShaderCookProfile.ProductParityIteration, _ => throw new ArgumentException("AUTHOR_SHADER_PROFILE") };
 string root = Path.Combine(sdk, "tools", "surface-cook", "root");
 string cache = Path.Combine(game, ".cache", "shader", profile == ShaderCookProfile.Standard ? "author-standard" : "author-iteration");
+string? threeScene = ThreeShaderSources.Companion(Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt"));
 string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(); }
 ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, ShaderDevelopmentResult? post = null)
 {
     string file = Path.Combine(game, "AuthorShaders", module + ".cs.txt");
-    using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile);
+    using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile,
+        kind == ShaderDevelopmentKind.Material ? threeScene : null);
     service.Ready.GetAwaiter().GetResult();
     var result = (post is null ? service.RequestAsync(file) : service.RequestSkeletonMaterialAsync(file, post.RequiresSkeletonScreenData, post.SkeletonDeviceBudget)).GetAwaiter().GetResult();
     if (!result.Prepared)
@@ -41,7 +43,8 @@ try
     if (Directory.Exists(output) || File.Exists(output)) throw new IOException("AUTHOR_SHADER_OUTPUT_EXISTS");
     using var materialSource = new FileStream(Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
     using var postSource = new FileStream(Path.Combine(game, "AuthorShaders", "PostModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
-    string materialHash = Convert.ToHexString(SHA256.HashData(materialSource)).ToLowerInvariant();
+    using var sceneSource = threeScene is null ? null : new FileStream(threeScene, FileMode.Open, FileAccess.Read, FileShare.Read);
+    string materialHash = ThreeShaderSources.Hash(materialSource, sceneSource).ToLowerInvariant();
     string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
     var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post);

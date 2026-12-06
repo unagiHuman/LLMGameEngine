@@ -18,6 +18,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private BackgroundMaterialShaderCandidate? materialCandidate;
     private BackgroundColorShaderCandidate? colorCandidate;
     private string? materialHash, postHash;
+    private readonly string? threeSceneFile;
     private string passId;
     private ShaderDevelopmentResult acceptedMaterial, acceptedPost;
     private AuthorShaderComposition composition;
@@ -42,6 +43,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         DevelopmentStartupTiming.Mark("shader-modules-entry");
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
+        threeSceneFile = ThreeShaderSources.Companion(materialFile);
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
@@ -55,7 +57,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         // Persistent packages are checked against the current authoring declarations.
         string cache = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_CACHE") ?? work;
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material,
-            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration, threeSceneFile: threeSceneFile);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color,
             residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
         try
@@ -332,7 +334,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         // The session checks raw bytes at install. The compiler digest also
                         // covers file identity and guards against silently applying a material edit.
                         using var source = File.OpenRead(materialFile);
-                        materialHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
+                        using var companion = OpenThreeScene();
+                        materialHash = ThreeShaderSources.Hash(source, companion);
                         screenDataRecook = true;
                     }
                     materialRequest = RequestMaterial(nextPost);
@@ -344,7 +347,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     if (presenter is null || adopt is null)
                         return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
                     long checkStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    using var materialSourceLock = OpenSource(materialFile, materialHash);
+                    using var companionLock = materialHash is null ? null : OpenThreeScene();
+                    using var materialSourceLock = OpenSource(materialFile, materialHash, companionLock);
                     using var postSourceLock = OpenSource(postFile, postHash);
                     var next = CreateComposition(nextMaterial, nextPost,
                         ReferenceEquals(nextMaterial, acceptedMaterial) ? paths.MaterialPrograms : null);
@@ -441,8 +445,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             }
             if (materialCandidate is not null && !materialCandidate.Ready.IsCompleted || colorCandidate is not null && !colorCandidate.Ready.IsCompleted) return null;
             using var materialSource = materialHash is null ? null : new FileStream(materialFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var threeSceneSource = materialSource is null ? null : OpenThreeScene();
             using var postSource = postHash is null ? null : new FileStream(postFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(materialSource)), materialHash)
+            if (materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(materialSource, threeSceneSource), materialHash)
                 || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(postSource)), postHash))
             {
                 if (materialCandidate is not null) renderer.DiscardBackgroundMaterialShader(materialCandidate);
@@ -485,13 +490,16 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
     }
 
-    private static FileStream? OpenSource(string path, string? expected)
+    private FileStream? OpenThreeScene() => threeSceneFile is null ? null :
+        new FileStream(threeSceneFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+    private static FileStream? OpenSource(string path, string? expected, FileStream? companion = null)
     {
         if (expected is null) return null;
         var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)), expected))
+            if (!StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(source, companion), expected))
                 throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED", Path.GetFileName(path));
             return source;
         }

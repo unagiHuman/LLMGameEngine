@@ -177,12 +177,12 @@ public sealed partial class ShaderGlslCompiler
         if (parsed.FragmentDepthSource is { } depth) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
-        var unit=PrepareVertex(parsed);
+        var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         { KeepLegacyControl = KeepLegacyControlForTest };
         try
         {
-            var result = lower.RunVertex(module);
+            var result = lower.RunVertex(module, EnableThreeVertexBuiltins);
             graph.NoteGlslControlDiagnostics(diagnostics);
             return result with { DisplacementBound = displacementBound };
         }
@@ -778,7 +778,7 @@ public sealed partial class ShaderGlslCompiler
                 _=>throw new InvalidOperationException()};
             return new Data(source.Type.Text,value);
         }
-        internal GlslVertexOutputs RunVertex(string module)
+        internal GlslVertexOutputs RunVertex(string module, bool threeBuiltins)
         {
             vertexEntry=true;
             ValidateFunctions();
@@ -795,7 +795,7 @@ public sealed partial class ShaderGlslCompiler
                 if (declaration.Qualifier.Text == "private") { DeclarePrivateGlobal(declaration); continue; }
                 if(declaration.Qualifier.Text=="varying")
                 {
-                    var varying=VertexVarying(declaration);
+                    var varying=VertexVarying(declaration, threeBuiltins);
                     var slot=new Slot(declaration.Type.Text,()=>Zero(declaration.Type.Text,declaration.Identifier.Span));
                     if(!globals.TryAdd(varying.Name,slot))
                         throw Error("SHADER_GLSL_VARYING_NAME",varying.Source,"The vertex varying name is already bound or declared.",varying.Name);

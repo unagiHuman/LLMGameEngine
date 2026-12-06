@@ -1,0 +1,199 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Engine.Rendering;
+using N = System.Numerics;
+
+namespace Engine.Three;
+
+/// <summary>Mutable float storage. Set needsUpdate after writing directly to the array.</summary>
+public sealed class Float32BufferAttribute
+{
+    public float[] array { get; }
+    public int itemSize { get; }
+    public int count => array.Length / itemSize;
+    public bool normalized { get; }
+    internal int Version { get; private set; }
+    public bool needsUpdate { set { if (value) Version++; } }
+
+    public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false)
+    {
+        ArgumentNullException.ThrowIfNull(array);
+        if (itemSize <= 0 || array.Length % itemSize != 0)
+            throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute requires complete items.");
+        this.array = (float[])array.Clone();
+        this.itemSize = itemSize;
+        this.normalized = normalized;
+    }
+
+    public Float32BufferAttribute setXYZ(int index, float x, float y, float z)
+    {
+        if (itemSize < 3) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute.setXYZ requires itemSize >= 3.");
+        index = checked(index * itemSize);
+        (array[index], array[index + 1], array[index + 2]) = (x, y, z);
+        return this;
+    }
+
+    internal N.Vector3 XYZ(int i) => new(array[i * itemSize], array[i * itemSize + 1], array[i * itemSize + 2]);
+    internal N.Vector2 XY(int i) => new(array[i * itemSize], array[i * itemSize + 1]);
+}
+
+/// <summary>Indexed or nonindexed triangle geometry with position, normal and uv attributes.</summary>
+public class BufferGeometry
+{
+    private readonly Dictionary<string, Float32BufferAttribute> inputs = new(StringComparer.Ordinal);
+    private uint[]? indices;
+    internal int Revision { get; private set; }
+    internal int PositionVersion => getAttribute("position")?.Version ?? 0;
+    internal int NormalVersion => getAttribute("normal")?.Version ?? 0;
+    internal int UvVersion => getAttribute("uv")?.Version ?? 0;
+
+    public Float32BufferAttribute? getAttribute(string name) => inputs.GetValueOrDefault(name);
+    public BufferGeometry setAttribute(string name, Float32BufferAttribute attribute)
+    {
+        ArgumentNullException.ThrowIfNull(attribute);
+        int expected = name switch
+        {
+            "position" or "normal" => 3,
+            "uv" => 2,
+            _ => throw ThreeContract.Unsupported($"BufferGeometry.setAttribute('{name}')", "Use position, normal or uv in P0.")
+        };
+        if (attribute.itemSize != expected)
+            throw new RenderContractException("THREE_ATTRIBUTE_SIZE", $"BufferGeometry {name} requires itemSize {expected}.");
+        inputs[name] = attribute;
+        Revision++;
+        return this;
+    }
+
+    public BufferGeometry setIndex(int[]? index)
+    {
+        indices = index?.Select(i => i >= 0 ? (uint)i : throw BadIndex()).ToArray();
+        Revision++;
+        return this;
+    }
+
+    private static RenderContractException BadIndex()
+        => new("THREE_GEOMETRY_INDEX", "BufferGeometry requires complete triangles with indices in the position attribute.");
+
+    private Float32BufferAttribute Positions() => getAttribute("position") ??
+        throw new RenderContractException("THREE_GEOMETRY_POSITION", "BufferGeometry requires a position attribute.");
+
+    private uint[] Triangles(int vertexCount)
+    {
+        if (indices is null && vertexCount % 3 != 0) throw BadIndex();
+        var triangles = indices ?? Enumerable.Range(0, vertexCount).Select(i => (uint)i).ToArray();
+        if (triangles.Length % 3 != 0 || triangles.Any(i => i >= vertexCount)) throw BadIndex();
+        return triangles;
+    }
+
+    public void computeVertexNormals()
+    {
+        if (getAttribute("position") is not { } positions) return;
+        var normals = new N.Vector3[positions.count];
+        var triangles = Triangles(positions.count);
+        for (int i = 0; i < triangles.Length; i += 3)
+        {
+            int a = (int)triangles[i], b = (int)triangles[i + 1], c = (int)triangles[i + 2];
+            var n = N.Vector3.Cross(positions.XYZ(b) - positions.XYZ(a), positions.XYZ(c) - positions.XYZ(a));
+            normals[a] += n;
+            normals[b] += n;
+            normals[c] += n;
+        }
+        var attribute = getAttribute("normal");
+        if (attribute?.count != positions.count)
+        {
+            attribute = new(new float[checked(positions.count * 3)], 3);
+            setAttribute("normal", attribute);
+        }
+        for (int i = 0; i < normals.Length; i++)
+        {
+            var n = normals[i] == N.Vector3.Zero ? N.Vector3.Zero : N.Vector3.Normalize(normals[i]);
+            attribute.setXYZ(i, n.X, n.Y, n.Z);
+        }
+        attribute.needsUpdate = true;
+    }
+
+    internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
+    {
+        var positions = Positions();
+        var normals = getAttribute("normal");
+        var uv = getAttribute("uv");
+        if (normals?.count != positions.count || uv is not null && uv.count != positions.count)
+            throw new RenderContractException("THREE_GEOMETRY_ATTRIBUTES",
+                "BufferGeometry requires one normal per position. Call computeVertexNormals() or setAttribute('normal', …). If present, uv must also match.");
+        int count = positions.count;
+        RenderSceneBudget.Mesh(count, indices?.Length ?? count, budget, id);
+        var triangles = Triangles(count);
+        var vertices = new ForwardVertex[count];
+        for (int i = 0; i < count; i++) vertices[i] = new(positions.XYZ(i), normals.XYZ(i), uv?.XY(i) ?? N.Vector2.Zero);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
+        hash.AppendData(MemoryMarshal.AsBytes(triangles.AsSpan()));
+        return new(new ForwardMesh(id, vertices, triangles, Convert.ToHexStringLower(hash.GetHashAndReset()), "THREE.BufferGeometry"));
+    }
+
+    internal void BuildFaces(params (N.Vector3 Normal, N.Vector3 U, N.Vector3 V, float Depth, float Width, float Height, int X, int Y)[] faces)
+    {
+        long vertexCount = 0, indexCount = 0;
+        foreach (var face in faces)
+        {
+            vertexCount += (face.X + 1L) * (face.Y + 1L);
+            indexCount += (long)face.X * face.Y * 6;
+        }
+        RenderDeclarationBudget.Check(checked(vertexCount * 32 + indexCount * 4));
+        var positions = new float[checked((int)vertexCount * 3)];
+        var normals = new float[positions.Length];
+        var uvs = new float[checked((int)vertexCount * 2)];
+        var topology = new int[checked((int)indexCount)];
+        int first = 0, nextIndex = 0;
+        foreach (var face in faces)
+        {
+            int stride = face.X + 1;
+            for (int row = 0; row <= face.Y; row++)
+            for (int col = 0; col <= face.X; col++)
+            {
+                int vertex = first + row * stride + col;
+                float u = (float)col / face.X, v = 1f - (float)row / face.Y;
+                var p = face.Normal * (face.Depth / 2) +
+                    face.U * ((u - .5f) * face.Width) + face.V * ((v - .5f) * face.Height);
+                (positions[3 * vertex], positions[3 * vertex + 1], positions[3 * vertex + 2]) = (p.X, p.Y, p.Z);
+                (normals[3 * vertex], normals[3 * vertex + 1], normals[3 * vertex + 2]) = (face.Normal.X, face.Normal.Y, face.Normal.Z);
+                (uvs[2 * vertex], uvs[2 * vertex + 1]) = (u, v);
+                if (col == face.X || row == face.Y) continue;
+                int below = vertex + stride;
+                topology[nextIndex++] = vertex;
+                topology[nextIndex++] = below;
+                topology[nextIndex++] = vertex + 1;
+                topology[nextIndex++] = below;
+                topology[nextIndex++] = below + 1;
+                topology[nextIndex++] = vertex + 1;
+            }
+            first += stride * (face.Y + 1);
+        }
+        setAttribute("position", new(positions, 3));
+        setAttribute("normal", new(normals, 3));
+        setAttribute("uv", new(uvs, 2));
+        setIndex(topology);
+    }
+}
+
+public sealed class PlaneGeometry : BufferGeometry
+{
+    public PlaneGeometry(float width = 1, float height = 1, int widthSegments = 1, int heightSegments = 1)
+        => BuildFaces((N.Vector3.UnitZ, N.Vector3.UnitX, N.Vector3.UnitY, 0, width, height,
+            Math.Max(1, widthSegments), Math.Max(1, heightSegments)));
+}
+
+public sealed class BoxGeometry : BufferGeometry
+{
+    public BoxGeometry(float width = 1, float height = 1, float depth = 1,
+        int widthSegments = 1, int heightSegments = 1, int depthSegments = 1)
+    {
+        var x = N.Vector3.UnitX;
+        var y = N.Vector3.UnitY;
+        var z = N.Vector3.UnitZ;
+        int nx = Math.Max(1, widthSegments), ny = Math.Max(1, heightSegments), nz = Math.Max(1, depthSegments);
+        BuildFaces((x, -z, y, width, depth, height, nz, ny), (-x, z, y, width, depth, height, nz, ny),
+            (y, x, -z, height, width, depth, nx, nz), (-y, x, z, height, width, depth, nx, nz),
+            (z, x, y, depth, width, height, nx, ny), (-z, -x, y, depth, width, height, nx, ny));
+    }
+}

@@ -7,10 +7,10 @@ public sealed partial class ShaderGlslCompiler
     private static ShaderGlslVarying Varying(Declaration declaration)
         =>new(declaration.Identifier.Text,ShaderGlslVaryings.Type(declaration.Type.Text,declaration.Type.Span),null,declaration.Identifier.Span) { Flat = declaration.Flat };
 
-    private static ShaderGlslVarying VertexVarying(Declaration declaration)
+    private static ShaderGlslVarying VertexVarying(Declaration declaration, bool threeBuiltins)
     {
         var varying=Varying(declaration);
-        if(ShaderGlslVaryings.BoundName(varying.Name))
+        if(ShaderGlslVaryings.BoundName(varying.Name) && !(threeBuiltins && ThreeVertexInputs.OrdinaryVarying(varying.Name)))
             throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","The vertex varying name is already bound by the material or vertex inputs.",
                 source:varying.Source,actual:varying.Name);
         return varying;
@@ -88,12 +88,12 @@ public sealed partial class ShaderGlslCompiler
     private static ShaderBuildException VertexResourceError(ShaderSourceSpan source,string name)
         => ShaderErrors.Fail("SHADER_GLSL_VERTEX_RESOURCE",VertexResourceHint,source:source,actual:name);
 
-    // Validate the complete syntax tree before lowering: matrix names are meaningful only in
-    // the one accepted clip-position expression, never as general graph inputs.
-    private static Unit PrepareVertex(Unit unit)
+    // The legacy route accepts matrix names only in the standard clip-position expression.
+    private static Unit PrepareVertex(Unit unit, bool threeBuiltins)
     {
         const string hint="Assign transformed and objectNormal in local space, or use gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0). Read world position in the fragment as vWorldPosition.";
-        static bool Forbidden(string name)=>name is "gl_Position" or "projectionMatrix" or "modelViewMatrix" or "modelMatrix" or "viewMatrix" or "normalMatrix";
+        bool Forbidden(string name)=>name == "gl_Position" ||
+            !threeBuiltins && name is "projectionMatrix" or "modelViewMatrix" or "modelMatrix" or "viewMatrix" or "normalMatrix";
         static ShaderBuildException Reject(Token token)=>new(ShaderErrors.Diagnostic("SHADER_GLSL_VERTEX_POSITION_FORM","Unsupported vertex position or matrix use.",source:token.Span,actual:token.Text,hint:hint));
         void ExpressionCheck(Expression e)
         {
