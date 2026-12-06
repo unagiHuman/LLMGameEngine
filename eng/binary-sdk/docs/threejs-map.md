@@ -158,9 +158,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
-| `SSAOPass` | `ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。骨組みでは組み込み SSAO を使えない。接地にはシーンの方向光の影や作者の接地用デカールを使い、砂利の微細な凹みには [焼き込み AO](../examples/skeleton-texture-bake/README.md) を使う。 | [C#](#example-124) |
+| `SSAOPass` | `SkeletonPostSettings.AmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | 骨組みの PostSettings では既定で DepthReconstruction を使い、Windows Vulkan Forward の主ビューの不透明深度から法線を復元する。作者の GLSL・ShaderGraph 材質、保持集合、頂点色、インスタンス色、作者の頂点変形を扱う。不透明材質は深度テストと書き込みが必要。半透明は深度へ寄与しない。反射・霧・トーンマップ前の HDR 色に乗算する。直接追加する場合の既定は従来の SceneGuide で、作者の lit GLSL 材質と併用できない。NormalSource と半径・強さ・全／半解像度を指定できる。骨組みの SSAO は MSAA・Deferred・WebGPU に未対応。 | [C#](#example-124) |
 | **Unavailable: post and target** | | | |
-| `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。 | [詳細](#example-125) |
+| `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。画面空間 AO には骨組みの SkeletonPostSettings.AmbientOcclusion で SSAO を選べる。 計画 G8。 | [詳細](#example-125) |
 | **Post-processing** | | | |
 | `BokehPass / DepthOfField` | `ForwardLensEffects.Bokeh / RenderAuthoringComposer.Bokeh` | r187 と同じ 41 タップと focus・aperture・maxblur の意味。Windows Forward の主カメラ深度を使う。 | [C#](#example-126) |
 | `OutlinePass` | `ForwardSelectionOutline / RenderAuthoringComposer.SelectionOutline` | 選択した ID を同じカメラの別 Forward ビューに描き、深度の mask から外側の輪郭と遮蔽色を合成する。太さ、強さ、脈動を指定できる。 | [C#](#example-127) |
@@ -1760,18 +1760,20 @@ var post = new SkeletonPostSettings { TemporalAntialiasing = new() };
 
 `SSAOPass`
 
-[ゲーム側の作例](../examples/tonemap/README.md#forward-ssao)
+[ゲーム側の作例](../examples/skeleton-surface-scatter/README.md)
 
 ```csharp
 using Engine.Rendering.Vulkan;
-var ao = new ForwardAmbientOcclusionSettings(Radius: .6f, Samples: 16, HalfResolution: true);
+_ = new SkeletonPostSettings { AmbientOcclusion = new(Radius: .6f, Strength: .55f, HalfResolution: true) };
 ```
 
 ## Example 125
 
 `GTAOPass`
 
-無し。FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。
+無し。FORWARD_GTAO_UNSUPPORTED。画面空間 AO には骨組みの SkeletonPostSettings.AmbientOcclusion で SSAO を選べる。 計画 G8。
+
+[ゲーム側の作例](../examples/skeleton-surface-scatter/README.md)
 
 ## Example 126
 

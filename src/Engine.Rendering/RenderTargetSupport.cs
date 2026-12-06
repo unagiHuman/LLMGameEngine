@@ -251,7 +251,12 @@ public static class RenderTargetSupport
                 "forwardScreenSpaceReflection"))
             {
                 executable = false; shaderCompatible = false;
-                Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED", "This Forward post effect is available on Windows Vulkan.",
+                bool depthDerivedAo = request.Passes.Any(pass => pass.Program is { EntryPoint: "forwardSsaoVisibility" } program &&
+                    program.Resources.Any(resource => resource.Kind == "depth2D") && !RenderSurfaceSampling.RequiresSurface(program));
+                Diagnostic("TARGET_WEBGPU_POST_EFFECT_UNSUPPORTED",
+                    depthDerivedAo
+                        ? "Forward SSAO requires Windows Vulkan Forward without MSAA. Select Windows or omit AmbientOcclusion."
+                        : "This Forward post effect is available on Windows Vulkan.",
                     "target", "Windows Vulkan", "WebGPU");
             }
             if (request.Passes.Any(pass => pass.Program?.ComputePairOutputs is { Third: not null }))

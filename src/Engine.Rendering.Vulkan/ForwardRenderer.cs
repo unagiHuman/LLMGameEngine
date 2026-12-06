@@ -44,6 +44,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private DescriptorSetLayout _frameLayout,_materialLayout;private DescriptorPool _framePool;private Sampler _sampler;
     private NativeImage _color=null!,_depth=null!,_ids=null!;
     private readonly bool _usesSurfaceData;
+    private readonly bool _usesDepthDerivedForwardAo;
     private readonly bool _usesMotion;
 #if SHADER_DEVELOPMENT_WORKER
     private MaterialShaderPackage? _defaultMaterialPackage;
@@ -322,6 +323,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 presentationExtent is null ? null : $"required {bytes} bytes; available {storageBudget} bytes.");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
+        // Both SSAO modes share the persisted entry point. Only the depth-derived pass omits surface guides.
+        _usesDepthDerivedForwardAo = plan?.Passes.Any(pass => pass.ReadsDepth && !pass.ReadsSurface &&
+            pass.Shader?.Program.EntryPoint == ForwardAmbientOcclusion.VisibilityEntryPoint) == true;
+        if (_usesDepthDerivedForwardAo && Msaa != RenderMsaaSamples.Disabled)
+            throw new RenderContractException("FORWARD_AO_MSAA_UNSUPPORTED", "Disable MSAA or omit AmbientOcclusion.");
+        if (_usesDepthDerivedForwardAo && IsDeferred)
+            throw new RenderContractException("FORWARD_AO_DEFERRED_UNSUPPORTED", "Select Forward or omit AmbientOcclusion.");
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
         if (_materialProgramLibrary?.Programs.Values.Any(p => MaterialShaderAuthoring.IsGlslLit(p.Fragment)) == true &&
             (settings is null || IsDeferred || UsesForwardSurfaceData))

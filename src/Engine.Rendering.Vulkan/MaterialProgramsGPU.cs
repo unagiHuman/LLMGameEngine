@@ -124,6 +124,17 @@ public sealed unsafe partial class ForwardRenderer
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {
+            if (_usesDepthDerivedForwardAo)
+            {
+                var raster = material.RasterState;
+                if (material.Blend == ForwardMaterialBlend.Opaque && raster.ColorWrite != false &&
+                    (raster.DepthTest == false || raster.DepthWrite == false))
+                    throw new RenderContractException("FORWARD_AO_OPAQUE_DEPTH_REQUIRED",
+                        $"Opaque material '{material.Id}' must enable DepthTest and DepthWrite for Forward SSAO, or omit AmbientOcclusion.");
+                if (material.Blend != ForwardMaterialBlend.Opaque && raster.DepthTest != false && raster.DepthWrite == true)
+                    throw new RenderContractException("FORWARD_AO_TRANSPARENT_DEPTH_WRITE",
+                        $"Transparent material '{material.Id}' writes to the depth used by Forward SSAO. Disable DepthWrite or omit AmbientOcclusion.");
+            }
             if (material.RasterState != default && (IsDeferred ||
                 UsesTransparentLoadPass && material.Blend != ForwardMaterialBlend.Opaque && material.RasterState.DepthWrite == true))
                 throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED",
