@@ -12,7 +12,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
     public void Step(in Input input) => State.Tick++;
     public void Hud(HudLines hud) { }
 
-    private readonly THREE.WebGLRenderer renderer = TScene.Create();
+    private readonly THREE.WebGLRenderer renderer = THREE.WebGLRenderer.CreateScene<TScene>();
     private Engine.Rendering.Vulkan.AuthorShaderComposition composition = null!;
 
     public void SetupScene(SceneDraw draw)
@@ -23,6 +23,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
 
     public void UpdateScene(SceneDraw draw)
     {
+        renderer.SetViewport(draw.Width, draw.Height);
         composition = draw.ShaderComposition ?? throw new RenderContractException("THREE_SHADER_COMPOSITION", "Cook ThreeScene before drawing.");
         draw.Camera = renderer.Update(draw.Builder, State.Tick * (1000.0 / 64), SetUniform);
         draw.Views = renderer.SceneViews();

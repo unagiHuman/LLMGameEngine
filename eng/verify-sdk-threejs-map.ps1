@@ -27,11 +27,12 @@ $members=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($entry in $index.entries){
     [void]$ids.Add([string]$entry.docId)
     $short=([string]$entry.type -split '\.')[-1]
-    if($entry.kind -ceq 'type'){[void]$types.Add($short);continue}
+    if($entry.kind -ceq 'type'){[void]$types.Add($short);[void]$types.Add([string]$entry.type);continue}
     $prefix=([string]$entry.docId).Substring(2)
     if($prefix.StartsWith(([string]$entry.type)+'.',[StringComparison]::Ordinal)){
         $member=$prefix.Substring(([string]$entry.type).Length+1).Split('(')[0] -replace '``[0-9]+$',''
         [void]$members.Add($short+'.'+$member)
+        [void]$members.Add(([string]$entry.type)+'.'+$member)
     }
 }
 foreach($row in $map.rows){foreach($id in $row.refs){if(-not $ids.Contains([string]$id)){throw "API index does not contain $id ($($row.name))."}}}
@@ -52,8 +53,11 @@ foreach($row in $map.rows){
     if($row.engine -ceq '無し'){continue} # Explicit unavailable rows have no engine entry to validate.
     $current=''
     foreach($part in ($row.engine -split '\s*/\s*')){
-        if($part.Contains('.')){$current,$member=$part -split '\.',2;if(-not $types.Contains($current) -or -not $members.Contains($current+'.'+$member)){throw "Unindexed mapping entry $part ($($row.name))."}}
-        elseif($types.Contains($part)){$current=$part}
+        if($types.Contains($part)){$current=$part}
+        elseif($part.Contains('.')){
+            $current=$part.Substring(0,$part.LastIndexOf('.'))
+            if(-not $types.Contains($current) -or -not $members.Contains($part)){throw "Unindexed mapping entry $part ($($row.name))."}
+        }
         elseif(-not $current -or -not $members.Contains($current+'.'+$part)){throw "Unindexed mapping entry $part ($($row.name))."}
     }
 }

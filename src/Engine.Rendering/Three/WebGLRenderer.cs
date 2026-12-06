@@ -17,10 +17,8 @@ public static partial class THREE
         private readonly List<(InstanceRegistration Entry, N.Matrix4x4 World, float Order)> poseUpdates = [];
         private bool[] changed = [];
         private Action<double>? animation;
-        private (Scene Scene, PerspectiveCamera Camera)? lastRender;
         private bool frozen;
         private bool initialized;
-        private int revision;
         private Window viewport = new(1280, 720);
 
         public void SetViewport(int width, int height) => viewport = new(width, height);
@@ -41,7 +39,7 @@ public static partial class THREE
                 => Revision != g.Revision || Position != g.PositionVersion || Normal != g.NormalVersion || Uv != g.UvVersion;
         }
 
-        private sealed record InstanceRegistration(string Id, Mesh Mesh, BufferGeometry Geometry, ShaderMaterial Material)
+        private sealed record InstanceRegistration(string Id, uint ObjectId, Mesh Mesh, BufferGeometry Geometry, ShaderMaterial Material)
         {
             internal N.Matrix4x4 World { get; set; }
             internal float Order { get; set; }
@@ -50,6 +48,11 @@ public static partial class THREE
         }
 
         public void setAnimationLoop(Action<double>? callback) => animation = callback;
+        public void setAnimationLoop(Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            animation = _ => callback();
+        }
 
         public void render(Scene scene, PerspectiveCamera camera)
         {
@@ -69,7 +72,15 @@ public static partial class THREE
                 Clock.FrameMilliseconds = milliseconds;
                 var previousWindow = currentWindow;
                 currentWindow = viewport;
-                try { animation(milliseconds); }
+                try
+                {
+                    if (lastViewport != viewport)
+                    {
+                        foreach (var resize in resizeListeners) resize();
+                        lastViewport = viewport;
+                    }
+                    animation(milliseconds);
+                }
                 finally { currentWindow = previousWindow; Clock.FrameMilliseconds = oldTime; }
             }
             if (clearRequested)
@@ -89,7 +100,7 @@ public static partial class THREE
                 dataLayouts.Clear();
                 Advance(0);
                 FreezeDraws();
-                Collect(declaration[mainDraw].Scene!);
+                Collect();
                 foreach (var (node, _) in nodes)
                 {
                     if (node is InstancedMesh batch)
@@ -101,15 +112,33 @@ public static partial class THREE
                     var material = mesh.material;
                     var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
                     {
+                        PerViewCamera = usesOffscreenCameras,
                         Sample = (name, graph) => MaterialSampler(graph, name, material)
                     };
                     recipes.Add(mesh.material, recipe);
                     recipeOrder.Add(recipe);
                 }
                 FreezeResources();
+                ShareMaterialPrograms();
                 frozen = true;
             }
             return recipeOrder.AsReadOnly();
+        }
+
+        private void ShareMaterialPrograms()
+        {
+            // Separate material IDs own independent uniform values. Only identical
+            // shader declarations without per-instance streams or sampler bindings share Cook.
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement),
+                ThreeMaterialRecipe>();
+            foreach (var recipe in recipeOrder)
+            {
+                var material = recipe.Material;
+                if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
+                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound);
+                if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
+                else programs.Add(key, recipe);
+            }
         }
 
         /// <summary>Register the first retained scene on a new skeleton scene owner.</summary>
@@ -119,13 +148,10 @@ public static partial class THREE
             CapturePrograms();
             if (initialized) Advance(0);
             var render = commands[mainDraw];
-            var frame = (Scene: render.Scene!, Camera: render.Camera!);
             CheckDraws();
             var newBudget = renderBudget ?? RenderBudgetPolicy.Compatibility;
-            var view = frame.Camera.View();
-            var camera = frame.Camera.Forward(view, frame.Camera.projectionMatrix.value) with { ClearColor = render.ClearColor };
             budget = newBudget;
-            Collect(frame.Scene);
+            Collect();
             RefreshWorld(force: true);
 
             var oldGeometry = geometries;
@@ -139,7 +165,7 @@ public static partial class THREE
                 ApplyEdit(builder, candidate =>
                 {
                     foreach (var recipe in recipeOrder) candidate.AddMaterial(recipe.Material.Forward(recipe.Id));
-                    ApplyTopology(candidate, view, out geometries, out instances, out batches);
+                    ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }
             catch
@@ -149,11 +175,10 @@ public static partial class THREE
                 batches = oldBatches;
                 throw;
             }
+            RefreshLayers();
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
-            lastRender = frame;
-            revision = frame.Scene.TreeRevision;
-            return camera;
+            return DrawCamera(mainDraw);
         }
 
         /// <summary>Advance the animation and edit the owned scene. A host supplies its named uniform setter.</summary>
@@ -167,13 +192,10 @@ public static partial class THREE
             CheckDraws();
             CheckResourceLayouts();
             var render = commands[mainDraw];
-            var frame = (Scene: render.Scene!, Camera: render.Camera!);
-            bool treeChanged = lastRender?.Scene != frame.Scene || revision != frame.Scene.TreeRevision;
-            if (treeChanged) Collect(frame.Scene);
+            bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
+            if (treeChanged) Collect();
             RefreshWorld(force: treeChanged);
-            var view = frame.Camera.View();
-            var projection = frame.Camera.projectionMatrix.value;
-            var camera = frame.Camera.Forward(view, projection) with { ClearColor = render.ClearColor };
+            var view = render.View;
 
             bool topologyChanged = treeChanged;
             poseUpdates.Clear();
@@ -197,6 +219,7 @@ public static partial class THREE
                 Dictionary<InstancedMesh, Batch>? nextBatches = null;
                 ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
+                RefreshLayers();
                 topologyEdits++;
             }
             else if (geometryChanged || batchChanged || poseUpdates.Count != 0)
@@ -225,22 +248,26 @@ public static partial class THREE
                     }
                 });
                 if (nextGeometry is not null) geometries = nextGeometry;
-                if (nextBatches is not null) batches = nextBatches;
+                if (nextBatches is not null)
+                {
+                    bool membershipChanged = nextBatches.Any(pair => pair.Value.Worlds.Length != batches[pair.Key].Worlds.Length);
+                    batches = nextBatches;
+                    if (membershipChanged) RefreshLayers();
+                }
                 foreach (var (entry, world, order) in poseUpdates) (entry.World, entry.Order, entry.FrustumCulled) = (world, order, entry.Mesh.frustumCulled);
             }
             foreach (var recipe in recipeOrder)
             {
-                foreach (var (name, type) in recipe.Material.UniformLayout)
-                    setUniform(recipe.Id, name, recipe.Material.Read(name, type));
-                foreach (var (name, value) in ThreeMaterialRecipe.CameraValues(view, projection, camera.Eye))
+                foreach (var (name, value) in recipe.Material.ReadValues())
                     setUniform(recipe.Id, name, value);
+                if (!recipe.PerViewCamera)
+                    foreach (var (name, value) in ThreeMaterialRecipe.CameraValues(view, render.Projection, render.RenderCamera!.Eye))
+                        setUniform(recipe.Id, name, value);
                 if (recipe.Instanced is { } mesh)
                     foreach (var (name, value) in ThreeMaterialRecipe.ObjectValues(mesh.World))
                         setUniform(recipe.Id, name, value);
             }
-            lastRender = frame;
-            revision = frame.Scene.TreeRevision;
-            return camera;
+            return DrawCamera(mainDraw);
         }
 
         private void RecordRebuild(string reason)
@@ -249,27 +276,32 @@ public static partial class THREE
             lastDiagnostic = "THREE_DECLARATION_REBUILT: WebGLRenderer " + reason;
         }
 
-        private void Collect(Scene scene)
+        private void Collect()
         {
             nodes.Clear();
             var pending = new Stack<(Object3D Object, int Parent)>();
-            pending.Push((scene, -1));
-            while (pending.TryPop(out var next))
+            foreach (var scene in sceneLayers.Keys)
             {
-                int index = nodes.Count;
-                nodes.Add(next);
-                for (int i = next.Object.children.Count - 1; i >= 0; i--)
-                    pending.Push((next.Object.children[i], index));
+                pending.Push((scene, -1));
+                while (pending.TryPop(out var next))
+                {
+                    if (next.Parent >= 0 && next.Object is Scene nested && sceneLayers.ContainsKey(nested))
+                        throw ThreeContract.Unsupported("WebGLRenderer.render with nested Scene roots");
+                    int index = nodes.Count;
+                    nodes.Add(next);
+                    for (int i = next.Object.children.Count - 1; i >= 0; i--)
+                        pending.Push((next.Object.children[i], index));
+                }
             }
             if (changed.Length < nodes.Count) changed = new bool[nodes.Count];
         }
 
         private void RefreshWorld(bool force)
         {
-            if (nodes[0].Object.parent is { } parent) parent.RefreshAncestors();
             for (int i = 0; i < nodes.Count; i++)
             {
                 var (node, parentIndex) = nodes[i];
+                if (parentIndex < 0) node.parent?.RefreshAncestors();
                 changed[i] = node.RefreshWorld(force || (parentIndex < 0 ? node.parent is not null : changed[parentIndex]));
             }
         }
@@ -325,9 +357,9 @@ public static partial class THREE
                     string id = Name("threeMesh", objectId);
                     // The shared explicit-stream pipeline requires the standard frame bindings.
                     // Three materials are unlit, so selecting those bindings adds no shadow response.
-                    bool receiveShadow = batchRecipes.Count != 0;
+                    bool receiveShadow = batchRecipes.Count != 0 || usesOffscreenCameras;
                     candidate.AddInstance(id, geometry.Id, recipe.Id, mesh.World, objectId, castShadow: false, renderOrder: order, receiveShadow: receiveShadow, frustumCulled: mesh.frustumCulled);
-                    nextInstances.Add(mesh, new(id, mesh, mesh.geometry, mesh.material) { World = mesh.World, Order = order, FrustumCulled = mesh.frustumCulled });
+                    nextInstances.Add(mesh, new(id, objectId, mesh, mesh.geometry, mesh.material) { World = mesh.World, Order = order, FrustumCulled = mesh.frustumCulled });
                 }
             }
             foreach (var (mesh, prior) in instances)

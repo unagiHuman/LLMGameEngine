@@ -204,6 +204,8 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     [System.Text.Json.Serialization.JsonIgnore] internal Vector4 ViewMaterialValues {get;init;}
     /// <summary>RenderView2D.ShadowPcfRadius of the view this camera draws; null for the main view.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal int? ViewShadowPcfRadius {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] internal ThreeCameraFrame? ThreeCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal ThreeRasterSequence? ThreeSequence { get; init; }
     public static ForwardCamera Patch {get;}=new(Matrix4x4.Identity,new(0,0,4),Vector3.UnitZ,true,Matrix4x4.Identity,Vector3.UnitZ,Vector3.One,1,0,1);
     public static ForwardCamera Game {get;}
         =Create(new(8,7,10),new(0,1,0),new(5,9,4),Vector3.Zero);
@@ -221,6 +223,13 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
         if(!float.IsFinite(JitterPixels.X)||!float.IsFinite(JitterPixels.Y)||MathF.Abs(JitterPixels.X)>1||MathF.Abs(JitterPixels.Y)>1)throw new RenderContractException("CAMERA_JITTER_INPUT");
         if(!RenderMath.Finite(ViewProjection)||!RenderMath.Finite(LightViewProjection)||!RenderMath.Finite(Eye)||!RenderMath.Finite(ViewDirection)||!RenderMath.Finite(DirectionToLight)||!RenderMath.Finite(LightColor)||!float.IsFinite(ViewDirection.LengthSquared())||!float.IsFinite(DirectionToLight.LengthSquared())||ViewDirection.LengthSquared()<1e-8||DirectionToLight.LengthSquared()<1e-8||LightColor.X is <0 or >10000||LightColor.Y is <0 or >10000||LightColor.Z is <0 or >10000||!float.IsFinite(LightIntensity)||LightIntensity is <0 or >10000||!float.IsFinite(Ambient)||Ambient is <0 or >10000||!float.IsFinite(Exposure)||Exposure is <=0 or >10000)throw new RenderContractException("CAMERA_LIGHT_INVALID");
     }
+}
+
+internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Perspective);
+internal sealed record ThreeRasterSequence(uint[] Masks, IReadOnlyDictionary<uint, uint> Layers)
+{
+    internal bool Includes(uint mask, ForwardInstance instance)
+        => (mask & (Layers.Count == 0 ? 1u : Layers[instance.ObjectId])) != 0;
 }
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {

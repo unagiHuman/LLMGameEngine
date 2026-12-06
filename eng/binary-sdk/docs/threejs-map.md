@@ -1,5 +1,7 @@
 # Three.js concepts and the public engine API
 
+If you already use Three.js, start with [Three.js differences](threejs-differences.md) and the `game-three` template.
+
 Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.
 
 | Three.js | Engine entry | Difference | Example |
@@ -246,6 +248,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps` | `ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField` | GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。 | [C#](#example-186) |
 | **Post-processing** | | | |
 | `EffectComposer / half-size render target` | `ColorPipelineBuilder.GlslScreenTarget / RenderBufferExtent.RenderLevel` | 骨組みの PostModule.ConfigureTargets で宣言する。内部解像度に対する 1/2・1/4 に追従し、端数は各軸で切り上げる。CompilePass で書き、後続の Compute や CompilePost の数値 sampler で読む。 | [C#](#example-187) |
+| **Three.js-style authoring** | | | |
+| `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-188) |
+| `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-189) |
+| `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | 不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。 | [C#](#example-190) |
 
 ## Example 1
 
@@ -2652,5 +2658,40 @@ var targets = new ColorPipelineBuilder();
 var half = targets.GlslScreenTarget("halfImage", 1);
 var quarter = targets.GlslScreenTarget("quarterImage", 2);
 if (half.Extent.Resolve(801, 601) != (401, 301) || quarter.Extent.Resolve(801, 601) != (201, 151)) throw new System.InvalidOperationException();
+```
+
+## Example 188
+
+`ShaderMaterial`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+var material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { ["uTime"] = new(0f) } });
+material.uniforms["uTime"].value = 1f;
+```
+
+## Example 189
+
+`setRenderTarget`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+var renderer = new Engine.Three.THREE.WebGLRenderer();
+var target = new Engine.Three.THREE.WebGLRenderTarget(256, 256, new() { type = Engine.Three.THREE.HalfFloatType });
+renderer.setRenderTarget(target);
+```
+
+## Example 190
+
+`InstancedMesh`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);
+mesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());
+mesh.instanceMatrix.needsUpdate = true;
 ```
 

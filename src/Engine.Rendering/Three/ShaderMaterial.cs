@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Engine.Rendering;
 using N = System.Numerics;
 
@@ -31,6 +32,7 @@ public static partial class THREE
         public Side side { get; init; } = Side.FrontSide;
         public bool transparent { get; init; }
         public bool depthWrite { get; init; } = true;
+        public bool depthTest { get; init; } = true;
         public bool forceSinglePass { get; init; } = true;
         public bool lights { get; init; }
         public Dictionary<string, bool> extensions { get; init; } = new(StringComparer.Ordinal);
@@ -48,9 +50,11 @@ public static partial class THREE
         public Side side { get; }
         public bool transparent { get; }
         public bool depthWrite { get; }
+        public bool depthTest { get; }
         public bool forceSinglePass { get; }
         public float? displacementBound { get; }
         internal (string Name, ShaderValueType Type)[] UniformLayout { get; }
+        private readonly string[] matrixLayout;
         public IReadOnlyDictionary<string, Texture> Samplers { get; }
         internal bool CustomVertexShader { get; }
 
@@ -69,6 +73,7 @@ public static partial class THREE
             fragmentShader = parameters.fragmentShader ?? "void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }";
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
+            depthTest = parameters.depthTest;
             foreach (string name in uniforms.Keys)
             {
                 if (!ShaderTypes.Identifier(name) || name.StartsWith("engineThree", StringComparison.Ordinal) ||
@@ -80,13 +85,14 @@ public static partial class THREE
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
                 .Where(pair => pair.Value?.value is Texture)
                 .ToDictionary(pair => pair.Key, pair => (Texture)pair.Value.value, StringComparer.Ordinal));
-            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key))
+            matrixLayout = uniforms.Where(pair => pair.Value?.value is Matrix4).Select(pair => pair.Key).ToArray();
+            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.value is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
         }
 
         internal void CheckLayout()
         {
-            if (uniforms.Count != UniformLayout.Length + Samplers.Count)
+            if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + Samplers.Count)
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
             foreach (var (name, texture) in Samplers)
                 if (!uniforms.TryGetValue(name, out var uniform) || !ReferenceEquals(uniform?.value, texture))
@@ -94,14 +100,60 @@ public static partial class THREE
         }
 
         public IReadOnlyDictionary<string, float[]> InitialValues(ShaderProgram program)
-            => UniformLayout.Where(input => program.Parameters.Any(p => p.Kind == "uniform" && p.Name == input.Name))
-                .ToDictionary(input => input.Name, input => Read(input.Name, input.Type).Components(), StringComparer.Ordinal);
+            => ReadValues().Where(input => program.Parameters.Any(p => p.Kind == "uniform" && p.Name == input.Name))
+                .ToDictionary(input => input.Name, input => input.Value.Components(), StringComparer.Ordinal);
 
         public void BindValues(ShaderGraphBuilder graph, ShaderGlslCompiler glsl)
         {
             foreach (var (name, type) in UniformLayout)
                 ThreeMaterialRecipe.BindUniform(graph, glsl, name, name, type);
+            foreach (string name in matrixLayout)
+                glsl.BindMatrix(name, Enumerable.Range(0, 4)
+                    .Select(i => graph.Uniform<ShaderFloat4>(MatrixColumn(name, i))).ToArray());
         }
+
+        internal IEnumerable<(string Name, ThreeUniformValue Value)> ReadValues()
+        {
+            foreach (var (name, type) in UniformLayout) yield return (name, Read(name, type));
+            foreach (string name in matrixLayout)
+            {
+                if (!uniforms.TryGetValue(name, out var uniform) || uniform?.value is not Matrix4 matrix)
+                    throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix4.");
+                var elements = matrix.elements;
+                for (int i = 0; i < 4; i++)
+                {
+                    int j = i * 4;
+                    var column = new N.Vector4(elements[j], elements[j + 1], elements[j + 2], elements[j + 3]);
+                    if (!RenderMath.Finite(column))
+                        throw new RenderContractException("THREE_SHADER_UNIFORM_VALUE", $"ShaderMaterial.uniforms['{name}'].value must be finite.");
+                    yield return (MatrixColumn(name, i), new(ShaderValueType.Float4, column));
+                }
+            }
+        }
+
+        private static string MatrixColumn(string name, int i)
+            => "engineThreeMatrix" + i.ToString(CultureInfo.InvariantCulture) + "_" + name;
+
+        internal string UniformSignature() => string.Join("\n",
+            UniformLayout.Select(input => input.Name + ":" + input.Type).Concat(matrixLayout));
+
+        /// <summary>Expand the supported Three chunks for a linear target or the final display pass.</summary>
+        public string FragmentSource(bool encodeForDisplay = false)
+        {
+            const string colorChunk = @"^[ \t]*#[ \t]*include[ \t]+<colorspace_fragment>[ \t]*\r?$";
+            const string packingChunk = @"^[ \t]*#[ \t]*include[ \t]+<packing>[ \t]*\r?$";
+            const string encode = "gl_FragColor = vec4(mix(12.92 * gl_FragColor.rgb, " +
+                "1.055 * pow(max(gl_FragColor.rgb, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, " +
+                "step(vec3(0.0031308), gl_FragColor.rgb)), gl_FragColor.a);";
+            var source = Regex.Replace(fragmentShader, colorChunk, encodeForDisplay ? encode : "", RegexOptions.Multiline);
+            return Regex.Replace(source, packingChunk,
+                "float perspectiveDepthToViewZ(float depth, float nearPlane, float farPlane) { return nearPlane*farPlane / ((farPlane-nearPlane)*depth-farPlane); }",
+                RegexOptions.Multiline);
+        }
+
+        internal bool UsesFullscreenVertex()
+            => !CustomVertexShader || Regex.Replace(vertexShader, @"\s+", "") ==
+                "varyingvec2vUv;voidmain(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}";
 
         internal ThreeUniformValue Read(string name, ShaderValueType expected)
         {
@@ -121,12 +173,13 @@ public static partial class THREE
                 double n => new ThreeUniformValue(ShaderValueType.Float, new((float)n, 0, 0, 0)),
                 int n => new ThreeUniformValue(ShaderValueType.Float, new(n, 0, 0, 0)),
                 bool b => new ThreeUniformValue(ShaderValueType.Bool, new(b ? 1 : 0, 0, 0, 0)),
+                Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v.value, 0, 0)),
                 Vector3 v => new ThreeUniformValue(ShaderValueType.Float3, new(v.value, 0)),
                 Color c => new ThreeUniformValue(ShaderValueType.Float3, new(c.r, c.g, c.b, 0)),
                 N.Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v, 0, 0)),
                 N.Vector4 v => new ThreeUniformValue(ShaderValueType.Float4, v),
                 _ => throw ThreeContract.Unsupported($"ShaderMaterial.uniforms['{name}'].value ({uniform?.value?.GetType().Name ?? "null"})",
-                    "Use a scalar, bool, Vector3, Color or System.Numerics.Vector2 or Vector4.")
+                    "Use a scalar, bool, Vector2, Vector3, Matrix4, Color or System.Numerics.Vector2 or Vector4.")
             };
             if (!RenderMath.Finite(result.Value))
                 throw new RenderContractException("THREE_SHADER_UNIFORM_VALUE", $"ShaderMaterial.uniforms['{name}'].value must be finite.");
@@ -140,6 +193,7 @@ public static partial class THREE
             {
                 Side = side switch { Side.FrontSide => ForwardSide.Front, Side.BackSide => ForwardSide.Back, _ => ForwardSide.Double },
                 DepthCompare = ForwardDepthCompare.LessOrEqual,
+                DepthTest = depthTest ? null : false,
                 DepthWrite = depthWrite,
                 ForceSinglePass = forceSinglePass
             }
@@ -164,21 +218,35 @@ public static partial class THREE
         public ShaderMaterial Material { get; } = material;
         internal Func<string, ShaderGraphBuilder, ShaderSampled2D>? Sample { get; init; }
         internal InstancedMesh? Instanced { get; init; }
+        internal bool PerViewCamera { get; init; }
         internal IReadOnlyDictionary<string, ShaderValueType> InstanceAttributes { get; init; } = new Dictionary<string, ShaderValueType>();
+        internal ThreeMaterialRecipe? SharedProgram { get; set; }
+        private (ShaderProgram Fragment, ShaderProgram Vertex)? shaders;
 
         public ThreeMaterialProgram Cook()
         {
+            var values = Material.ReadValues().ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal);
+            var identity = N.Matrix4x4.Identity;
+            if (!PerViewCamera)
+                foreach (var (name, value) in CameraValues(identity, identity, N.Vector3.Zero))
+                    values.Add(name, value.Components());
+            if (Instanced is not null)
+                foreach (var (name, value) in ObjectValues(identity))
+                    values.Add(name, value.Components());
+
+            var program = (SharedProgram ?? this).CookShaders();
+            return new(program.Fragment, program.Vertex, values);
+        }
+
+        private (ShaderProgram Fragment, ShaderProgram Vertex) CookShaders()
+        {
+            if (shaders is { } cached) return cached;
             var fragmentGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var vertexGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var fragment = new ShaderGlslCompiler(fragmentGraph);
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
-            var values = new Dictionary<string, float[]>(StringComparer.Ordinal);
-            foreach (var (name, type) in Material.UniformLayout)
-            {
-                values.Add(name, Material.Read(name, type).Components());
-                BindUniform(fragmentGraph, fragment, name, name, type);
-            }
+            Material.BindValues(fragmentGraph, fragment);
             foreach (var name in Material.Samplers.Keys)
             {
                 var sampler = Sample ?? throw new RenderContractException("THREE_SAMPLER_PRODUCER",
@@ -186,38 +254,28 @@ public static partial class THREE
                 fragment.BindResource(name, sampler(name, fragmentGraph));
             }
 
-            var fragmentView = BindUniformMatrix(fragmentGraph, "engineThreeView");
-            var fragmentProjection = BindUniformMatrix(fragmentGraph, "engineThreeProjection");
-            fragment.BindMatrix("viewMatrix", fragmentView);
-            fragment.BindMatrix("projectionMatrix", fragmentProjection);
-            BindUniform(fragmentGraph, fragment, "cameraPosition", "engineThreeEye", ShaderValueType.Float3);
-            var view = BindUniformMatrix(vertexGraph, "engineThreeView");
-            var projection = BindUniformMatrix(vertexGraph, "engineThreeProjection");
-            vertex.BindMatrix("viewMatrix", view);
-            vertex.BindMatrix("projectionMatrix", projection);
-            BindUniform(vertexGraph, vertex, "cameraPosition", "engineThreeEye", ShaderValueType.Float3);
+            BindCamera(fragmentGraph, fragment);
+            var view = BindCamera(vertexGraph, vertex);
             vertex.EnableThreeInstanceBuiltins = Instanced is not null;
             vertex.BindThreeObjectMatrices(view);
             foreach (var (name, type) in InstanceAttributes) vertex.BindThreeInstanceAttribute(name, type);
-            foreach (var (name, type) in Material.UniformLayout)
-                BindUniform(vertexGraph, vertex, name, name, type);
-
-            var identity = N.Matrix4x4.Identity;
-            foreach (var (name, value) in CameraValues(identity, identity, N.Vector3.Zero))
-                values.Add(name, value.Components());
-            if (Instanced is not null)
-                foreach (var (name, value) in ObjectValues(identity))
-                    values.Add(name, value.Components());
+            Material.BindValues(vertexGraph, vertex);
 
             try
             {
-                var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(Material.vertexShader, Material.displacementBound, Id + ".vert"));
+                string vertexSource = Material.vertexShader;
+                if (Instanced is { } mesh && vertexSource.Contains("USE_INSTANCING", StringComparison.Ordinal))
+                    vertexSource = "#define USE_INSTANCING 1\n" +
+                        (mesh.instanceColor is null ? "" : "#define USE_INSTANCING_COLOR 1\n") + vertexSource;
+                var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, Id + ".vert"));
+                var fragmentSource = Material.FragmentSource();
                 var rgba = Material.transparent
-                    ? fragment.CompileTranslucentMaterial(Material.fragmentShader, Id + ".frag", cookedVertex)
-                    : fragment.CompileMaterial(Material.fragmentShader, Id + ".frag", cookedVertex);
+                    ? fragment.CompileTranslucentMaterial(fragmentSource, Id + ".frag", cookedVertex)
+                    : fragment.CompileMaterial(fragmentSource, Id + ".frag", cookedVertex);
                 var surface = Material.transparent ? GlslOutputs.TranslucentMaterial(fragmentGraph, rgba) : GlslOutputs.Material(fragmentGraph, rgba);
                 var cookedFragment = fragmentGraph.BuildSurface(Id, surface, deviceMaterialAbi: true);
-                return new(cookedFragment, cookedVertex, values);
+                shaders = (cookedFragment, cookedVertex);
+                return shaders.Value;
             }
             catch (ShaderBuildException error)
             {
@@ -227,8 +285,21 @@ public static partial class THREE
             }
         }
 
-        private static ShaderExpr<ShaderFloat4>[] BindUniformMatrix(ShaderGraphBuilder graph, string prefix)
-            => Enumerable.Range(0, 4).Select(i => graph.Uniform<ShaderFloat4>(ColumnName(prefix, i))).ToArray();
+        private ShaderExpr<ShaderFloat4>[] BindCamera(ShaderGraphBuilder graph, ShaderGlslCompiler compiler)
+        {
+            ShaderExpr<ShaderFloat4>[] Columns(string name) => Enumerable.Range(0, 4)
+                .Select(i => PerViewCamera
+                    ? graph.Input<ShaderFloat4>(ColumnName("engineThreeFrame" + name, i), ShaderSemantic.None)
+                    : graph.Uniform<ShaderFloat4>(ColumnName("engineThree" + name, i))).ToArray();
+            var view = Columns("View");
+            compiler.BindMatrix("viewMatrix", view);
+            compiler.BindMatrix("projectionMatrix", Columns("Projection"));
+            if (PerViewCamera)
+                compiler.Bind("cameraPosition", graph.Input<ShaderFloat3>("engineThreeFrameEye", ShaderSemantic.None));
+            else
+                BindUniform(graph, compiler, "cameraPosition", "engineThreeEye", ShaderValueType.Float3);
+            return view;
+        }
 
         internal static void BindUniform(ShaderGraphBuilder graph, ShaderGlslCompiler compiler, string name, string binding, ShaderValueType type)
         {

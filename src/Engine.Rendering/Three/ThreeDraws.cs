@@ -16,6 +16,10 @@ public static partial class THREE
     public sealed record ThreeDraw(string Id, WebGLRenderTarget? Target, Scene? Scene, PerspectiveCamera? Camera,
         ShaderMaterial? Material, N.Vector4? ClearColor)
     {
+        internal bool LoadsTarget { get; init; }
+        internal N.Matrix4x4 View { get; init; }
+        internal N.Matrix4x4 Projection { get; init; }
+        internal ForwardCamera? RenderCamera { get; init; }
         internal string Label => (Scene is null ? "quad" : "render(scene, camera)") +
             (Target is { } target ? $" → target {target.width}×{target.height}" : " → screen");
     }
@@ -29,6 +33,8 @@ public static partial class THREE
         private N.Vector4? explicitClearColor;
         private bool clearRequested;
         private int mainDraw;
+        private int[] groupEnds = [];
+        private bool usesOffscreenCameras;
         private readonly Dictionary<WebGLRenderTarget, (TextureLayout Format, DepthTexture? Depth, int Width, int Height)> targetLayouts = new();
 
         public bool autoClear { get; set; } = true;
@@ -59,13 +65,29 @@ public static partial class THREE
 
         private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material)
         {
-            if (!autoClear && !clearRequested)
-                throw ThreeContract.Unsupported("WebGLRenderer.autoClear = false without clear()",
-                    "Each declared pass overwrites its destination. Call clear() before render().");
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
-            commands.Add(new(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material,
-                autoClear ? clearColor : explicitClearColor));
+            // The owned target starts a new lifetime each frame. The first draw must
+            // initialize its attachments even when subsequent draws will load them.
+            bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
+            N.Vector4? color = scene?.background is { } background
+                ? new(background.r, background.g, background.b, 1)
+                : clearRequested ? explicitClearColor : clearColor;
+            var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
+            {
+                LoadsTarget = load
+            };
+            if (camera is not null)
+            {
+                var view = camera.View();
+                var projection = camera.projectionMatrix.value;
+                draw = draw with
+                {
+                    View = view, Projection = projection,
+                    RenderCamera = camera.Forward(view, projection) with { ClearColor = color }
+                };
+            }
+            commands.Add(draw);
             clearRequested = false;
         }
 
@@ -82,48 +104,69 @@ public static partial class THREE
         private void FreezeDraws()
         {
             declaration = commands.ToArray();
-            mainDraw = declaration.Length - 1;
-            while (mainDraw >= 0 && declaration[mainDraw].Scene is null) mainDraw--;
-            if (mainDraw < 0 || declaration[^1].Target is not null)
+            usesOffscreenCameras = false;
+            int lastScene = Array.FindLastIndex(declaration, draw => draw.Scene is not null);
+            if (lastScene < 0 || declaration[^1].Target is not null)
                 throw ThreeContract.Unsupported("WebGLRenderer requires a scene draw and a final screen draw");
-            var main = declaration[mainDraw];
+            mainDraw = lastScene;
+            while (mainDraw > 0 && declaration[mainDraw].LoadsTarget && declaration[mainDraw - 1].Target == declaration[mainDraw].Target)
+                mainDraw--;
+            groupEnds = new int[declaration.Length];
+            int start = 0;
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
-                if (i < mainDraw && draw.Scene is not null && draw.Scene != main.Scene ||
-                    i < declaration.Length - 1 && draw.Target is null)
+                if (draw.LoadsTarget)
+                {
+                    CheckLoad(declaration, start, i);
+                    groupEnds[start] = i + 1;
+                    continue;
+                }
+                start = i;
+                groupEnds[i] = i + 1;
+                if (i < declaration.Length - 1 && draw.Target is null && (i != mainDraw || lastScene != declaration.Length - 1))
                     throw ThreeContract.Unsupported($"WebGLRenderer draw {i + 1}: {draw.Label}",
-                        "Draw additional cameras of the same Scene first, then draw the main camera and any fullscreen passes.");
+                        "Draw offscreen cameras first, then draw the main camera and any fullscreen passes.");
+                usesOffscreenCameras |= i < mainDraw && draw.Scene is not null;
                 if (draw.Target is not { } target) continue;
                 target.texture.CheckSampler(draw.Label);
                 if (!targetLayouts.TryAdd(target, (target.texture.Layout, target.depthTexture, target.width, target.height)))
-                    throw ThreeContract.Unsupported($"WebGLRenderer draws to the same WebGLRenderTarget twice (draw {i + 1})");
+                    throw new RenderContractException("THREE_TARGET_LOAD",
+                        $"Draw {i + 1} reuses a target. Keep its scene draws consecutive, and set autoClear = false after the first clear.");
                 if (draw.Scene is not null && (!target.depthBuffer || target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
                         "Scene targets require depthBuffer and clamp sampling without mipmaps.");
                 if (target.depthTexture is { } depth && (depth.Layout != DepthSampler ||
-                    i >= mainDraw || draw.Scene is null))
-                    throw ThreeContract.Unsupported(draw.Label + " depthTexture", "Readable depth is available on additional camera targets with nearest clamp.");
+                    i > mainDraw || draw.Scene is null))
+                    throw ThreeContract.Unsupported(draw.Label + " depthTexture", "Use a scene target with nearest clamp depth sampling.");
             }
+            FreezeSceneLayers();
+            if (usesOffscreenCameras)
+                for (int i = 0; i < declaration.Length; i++)
+                    if (declaration[i].Scene is not null && !declaration[i].LoadsTarget) _ = DrawCamera(i);
         }
 
         private static TextureLayout DepthSampler => new(NearestFilter, NearestFilter, ClampToEdgeWrapping, ClampToEdgeWrapping, false);
 
         private void CheckDraws()
         {
+            int start = 0;
             for (int i = 0; i < Math.Max(commands.Count, declaration.Length); i++)
             {
                 var expected = i < declaration.Length ? declaration[i] : null;
                 var actual = i < commands.Count ? commands[i] : null;
-                if (expected is null || actual is null || expected.Target != actual.Target ||
+                if (expected is null || actual is null || expected.Target != actual.Target || expected.LoadsTarget != actual.LoadsTarget ||
                     expected.Scene != actual.Scene || expected.Camera != actual.Camera || expected.Material != actual.Material)
                 {
                     string changed = expected is null ? "extra draw" : actual is null ? "missing draw" :
                         expected.Target != actual.Target ? "target changed" : expected.Scene != actual.Scene ? "scene changed" :
-                        expected.Camera != actual.Camera ? "camera changed" : "quad material changed";
+                        expected.Camera != actual.Camera ? "camera changed" : expected.LoadsTarget != actual.LoadsTarget ?
+                        "clear/load changed" : "quad material changed";
                     lastDiagnostic = $"Draw {i + 1} ({changed}): expected {expected?.Label ?? "end of frame"}, received {actual?.Label ?? "end of frame"}.";
                     throw new RenderContractException("THREE_RENDER_ORDER_CHANGED", lastDiagnostic);
                 }
+                if (!actual.LoadsTarget) start = i;
+                else CheckLoad(commands, start, i);
                 if (actual.Target is not { } target) continue;
                 var layout = targetLayouts[target];
                 if (target.texture.Layout != layout.Format || target.depthTexture != layout.Depth ||
@@ -134,6 +177,17 @@ public static partial class THREE
                     throw new RenderContractException("THREE_MAIN_TARGET_SIZE",
                         $"The main scene target must match THREE.window ({viewport.innerWidth}×{viewport.innerHeight}). Call rt.setSize inside the callback.");
             }
+        }
+
+        private static void CheckLoad(IReadOnlyList<ThreeDraw> draws, int start, int index)
+        {
+            var first = draws[start];
+            var load = draws[index];
+            if (start == index || first.Target != load.Target || first.Scene is null || load.Scene is null ||
+                first.Camera != load.Camera || first.View != load.View || first.Projection != load.Projection ||
+                load.Scene.background is not null)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1}: use consecutive scene draws with the same camera and no overlay background. The first draw initializes the target.");
         }
     }
 }

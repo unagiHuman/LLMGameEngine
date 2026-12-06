@@ -5,13 +5,14 @@ using THREE = Engine.Three.THREE;
 namespace Engine.Rendering.Live;
 
 /// <summary>Compile recorded fullscreen draws and data sources through the skeleton color pipeline.</summary>
-public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor
+public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing
     where TScene : THREE.IScene
 {
-    private readonly THREE.WebGLRenderer renderer = TScene.Create();
+    private readonly THREE.WebGLRenderer renderer = THREE.WebGLRenderer.CreateScene<TScene>();
     private IReadOnlyList<THREE.ThreeDraw> Draws => renderer.CaptureDraws();
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
+    public bool EnableFxaa => renderer.Antialias ?? true;
     public RenderHdrColorFormat HdrColor => Draws[renderer.MainDrawIndex].Target?.type == THREE.HalfFloatType
         ? RenderHdrColorFormat.Rgba16Float : RenderHdrColorFormat.Rgba32Float;
 
@@ -63,7 +64,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
         images.Add(main.Id, input);
         foreach (var draw in Draws.Skip(renderer.MainDrawIndex + 1).SkipLast(1))
         {
-            var material = draw.Material!;
+            if (draw.Material is not { } material) continue;
             var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear);
             input = colors.Shader(draw.Id, input, cooker.Cook(program, RenderShaderKind.Color).Package,
                 material.InitialValues(program), samples: Samples(material, program));
@@ -86,6 +87,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
                     THREE.SourceKind.NumericTarget => ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.View => ColorSampleBinding.RenderViewInput(source.Plane, texture.SamplingFilter),
+                    THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => ColorSampleBinding.Depth(colors.SceneDepth),
                     _ => ColorSampleBinding.Color(images[source.Id], texture.SamplingFilter, texture.SamplingAddress)
                 });
             }
@@ -96,11 +98,12 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding)
     {
         var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-        var output = Compile(graph, GlslInputs.Post(graph), draw);
+        var output = Compile(graph, GlslInputs.Post(graph), draw, encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb);
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 
-    private ShaderExpr<ShaderFloat4> Compile(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw)
+    private ShaderExpr<ShaderFloat4> Compile(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw,
+        bool encodeForDisplay = false)
     {
         var material = draw.Material!;
         material.BindValues(graph, glsl);
@@ -114,9 +117,10 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                     ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
                 THREE.SourceKind.View => graph.PostTexture2D(name,
                     source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor),
+                THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => graph.Depth2D(name),
                 _ => graph.ColorBuffer(name)
             });
         }
-        return glsl.CompilePass(material.fragmentShader, draw.Id + ".frag");
+        return glsl.CompilePass(material.FragmentSource(encodeForDisplay), draw.Id + ".frag");
     }
 }

@@ -132,6 +132,17 @@ public sealed partial class ShaderGlslCompiler
                 case Assignment a when a.Target is Name {Value.Text:"gl_Position"} name:
                     if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*"} product)
                         throw Reject(name.Value);
+                    if (threeBuiltins && ThreeWorldProduct(product) is { } world)
+                    {
+                        ExpressionCheck(world);
+                        var local = new Binary(product.Operator,
+                            new Name(new Token("engineThreeWorldToLocal", name.Span)), world);
+                        return a with
+                        {
+                            Target = new Name(new Token("transformed", name.Span)),
+                            Value = new Member(new Token("xyz", name.Span), local)
+                        };
+                    }
                     var left = product.Left;
                     var right = product.Right;
                     if (threeInstances && left is Binary { Operator.Text: "*", Right: Name { Value.Text: "instanceMatrix" } } instancedLeft)
@@ -149,6 +160,15 @@ public sealed partial class ShaderGlslCompiler
                 case Jump {Value:not null} j:ExpressionCheck(j.Value);return j;
                 default:return s;
             }
+        }
+
+        static Expression? ThreeWorldProduct(Binary product)
+        {
+            if (product.Left is Binary { Operator.Text: "*", Left: Name { Value.Text: "projectionMatrix" },
+                    Right: Name { Value.Text: "viewMatrix" } }) return product.Right;
+            if (product.Left is Binary { Operator.Text: "*" } left && ThreeWorldProduct(left) is { } prefix)
+                return product with { Left = prefix };
+            return null;
         }
         foreach(var d in unit.Declarations)
         {

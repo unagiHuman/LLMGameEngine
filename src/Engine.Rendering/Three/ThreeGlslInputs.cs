@@ -20,6 +20,11 @@ public sealed partial class ShaderGlslCompiler
         }
         BindMatrix("modelMatrix", model);
 
+        // The Forward stream carries the inverse-transpose of the full world matrix.
+        // Recover the affine inverse for world-space vertex displacement, including instances.
+        ShaderExpr<ShaderFloat4>[]? fromWorld = null;
+        BindCameraColumns("engineThreeWorldToLocal", i => (fromWorld ??= WorldToLocal())[i]);
+
         // Bind lazily so the usual gl_Position shorthand does not evaluate unused matrix products.
         BindCameraColumns("modelViewMatrix", i => Transform(view, model[i]));
         var normals = Enumerable.Range(0, 3).Select(i =>
@@ -32,6 +37,20 @@ public sealed partial class ShaderGlslCompiler
                     graph.Constant(0f))))));
         }).ToArray();
         bindings.Add("normalMatrix", new("mat3", null, Elements: normals));
+
+        ShaderExpr<ShaderFloat4>[] WorldToLocal()
+        {
+            var normal = Enumerable.Range(0, 3).Select(i =>
+                graph.ReuseInput<ShaderFloat3>("engineThreeNormal" + i, ShaderSemantic.None)).ToArray();
+            var result = new ShaderExpr<ShaderFloat4>[4];
+            for (int i = 0; i < 3; i++)
+                result[i] = graph.Compose(graph.Vector3(graph.Component(normal[0], i),
+                    graph.Component(normal[1], i), graph.Component(normal[2], i)), graph.Constant(0f));
+            var offset = Transform([result[0], result[1], result[2], graph.Constant(System.Numerics.Vector4.Zero)],
+                graph.Scale(world[3], graph.Constant(-1f)));
+            result[3] = graph.Compose(graph.Rgb(offset), graph.Constant(1f));
+            return result;
+        }
     }
 
     internal void BindThreeInstanceAttribute(string name, ShaderValueType type)
@@ -54,7 +73,8 @@ public sealed partial class ShaderGlslCompiler
 internal static class ThreeVertexInputs
 {
     internal static bool IsThreeProgram(ShaderProgram program)
-        => program.Parameters.Any(p => p.Name == "engineThreeView0" && p.Kind == "uniform" && p.Type == ShaderValueType.Float4);
+        => program.Parameters.Any(p => p.Name == "engineThreeView0" && p.Kind == "uniform" && p.Type == ShaderValueType.Float4
+            || CameraArgument(p) is not null || Argument(p) is not null);
 
     internal static bool OrdinaryVarying(string name) => name is "vUv" or "vNormal" or "vWorldPosition" or "vViewDirection";
 
@@ -71,6 +91,24 @@ internal static class ThreeVertexInputs
             ("engineThreeNormal1", ShaderValueType.Float3) => "i.n1.xyz",
             ("engineThreeNormal2", ShaderValueType.Float3) => "i.n2.xyz",
             ("engineThreeInstanceColor", ShaderValueType.Float3) => "i.color.rgb",
+            _ => null
+        };
+    }
+
+    internal static string? CameraArgument(ShaderParameter p)
+    {
+        if (p.Kind != "input" || p.Semantic != ShaderSemantic.None) return null;
+        return (p.Name, p.Type) switch
+        {
+            ("engineThreeFrameEye", ShaderValueType.Float3) => "frame.eyeExposure.xyz",
+            ("engineThreeFrameView0", ShaderValueType.Float4) => "frame.lightRows[0]",
+            ("engineThreeFrameView1", ShaderValueType.Float4) => "frame.lightRows[1]",
+            ("engineThreeFrameView2", ShaderValueType.Float4) => "frame.lightRows[2]",
+            ("engineThreeFrameView3", ShaderValueType.Float4) => "frame.lightRows[3]",
+            ("engineThreeFrameProjection0", ShaderValueType.Float4) => "float4(frame.viewParameters.x,0,0,0)",
+            ("engineThreeFrameProjection1", ShaderValueType.Float4) => "float4(0,frame.viewParameters.y,0,0)",
+            ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,-1)",
+            ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.w,0)",
             _ => null
         };
     }

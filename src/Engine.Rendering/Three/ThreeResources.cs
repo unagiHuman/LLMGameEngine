@@ -35,7 +35,7 @@ public static partial class THREE
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
-                if (draw.Target is not { } target) continue;
+                if (draw.LoadsTarget || draw.Target is not { } target) continue;
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
                 if (kind == SourceKind.ColorPass && (target.type != FloatType || target.texture.generateMipmaps))
@@ -64,7 +64,7 @@ public static partial class THREE
                 var draw = declaration[i];
                 hasRaster |= draw.Scene is not null;
                 if (draw.Material is not { } material) continue;
-                if (material.CustomVertexShader || material.transparent)
+                if (!material.UsesFullscreenVertex() || material.transparent)
                     throw ThreeContract.Unsupported(draw.Label + " FullScreenQuad.material",
                         "Use the fullscreen built-in vertex shader and an opaque fragmentShader.");
                 bool numerical = draw.Target is { } target && sources[target.texture].Kind == SourceKind.NumericTarget;
@@ -73,7 +73,7 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers)
                 {
                     var source = RequireSource(texture, name);
-                    if (source.Kind != SourceKind.Data && Array.FindIndex(declaration, pass => pass.Id == source.Id) >= i)
+                    if (source.Kind != SourceKind.Data && groupEnds[Array.FindIndex(declaration, pass => pass.Id == source.Id)] > i)
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{draw.Id}/{name} reads {source.Id} before it is produced.");
                     if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
@@ -132,19 +132,19 @@ public static partial class THREE
         {
             foreach (var draw in declaration)
                 if (draw.Material is { } material)
-                    foreach (var (name, type) in material.UniformLayout)
-                        setValue(draw.Target is null ? null : draw.Id, name, material.Read(name, type));
+                    foreach (var (name, value) in material.ReadValues())
+                        setValue(draw.Target is null ? null : draw.Id, name, value);
         }
 
         public RenderViews? SceneViews()
         {
             int count = 0;
-            bool dirty = false;
+            bool dirty = layersChanged;
             for (int i = 0; i < mainDraw; i++)
             {
                 var draw = commands[i];
-                if (draw.Camera is not { } camera || draw.Target is not { } target) continue;
-                var cameraValue = camera.Forward(camera.View(), camera.projectionMatrix.value) with { ClearColor = draw.ClearColor };
+                if (draw.LoadsTarget || draw.Camera is null || draw.Target is not { } target) continue;
+                var cameraValue = DrawCamera(i);
                 var format = target.type == HalfFloatType ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float;
                 var extent = RenderViewExtent.Fixed(target.width, target.height);
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
@@ -152,12 +152,16 @@ public static partial class THREE
                 if (previous is null || previous.Camera != cameraValue || previous.Extent != extent)
                 {
                     offscreenViews[count] = new(draw.Id, cameraValue, extent, format,
-                        RetainDepth: target.depthTexture is not null, ExcludeReaders: true);
+                        RetainDepth: target.depthTexture is not null, Layers: sceneLayers.Count == 1 ? uint.MaxValue : drawLayers[i],
+                        ExcludeReaders: true);
                     dirty = true;
                 }
                 count++;
             }
-            if (dirty) views = new(offscreenViews, materialViewInputs, postInputs: postViewInputs);
+            if (dirty && (count > 0 || sceneLayers.Count > 1))
+                views = RenderViews.ForThree(offscreenViews, materialViewInputs, instanceLayers, postViewInputs,
+                    sceneLayers.Count == 1 ? null : drawLayers[mainDraw]);
+            layersChanged = false;
             return views;
         }
     }

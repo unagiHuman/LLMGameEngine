@@ -494,7 +494,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (previous is not null)
         {
-            if (previousMain is not null && RetainedViewGeometryMatches(previousMain, main.Scene, views, view))
+            // A Three renderer can animate only the offscreen camera or its ordered draws.
+            // Keep row/visibility reuse below, but always carry the current view frame.
+            if (view.Camera.ThreeCamera is null && view.Camera.ThreeSequence is null &&
+                previousMain is not null && RetainedViewGeometryMatches(previousMain, main.Scene, views, view))
             {
                 var scene = main.Scene with { Camera = previous.Input.Scene.Camera, Views = null,
                     DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? main.Scene.Camera,

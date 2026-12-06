@@ -49,7 +49,7 @@ public static partial class MaterialShaderAuthoring
         {
             if (MaterialAttributeInputs.TryAttribute(p, out _) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.VertexColor))
                 continue;
-            if (vertex.HasGlslVertex && ThreeVertexInputs.Argument(p) is not null)
+            if (vertex.HasGlslVertex && (ThreeVertexInputs.Argument(p) is not null || ThreeVertexInputs.CameraArgument(p) is not null))
                 continue;
             if(p.Kind=="input"&&p.Semantic==ShaderSemantic.None&&
                (p.Name is "position" or "normal"&&p.Type==ShaderValueType.Float3||p.Name=="uv"&&p.Type==ShaderValueType.Float2))continue;
@@ -74,7 +74,7 @@ public static partial class MaterialShaderAuthoring
         "roughness"=>"i.material.y",
         _ when MaterialAttributeInputs.TryAttribute(p, out _) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.VertexColor)
             => MaterialAttributeInputs.Argument(vertex, fragment, p),
-        _=>ThreeVertexInputs.Argument(p)??BoundArgument(fragment,p,vertex)
+        _=>ThreeVertexInputs.Argument(p)??ThreeVertexInputs.CameraArgument(p)??BoundArgument(fragment,p,vertex)
     };
     public static MaterialSourceMapEntry[] SourceMap(ShaderProgram fragment,ShaderProgram vertex)
     {

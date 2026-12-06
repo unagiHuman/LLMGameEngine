@@ -4,12 +4,13 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public enum TextureType { UnsignedByte = 1009, Float = 1015, HalfFloat = 1016 }
+    public enum TextureType { UnsignedByte = 1009, UnsignedInt = 1014, Float = 1015, HalfFloat = 1016 }
     public enum Filter { Nearest = 1003, Linear = 1006, LinearMipmapLinear = 1008 }
     public enum Wrapping { Repeat = 1000, ClampToEdge = 1001, MirroredRepeat = 1002 }
     public enum Format { Rgba = 1023, Depth = 1026 }
 
     public const TextureType UnsignedByteType = TextureType.UnsignedByte;
+    public const TextureType UnsignedIntType = TextureType.UnsignedInt;
     public const TextureType FloatType = TextureType.Float;
     public const TextureType HalfFloatType = TextureType.HalfFloat;
     public const Filter LinearFilter = Filter.Linear;
@@ -86,6 +87,15 @@ public static partial class THREE
 
     public sealed class DepthTexture : Texture
     {
+        public TextureType type
+        {
+            get => UnsignedIntType;
+            set
+            {
+                if (value != UnsignedIntType)
+                    throw ThreeContract.Unsupported("DepthTexture.type", "Use UnsignedIntType for the host-managed depth attachment.");
+            }
+        }
         public int width { get; private set; }
         public int height { get; private set; }
         internal WebGLRenderTarget? Owner { get; set; }

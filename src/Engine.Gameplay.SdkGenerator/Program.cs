@@ -4,10 +4,16 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace Engine.Gameplay.SdkGenerator;
-public sealed record TemplateDescriptor(int SchemaVersion,string Id,string TargetFramework,string Runtime,string Factory,string Serializer,string SaveMigration,string[] SourceFiles,string[] ContentFiles,string[] PublicProjects,string[] ShaderFiles);
+public sealed record TemplateDescriptor(int SchemaVersion,string Id,string TargetFramework,string Runtime,string Factory,string Serializer,string SaveMigration,string[] SourceFiles,string[] ContentFiles,string[] PublicProjects,string[] ShaderFiles)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Variant { get; init; }
+}
 public sealed record GeneratedFile(string Path,string Sha256,long Bytes);
 public sealed record TemplateManifest(int SchemaVersion,string GameName,string TemplateId,string TemplateSha256,string EngineRoot,string[] PublicProjectReferences,string Factory,string Serializer,string SaveMigration,string[] ShaderFiles,GeneratedFile[] Files,string Scope,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GeneratedBinarySdkBinding? BinarySdk=null);
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GeneratedBinarySdkBinding? BinarySdk=null)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TemplateVariant { get; init; }
+}
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true)]
 [JsonSerializable(typeof(TemplateDescriptor))]
 [JsonSerializable(typeof(TemplateManifest))]
@@ -88,6 +94,8 @@ public static class Program
         if(name.Length is <1 or >64 || !char.IsAsciiLetter(name[0]) || name.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_') || reserved.Split(' ').Contains(name,StringComparer.Ordinal))throw new GameException("SDK_GAME_NAME");
         BinarySdkBinding? binary=binarySdk is null?null:BinarySdkBinding.Load(binarySdk);
         template=Path.GetFullPath(template);engineRoot=binary?.Root??Path.GetFullPath(engineRoot);output=Path.GetFullPath(output);if(binary is null)GameFormat.NewDirectory(output);byte[] bytes=File.ReadAllBytes(AssetCache.SafePath(template,"sdk-template.json"));using var strict=GameFormat.ParseStrict(bytes);var descriptor=JsonSerializer.Deserialize(bytes,SdkJson.Default.TemplateDescriptor)??throw new GameException("SDK_TEMPLATE");
+        if(descriptor.Variant is not null && (descriptor.SchemaVersion != 36 || descriptor.Variant != "game-three"))
+            throw new GameException("SDK_TEMPLATE_VARIANT");
         if(descriptor.Id==PhysicsLargeMutableDevelopmentTemplate.Id){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsLargeMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         if(descriptor.SchemaVersion==9){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         binary?.SelectProfile(descriptor.Id,descriptor.PublicProjects);

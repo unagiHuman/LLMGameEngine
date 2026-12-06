@@ -6,7 +6,7 @@ namespace Engine.Rendering.Live;
 public abstract class ThreeMaterialModule<TScene> : ISkeletonMaterialPrograms where TScene : THREE.IScene
 {
     public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
-        => TScene.Create().CapturePrograms().Select(recipe =>
+        => THREE.WebGLRenderer.CreateScene<TScene>().CapturePrograms().Select(recipe =>
         {
             var material = recipe.Cook();
             return new SkeletonMaterialProgram(recipe.Id, material.Fragment, material.Vertex,

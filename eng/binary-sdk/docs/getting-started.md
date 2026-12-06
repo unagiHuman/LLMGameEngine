@@ -1,6 +1,6 @@
 # Getting started
 
-For familiar Three.js names, see [the mapping](threejs-map.md) or run `find-api.ps1 -ThreeJs MeshStandardMaterial`.
+If you already use Three.js, start with [Three.js differences](threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`. Find other Three.js concepts in [the mapping](threejs-map.md).
 
 [GPU2 local-window presentation](gpu2-local-window.md) explains supported paths, diagnostics and timing. New game-skeleton games use GPU1/FIFO with no extra cap by default. After the shader and output paths, `--gpu1` or `--gpu2`, `--present fifo|mailbox|immediate`, and `--fps-cap display|off|number` select the presentation path and frame cap. Measure your own workload.
 

@@ -19,6 +19,7 @@ public static partial class THREE
         public Euler rotation { get; } = new();
         public Quaternion quaternion { get; } = new();
         public Vector3 scale { get; } = new(1, 1, 1);
+        public Matrix4 matrix { get; } = new();
         public Vector3 up { get; } = new(0, 1, 0);
         public Object3D? parent { get; private set; }
         public IReadOnlyList<Object3D> children => childView;
@@ -72,6 +73,17 @@ public static partial class THREE
             for (Object3D? node = this; node is not null; node = node.parent) node.TreeRevision++;
         }
 
+        public void updateMatrix()
+        {
+            (lastPosition, lastRotation, lastScale) = (position.value, quaternion.value, scale.value);
+            local = Matrix4.Compose(position, quaternion, scale);
+            matrix.set(local);
+            // A detached object's matrix can be read now. The world still needs refreshing.
+            initialized = false;
+        }
+
+        public virtual void updateMatrixWorld() => RefreshAncestors();
+
         internal bool RefreshWorld(bool parentChanged)
         {
             var p = position.value;
@@ -83,6 +95,7 @@ public static partial class THREE
                 (lastPosition, lastRotation, lastScale) = (p, q, s);
                 initialized = true;
                 local = Matrix4.Compose(position, quaternion, scale);
+                matrix.set(local);
             }
             else if (!parentChanged) return false;
             World = parent is null ? local : local * parent.World;
@@ -125,7 +138,10 @@ public static partial class THREE
         }
     }
 
-    public sealed class Scene : Object3D;
+    public sealed class Scene : Object3D
+    {
+        public Color? background { get; set; }
+    }
     public sealed class Group : Object3D;
 
     /// <summary>A drawable reference to shared geometry and a shared material.</summary>
@@ -144,6 +160,7 @@ public static partial class THREE
         public float near { get; set; }
         public float far { get; set; }
         public Matrix4 projectionMatrix { get; } = new();
+        public Matrix4 matrixWorldInverse { get; } = new();
 
         public PerspectiveCamera(float fov = 50, float aspect = 1, float near = .1f, float far = 2000)
         {
@@ -162,11 +179,32 @@ public static partial class THREE
             projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
         }
 
+        public PerspectiveCamera clone()
+        {
+            var result = new PerspectiveCamera(fov, aspect, near, far);
+            result.position.copy(position);
+            result.quaternion.copy(quaternion);
+            result.scale.copy(scale);
+            result.up.copy(up);
+            result.projectionMatrix.copy(projectionMatrix);
+            return result;
+        }
+
+        public override void updateMatrixWorld() => matrixWorldInverse.set(View());
+
+        public Vector3 getWorldDirection(Vector3 target)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            RefreshAncestors();
+            return target.set(N.Vector3.Normalize(N.Vector3.TransformNormal(-N.Vector3.UnitZ, World)));
+        }
+
         internal N.Matrix4x4 View()
         {
             RefreshAncestors();
             if (!N.Matrix4x4.Invert(World, out var view))
                 throw new RenderContractException("THREE_CAMERA_TRANSFORM", "PerspectiveCamera matrixWorld is singular.");
+            matrixWorldInverse.set(view);
             return view;
         }
 

@@ -8,9 +8,69 @@ public static partial class THREE
         static abstract WebGLRenderer Create();
     }
 
-    public readonly record struct Window(int innerWidth, int innerHeight);
+    public readonly record struct Window(int innerWidth, int innerHeight)
+    {
+        public float devicePixelRatio => 1;
+
+        public void addEventListener(string type, Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            if (type != "resize" || resizeRegistration is null)
+                throw ThreeContract.Unsupported($"window.addEventListener('{type}')", "Register resize callbacks while creating ThreeScene.");
+            resizeRegistration.Add(callback);
+        }
+    }
+
     [ThreadStatic] private static Window? currentWindow;
+    [ThreadStatic] private static List<Action>? resizeRegistration;
 
     /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>
     public static Window window => currentWindow ?? new(1280, 720);
+
+    public sealed class WebGLRendererParameters
+    {
+        public bool antialias { get; init; }
+    }
+
+    public sealed partial class WebGLRenderer
+    {
+        private IReadOnlyList<Action> resizeListeners = [];
+        private Window lastViewport = new(1280, 720);
+
+        public WebGLRenderer() { }
+        public WebGLRenderer(WebGLRendererParameters parameters)
+            => Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
+
+        /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
+        public bool? Antialias { get; }
+
+        public void setSize(int width, int height)
+        {
+            if (width != viewport.innerWidth || height != viewport.innerHeight)
+                throw new Engine.Rendering.RenderContractException("THREE_WINDOW_SIZE",
+                    "The Windows host owns the backbuffer size. Use window.innerWidth and window.innerHeight.");
+        }
+
+        public float getPixelRatio() => 1;
+        public void setPixelRatio(float ratio)
+        {
+            if (ratio != 1)
+                throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");
+        }
+
+        /// <summary>Create an author scene and attach its resize callbacks to the returned renderer.</summary>
+        public static WebGLRenderer CreateScene<TScene>() where TScene : IScene
+        {
+            var previous = resizeRegistration;
+            var listeners = new List<Action>();
+            resizeRegistration = listeners;
+            try
+            {
+                var renderer = TScene.Create();
+                renderer.resizeListeners = listeners.ToArray();
+                return renderer;
+            }
+            finally { resizeRegistration = previous; }
+        }
+    }
 }

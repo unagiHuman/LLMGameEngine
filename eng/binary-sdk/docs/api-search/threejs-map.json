@@ -2772,6 +2772,37 @@
       "searchTerms": ["half resolution", "half-size render target", "quarter resolution"],
       "noEquivalent": false,
       "examplePath": "examples/skeleton-halfres-shafts/README.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "ShaderMaterial",
+      "engine": "Engine.Three.THREE.ShaderMaterial",
+      "difference": "game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。",
+      "example": "var material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { [\"uTime\"] = new(0f) } });\nmaterial.uniforms[\"uTime\"].value = 1f;",
+      "refs": ["T:Engine.Three.THREE.ShaderMaterial"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "setRenderTarget",
+      "engine": "Engine.Three.THREE.WebGLRenderer.setRenderTarget",
+      "difference": "最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。",
+      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar target = new Engine.Three.THREE.WebGLRenderTarget(256, 256, new() { type = Engine.Three.THREE.HalfFloatType });\nrenderer.setRenderTarget(target);",
+      "refs": ["T:Engine.Three.THREE.WebGLRenderer", "M:Engine.Three.THREE.WebGLRenderer.setRenderTarget(Engine.Three.THREE.WebGLRenderTarget)"],
+      "searchTerms": ["renderer.setRenderTarget", "WebGLRenderer.setRenderTarget"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "InstancedMesh",
+      "engine": "Engine.Three.THREE.InstancedMesh",
+      "difference": "不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。",
+      "example": "var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);\nmesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());\nmesh.instanceMatrix.needsUpdate = true;",
+      "refs": ["T:Engine.Three.THREE.InstancedMesh"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
     }
   ]
 }

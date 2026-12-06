@@ -35,6 +35,15 @@ public static partial class THREE
             return this;
         }
 
+        public float getX(int index) => array[checked(index * itemSize)];
+        public float getY(int index) => array[checked(index * itemSize + 1)];
+        public float getZ(int index) => array[checked(index * itemSize + 2)];
+        public Float32BufferAttribute setY(int index, float y)
+        {
+            array[checked(index * itemSize + 1)] = y;
+            return this;
+        }
+
         internal N.Vector3 XYZ(int i) => new(array[i * itemSize], array[i * itemSize + 1], array[i * itemSize + 2]);
         internal N.Vector2 XY(int i) => new(array[i * itemSize], array[i * itemSize + 1]);
         internal N.Vector4 Packed(int i)
@@ -49,6 +58,19 @@ public static partial class THREE
     public class BufferGeometry
     {
         private readonly Dictionary<string, Float32BufferAttribute> inputs = new(StringComparer.Ordinal);
+        public BufferAttributes attributes { get; }
+
+        public BufferGeometry() => attributes = new(this);
+
+        public sealed class BufferAttributes
+        {
+            private readonly BufferGeometry geometry;
+            internal BufferAttributes(BufferGeometry geometry) => this.geometry = geometry;
+            public Float32BufferAttribute position => geometry.Positions();
+            public Float32BufferAttribute? normal => geometry.getAttribute("normal");
+            public Float32BufferAttribute? uv => geometry.getAttribute("uv");
+            public Float32BufferAttribute this[string name] => geometry.inputs[name];
+        }
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
@@ -91,6 +113,22 @@ public static partial class THREE
             return this;
         }
 
+        public BufferGeometry rotateX(float radians)
+        {
+            var rotation = N.Matrix4x4.CreateRotationX(radians);
+            foreach (string name in new[] { "position", "normal" })
+            {
+                if (getAttribute(name) is not { } attribute) continue;
+                for (int i = 0; i < attribute.count; i++)
+                {
+                    var v = N.Vector3.TransformNormal(attribute.XYZ(i), rotation);
+                    attribute.setXYZ(i, v.X, v.Y, v.Z);
+                }
+                attribute.needsUpdate = true;
+            }
+            return this;
+        }
+
         private static RenderContractException BadIndex()
             => new("THREE_GEOMETRY_INDEX", "BufferGeometry requires complete triangles with indices in the position attribute.");
 
@@ -108,8 +146,21 @@ public static partial class THREE
         public void computeVertexNormals()
         {
             if (getAttribute("position") is not { } positions) return;
+            var normals = ComputeNormals(positions, Triangles(positions.count));
+            var attribute = getAttribute("normal");
+            if (attribute?.count != positions.count)
+            {
+                attribute = new(new float[checked(positions.count * 3)], 3);
+                setAttribute("normal", attribute);
+            }
+            for (int i = 0; i < normals.Length; i++)
+                attribute.setXYZ(i, normals[i].X, normals[i].Y, normals[i].Z);
+            attribute.needsUpdate = true;
+        }
+
+        private static N.Vector3[] ComputeNormals(Float32BufferAttribute positions, uint[] triangles)
+        {
             var normals = new N.Vector3[positions.count];
-            var triangles = Triangles(positions.count);
             for (int i = 0; i < triangles.Length; i += 3)
             {
                 int a = (int)triangles[i], b = (int)triangles[i + 1], c = (int)triangles[i + 2];
@@ -118,18 +169,9 @@ public static partial class THREE
                 normals[b] += n;
                 normals[c] += n;
             }
-            var attribute = getAttribute("normal");
-            if (attribute?.count != positions.count)
-            {
-                attribute = new(new float[checked(positions.count * 3)], 3);
-                setAttribute("normal", attribute);
-            }
             for (int i = 0; i < normals.Length; i++)
-            {
-                var n = normals[i] == N.Vector3.Zero ? N.Vector3.Zero : N.Vector3.Normalize(normals[i]);
-                attribute.setXYZ(i, n.X, n.Y, n.Z);
-            }
-            attribute.needsUpdate = true;
+                if (normals[i] != N.Vector3.Zero) normals[i] = N.Vector3.Normalize(normals[i]);
+            return normals;
         }
 
         internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
@@ -137,14 +179,16 @@ public static partial class THREE
             var positions = Positions();
             var normals = getAttribute("normal");
             var uv = getAttribute("uv");
-            if (normals?.count != positions.count || uv is not null && uv.count != positions.count)
+            if (normals is not null && normals.count != positions.count || uv is not null && uv.count != positions.count)
                 throw new RenderContractException("THREE_GEOMETRY_ATTRIBUTES",
                     "BufferGeometry requires one normal per position. Call computeVertexNormals() or setAttribute('normal', …). If present, uv must also match.");
             int count = positions.count;
             RenderSceneBudget.Mesh(count, indices?.Length ?? count, budget, id);
             var triangles = Triangles(count);
+            var generated = normals is null ? ComputeNormals(positions, triangles) : null;
             var vertices = new ForwardVertex[count];
-            for (int i = 0; i < count; i++) vertices[i] = new(positions.XYZ(i), normals.XYZ(i), uv?.XY(i) ?? N.Vector2.Zero);
+            for (int i = 0; i < count; i++)
+                vertices[i] = new(positions.XYZ(i), normals?.XYZ(i) ?? generated![i], uv?.XY(i) ?? N.Vector2.Zero);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
             hash.AppendData(MemoryMarshal.AsBytes(triangles.AsSpan()));

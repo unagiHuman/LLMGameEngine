@@ -4,6 +4,30 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
+    public sealed class Vector2(float x = 0, float y = 0)
+    {
+        public float x { get; set; } = x;
+        public float y { get; set; } = y;
+        internal N.Vector2 value => new(x, y);
+        public Vector2 set(float x, float y)
+        {
+            (this.x, this.y) = (x, y);
+            return this;
+        }
+        public Vector2 normalize()
+        {
+            float length = value.Length();
+            return length == 0 ? this : set(x / length, y / length);
+        }
+    }
+
+    public static class MathUtils
+    {
+        public static float lerp(float x, float y, float t) => (1 - t) * x + t * y;
+        public static float randFloat(float low, float high) => low + (high - low) * Random.Shared.NextSingle();
+        public static float randFloatSpread(float range) => range * (.5f - Random.Shared.NextSingle());
+    }
+
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
     public sealed class Vector3(float x = 0, float y = 0, float z = 0)
     {
@@ -20,6 +44,7 @@ public static partial class THREE
         }
 
         public Vector3 copy(Vector3 v) => set(v.value);
+        public Vector3 setScalar(float scalar) => set(scalar, scalar, scalar);
         public Vector3 clone() => new(x, y, z);
         public Vector3 add(Vector3 v) => set(value + v.value);
         public Vector3 sub(Vector3 v) => set(value - v.value);
@@ -219,6 +244,23 @@ public static partial class THREE
         }
 
         public Color copy(Color color) => setRGB(color.r, color.g, color.b);
+        public Color setHSL(float h, float s, float l)
+        {
+            h -= MathF.Floor(h);
+            s = Math.Clamp(s, 0, 1);
+            l = Math.Clamp(l, 0, 1);
+            float chroma = (1 - MathF.Abs(2 * l - 1)) * s;
+            float sector = h * 6;
+            float second = chroma * (1 - MathF.Abs(sector % 2 - 1));
+            float offset = l - chroma * .5f;
+            var (r, g, b) = ((int)sector) switch
+            {
+                0 => (chroma, second, 0f), 1 => (second, chroma, 0f),
+                2 => (0f, chroma, second), 3 => (0f, second, chroma),
+                4 => (second, 0f, chroma), _ => (chroma, 0f, second)
+            };
+            return setRGB(r + offset, g + offset, b + offset);
+        }
         public Color clone() => new(r, g, b);
         public Color lerp(Color color, float alpha)
             => setRGB(r + (color.r - r) * alpha, g + (color.g - g) * alpha, b + (color.b - b) * alpha);

@@ -233,8 +233,12 @@ public sealed unsafe partial class ForwardRenderer
     private static void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes)
     {
         // Bytes 208..223 (render view values) exist only in colour-pass frames; shadow frames copy the first 208.
-        if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(MemoryMarshal.Cast<byte,float>(bytes), 52, input.Scene.Camera.ViewMaterialValues);
-        Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);Matrix(data,0,input.Scene.Camera.ViewProjection);Matrix(data,16,input.Scene.Camera.LightViewProjection);var c=input.Scene.Camera;
+        var c = input.Scene.Camera;
+        Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);
+        if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(data, 52, c.ThreeCamera?.Perspective ?? c.ViewMaterialValues);
+        // Three materials are unlit and never cast shadows. Their per-view camera uses
+        // the otherwise unused light matrix and the four colour-pass extension values.
+        Matrix(data,0,c.ViewProjection);Matrix(data,16,c.ThreeCamera?.View ?? c.LightViewProjection);
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
     private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false)
@@ -610,6 +614,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
+        var threeSequence = input.Scene.Camera.ThreeSequence;
+        if (threeSequence is not null && (UsesTransparentLoadPass || _activeSceneReadColor || _activeSceneReadDepth ||
+            UseColorDepthPrepass(input, outputViewport: false) || input.Scene.EnvironmentBackground is not null))
+            throw new RenderContractException("THREE_TARGET_LOAD_PIPELINE",
+                "Ordered Three scene draws require inline Forward color and depth without a separate depth or transparent pass.");
         _boundForwardShadowSets = default;
         var background = input.Scene.Camera.ClearColor ?? new Vector4(.02f, .025f, .04f, 1);
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[7];clears[0]=new(){Color=new ClearColorValue(background.X,background.Y,background.Z,background.W)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
@@ -640,6 +649,13 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _forwardPipeline);
         DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
+        if (threeSequence is not null)
+        {
+            RecordThreeScenePasses(input, frame, instances, threeSequence, ref draws, ref instanceDraws);
+            RecordForwardUi(uiCount, ref draws);
+            _vk.CmdEndRenderPass(_command);
+            return;
+        }
         uint opaqueWidth = width, opaqueHeight = height;
         if (_gpuProfileActive && outputViewport is null)
         {
@@ -705,6 +721,50 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdEndRenderPass(_command);
         EndGpuProfileDetail(finishTiming);
     }
+
+    private void RecordThreeScenePasses(ForwardFrameInput input, DescriptorSet frame, List<ForwardInstance> instances,
+        ThreeRasterSequence sequence, ref int draws, ref int instanceDraws)
+    {
+        var scene = input.Scene;
+        int visible = ForwardGeometryVisibleCount;
+        foreach (uint mask in sequence.Masks)
+        {
+            Pipeline current = default;
+            var transparent = new List<int>();
+            for (int i = 0; i < visible;)
+            {
+                var instance = instances[i];
+                if (!sequence.Includes(mask, instance)) { i++; continue; }
+                var material = scene.Materials[instance.MaterialIndex];
+                if (material.Blend != ForwardMaterialBlend.Opaque)
+                {
+                    transparent.Add(i++);
+                    continue;
+                }
+                int count = 1;
+                bool mirrored = UsesMirroredFaces(material, instance);
+                if (input.Instanced)
+                    while (i + count < visible)
+                    {
+                        var next = instances[i + count];
+                        if (next.MeshIndex != instance.MeshIndex || next.MaterialIndex != instance.MaterialIndex ||
+                            next.ReceiveShadow != instance.ReceiveShadow || !sequence.Includes(mask, next) ||
+                            UsesMirroredFaces(material, next) != mirrored) break;
+                        count++;
+                    }
+                DrawForwardMaterial(scene, frame, instance, i, count, ref current, ref draws);
+                if (count > 1) instanceDraws++;
+                i += count;
+            }
+            // Each Three render call finishes its own transparent queue before the next
+            // scene draws into these same attachments.
+            foreach (int index in transparent.OrderByDescending(i =>
+                         Vector3.Dot(instances[i].World.Translation - scene.Camera.Eye, -scene.Camera.ViewDirection))
+                         .ThenBy(i => instances[i].ObjectId))
+                DrawForwardMaterial(scene, frame, instances[index], index, 1, ref current, ref draws);
+        }
+    }
+
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {

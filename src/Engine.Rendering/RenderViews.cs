@@ -126,6 +126,10 @@ public sealed class RenderViews
         IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
         : this(views, materialInputs, instanceLayers, postInputs, null, null, null) { }
 
+    internal static RenderViews ForThree(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput> materials,
+        IEnumerable<RenderViewInstanceLayers> layers, IEnumerable<RenderViewPostInput> post, uint? mainLayers)
+        => new(views, materials, layers, post, null, null, null, mainLayers);
+
     /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>
     public static RenderViews ForCube(RenderCubeCapture cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs = null,
         IEnumerable<RenderView2D>? views = null, IEnumerable<RenderViewMaterialInput>? materialInputs = null,
