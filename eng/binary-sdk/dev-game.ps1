@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
@@ -13,11 +13,12 @@ if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
     Write-Host ('GAME_DEV_STARTUP_ENTRY {0} timestamp={1} frequency={2}' -f
         $entry,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
 }
-if(($Views -or $CaptureTicks) -and ($Command -cne 'update' -or -not $Views -or $View)){
+$statsViews=$Command -ceq 'stats' -and $ProductPacing -and $Views -and -not $View -and -not $CaptureTicks
+if(($Views -or $CaptureTicks) -and -not $statsViews -and ($Command -cne 'update' -or -not $Views -or $View)){
     throw 'GAME_DEV_CAPTURE_BATCH: use update -Capture <new-directory> -Views <list> [-CaptureTicks <list>].'
 }
 if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LOG: pass -ProductStatsLog to stats.'}
-if($ProductPacing -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRODUCT_PACING: pass -ProductPacing to start.'}
+if($ProductPacing -and $Command -and $Command -cnotin @('start','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats -ProductPacing or start -ProductPacing.'}
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
 if(($Review -and $Command -cne 'update') -or ($ReviewReference -and -not $Review)){
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> -Review [-ReviewReference <folder>].'
@@ -34,7 +35,8 @@ if($preparedAction -and ($SessionDirectory -or $SdkRoot -or $DevToolsDirectory -
 if($Command -and !$preparedAction){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
-    foreach($name in @('Capture','View','Views','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    if($Views){$forward.Views=$Views -join ','}
     if($Review){$forward.Review=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
     if($Summary){$forward.Summary=$true}

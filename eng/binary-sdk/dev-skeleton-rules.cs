@@ -24,6 +24,9 @@ public sealed class SkeletonDevelopmentRulesAdapter : ISkeletonDevelopmentRules
 #if SKELETON_RETAINED_SCENE
     public IRetainedSceneRules? RetainedScene => (object)rules as IRetainedSceneRules;
 #endif
+#if SKELETON_PRODUCT_VIEWS
+    public ISkeletonProductOptions? ProductOptions => (object)rules as ISkeletonProductOptions;
+#endif
     public void Hud(HudLines hud) => rules.Hud(hud);
     public void Inspect(JsonFields fields) => rules.Inspect(fields);
     public PrimitiveScene CreatePhysics() => rules.CreatePhysics();

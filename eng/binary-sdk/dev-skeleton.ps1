@@ -25,6 +25,7 @@ if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
 $hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
 $hasFrameSample=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_SAMPLE_V1')
+$hasProductFrameSample=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_PRODUCT_TIMING_V1')
 $hasCombinedShaders=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('case "shader-both"')
 $hasAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
@@ -81,6 +82,7 @@ if(!$PreparedHostAction -and $hotCapable -and (Assert-SkeletonFixedHost $game $s
 </Project>
 "@)
     $hasCombinedUpdate=$true
+    $hasProductFrameSample=[IO.File]::ReadAllText((Join-Path $template 'Program.cs.template')).Contains('SKELETON_DEV_PRODUCT_TIMING_V1')
 }
 function Get-DevCacheDirectory([string]$Variable,[string]$DefaultPath) {
     $override=[Environment]::GetEnvironmentVariable($Variable)
@@ -682,8 +684,28 @@ try{
             if($command.command -ceq 'stats'){
                 if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
                 if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}
-                $stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='stats';pid=$script:active.process.Id;stats=$stats}|ConvertTo-Json -Depth 32 -Compress));continue
+                $result=@{mode='stats';pid=$script:active.process.Id}
+                if($command.productPacing -eq $true){
+                    if(-not $hasProductFrameSample){throw 'GAME_DEV_PRODUCT_PACING: regenerate or refresh the development host.'}
+                    $request="sample-product-frames "+$command.seconds
+                    if($command.views){
+                        $views=@(([string]$command.views).Split(',') | ForEach-Object {$_.Trim()})
+                        if($views.Count -gt 8 -or $views.Count * $command.seconds -gt 60 -or
+                            @($views | Where-Object {$_ -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'}).Count -or
+                            @($views | Sort-Object -Unique).Count -ne $views.Count){
+                            throw 'GAME_DEV_STATS_VIEWS: use up to eight distinct view names and 60 seconds of samples.'
+                        }
+                        $request+=' '+($views -join ',')
+                    }
+                    $batch=Send-Host $script:active $request -AsJson
+                    $result.elapsedMs=$batch.elapsedMs
+                    if($command.views){$result.samples=$batch.samples}
+                    else{$result.stats=$batch.samples[0].stats;$result.gpuProfile=$batch.samples[0].gpuProfile}
+                }else{
+                    if($command.views){throw 'GAME_DEV_STATS_VIEWS: pass -ProductPacing to stats.'}
+                    $result.stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
+                }
+                Write-Host ('GAME_DEV_RESULT '+($result|ConvertTo-Json -Depth 32 -Compress));continue
             }
             if($command.command -ceq 'collect'){
                 if(-not $script:active.hot){throw 'GAME_DEV_COLLECT_UNAVAILABLE'}

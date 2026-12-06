@@ -220,6 +220,13 @@ if($ReviewReference){
     if(-not [IO.Directory]::Exists($ReviewReference)){throw 'GAME_DEV_CAPTURE_REVIEW_REFERENCE: supply an existing reference folder.'}
 }
 $productStats=$null
+if($Action -ceq 'stats'){
+    if($ProductPacing -and $state.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PRODUCT_PACING: use a Windows game-skeleton session.'}
+    if($ProductPacing -and $View){throw 'GAME_DEV_STATS_VIEWS: pass named views with -Views.'}
+    if($Views -and (-not $ProductPacing -or $ProductStatsLog -or $View -or $CaptureTicks)){
+        throw 'GAME_DEV_STATS_VIEWS: use stats -ProductPacing -Views <list>; compare a product log with a single current view.'
+    }
+}
 if($ProductStatsLog){
     $lines=@(Get-Content -LiteralPath $ProductStatsLog | Where-Object {$_ -cmatch '^(?:GAME_STATS|DISTRIBUTION_STATS) '})
     if($lines.Count -ne 1 -or $lines[0] -cnotmatch 'meanMs=([0-9.]+) p95Ms=([0-9.]+) presentMode=([A-Z]+)(?: |$)'){throw 'GAME_DEV_PRODUCT_STATS_LOG: expected one GAME_STATS or DISTRIBUTION_STATS line.'}
@@ -234,7 +241,11 @@ try {
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     $pngOutput=$null
-    if($Action -ceq 'stats'){$command.seconds=$Seconds}
+    if($Action -ceq 'stats'){
+        $command.seconds=$Seconds
+        if($ProductPacing){$command.productPacing=$true}
+        if($Views){$command.views=$Views}
+    }
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
         $templateId=$state.templateId
@@ -307,6 +318,9 @@ try {
         $result.comparison=@{product=$productStats;meanDeltaPercent=$meanDelta;p95DeltaPercent=$p95Delta;
             withinTenPercent=($sameMode -and [Math]::Abs($meanDelta) -le 10 -and [Math]::Abs($p95Delta) -le 10);
             possibleDifferenceFactors=$reasons}
+        if($ProductPacing){
+            $result.comparison.withinThreePercent=$sameMode -and [Math]::Abs($meanDelta) -le 3 -and [Math]::Abs($p95Delta) -le 3
+        }
     }
     $json=$result|ConvertTo-Json -Depth 32 -Compress
     if($Summary -and $Action -ceq 'update' -and $result.mode -cne 'rejected' -and $result.applied -ne $false -and !$result.captureError -and !$result.reviewError){

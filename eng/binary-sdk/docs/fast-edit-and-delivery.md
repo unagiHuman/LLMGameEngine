@@ -134,11 +134,26 @@ In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in
 ## Measure development frame cost
 <!-- Search terms: dev-game stats; product pacing; frame time; pause resume -->
 
-Run `& "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session` with a current Windows GPU1 skeleton session open. Supply a duration from 1 through 60 seconds. The command samples the scene and camera currently shown in the window. Run it after a successful tier 1 update to measure the edited generation in the same CoreCLR process.
+Use `stats -ProductPacing` for performance decisions during editing. Run `release-game` when preparing delivery. Start a current Windows GPU1 skeleton session and measure its active view, or supply the IDs from the game's `ViewNames` to sample them in order.
 
-Start with `-ProductPacing` to sample the product's submission path and allow two frames in flight. This option selects strict initial shader validation and omits the nonfinite visualization during the session. Read `stats.meanMs`, `p95Ms` and `framePacing`. A fallback reason identifies a scene or renderer that required serialized presentation. Use ordinary development mode when you need the synchronous CPU and per-pass GPU timings in `gpuPasses`. Those timings are unavailable in the product pacing sample.
+```powershell
+& "$sdk/dev-game.ps1" stats 5 -ProductPacing -SessionDirectory $session
+& "$sdk/dev-game.ps1" stats 5 -ProductPacing -Views 1,3,6 -SessionDirectory $session
+```
 
-Compare the same camera, render extent and present mode after the scene settles. Pass `-ProductStatsLog <file>` to `stats` to return mean and p95 percentage differences from a product `GAME_STATS` or `DISTRIBUTION_STATS` line. The response flags differences beyond 10% and lists possible contributors, including Debug CoreCLR, iteration shaders and any frame pacing fallback. Use the release product's stats for final delivery measurements.
+Each view warms up for one second and samples for the requested duration. Supply up to eight distinct view IDs and a total sample duration of at most 60 seconds. Keep the window visible. Read `stats.meanMs`, `stats.p95Ms` and `stats.framePacing`, or `samples[].stats` for a batch. The command uses product submission and strict finite-output validation during the sample. The development session resumes its usual rendering and validation in the same process. For diagnostics of the ordinary development path, use `stats` by itself.
+
+The separate synchronous frame in `gpuProfile` returns per-pass and per-view GPU times in `gpuPasses` and `gpuViews`, draw timestamps in `detailTimestamps`, and shadow and color pipeline statistics where supported. Its synchronization and queries are outside the reported frame intervals. Compare matching views, render and window sizes, present mode and warmup. With the current view, `-ProductStatsLog <file>` compares a matching product `GAME_STATS` or `DISTRIBUTION_STATS` line and flags whether both mean and p95 are within 3%. The response also lists differences that can affect parity, including CoreCLR development code, iteration shaders, development pipeline layout and any single-frame fallback.
+
+In the B-5 verification on an RTX 4070 Laptop GPU in P0, the render and window sizes were 1920×1080, the present mode was FIFO and each sample lasted 10 seconds. Times below are mean / p95 in milliseconds. The edited session stayed in the same process for all three combined C# and shader updates.
+
+| View | NativeAOT product, first | NativeAOT product, repeat | Development, before edits | Development, after edits |
+| --- | --- | --- | --- | --- |
+| 1 | 16.78 / 19.68 | 16.82 / 18.23 | 17.17 / 18.69 | 17.39 / 19.41 |
+| 3 | 16.66 / 19.96 | 16.67 / 20.80 | 16.66 / 19.24 | 16.67 / 19.87 |
+| 6 | 19.47 / 38.53 | 16.67 / 19.95 | 16.67 / 19.22 | 16.67 / 19.22 |
+
+The three-view, five-second command returned in 18.6 seconds on both runs. Mean and p95 did not both meet ±3% on every view. The product's repeat p95 differed by 4.2% to 48.2% in absolute terms across those views. A development session started with the existing `start -ProductPacing` option used the production output-pack layout and measured 16.82 / 18.16 ms at view 1. Use the same session and conditions to compare successive edits.
 
 Run `dev-game.ps1 pause -SessionDirectory $session` before measuring or capturing a separate product. A successful response confirms that the session drained its pending GPU frames. After the product exits, run `dev-game.ps1 resume -SessionDirectory $session` to continue in the same window.
 
