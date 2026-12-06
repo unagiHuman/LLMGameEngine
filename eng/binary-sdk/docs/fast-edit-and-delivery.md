@@ -140,7 +140,7 @@ Use `stats -ProductPacing` for performance decisions during editing. Start a cur
 
 ```powershell
 & "$sdk/dev-game.ps1" start -Project $game -SessionDirectory $session -PresentMode Immediate
-& "$sdk/dev-game.ps1" stats 10 -ProductPacing -Views 1,3,6 -SessionDirectory $session
+& "$sdk/dev-game.ps1" stats 10 -ProductPacing -Views 1,3,6 -SessionDirectory $session -Json
 ```
 
 Each view warms up for one second and samples for the requested duration. Supply up to eight distinct IDs from `ViewNames` and a total sample duration of at most 60 seconds. Omit `-Views` to sample the active view. Keep the window visible. Read `stats.meanMs`, `stats.p95Ms` and `stats.framePacing`, or `samples[].stats` for a batch. The command uses product submission and, on eligible Windows Forward graphs, the fused scale and UI pack. The development session resumes its ordinary rendering and nonfinite markers in the same process. For diagnostics of that path, use `stats` by itself.
@@ -165,7 +165,7 @@ To keep a custom host, use `build-game.ps1 -Project <game> -OutputDirectory <new
 
 `build-game.ps1` prints the product path, elapsed time and warnings. The full log is alongside the product directory. Use `-DetailedOutput` to also print it on success. `new-game.ps1` stores its generator log in the game's `.cache/new-game.log`.
 
-For a short terminal summary, pass `-Summary` to `dev-game.ps1 start` or `update`. A start returns after dispatch. Its state file and session log show whether startup succeeds. An update lists the capture, result JSON and session log paths. Scripts can omit `-Summary` to receive the existing JSON response.
+By default, `dev-game.ps1 start` waits for readiness or reports the first startup failure. Use `-NoWait` to return after dispatch. Updates summarize the applied tier, diagnostics, capture, review and result file on success and rejection. `stats`, `pause` and `resume` each print one line. Pass `-Json` when parsing these commands in a script. `-Summary` is still accepted. The result file includes renderer initialization details. Timing fields are available on the result and under `hostTiming`, `captureTiming`, `inputTiming` and `sessionTiming`.
 
 ## Capture scene views and frames
 
@@ -235,7 +235,7 @@ Use `capture-image.ps1 review` for an existing capture or add `-Review` to a dev
 
 Pass the output folder from product `--capture-views` or development `-Views` directly to `review`. The tool reads `captures.tsv`, writes one review per tick and view, and lists them in the folder's `review.json`. For a batch, provide a previous capture folder via `-Previous` and a reference folder via `-Reference`. A reference folder can contain `<view-id>.png` or `<view-id>.ppm` (PNG takes precedence), or a capture batch with `captures.tsv`. Batch matching prefers the same tick within a view, then the latest tick for that view. New output paths keep the originals available.
 
-Development updates can use an earlier capture of the same view, including an update made with `-NoReview`. They prefer a matching tick in the latest available earlier capture. Use `default.png` for a single capture with no explicit view. The update JSON begins with the review files and also reports `timings.reviewMs`. Keep the capture files on disk to compare with them on later updates. A review error appears in `reviewError` and the capture remains available.
+Development updates can use an earlier capture of the same view, including an update made with `-NoReview`. They prefer a matching tick in the latest available earlier capture. Use `default.png` for a single capture with no explicit view. Use `update -Json` or open the result file for the review files and `reviewMs`. Keep the capture files on disk to compare with them on later updates. A review error appears in `reviewError` and the capture remains available.
 
 The pattern review reports a representative 32×32 patch per region. It tests high-frequency luma strength, spectral concentration and spatial coverage before flagging a periodic pattern. With comparable frames it also requires same-pixel correlation. A batch compares adjacent ticks of the same view, and `-PatternFrame <image>` supplies a separate temporal comparison for one existing image. A single image can flag a spatial candidate. Check every flagged patch in its listed original-size crop. Pattern flags are inspection cues, since stable scene textures can also be periodic.
 

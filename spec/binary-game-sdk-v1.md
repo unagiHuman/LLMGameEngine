@@ -82,7 +82,7 @@ CoreCLR profile は `Engine.Reload.CoreClr`、固定 SDK の `Microsoft.CodeAnal
 
 ILLink／ILCompiler／win-x64 ILCompiler は固定 SDK と対応する `10.0.14` の package を feed に含める。通常の `packages.lock.json` に記録されない SDK の `PackageDownload` は `build/framework-downloads.json` で別に固定する。対象は .NETCore／WindowsDesktop／AspNetCore の win-x64 runtime と .NETCore NativeAOT win-x64 runtime、いずれも `10.0.14`。export時に固定 SDK の bundled runtime version と照合し、package archive は NuGet の contentHash 方式で検査する。署名を含む archive の単純 SHA512 を lock の contentHash と同一視しない。
 
-ゲームの NuGet.Config は package source を clear し、SDK の local feed のみを参照する。初回 Restore が runtime別 lockを生成し、その後 wrapper は `--locked-mode` を使う。ファイル名は `packages.binary-coreclr.lock.json` と `packages.binary-nativeaot.lock.json`。SDK にない新規 package をゲームへ追加する場合は、その依存を含む別の明示契約が必要である。
+ゲームの NuGet.Config は package source を clear し、SDK の local feed のみを参照する。製品 wrapper の Restore は出力先の一時 lock を使う。ゲームに runtime 別 lock があれば一時領域に複製し、`--locked-mode` で検査する。source lock がない初回の製品ビルドは、生成した lock を `.cache/product-restore-lock-v1` に保持し、以後の製品ビルドで同じ検査を行う。ゲームに lock を固定する場合は、該当 runtime の `dotnet restore` を明示実行する。Windows の lock ファイル名は `packages.binary-coreclr.lock.json` と `packages.binary-nativeaot.lock.json`。SDK にない新規 package をゲームへ追加する場合は、その依存を含む別の明示契約が必要である。
 
 外部の installed .NET／MSVC 全bytes、利用者の展開済み NuGet cache は SDK payload manifest の認証対象ではない。local feed と固定 prerequisites の契約を、空の cache／新しい環境で実Restore・Buildする受入と区別する。
 

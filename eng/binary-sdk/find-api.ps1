@@ -46,6 +46,28 @@ function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
         }
     }
 }
+$csharpAliases=@{Void='void';Boolean='bool';Char='char';SByte='sbyte';Byte='byte';Int16='short';UInt16='ushort';
+    Int32='int';UInt32='uint';Int64='long';UInt64='ulong';Single='float';Double='double';Decimal='decimal';
+    String='string';Object='object';IntPtr='nint';UIntPtr='nuint'}
+function Format-ApiSignature($entry,[string]$typeName){
+    $signature=[string]$entry.signature
+    if($entry.kind -eq 'method'){
+        $signature=$signature -creplace '^public System\.Void \.ctor(?=\()',('public '+($typeName -creplace '\x60\d+$'))
+    }
+    # Quoted default values are already C# literals. Shorten only the type syntax.
+    [regex]::Replace($signature, '"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''|[^"'' ]+', {
+        param($token)
+        $value=$token.Value
+        if($value[0] -in '"',"'"){return $value}
+        $value=$value -creplace '\bSystem\.(Void|Boolean|Char|SByte|Byte|Int16|UInt16|Int32|UInt32|Int64|UInt64|Single|Double|Decimal|String|Object|IntPtr|UIntPtr)\b', {
+            $csharpAliases[$_.Groups[1].Value]
+        }
+        $value=$value -creplace '\b(?:(?:Engine|System)\.(?:[A-Za-z_]\w*\.)*)',''
+        $value=$value -creplace '\{(?=\S)','<' -creplace '(?<=\S)\}(?=[^ ]|$)','>'
+        $value=$value -creplace ',(?=[A-Za-z_])',', '
+        $value
+    })
+}
 if ($Query) {
     if ($Regex) { throw 'API_FIND_QUERY: -Query uses words and identifiers; use -Type or -Member for regular expressions.' }
     $ranked = @(Find-ApiText $Query.Trim() | Sort-Object -Stable @{Expression='score';Descending=$true}, kind, title, path -Unique)
@@ -201,6 +223,33 @@ if($Json){
     $response = [ordered]@{matchedTypes=$groups.Count;shownTypes=$result.Count;truncatedTypes=($groups.Count -gt $Limit);hint=$hint;types=$result}
     if ($diagnostic) { $response['diagnostic'] = $diagnostic }
     $response | ConvertTo-Json -Depth 8
+    return
+}
+if($Type -or $Member){
+    foreach($group in $groups | Select-Object -First $Limit){
+        Write-Output $group.Name
+        $typeEntry=$group.Group | Where-Object kind -EQ 'type' | Select-Object -First 1
+        if(!$Member -and $typeEntry.summary){Write-Output ('  '+$typeEntry.summary)}
+        $matching=$group.Group
+        if($Member -and !$Regex){
+            $byName=@($matching | Where-Object {
+                $name=(($_.docId -split '\(',2)[0] -split '\.')[-1]
+                $name.IndexOf($Member,[StringComparison]::OrdinalIgnoreCase) -ge 0
+            })
+            if($byName.Count){$matching=$byName}
+        }
+        $members=@($matching | Where-Object {
+            $_.kind -ne 'type' -and
+            ($Member -or $_.signature -cnotmatch ' (?:Equals|GetHashCode|ToString|Deconstruct|op_Equality|op_Inequality|<Clone>\$)\(') -and
+            ($Member -match '(?:get|set|add|remove)_' -or $_.signature -cnotmatch ' (?:get|set|add|remove)_\w+\(')
+        } | Select-Object kind,signature -Unique)
+        $typeName=($group.Name -split '\.')[-1]
+        foreach($entry in $members | Select-Object -First $MaxMembers){
+            Write-Output ('  '+(Format-ApiSignature $entry $typeName))
+        }
+        if($members.Count -gt $MaxMembers){Write-Output ('  Members shown '+$MaxMembers+'/'+$members.Count+'; '+$hint)}
+    }
+    if($groups.Count -gt $Limit){Write-Output ('Types shown '+$Limit+'/'+$groups.Count+'; '+$hint)}
     return
 }
 if ($diagnostic) {
