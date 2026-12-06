@@ -31,7 +31,7 @@ In the foreground Windows GPU1 skeleton session, send `{"command":"render-resolu
 
 Current SDKs keep a CoreCLR-only MSBuild process for skeleton development builds. The SDK verification target still runs for each candidate using the session's read-locks and receipt. For the exact supported generated project and SDK profile, the host may reuse a successful locked restore after locking the fixed tool and package files and rechecking the restore inputs and outputs; changes or unavailable proof fall back to ordinary restore. The first proof can take substantial time and holds read locks until the session ends. Older SDKs without the server keep their original build path. The server is stopped with the session and is not part of Release or NativeAOT game products.
 
-Save game rules and `AuthorShaders` edits together and use one `update`. The session prepares a private rules assembly and the changed shaders in parallel, restores the current checkpoint, and validates both on a trial frame before adopting them in the same process. Apply host policy edits separately. Read `setupDecision` and `setupReason` in the result.
+Save game rules and `AuthorShaders` edits together and use one `update`. The session prepares the rules and changed shaders in parallel, then validates both on a trial frame before adopting them in the same process. Apply host policy and build-input edits separately. Read `setupDecision` and `setupReason` in the result.
 
 - `affected` means the named change is reachable from `SetupScene`. The session runs Setup again at the current tick.
 - `unknown` means the session could not establish independence. It also builds a new scene when the update compiles.
@@ -45,7 +45,7 @@ Read `setupPath` with `setupPathReason` to see how the session handled the edit.
 - `inPlace` applies a method-body delta to the running rules assembly, keeps its initialized static data, and runs `SetupScene` again.
 - `newOwner` builds a fresh rules assembly, restores the checkpoint, and initializes the candidate's static data and scene. This includes changes to methods that can feed a static field write, such as `cached ??= Build()`. An unresolved dependency also requires a fresh owner. `setupPathReason` names the static field and the changed method or the unresolved dependency.
 
-Combined updates report `setupPath: newOwner` and rebuild the candidate scene even when the Setup analysis reports `unaffected`. A rejected trial discards the private rules assembly and renderer. The accepted rules, scene and renderer remain active.
+Combined updates use the same `setupPath` decisions as C#-only updates. The session applies a method-body delta after shader preparation, then validates the candidate scene and renderer together. If the trial fails, it restores the previous C# code before resuming the accepted scene. A trial can still have external side effects.
 
 Use `start -FixedTick 0 -FixedView name` and then `update -View name -Capture <new-path>` to use the same view for adoption and capture. `captureTiming.reusedRetainedScene` identifies a fixed capture that used the accepted registrations at the same tick, dimensions and construction inputs. It still initializes History and runs the frame update before rendering. A capture at another view uses that view's scene construction.
 

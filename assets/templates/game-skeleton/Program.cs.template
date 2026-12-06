@@ -839,10 +839,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 devSetupDecision = null; devSetupReason = null; devSetupSceneRan = null;
                 devSetupPath = null; devSetupPathReason = null;
                 devUpdateCapture = TakeUpdateCapture(control);
-                // A shader trial can fail after the candidate rules have bound a frame.
-                // Keep the accepted rules assembly untouched through the entire trial.
-                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")),
-                    privateOwner: combinedUpdate, supportsSetupDelta: true);
+                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true);
                 devTiming.Record("logicInputScan", devTiming.Started);
                 combinedUpdatePending = combinedUpdate;
                 combinedShaderStartError = null;
@@ -1415,6 +1412,8 @@ while (window.IsOpen)
         {
             var logic = combinedLogic;
             using var pendingShell = logic is null ? null : new CombinedShell();
+            bool combinedDeltaApplied = false;
+            DevelopmentSkeletonHost.DeltaRecovery? previousRecovery = null;
             var shaderResult = developmentShaders!.Poll(renderer, shaderScene, synchronous, (next, composition) =>
             {
                 game.DevelopmentSetRenderer(renderer!, next);
@@ -1428,10 +1427,16 @@ while (window.IsOpen)
                     {
                         long started = Stopwatch.GetTimestamp();
                         var checkpoint = game.Save();
+                        if (logic.Delta is not null)
+                        {
+                            previousRecovery = devReload.ApplyDelta(logic, game, checkpoint);
+                            combinedDeltaApplied = true;
+                        }
                         var shell = pendingShell!.Value = devReload.PrepareCandidate(logic, checkpoint);
                         devTiming?.Record("candidateCheckpointRestore", started);
                         shell.SetAuthorComposition(composition);
                         shell.InheritDevelopmentSceneInputs(game);
+                        if (logic.PreserveSetup) shell.ForkDevelopmentScene(game, shell);
                         started = Stopwatch.GetTimestamp();
                         var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
                         devSetupSceneRan = shell.DevelopmentSetupCount != 0;
@@ -1449,7 +1454,7 @@ while (window.IsOpen)
                     try
                     {
                         game.ValidateDevelopmentLogicCandidate(pendingShell!.Value!);
-                        devReload.ValidateSources(logic);
+                        devReload.ValidateDelta(logic);
                     }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },
@@ -1459,7 +1464,10 @@ while (window.IsOpen)
                 developmentShaderPending = false;
                 combinedLogic = null;
                 if (logic is not null && !completed.Applied)
+                {
+                    if (combinedDeltaApplied) devReload.RejectCombinedDelta(game, previousRecovery);
                     devReload.Reject(logic);
+                }
                 WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
                      logic?.Owner is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
                         ? "Shader: " + completed.Reason : completed.Reason,

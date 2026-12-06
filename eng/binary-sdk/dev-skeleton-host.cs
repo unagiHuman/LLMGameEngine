@@ -557,7 +557,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes, bool privateOwner = false, bool supportsSetupDelta = false)
+    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -573,7 +573,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         pending = Task.Run(() =>
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var prepared = Prepare(previous, next, expectedSourceHashes, privateOwner, supportsSetupDelta);
+            var prepared = Prepare(previous, next, expectedSourceHashes, supportsSetupDelta);
             return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
         });
     }
@@ -609,7 +609,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
     private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash,
-        bool privateOwner, bool supportsSetupDelta)
+        bool supportsSetupDelta)
     {
         object? candidate = null;
         string decision = "unknown", setupReason = "C# source set or host policy changed";
@@ -634,7 +634,6 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             }
             if (staticStateReason is not null) pathReason = staticStateReason;
             else if (declarationsChanged) pathReason = "C# declarations or static initializers require an assembly replacement";
-            else if (privateOwner) pathReason = "Combined shader validation requires a private rules assembly";
             else if (sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
@@ -691,7 +690,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         finally { GameShell.DevelopmentFactory = old; }
     }
-    internal void ValidateSources(Preparation preparation)
+    private void ValidateSources(Preparation preparation)
     {
         if (preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources(out var hashes)) ||
             !HashesEqual(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(preparation.RuleHash!, JsonOptions)!, hashes))
