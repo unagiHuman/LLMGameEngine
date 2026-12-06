@@ -16,6 +16,8 @@
 | `triplanarNoTile(sampler2D map, vec3 p, vec3 axisWeights)` | vec4。ZY／XZ／XY の投影を混ぜる。重みが残る軸だけを読み、1 画素あたり 3、6、または 9 サンプル。 |
 | `aastep(float edge, float value)` | float、[0, 1]。半幅は `max(0.5 * fwidth(value), 0.000001)`。 |
 
+色の混合係数には [0, 1] の `valueNoise2/3` をそのまま使えます。凹凸などで 0 を中心に振らせる場合は `2.0 * valueNoise2(p) - 1.0` のように [-1, 1] へ変換します。`gradientNoise2/3`、`snoise`、`fbm4/6` はすでに [-1, 1] です。色の混合係数に使う場合は `0.5 + 0.5 * snoise(p)` のように [0, 1] へ変換します。`find-api.ps1 -ThreeJs valueNoise2` でも値域を確認できます。
+
 ハッシュは座標を整数セルにし、4093 と 4091 の剰余を別々に混合します。整数積を float で整数を正確に表せる範囲に収めてから正規化し、座標を三角関数に通さずに乱数化します。連続した模様にはハッシュを直接表示せず、value、gradient、simplex の補間済みの値を使います。Worley はセルごとに 1 点を置き、周囲 5×5 セルを調べます。
 
 `textureNoTile` は repeat の sampler 1 枚を受けます。格子を三角形に分け、頂点ごとに回転とオフセットを決めて、3 サンプルの重みを連続的に変えます。3 読み取りとも元の UV の `dFdx`／`dFdy` を渡すため、格子の境界で mip の選択が飛びません。mip は数値テクスチャで宣言できます。mip なしと RGBA8 は LOD 0 です。

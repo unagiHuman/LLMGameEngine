@@ -18,13 +18,18 @@ public sealed partial class ShaderGlslCompiler
         private readonly Dictionary<string, int> functionControlCosts = new(StringComparer.Ordinal);
         private int eagerControlDepth;
         internal bool KeepLegacyControl { get; init; }
+        internal bool PreferRuntimeBranches { get; init; }
 
         private bool WantsRuntimeBranch(If branch)
-            => runtimeConstructionDepth == 0 && loopDepth == 0 && eagerControlDepth == 0 &&
-               (KeepLegacyControl || forceUnrollForTest || unit.HasDiscard
-                   ? WasRuntimeSampleBranch(branch)
-                   : ControlCost(branch.Yes) >= BranchOperationThreshold ||
-                     branch.No is not null && ControlCost(branch.No) >= BranchOperationThreshold);
+        {
+            if (runtimeConstructionDepth != 0 || eagerControlDepth != 0) return false;
+            if (PreferRuntimeBranches && !KeepLegacyControl && !forceUnrollForTest)
+                return loopDepth == 0 || !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No));
+            if (loopDepth != 0) return false;
+            if (KeepLegacyControl || forceUnrollForTest || unit.HasDiscard) return WasRuntimeSampleBranch(branch);
+            return ControlCost(branch.Yes) >= BranchOperationThreshold ||
+                branch.No is not null && ControlCost(branch.No) >= BranchOperationThreshold;
+        }
 
         private bool WasRuntimeSampleBranch(If branch)
             => !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No)) &&

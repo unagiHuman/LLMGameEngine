@@ -22,6 +22,8 @@ internal static partial class Program
         if (args is ["render-view-instance-streams", var streamShaders, var streamOutput, var streamCook])
             return RenderViewInstanceStreamsRun(streamShaders, streamOutput, streamCook);
         if (args is ["taa-views-shadow", var taaShaders, var taaOutput]) return TaaViewsShadowRun(taaShaders, taaOutput);
+        if (args is ["forward-post-shadow-parity", var shadowShaders, var shadowOutput])
+            return ForwardPostShadowParityRun(shadowShaders, shadowOutput);
         if (args is ["taa-history", var historyShaders, var historyOutput]) return TaaHistoryRun(historyShaders, historyOutput);
         if (args is ["taa-history", var appearanceShaders, var appearanceOutput, "--appearance-only"])
             return TaaHistoryRun(appearanceShaders, appearanceOutput, appearanceOnly: true);

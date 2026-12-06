@@ -61,6 +61,48 @@ internal static partial class Program
             const string branch="varying vec2 vUv; float f(float x){ if(x<0.0) return -x; return x; } void main(){ gl_FragColor=vec4(f(vUv.x),vUv.y,0.5,1.0); }";
             var branchProgram=Material(branch,out _);Check("glsl-early-return-negative",Eval(branchProgram,-2,.25f)==new Vector4(2,.25f,.5f,1),"masked early return");
             Check("glsl-early-return-positive",Eval(branchProgram,3,.25f)==new Vector4(3,.25f,.5f,1),"remaining return path");
+            ShaderProgram Surface(string source, bool preferBranches = false)
+            {
+                var graph = new ShaderGraphBuilder();
+                var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+                glsl.PreferRuntimeBranches = preferBranches;
+                return graph.BuildSurface("glslSurface", GlslOutputs.Material(graph, glsl.CompileMaterial(source, "surface.glsl")));
+            }
+            const string smallBranch = "if (vUv.x > 0.5) { x = sqrt(vUv.x); }";
+            const string branchMain = "void main() { float x = 0.25; BODY gl_FragColor = vec4(x, x, x, 1.0); }";
+            var eager = Surface(branchMain.Replace("BODY", smallBranch));
+            var runtime = Surface(branchMain.Replace("BODY", smallBranch), preferBranches: true);
+            var wrappedBranch = Surface(branchMain.Replace("BODY", "do { " + smallBranch + " } while (false);"));
+            MaterialSurfaceValue BranchValue(ShaderProgram program, float u) => ShaderEvaluator.EvaluateSurface(program,
+                new Dictionary<string, Vector4> { ["uv"] = new(u, 0, 0, 0), ["worldNormal"] = new(0, 1, 0, 0) });
+            Check("glsl-prefer-runtime-branch", !eager.UsesGlslRuntimeControl && runtime.UsesGlslRuntimeControl &&
+                ShaderAuthoringInspection.InspectGlslControl(runtime) is { Branches: 1, Loops: 0 } &&
+                ShaderAuthoringInspection.InspectGlslControl(wrappedBranch) is { Branches: 1, Loops: 1 } &&
+                BranchValue(runtime, -1) == BranchValue(wrappedBranch, -1) && BranchValue(runtime, 1) == BranchValue(wrappedBranch, 1),
+                "the opt-in evaluates the small arithmetic arm only when taken, like the do-while wrapper");
+
+            var derivative = Surface("""
+                void main() {
+                    vec3 p = vWorldPosition;
+                    vec3 local = dFdx(p);
+                    vec3 expression = dFdy(vUv.x > 0.5 ? p : vWorldPosition);
+                    vec2 swizzle = fwidth(p.zy);
+                    gl_FragColor = vec4(local.x, expression.y, swizzle.x, 1.0);
+                }
+                """);
+            var derivativeSource = ShaderCompiler.Generate(derivative, bindingAbi: MaterialShaderAuthoring.AbiFor(derivative));
+            Check("glsl-derivative-semantic", derivativeSource.Success && ShaderProgram.ParseJson(derivative.CanonicalJson).IrSha256 == derivative.IrSha256,
+                "local, expression and swizzle derivatives survive material validation, emission and IR round trip");
+
+            var hoisted = Surface(branchMain.Replace("BODY", "vec3 p = vWorldPosition; if (vUv.x > 0.5) x = dFdx(p).x;"), preferBranches: true);
+            var fallback = Surface(branchMain.Replace("BODY", "if (vUv.x > 0.5) { vec3 p = vWorldPosition; x = dFdx(p).x; }"), preferBranches: true);
+            var optInCutout = Surface("void main() { if (vUv.x > 0.5) discard; gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); }", preferBranches: true);
+            Check("glsl-prefer-runtime-branch-fallback", hoisted.UsesGlslRuntimeControl &&
+                !fallback.UsesGlslRuntimeControl && !optInCutout.UsesGlslRuntimeControl &&
+                fallback.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_CONTROL_EAGER", Severity: "warning", Source.Line: > 0, Hint: not null } && d.Actual!.Contains("derivative")) &&
+                optInCutout.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_CONTROL_EAGER", Severity: "warning", Hint: not null } && d.Actual!.Contains("discard")),
+                "a prior operand can be hoisted, and derivative and cutout fallbacks warn with a source and a hint");
+
             var nestedCalls=Material("varying vec2 vUv;float inner(float x){if(x<0.0)return -x;return x+1.0;}float outer(float x){return inner(x)+inner(x-2.0);}void main(){gl_FragColor=vec4(outer(vUv.x),outer(vUv.y),0.0,1.0);}",out _);
             Check("glsl-nested-calls-values",Eval(nestedCalls,-1,3)==new Vector4(4,6,0,1),"multiple nested calls keep their own arguments and masked returns");
             Check("glsl-nested-calls-graph",nestedCalls.GraphFunctions.Length==2&&nestedCalls.GraphFunctions.Any(f=>f.Nodes.Any(n=>n.Operation=="Call"))&&ShaderProgram.ParseJson(nestedCalls.CanonicalJson).GraphFunctions.Length==2,"each helper has one graph body and nested calls survive serialization");

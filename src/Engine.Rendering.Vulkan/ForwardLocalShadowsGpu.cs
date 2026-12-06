@@ -101,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
-        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0) * RenderDirectionalShadow.CascadeParameterBytes;
+        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes;
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
@@ -349,7 +349,18 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (shadow.DirectionalProjection is { } directional)
             {
-                if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, 1, SingleForwardShadowMetadata(directional, shadow));
+                if (UsesForwardPostShadows || shadow.PostCompatiblePcf)
+                {
+                    var metadata = SingleForwardShadowMetadata(directional, shadow);
+                    if (UsesForwardPostShadows) SaveForwardPostShadow(light.Id, layer, 1, metadata);
+                    if (shadow.PostCompatiblePcf)
+                    {
+                        // Reuse the cascade sampler with a constant selection plane and one map.
+                        Vector(values, offset, new(-1, (float)RenderShadowFilter.Interpolated, cascadeOffset / 4, layer));
+                        MemoryMarshal.Cast<byte, float>(metadata.AsSpan()).CopyTo(values[cascadeOffset..]);
+                        cascadeOffset += metadata.Length / sizeof(float);
+                    }
+                }
                 Matrix(frame, 16, directional);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(directional));
                 var layerTarget = target.Layers[layer++];
