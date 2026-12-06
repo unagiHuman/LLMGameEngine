@@ -335,6 +335,10 @@ public sealed class ForwardWindowPresenter : IDisposable
         presenter.Resize(width, height);
     }
 
+    /// <summary>Aspect-fit a rendered output when the surface is constrained to a different size.</summary>
+    public void PreserveOutputAspect()
+    { ObjectDisposedException.ThrowIf(disposed, this); presenter.FitOutputToSurface(); }
+
     /// <summary>The renderer currently connected to the window.</summary>
     public ForwardRenderer ActiveRenderer => renderer;
     /// <summary>Reject unsupported modes before changing the active mode.</summary>

@@ -314,8 +314,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
             long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");bytes=checked(bytes+buffer.Bytes((int)_renderWidth,(int)_renderHeight));}
             if(general.PremultipliedLayer is {} late)bytes=checked(bytes+late.LogicalBytes((int)_renderWidth,(int)_renderHeight));if(general.SortedAlphaLayer is {} alphaLayer)bytes=checked(bytes+alphaLayer.LogicalBytes((int)_renderWidth,(int)_renderHeight));
-            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(image.RasterClear.HasValue?image.RasterBytesPerPixel:(int)image.Format*8));}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET",
-                presentationExtent is null ? null : $"required {bytes} bytes; available {general.StorageBufferBudget} bytes.");
+            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(image.RasterClear.HasValue?image.RasterBytesPerPixel:(int)image.Format*8));}
+            long storageBudget = EffectiveStorageBudget(general);
+            if(bytes>storageBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET",
+                presentationExtent is null ? null : $"required {bytes} bytes; available {storageBudget} bytes.");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;

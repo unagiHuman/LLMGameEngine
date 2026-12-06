@@ -362,11 +362,12 @@ using var window = new GameWindow(map, windowOptions with { Visible = !developme
 #else
 using var window = new GameWindow(map, windowOptions);
 #endif
-if (matchWindow && (window.Width != productWidth || window.Height != productHeight))
+bool allowSurfaceFit = productWidth > 1920 || productHeight > 1080;
+if (matchWindow && !allowSurfaceFit && (window.Width != productWidth || window.Height != productHeight))
     throw new RenderContractException("GAME_WINDOW_EXTENT",
         $"requested {productWidth}x{productHeight}; Windows created a {window.Width}x{window.Height} client.");
 int outputWidth = productWidth, outputHeight = productHeight;
-int frameWidth = window.Width, frameHeight = window.Height;
+int frameWidth = matchWindow ? productWidth : window.Width, frameHeight = matchWindow ? productHeight : window.Height;
 int FrameWidth() => frameWidth;
 int FrameHeight() => frameHeight;
 #if SKELETON_DEV
@@ -462,7 +463,7 @@ var renderer = useGpu1 ? (devControl is not null
 #if SKELETON_DEV
       game.DevelopmentRenderer(true, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"))
 #endif
-    : game.Renderer(true, productWidth, productHeight)) : null;
+    : CreateProductRenderer()) : null;
 #if SKELETON_DEV
 if (developmentShaders is not null)
 {
@@ -481,8 +482,19 @@ if (developmentTiming && devControl is not null && renderer is not null)
 }
 developmentStage = Stopwatch.GetTimestamp();
 #else
-var renderer = useGpu1 ? game.Renderer(true, productWidth, productHeight) : null;
+var renderer = useGpu1 ? CreateProductRenderer() : null;
 #endif
+ForwardRenderer? CreateProductRenderer()
+{
+    try { return game.Renderer(true, productWidth, productHeight); }
+    catch (RenderContractException error) when (product is not null)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 2;
+        return null;
+    }
+}
+if (useGpu1 && renderer is null) return;
 T CreatePresenter<T>(Func<RenderPresentMode, T> create)
 {
     try { return create(presentMode); }
@@ -504,10 +516,15 @@ Console.WriteLine($"GAME_PRESENT gpu={(useGpu1 ? 1 : 2)} mode={(threaded?.Observ
 if (matchWindow)
 {
     var extent = renderer?.QueryExtentLimits();
-    if ((threaded?.Observation() ?? synchronous!.Observation()) is { } observed &&
-        (observed.Width != productWidth || observed.Height != productHeight))
-        throw new RenderContractException("GAME_WINDOW_EXTENT",
+    var observed = threaded?.Observation() ?? synchronous!.Observation();
+    if (observed.Width != productWidth || observed.Height != productHeight)
+    {
+        if (!allowSurfaceFit) throw new RenderContractException("GAME_WINDOW_EXTENT",
             $"requested {productWidth}x{productHeight} but the swapchain is {observed.Width}x{observed.Height}.");
+        threaded?.PreserveOutputAspect();
+        synchronous?.PreserveOutputAspect();
+        Console.WriteLine($"GAME_WINDOW_CLIENT_EXTENT surface={observed.Width}x{observed.Height} output={productWidth}x{productHeight}");
+    }
     Console.WriteLine($"GAME_RENDER_EXTENT render={extent?.RenderWidth ?? productWidth}x{extent?.RenderHeight ?? productHeight} output={productWidth}x{productHeight}");
 }
 #if DEBUG

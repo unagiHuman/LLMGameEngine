@@ -221,6 +221,10 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         presenter.FitOutputToSurface();
         presenter.Resize(width, height);
     }
+
+    /// <summary>Aspect-fit a rendered output when the surface is constrained to a different size.</summary>
+    public void PreserveOutputAspect()
+    { Own(); presenter.FitOutputToSurface(); }
     public RenderGpuInFlightObservation InspectGpuInFlight()
     {Own();return renderer.InspectGpuInFlightAsync().GetAwaiter().GetResult();}
     public string? InspectGpuFrameTimingFailure()
