@@ -169,9 +169,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `vignette / chromatic aberration / film grain` | `GlslInputs.ScreenPost` | GLSL の作者パスで画面 UV と iChannel0 を処理する。HDR または表示 sRGB の入力を選べる。 | [C#](#example-130) |
 | **Render views** | | | |
 | `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。主カメラのマップを共有し、主ビューの TAA と独立した投影で描く。 | [C#](#example-131) |
-| **Unavailable: post and target** | | | |
-| `raster MRT / WebGLMultipleRenderTargets` | `CompileMaterial` / `CompileLitMaterial`、`ColorPipelineBuilder.RasterOutput`、`ShaderGlslCompiler.BindRasterOutput` | Windows Vulkan の主ビューで、不透明材質の location 0〜3 に対応。追加ターゲットは場面に名前と形式を宣言する。 | [詳細](#example-132) |
 | **Post and target** | | | |
+| `raster MRT / WebGLMultipleRenderTargets` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial / BindRasterOutput / ColorPipelineBuilder.RasterOutput` | Windows Vulkan の主ビューで、不透明材質の location 0〜3 に対応。追加ターゲットは場面に名前と形式を宣言する。 | [C#](#example-132) |
 | `Compute MRT / layout(location)` | `ShaderGlslCompiler.CompilePassOutputs / RenderShaderBuilder.BuildGlslPassOutputs / RenderAuthoringComposer.ComputeOutputs` | Windows Vulkan 数値 Compute の同寸 RGBA32F 2〜4出力。一回の dispatch。材質の raster MRT とは別の入口。 | [C#](#example-133) |
 | `gl_FragDepth` | `ShaderGlslCompiler.CompileMaterial / CompileLitMaterial` | Windows Vulkan Forward の不透明材質。デバイス深度0〜1を書き、未代入分岐はraster深度。Deferred、translucent、WebGPU、discard併用は未対応。 | [C#](#example-134) |
 | `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-135) |
@@ -1842,7 +1841,10 @@ var views = new RenderViews([monitor], [new("screen", null, monitor.Id)]);
 
 `raster MRT / WebGLMultipleRenderTargets`
 
-`CompileMaterial` または `CompileLitMaterial` で `layout(location = n) out vec4` を2〜4個宣言する。location 0 は通常の主色に接続する。骨組みの `PostModule.ConfigureTargets` で `RasterOutput("inkNormal", RenderImageFormat.Rgba16Float, Vector4.Zero)` を宣言すると、location 1 の `inkNormal` を主ビューと同じ大きさで確保する。post は `BindRasterOutput("inkNormal")` と `uniform sampler2D inkNormal` で読む。Windows Vulkan の単一サンプル、不透明 Forward 専用。
+```csharp
+targets.RasterOutput("inkNormal", RenderImageFormat.Rgba16Float, Vector4.Zero);
+post.BindRasterOutput("inkNormal");
+```
 
 ## Example 133
 
