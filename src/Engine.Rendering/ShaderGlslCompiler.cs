@@ -29,13 +29,17 @@ public sealed partial class ShaderGlslCompiler
     private readonly Dictionary<string,Bound> postViewBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
     private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null, Bound[]? Elements = null, ShaderGlslVolumeLayout? Volume = null, ShaderShadowMap2D? Shadow = null);
-    /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
+    /// <summary>Diagnostics for choices such as control flow and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
     public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
     internal bool ForceUnrollForTest { get; set; }
     internal bool KeepLegacyControlForTest { get; set; }
     public int RuntimeLoopIterationLimit { get; set; } = ShaderGlslControl.DefaultIterations;
+
+    /// <summary>Prefer GPU control flow for plain if/else in Windows Vulkan material fragments, including small arithmetic branches.</summary>
+    /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
+    public bool PreferRuntimeBranches { get; set; }
     internal bool UseLitVertexColors { get; set; }
     internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
@@ -214,7 +218,10 @@ public sealed partial class ShaderGlslCompiler
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
-        { LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest };
+        {
+            LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
+            PreferRuntimeBranches = PreferRuntimeBranches && !post && !pass
+        };
         try
         {
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
@@ -675,7 +682,8 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit) { LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl };
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit)
+            { LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl, PreferRuntimeBranches = PreferRuntimeBranches && !function.Library };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
             body.explicitParameterCount = function.Parameters.Length;
@@ -1109,7 +1117,7 @@ public sealed partial class ShaderGlslCompiler
                 var statement = statements[i];
                 if (!KeepLegacyControl && !forceUnrollForTest && statement is If && i + 1 < statements.Length && ContainsReturn(statement) &&
                     loopDepth == 0 && eagerControlDepth == 0 &&
-                    (ControlCost(statement) >= BranchOperationThreshold ||
+                    (PreferRuntimeBranches || ControlCost(statement) >= BranchOperationThreshold ||
                         statements.Skip(i + 1).Sum(ControlCost) >= BranchOperationThreshold))
                 {
                     var tail = new Sequence(new Token("", statement.Span), statements[i..]);
@@ -1677,7 +1685,8 @@ public sealed partial class ShaderGlslCompiler
                 hoistedFootprints.TryGetValue(call, out var footprint);
                 var value = footprint?.Coordinate ?? Evaluate(call.Arguments[0]);
                 if (value.Type is not ("float" or "vec2" or "vec3" or "vec4"))
-                    throw TypeError(at, "Derivative requires a float or a floating-point vector.", value.Type);
+                    throw Error("SHADER_GLSL_TYPE", at, "Derivative requires a float or a floating-point vector.", value.Type,
+                        "Convert numeric operands to float or vec2–vec4 before taking the derivative.");
                 var dx = name == "dFdy" ? default : footprint?.Dx ?? Derivative(value, true, at);
                 var dy = name == "dFdx" ? default : footprint?.Dy ?? Derivative(value, false, at);
                 return value with { Number = name == "fwidth"

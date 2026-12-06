@@ -951,6 +951,12 @@ internal static class ShaderValidation
                 break;
             case ShaderOperation.GlslDerivativeX:
             case ShaderOperation.GlslDerivativeY:
+                Count(1);
+                // A GLSL float vector can retain the engine semantic of its varying or uniform.
+                // A screen-space difference has no engine semantic, regardless of its operand.
+                Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None,
+                    "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                break;
             case ShaderOperation.FragmentDerivativeX:
             case ShaderOperation.FragmentDerivativeY:
                 Count(1);
