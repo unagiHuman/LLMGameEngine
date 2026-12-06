@@ -117,7 +117,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var effectShader=_pipelinePaths!.OwnedEffects??SpirvAsset.Read(_pipelinePaths.EffectsCompute,5);
         if (CanPackAtNativeSize(effectShader, last)) _nativeSizeOutputPackInput = last;
-        var fusedOutputPack = _nativeSizeOutputPackInput is null ? SelectFusedOutputPack(effectShader) : null;
+        var fusedOutputPack = _nativeSizeOutputPackInput is null ? SelectFusedOutputPack(effectShader.Sha256) : null;
         _neuralRgbSource=last;
         ConfigureComputeReuse();
         if(_neuralModel is null)
@@ -297,11 +297,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // The public composition refers to both lowering stages. The first
                 // stage transitions the source; only the second dispatches a kernel.
-                passes.Add(new("scale-pass","Prepare source for fused bilinear scale",
-                    [new(step.Input,"compute-read")],[],"ForwardRenderer.ApplyPipelineBarrier",""));
-                passes.Add(new("ui-pack-pass","Fused bilinear scale and UI pack",
-                    [new(step.Input,"compute-read"),new("ui","compute-read"),new("scaled","compute-write"),new(step.Output,"compute-write")],
-                    ["scale-pass"],"ForwardRenderer.DispatchFusedOutputPack",_fusedOutputPackHash));
+                passes.AddRange(FusedOutputPackGraphPasses(step, _fusedOutputPackHash));
                 continue;
             }
             GraphAccess[] accesses=step.Mode==0?[new("color","compute-sampled-read"),new(step.Output,"compute-write")]:step.Mode==5?[new(step.Input,"compute-read"),new("ui","compute-read"),new(step.Output,"compute-write")]:step.Mode==12?[new(step.Input,"compute-read"),new(_neuralRgbSource,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:step.Mode>=10?[new(step.Input,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:[new(step.Input,"compute-read"),new(step.Output,"compute-write")];
@@ -615,7 +611,11 @@ public sealed unsafe partial class ForwardRenderer
         ProfileScenePhase(ref sceneProfile, "main-instance-extraction");
         PlanLocalShadowDraws(input,instances);
         ProfileScenePhase(ref sceneProfile, "local-shadow-plan");
-        var frameGraph=DescribeMultisampling(AddLocalShadowGraph(PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly),PipelineGraphCapacity));
+        var frameGraph = PrepareOpaqueSceneReads(input.Scene, instances, diagnostics, gpuOnly);
+#if SHADER_DEVELOPMENT_WORKER
+        frameGraph = WithProductPacingOutputPack(frameGraph);
+#endif
+        frameGraph = DescribeMultisampling(AddLocalShadowGraph(frameGraph, PipelineGraphCapacity));
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
         var additionalViews = input.Scene.Views;
@@ -725,8 +725,11 @@ public sealed unsafe partial class ForwardRenderer
                 var output = sharedSlot!.SharedOutputPack;
                 _vk.CmdExecuteCommands(_command, 1, in output);
             }
-            else if (pass.Id == "ui-pack-pass" && _fusedOutputPackPipeline.Handle != 0)
+            else if (pass.Id == "ui-pack-pass" && ActiveFusedOutputPack.Handle != 0)
                 DispatchFusedOutputPack((uint)input.Ui.Length);
+#if SHADER_DEVELOPMENT_WORKER
+            else if (pass.Id == "scale-pass" && ProductPacingOutputPackStep is not null) { }
+#endif
             else if (RecordFusedPostEffect(pass.Id)) { }
             else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")
@@ -1140,6 +1143,9 @@ public sealed unsafe partial class ForwardRenderer
         DestroyGeometryCompute();
         _materialSourceGraphs.Clear();
         DestroyDevelopmentNonfinite();
+#if SHADER_DEVELOPMENT_WORKER
+        DestroyProductPacingOutputPack();
+#endif
         DestroyFiniteValidationResources();
         foreach (var (id, pipeline) in _colorPipelines)
         {

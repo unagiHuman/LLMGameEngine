@@ -275,7 +275,7 @@ public sealed unsafe partial class ForwardRenderer
         ClearValue* clears=stackalloc ClearValue[8];for(int i=0;i<8;i++)clears[i]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,ClearValueCount=UsesTransparentTemporal?8u:0u,PClearValues=clears,RenderPass=_transparentPass,Framebuffer=_transparentFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight))};
         _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);
-        _recordTransparentDrawProfile = _gpuProfileDrawsEnabled && _gpuProfileDetailQueries.Handle != 0;
+        _recordTransparentDrawProfile = ProfileDrawTimings && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0;
         try
         {
             if (_activeTransmission) RecordTransmissionMaterials(input.Scene, target.Set, instances, ref draws);

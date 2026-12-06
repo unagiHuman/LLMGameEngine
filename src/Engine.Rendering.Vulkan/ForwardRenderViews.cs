@@ -735,13 +735,13 @@ public sealed unsafe partial class ForwardRenderer
             string? workId = RecordingGpuWork ? "view-offscreen-" + target.Key.Id : null;
             int rasterWork = workId is null ? -1 : BeginGpuWork(workId);
             BeginRasterWork();
-            _recordViewDrawProfile = viewTiming >= 0 && _gpuProfileDrawsEnabled ? target.Key.Id : null;
+            _recordViewDrawProfile = viewTiming >= 0 && ProfileDrawTimings ? target.Key.Id : null;
             try { RecordRenderViewRaster(target, ref draws, ref instanceDraws); }
             finally { _recordViewDrawProfile = null; }
             if (profileId is not null) EndRasterWork(profileId, draws - firstDraw);
             if (workId is not null) EndGpuWork(workId, rasterWork);
 
-            int publicationTiming = viewTiming >= 0 && _gpuProfileDetailsEnabled
+            int publicationTiming = viewTiming >= 0 && ProfileViewTimings
                 ? BeginGpuProfileDetail("view-publication/" + target.Key.Id)
                 : -1;
             string? publicationId = RecordingGpuWork ? "view-publication/" + target.Key.Id : null;

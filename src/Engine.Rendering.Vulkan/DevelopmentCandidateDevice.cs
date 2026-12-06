@@ -81,6 +81,7 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineStatsEnabled = donor._pipelineStatsEnabled;
         _pipelineStatsUnavailable = donor._pipelineStatsUnavailable;
         _gpuProfilePreciseCoverage = donor._gpuProfilePreciseCoverage;
+        _windowProfileStatisticsSupported = donor._windowProfileStatisticsSupported;
         _shadowStatisticsSupported = donor._shadowStatisticsSupported;
         _colorStatisticsSupported = donor._colorStatisticsSupported;
         _gpuWorkStatisticsSupported = donor._gpuWorkStatisticsSupported;

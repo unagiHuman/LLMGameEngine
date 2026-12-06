@@ -9,13 +9,14 @@ public sealed unsafe partial class ForwardRenderer
     private readonly bool _profileTinyShadowViewport = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_SHADOW_TINY_VIEWPORT") == "1";
     private bool _shadowStatisticsSupported;
+    private bool CollectShadowStatistics => _shadowStatisticsSupported || _measureWindowProfile && _windowProfileStatisticsSupported;
     private QueryPool _shadowStatisticsPool;
     private uint _shadowStatisticsCapacity;
     private readonly List<(string? LightId, int Face, uint Size)> _shadowStatisticsMaps = [];
 
     private void ResetShadowStatistics()
     {
-        if (!_shadowStatisticsSupported || !_gpuProfileActive) return;
+        if (!CollectShadowStatistics || !_gpuProfileActive) return;
         _shadowStatisticsMaps.Clear();
         uint capacity = checked(1u + (uint)(_activeLocalShadows?.Layers.Length ?? 0));
         if (_shadowStatisticsCapacity < capacity)
@@ -39,7 +40,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private int BeginShadowStatistics(string? lightId, int face, uint size)
     {
-        if (!_gpuProfileActive || _shadowStatisticsPool.Handle == 0) return -1;
+        if (!_gpuProfileActive || !CollectShadowStatistics || _shadowStatisticsPool.Handle == 0) return -1;
         int index = _shadowStatisticsMaps.Count;
         _shadowStatisticsMaps.Add((lightId, face, size));
         _vk.CmdBeginQuery(_command, _shadowStatisticsPool, (uint)index, 0);
@@ -62,7 +63,7 @@ public sealed unsafe partial class ForwardRenderer
             maps[i] = new(map.LightId, map.Face, map.Size, (int)result,
                 ready ? counters[0] : null, ready ? counters[1] : null, ready ? counters[2] : null);
         }
-        return new(_shadowStatisticsSupported, maps);
+        return new(CollectShadowStatistics, maps);
     }
 
     private void DestroyShadowStatistics()

@@ -9,13 +9,14 @@ public sealed unsafe partial class ForwardRenderer
     private readonly string? _profileColorExperiment = GpuProfileOutput.DirectoryPath is not null
         ? Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_COLOR_EXPERIMENT") : null;
     private bool _colorStatisticsSupported;
+    private bool CollectColorStatistics => _colorStatisticsSupported || _measureWindowProfile && _windowProfileStatisticsSupported;
     private QueryPool _colorStatisticsPool;
     private uint _colorStatisticsCapacity;
     private readonly List<(string Id, uint Width, uint Height)> _colorStatisticsViews = [];
 
     private void ResetColorStatistics()
     {
-        if (!_colorStatisticsSupported || !_gpuProfileActive) return;
+        if (!CollectColorStatistics || !_gpuProfileActive) return;
         _colorStatisticsViews.Clear();
         uint capacity = checked(1u + (uint)_renderViewTargets.Count);
         if (_colorStatisticsCapacity < capacity)
@@ -40,7 +41,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private int BeginColorStatistics(uint width, uint height)
     {
-        if (!_gpuProfileActive || _colorStatisticsPool.Handle == 0 || _recordingOutputViewport is not null) return -1;
+        if (!_gpuProfileActive || !CollectColorStatistics || _colorStatisticsPool.Handle == 0 || _recordingOutputViewport is not null) return -1;
         int index = _colorStatisticsViews.Count;
         _colorStatisticsViews.Add((_recordingRenderView is { } view ? "view-offscreen-" + view.Key.Id : "view-main", width, height));
         _vk.CmdBeginQuery(_command, _colorStatisticsPool, (uint)index, 0);
@@ -63,7 +64,7 @@ public sealed unsafe partial class ForwardRenderer
             views[i] = new(view.Id, view.Width, view.Height, (int)result,
                 ready ? counters[0] : null, ready ? counters[1] : null, ready ? counters[2] : null, ready ? counters[3] : null);
         }
-        return new(_colorStatisticsSupported, views);
+        return new(CollectColorStatistics, views);
     }
 
     private void DestroyColorStatistics()

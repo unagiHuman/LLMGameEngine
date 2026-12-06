@@ -38,6 +38,7 @@ public interface ISkeletonDevelopmentRules
     void Step(in Input input);
     void Describe(SceneDraw draw);
     IRetainedSceneRules? RetainedScene => null;
+    ISkeletonProductOptions? ProductOptions => null;
     void Hud(HudLines hud);
     void Inspect(JsonFields fields);
     PrimitiveScene CreatePhysics();
@@ -382,12 +383,21 @@ public sealed class GameShell : IDisposable
     internal string? ProductStatsText { get; set; }
     private ISkeletonProductOptions? ProductOptions => (object)Rules as ISkeletonProductOptions;
     internal int ProductCaptureTicksPerSecond => ProductOptions?.CaptureTicksPerSecond ?? 64;
+#if SKELETON_DEV
+    internal string? DevelopmentStatsView { get; set; }
+    internal string? DevelopmentDefaultView => Rules.ProductOptions?.ViewNames.FirstOrDefault();
+    internal void ValidateDevelopmentStatsView(string view) => ValidateView(view, Rules.ProductOptions?.ViewNames ?? []);
+#endif
 
     internal void ValidateProductView(string view, bool allowUndeclared = false)
     {
         var options = ProductOptions;
         if (options is null && allowUndeclared) return;
-        var names = options?.ViewNames ?? [];
+        ValidateView(view, options?.ViewNames ?? []);
+    }
+
+    private static void ValidateView(string view, IReadOnlyList<string> names)
+    {
         if (!names.Contains(view, StringComparer.Ordinal))
             throw new ArgumentException($"GAME_VIEW_UNKNOWN: '{view}'; declared views: {(names.Count == 0 ? "(none)" : string.Join(", ", names))}.");
     }
@@ -563,8 +573,8 @@ public sealed class GameShell : IDisposable
         string captureView = ReleaseCaptureView;
         bool isCapturing = IsFixedCapture;
 #if SKELETON_DEV
-        captureView = DevelopmentCaptureView;
-        isCapturing |= captureView.Length != 0;
+        captureView = DevelopmentStatsView ?? DevelopmentCaptureView;
+        isCapturing |= DevelopmentStatsView is null && captureView.Length != 0;
         var retained = Rules.RetainedScene;
 #else
         var retained = (object)Rules as IRetainedSceneRules;

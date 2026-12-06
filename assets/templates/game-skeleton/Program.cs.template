@@ -310,6 +310,14 @@ bool useGpu1 = true, capEnabled = false;
 double? capRate = null;
 bool preferImmediate = product?.StatsSeconds > 0;
 RenderPresentMode presentMode = preferImmediate ? RenderPresentMode.Immediate : RenderPresentMode.Fifo;
+#if SKELETON_DEV
+// SKELETON_DEV_START_PRESENT_MODE_V1: create the swapchain in the requested mode.
+if (devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PRESENT_MODE") is { } devPresentMode)
+{
+    if (!Enum.TryParse(devPresentMode, ignoreCase: true, out presentMode) || !Enum.IsDefined(presentMode))
+        throw new ArgumentException("GAME_DEV_PRESENT_MODE");
+}
+#endif
 for (int i = 2; i < args.Length; i++)
 {
     switch (args[i])
@@ -436,6 +444,9 @@ catch (Engine.Rendering.Live.ShaderDevelopmentRejectedException error) when (dev
 }
 using var developmentShaderLifetime = developmentShaders = preparedShaders;
 bool developmentShaderPending = false;
+DevelopmentProductTiming? devProductTiming = null;
+bool devRestoreStatsView = false;
+string? devStatsRestoreView = null;
 bool combinedUpdatePending = false;
 string? combinedShaderStartError = null;
 DevelopmentSkeletonHost.Preparation? combinedLogic = null;
@@ -533,6 +544,18 @@ devFrameStatsSnapshot = () =>
 };
 DevelopmentFrameSample? devFrameSample = null;
 bool devProductPacing = Environment.GetEnvironmentVariable("SKELETON_DEV_PRODUCT_PACING") == "1";
+void EndProductTiming(bool restoreView)
+{
+    if (devProductTiming is not { } timing) return;
+    devProductTiming = null;
+    timing.Dispose();
+    if (restoreView && devStatsRestoreView is { } view)
+    {
+        game.DevelopmentStatsView = view;
+        devRestoreStatsView = true;
+    }
+    devStatsRestoreView = null;
+}
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -1044,6 +1067,29 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                     throw new ArgumentException("GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.");
                 devFrameSample = new DevelopmentFrameSample(sampleSeconds, devProductPacing);
                 answer = null; break;
+            // SKELETON_DEV_PRODUCT_TIMING_V1
+            case string productSample when productSample.StartsWith("sample-product-frames ", StringComparison.Ordinal):
+                if (synchronous is null || renderer is null) throw new InvalidOperationException("GAME_DEV_STATS_GPU1_REQUIRED");
+                if (renderer.IsGpuProfilingEnabled) throw new InvalidOperationException("GAME_DEV_STATS_EXTERNAL_PROFILER");
+                if (devPaused || !devReady || devUpdatePending || developmentShaderPending ||
+                    devFrameSample is not null || devProductTiming is not null)
+                    throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                var fields = productSample.Split(' ', StringSplitOptions.None);
+                if (fields.Length is < 2 or > 3 || !int.TryParse(fields[1], out int productSeconds) || productSeconds is < 1 or > 60)
+                    throw new ArgumentException("GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.");
+                var views = fields.Length == 3 ? fields[2].Split(',') : new string?[] { null };
+                if (views.Length > 8 || views.Length * productSeconds > 60 ||
+                    views.Distinct(StringComparer.OrdinalIgnoreCase).Count() != views.Length)
+                    throw new ArgumentException("GAME_DEV_STATS_VIEWS: use up to eight distinct views and 60 seconds of samples.");
+                if (fields.Length == 3)
+                {
+                    foreach (var view in views) game.ValidateDevelopmentStatsView(view!);
+                    devStatsRestoreView = game.DevelopmentCaptureView.Length != 0
+                        ? game.DevelopmentCaptureView : game.DevelopmentDefaultView;
+                }
+                devProductTiming = new DevelopmentProductTiming(synchronous, productSeconds, views, renderer.DevelopmentNonfiniteMarkers,
+                    view => game.DevelopmentStatsView = view);
+                answer = null; break;
             case "frame-stats":
                 answer = System.Text.Json.JsonSerializer.Serialize(devFrameStatsSnapshot!(),
                     new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
@@ -1088,6 +1134,12 @@ while (window.IsOpen)
 #if SKELETON_DEV
     try
     {
+    if (devProductTiming is { Expired: true })
+    {
+        EndProductTiming(restoreView: true);
+        QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
+            "ERROR GAME_DEV_STATS_TIMEOUT: keep the game window open and visible."u8.ToArray());
+    }
     if (devPackageTransaction is not null && devPackageWait!.Elapsed.TotalSeconds > 90)
     {
         devReload.Rollback(devPackageTransaction, game); devPackageShell!.Dispose();
@@ -1236,9 +1288,11 @@ while (window.IsOpen)
                 }
             }
         }
-        long sceneBuildStart = devFrameSample is null ? 0 : Stopwatch.GetTimestamp();
+        long sceneBuildStart = devFrameSample is null && devProductTiming is null ? 0 : Stopwatch.GetTimestamp();
+        double productSceneBuildMs = 0;
+        WindowFrameTimings? productProfile = null;
         bool useOwnedScene = candidateFrame is null && !developmentShaderPending && releaseCaptureView is null
-            && (game.UsesHdrForward || devProductPacing) && synchronous is not null;
+            && (game.UsesHdrForward || devProductPacing || devProductTiming is not null) && synchronous is not null;
         var ownedScene = useOwnedScene
             ? firstSceneStarted != 0 ? MeasureInitialScene(() => game.SceneFrame(FrameWidth(), FrameHeight())) : game.SceneFrame(FrameWidth(), FrameHeight())
             : null;
@@ -1263,7 +1317,15 @@ while (window.IsOpen)
         if (ownedScene is not null)
         {
             ownedScene = game.ApplyAuthorScene(renderer, ownedScene);
-            if (devProductPacing)
+            if (devProductTiming is { } productTiming)
+            {
+                productSceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
+                string? sceneId = game.UsesHdrForward ? AuthorShaderComposition.SceneId : null;
+                if (productTiming.ProfileNextFrame) productProfile = synchronous!.PresentWithGpuProfile(ownedScene, sceneId);
+                else if (sceneId is not null) synchronous!.BeginPresent(ownedScene, sceneId);
+                else synchronous!.BeginPresent(ownedScene);
+            }
+            else if (devProductPacing)
             {
                 double sceneBuildMs = devFrameSample is null ? 0 : Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
                 if (game.UsesHdrForward) synchronous!.BeginPresent(ownedScene, AuthorShaderComposition.SceneId);
@@ -1471,6 +1533,23 @@ while (window.IsOpen)
             QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"), System.Text.Encoding.UTF8.GetBytes("OK"));
             FlushDevelopmentResponse();
         }
+        if (devProductTiming is { } productMeasurement)
+        {
+            if (productProfile is null)
+            {
+                productMeasurement.RecordFrame(productSceneBuildMs, FrameWidth(), FrameHeight(), synchronous!);
+            }
+            else if (productMeasurement.RecordProfile(productProfile) is { } result)
+            {
+                EndProductTiming(restoreView: true);
+                QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"), result);
+            }
+        }
+        else if (devRestoreStatsView)
+        {
+            game.DevelopmentStatsView = null;
+            devRestoreStatsView = false;
+        }
 #endif
         if (releaseSeconds > 0)
         {
@@ -1519,13 +1598,20 @@ while (window.IsOpen)
         string reason = "GAME_DEV_GENERATION_QUARANTINED: restored checkpoint after " + e.GetType().Name + ": " + e.Message;
         File.WriteAllText(Path.Combine(devControl!, "recovery.json"), System.Text.Json.JsonSerializer.Serialize(new { restored = true, reason, externalSideEffectsRolledBack = false }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
         if (wasPending) WriteDevUpdate(devControl!, 1, false, reason);
-        if (devFrameSample is not null)
+        if (devFrameSample is not null || devProductTiming is not null)
         {
             devFrameSample = null;
+            EndProductTiming(restoreView: true);
             QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
                 System.Text.Encoding.UTF8.GetBytes("ERROR " + reason));
         }
         debt = 0; last = clock.Elapsed.TotalSeconds;
+    }
+    catch (Exception e) when (devProductTiming is not null)
+    {
+        EndProductTiming(restoreView: true);
+        QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"),
+            System.Text.Encoding.UTF8.GetBytes("ERROR " + e.GetType().Name + ": " + e.Message));
     }
     if (devFrameSample is { Complete: true } finished)
     {
@@ -1536,6 +1622,9 @@ while (window.IsOpen)
     }
 #endif
 }
+#if SKELETON_DEV
+EndProductTiming(restoreView: false);
+#endif
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
 string actualPresentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode;
 var releaseFramePacing = releaseSeconds > 0 ? synchronous?.InspectFramePacing() : null;
@@ -1568,6 +1657,7 @@ finally
 {
     window.BeforeClose = null;
 #if SKELETON_DEV
+    devProductTiming?.Dispose();
     if (combinedLogic is not null) devReload.Reject(combinedLogic);
 #endif
 }

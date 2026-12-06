@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[string]$SessionDirectory,[Parameter(Mandatory)][string]$Dotnet,[Nullable[long]]$FixedTick,[switch]$ProductPacing,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
+      [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateSet('prepare-host','stop-prepared-host')][string]$PreparedHostAction,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120)
 $ErrorActionPreference='Stop'
@@ -25,6 +26,7 @@ if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
 $hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
 $hasFrameSample=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_SAMPLE_V1')
+$hasProductFrameSample=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_PRODUCT_TIMING_V1')
 $hasCombinedShaders=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('case "shader-both"')
 $hasAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
@@ -52,7 +54,8 @@ function Test-DevShaderModules {
 $null=Test-DevShaderModules
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 if($session){$null=New-Item -ItemType Directory -Path $session}
-$script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
+$initialPresentMode=if($PresentMode){$PresentMode}else{'Fifo'}
+$script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:activePresentMode=$initialPresentMode;$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
 $hostTargets=$null
 $hasCombinedUpdate=$hotCapable -and [IO.File]::ReadAllText($program).Contains('case "update-combined"')
 if(!$PreparedHostAction -and $hotCapable -and (Assert-SkeletonFixedHost $game $sdk $template -PassThru) -ceq 'before-combined-update'){
@@ -81,6 +84,7 @@ if(!$PreparedHostAction -and $hotCapable -and (Assert-SkeletonFixedHost $game $s
 </Project>
 "@)
     $hasCombinedUpdate=$true
+    $hasProductFrameSample=[IO.File]::ReadAllText((Join-Path $template 'Program.cs.template')).Contains('SKELETON_DEV_PRODUCT_TIMING_V1')
 }
 function Get-DevCacheDirectory([string]$Variable,[string]$DefaultPath) {
     $override=[Environment]::GetEnvironmentVariable($Variable)
@@ -101,6 +105,9 @@ if($FixedView -and ($null -eq $FixedTick -or ($null -eq $hostTargets -and -not [
     throw 'GAME_DEV_FIXED_VIEW: a current game-skeleton host and -FixedTick are required.'
 }
 if($ProductPacing -and -not $hasCombinedUpdate){throw 'GAME_DEV_PRODUCT_PACING: start with the current Windows game-skeleton host.'}
+if($PresentMode -and (!$hotCapable -or ![IO.File]::ReadAllText($(if($hostTargets){Join-Path $template 'Program.cs.template'}else{$program})).Contains('SKELETON_DEV_START_PRESENT_MODE_V1'))){
+    throw 'GAME_DEV_PRESENT_MODE: regenerate or refresh the Windows game-skeleton host.'
+}
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-DevScannedFiles([switch]$Ignored) {
     $pending=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
@@ -172,6 +179,7 @@ if($env:ENGINE_BINARY_SDK_RECEIPT_NONCE -and $env:ENGINE_DEV_READYTORUN_DISABLE 
     $readyToRunInputs=Get-Content -LiteralPath (Join-Path $readyToRun 'inputs.json') -Raw | ConvertFrom-Json -AsHashtable
 }
 $preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and
+    !$PresentMode -and
     !$SdkRoot -and !$DevToolsDirectory -and !$DevTemplateDirectory -and
     $env:ENGINE_DEV_HOST_TRACE -ne '1' -and !$env:DOTNET_STARTUP_HOOKS -and !$env:DOTNET_ADDITIONAL_DEPS -and !$env:CORECLR_ENABLE_PROFILING -and
     $env:ENGINE_DEV_SERIAL_STARTUP -ne '1' -and $env:ENGINE_DEV_PREPARED_HOST_DISABLE -ne '1'
@@ -414,6 +422,8 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $null=$start.Environment.Remove('SKELETON_DEV_SDK_ID')
     if($FixedView){$start.Environment['SKELETON_DEV_FIXED_VIEW']=$FixedView}
     else{$null=$start.Environment.Remove('SKELETON_DEV_FIXED_VIEW')}
+    if($PresentMode){$start.Environment['SKELETON_DEV_PRESENT_MODE']=$PresentMode}
+    else{$null=$start.Environment.Remove('SKELETON_DEV_PRESENT_MODE')}
     if($ProductPacing){
         $start.Environment['SKELETON_DEV_PRODUCT_PACING']='1'
         $start.Environment['ENGINE_DEV_NONFINITE']='reject'
@@ -686,8 +696,28 @@ try{
             if($command.command -ceq 'stats'){
                 if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
                 if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}
-                $stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='stats';pid=$script:active.process.Id;stats=$stats}|ConvertTo-Json -Depth 32 -Compress));continue
+                $result=@{mode='stats';pid=$script:active.process.Id}
+                if($command.productPacing -eq $true){
+                    if(-not $hasProductFrameSample){throw 'GAME_DEV_PRODUCT_PACING: regenerate or refresh the development host.'}
+                    $request="sample-product-frames "+$command.seconds
+                    if($command.views){
+                        $views=@(([string]$command.views).Split(',') | ForEach-Object {$_.Trim()})
+                        if($views.Count -gt 8 -or $views.Count * $command.seconds -gt 60 -or
+                            @($views | Where-Object {$_ -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'}).Count -or
+                            @($views | Sort-Object -Unique).Count -ne $views.Count){
+                            throw 'GAME_DEV_STATS_VIEWS: use up to eight distinct view names and 60 seconds of samples.'
+                        }
+                        $request+=' '+($views -join ',')
+                    }
+                    $batch=Send-Host $script:active $request -AsJson
+                    $result.elapsedMs=$batch.elapsedMs
+                    if($command.views){$result.samples=$batch.samples}
+                    else{$result.stats=$batch.samples[0].stats;$result.gpuProfile=$batch.samples[0].gpuProfile}
+                }else{
+                    if($command.views){throw 'GAME_DEV_STATS_VIEWS: pass -ProductPacing to stats.'}
+                    $result.stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
+                }
+                Write-Host ('GAME_DEV_RESULT '+($result|ConvertTo-Json -Depth 32 -Compress));continue
             }
             if($command.command -ceq 'collect'){
                 if(-not $script:active.hot){throw 'GAME_DEV_COLLECT_UNAVAILABLE'}
@@ -712,7 +742,7 @@ try{
                 if([string]$command.mode -cnotin @('Fifo','Mailbox','Immediate')){throw 'GAME_DEV_PRESENT_MODE: use Fifo, Mailbox or Immediate.'}
                 Send-Host $script:active ("present-mode "+[string]$command.mode)
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'present-mode.txt') -Raw).Trim()
-                $script:presentMode=[string]$command.mode
+                $script:activePresentMode=[string]$command.mode
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='present-mode';pid=$script:active.process.Id;presentMode=$actual}|ConvertTo-Json -Compress));continue
             }
             if($command.command -ceq 'render-resolution'){
@@ -986,7 +1016,7 @@ try{
                 # Keep the accepted process drawing while the new process creates
                 # its own device, window and swapchain and exercises a frame.
                 $candidate=Start-Candidate $product $null $true $true;Wait-Prepared $candidate
-                if($script:presentMode -cne 'Fifo'){Send-Host $candidate ("present-mode "+$script:presentMode)}
+                if($script:activePresentMode -ine $initialPresentMode){Send-Host $candidate ("present-mode "+$script:activePresentMode)}
                 if($script:renderWidth -ne 1920 -or $script:renderHeight -ne 1080){Send-Host $candidate ("render-resolution $($script:renderWidth) $($script:renderHeight)")}
                 if($command.command -ceq 'reset'){Send-Host $candidate 'prepare-frame'}else{
                     Send-Host $script:active 'preview-snapshot'
