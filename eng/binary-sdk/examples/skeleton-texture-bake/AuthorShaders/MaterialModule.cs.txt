@@ -17,18 +17,25 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
         return graph.BuildSurface(name, glsl.CompileLitMaterial(SampleDetail + projection, name + ".glsl"));
     }
 
-    // Implicit derivatives choose the mip independently along each projection.
     private const string SampleDetail = """
         uniform sampler2D detail;
-        vec4 sampleDetail(vec2 uv) { return texture(detail, uv); }
+        vec4 sampleDetail(vec2 uv, float halfOffset) {
+            vec2 scale = vec2(0.375, 1.0);
+            vec2 dx = dFdx(uv) * scale, dy = dFdy(uv) * scale;
+            // Limit the coarsest footprint to the wrap padding, keeping the two materials separate.
+            float limit = 0.03125 * inversesqrt(max(max(dot(dx, dx), dot(dy, dy)), 0.0009765625));
+            return textureGrad(detail, vec2(halfOffset + 0.0625, 0.0) + vec2(fract(uv.x), uv.y) * scale,
+                dx * limit, dy * limit);
+        }
         """;
 
     private const string Ground = """
 
         void main() {
-            vec4 texel = sampleDetail(vWorldPosition.xz * 1.8);
+            vec4 texel = sampleDetail(vWorldPosition.xz * 0.73, 0.0);
             materialWorldNormal = normalize(vNormal + vec3(texel.x, 0.0, texel.y) * 0.65);
-            materialBaseColor = mix(vec3(0.19, 0.13, 0.09), vec3(0.49, 0.41, 0.31), smoothstep(0.02, 0.78, texel.a)) * texel.b;
+            vec3 color = mix(vec3(0.17, 0.115, 0.075), vec3(0.31, 0.32, 0.32), smoothstep(0.16, 0.65, texel.a));
+            materialBaseColor = mix(color, vec3(0.53, 0.50, 0.43), smoothstep(0.68, 0.98, texel.a)) * texel.b;
             materialRoughness = 0.87;
         }
         """;
@@ -36,16 +43,17 @@ public sealed class MaterialModule : ISkeletonMaterialPrograms
     private const string Stone = """
 
         void main() {
-            vec3 p = vWorldPosition * 1.25;
+            vec3 p = vWorldPosition * 0.66;
             vec3 n = normalize(vNormal);
             vec3 w = abs(n);
             w = w * w;
             w = w / dot(w, vec3(1.0));
-            vec4 x = sampleDetail(p.yz), y = sampleDetail(p.xz), z = sampleDetail(p.xy);
+            vec4 x = sampleDetail(p.yz, 0.5), y = sampleDetail(p.xz, 0.5), z = sampleDetail(p.xy, 0.5);
             vec2 relief = x.ba * w.x + y.ba * w.y + z.ba * w.z;
             vec3 slope = vec3(0.0, x.x, x.y) * w.x + vec3(y.x, 0.0, y.y) * w.y + vec3(z.x, z.y, 0.0) * w.z;
             materialWorldNormal = normalize(n + (slope - n * dot(slope, n)) * 0.48);
-            materialBaseColor = mix(vec3(0.15, 0.17, 0.17), vec3(0.39, 0.43, 0.42), smoothstep(0.02, 0.82, relief.y)) * relief.x;
+            vec3 color = mix(vec3(0.105, 0.12, 0.13), vec3(0.33, 0.36, 0.31), smoothstep(0.16, 0.57, relief.y));
+            materialBaseColor = mix(color, vec3(0.48, 0.46, 0.32), smoothstep(0.55, 0.83, relief.y)) * relief.x;
             materialRoughness = 0.8;
         }
         """;

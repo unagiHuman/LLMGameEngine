@@ -25,7 +25,10 @@ public sealed class PostModule : ISkeletonPostProcessing, ISkeletonRenderBudget
 
             uniform float seed;
             void main() {
-                gl_FragColor = vec4(pebbleHeight(vUv, seed), 0.0, 0.0, 1.0);
+                // Each half has a repeating 384-texel core and 64-texel wrap padding on either side.
+                vec2 uv = vec2((fract(vUv.x * 2.0) - 0.125) / 0.75, vUv.y);
+                vec2 surface = vUv.x < 0.5 ? gravel(uv, seed) : rock(uv, seed);
+                gl_FragColor = vec4(surface, 0.0, 1.0);
             }
             """, "gravel-height.glsl");
         targets.Compute("bake-height", Cook(height.BuildGlslPass(graph, "gravelHeight", pixels)), height,
@@ -39,14 +42,15 @@ public sealed class PostModule : ISkeletonPostProcessing, ISkeletonRenderBudget
             void main() {
                 const float texel = 1.0 / 1024.0;
                 vec2 dx = vec2(texel, 0.0), dy = dx.yx;
-                float h = textureLod(heightField, vUv, 0.0).r;
+                vec2 surface = textureLod(heightField, vUv, 0.0).rg;
+                float h = surface.x;
                 float l = textureLod(heightField, vUv - dx, 0.0).r;
                 float r = textureLod(heightField, vUv + dx, 0.0).r;
                 float d = textureLod(heightField, vUv - dy, 0.0).r;
                 float u = textureLod(heightField, vUv + dy, 0.0).r;
-                vec3 n = normalize(vec3(vec2(l - r, d - u) * 7.0, 1.0));
+                vec3 n = normalize(vec3(vec2((l - r) * 0.375, d - u) * 9.0, 1.0));
                 float ao = clamp(0.58 + 0.42 * h - 2.0 * max(0.0, (l + r + d + u) * 0.25 - h), 0.38, 1.0);
-                gl_FragColor = vec4(n.xy, ao, h);
+                gl_FragColor = vec4(n.xy, ao, surface.y);
             }
             """, "gravel-detail.glsl");
         targets.Compute("bake-detail", Cook(detail.BuildGlslPass(graph, "gravelDetail", pixels)), detail,
@@ -71,27 +75,69 @@ public sealed class PostModule : ISkeletonPostProcessing, ISkeletonRenderBudget
         return graph.Build("gravelPost", GlslOutputs.Color(graph, color));
     }
 
-    // Wrap cell IDs for the hash and keep neighbor offsets unwrapped across tile edges.
     private const string HeightFunction = """
-        float pebbleHeight(vec2 uv, float seed) {
-            vec2 p = uv * 12.0;
-            vec2 cell = floor(p), local = fract(p);
-            float height = 0.0;
-            for (int y = -1; y <= 1; y++) {
-                for (int x = -1; x <= 1; x++) {
+        vec3 cellRandom(vec2 id, vec2 period, float seed) {
+            id = mod(id, period);
+            vec3 p = fract(vec3(id.x, id.y, id.x + id.y) * vec3(0.1031, 0.11369, 0.13787) + seed * 0.071);
+            p = p + dot(p, p.yzx + 19.19);
+            return fract((p.xxy + p.yzz) * p.zyx);
+        }
+
+        float noiseAt(vec2 uv, vec2 period, float seed) {
+            vec2 p = uv * period, id = floor(p), t = fract(p);
+            t = t * t * (3.0 - 2.0 * t);
+            float a = cellRandom(id, period, seed).z;
+            float b = cellRandom(id + vec2(1.0, 0.0), period, seed).z;
+            float c = cellRandom(id + vec2(0.0, 1.0), period, seed).z;
+            float d = cellRandom(id + vec2(1.0, 1.0), period, seed).z;
+            return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+        }
+
+        vec2 gravel(vec2 uv, float seed) {
+            const float cells = 29.0;
+            vec2 warp = vec2(noiseAt(uv, vec2(7.0), seed + 12.0), noiseAt(uv, vec2(6.0), seed + 15.0));
+            vec2 p = (uv + 0.045 * warp) * cells, cell = floor(p), local = fract(p);
+            vec2 nearest = vec2(0.0), second = vec2(0.0);
+            vec3 pebble = vec3(0.0);
+            float d1 = 9.0, d2 = 9.0;
+            for (int y = -2; y <= 2; y++) {
+                for (int x = -2; x <= 2; x++) {
                     vec2 offset = vec2(float(x), float(y));
-                    vec2 id = mod(cell + offset, 12.0);
-                    vec3 hash = fract(vec3(id.x, id.y, id.x + id.y) * vec3(0.1031, 0.11369, 0.13787) + seed * 0.071);
-                    hash = hash + dot(hash, hash.yzx + 19.19);
-                    vec3 h = fract((hash.xxy + hash.yzz) * hash.zyx);
-                    vec2 q = local - offset - (vec2(0.25) + 0.5 * h.xy);
-                    q = vec2(q.x + (h.z - 0.5) * q.y, q.y);
-                    q = q / vec2(0.35 + 0.17 * h.z, 0.33 + 0.19 * h.x);
-                    float dome = max(0.0, 1.0 - dot(q, q));
-                    height = max(height, dome * dome * (0.52 + 0.48 * h.z));
+                    vec3 h = cellRandom(cell + offset, vec2(cells), seed);
+                    vec2 q = local - offset - (0.09 + 0.82 * h.xy);
+                    float d = dot(q, q) - 0.22 * h.y;
+                    if (d < d1) {
+                        d2 = d1; second = nearest;
+                        d1 = d; nearest = q; pebble = h;
+                    } else if (d < d2) {
+                        d2 = d; second = q;
+                    }
                 }
             }
-            return height;
+            float edge = 0.5 * (d2 - d1) / max(length(nearest - second), 0.01);
+            float grain = noiseAt(uv, vec2(241.0), seed + 4.0);
+            float chip = noiseAt(uv, vec2(73.0), seed + 9.0);
+            float stone = smoothstep(0.026, 0.16, edge + (chip - 0.5) * 0.09 - 0.055 * pebble.x);
+            float dome = sqrt(max(0.0, 1.0 - dot(nearest, nearest) / (0.19 + 0.53 * pebble.y)));
+            float height = mix(0.022 + grain * 0.08, dome * mix(0.33, 0.96, pebble.y) + 0.09 * grain, stone);
+            float shade = mix(0.13 + 0.24 * grain, 0.32 + 0.64 * pebble.z + 0.15 * (grain - 0.5), stone * dome);
+            return vec2(height, shade);
+        }
+
+        vec2 rock(vec2 uv, float seed) {
+            float coarse = noiseAt(uv, vec2(4.0), seed);
+            float middle = noiseAt(uv, vec2(11.0, 8.0), seed + 1.0);
+            float fine = noiseAt(uv, vec2(37.0, 22.0), seed + 2.0);
+            float grain = noiseAt(uv, vec2(127.0, 113.0), seed + 3.0);
+            float fbm = 0.34 * coarse + 0.27 * middle + 0.24 * fine + 0.15 * grain;
+            vec2 seamUv = vec2(uv.x + uv.y, uv.y) + vec2(coarse, middle) * 0.16;
+            float seam = noiseAt(seamUv, vec2(15.0, 5.0), seed + 7.0) + 0.12 * (fine - 0.5);
+            float ridge = 1.0 - abs(seam * 2.0 - 1.0);
+            float crack = smoothstep(0.83, 0.99, ridge) * smoothstep(0.25, 0.67, middle * 0.65 + fine * 0.35);
+            float height = clamp(0.15 + 0.83 * fbm - 0.25 * crack, 0.0, 1.0);
+            float lichen = smoothstep(0.56, 0.78, coarse * 0.58 + fine * 0.42);
+            float shade = clamp(0.12 + 0.68 * fbm - 0.16 * crack + 0.35 * lichen, 0.0, 1.0);
+            return vec2(height, shade);
         }
         """;
 }
