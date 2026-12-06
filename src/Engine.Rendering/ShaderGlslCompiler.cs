@@ -170,14 +170,21 @@ public sealed partial class ShaderGlslCompiler
 
     /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
     public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
+        => CompileVertexCore(source, displacementBound, module);
+
+    // The Three.js entry can cull against undeformed geometry or opt out per mesh.
+    internal GlslVertexOutputs CompileThreeVertex(string source, float? displacementBound, string module)
+        => CompileVertexCore(source, displacementBound, module);
+
+    private GlslVertexOutputs CompileVertexCore(string source, float? displacementBound, string module)
     {
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
-        ValidateDisplacementBound(displacementBound,new(module,1,1));
+        if (displacementBound is { } bound) ValidateDisplacementBound(bound,new(module,1,1));
         var parsed = ShaderGlslSyntax.Parse(source, module, true);
         if (parsed.FragmentDepthSource is { } depth) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
-        var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins);
+        var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         { KeepLegacyControl = KeepLegacyControlForTest };
         try

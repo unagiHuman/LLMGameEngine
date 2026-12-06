@@ -210,7 +210,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             string passId = "user-" + input.PassId;
             var step = _effectSteps.SingleOrDefault(step => step.Id == passId)?.Custom;
-            if (step?.Samples.GetValueOrDefault(input.SampleName)?.Asset?.ContentSha256 != RenderViews.SamplerLayout(input.Plane).ContentSha256)
+            if (step?.Samples.GetValueOrDefault(input.SampleName)?.Asset?.ContentSha256 != RenderViews.SamplerLayout(input.Plane, input.Filter).ContentSha256)
                 throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", $"{input.PassId}/{input.SampleName} requires a matching RenderViewInput.");
             int reader = Array.FindIndex(graph.Passes, pass => pass.Id == passId);
             if (forward < 0 || reader <= forward)

@@ -228,9 +228,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
         if (threeSceneFile is not null)
         {
-            if (kind != ShaderDevelopmentKind.Material ||
-                !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(threeSceneFile), ThreeShaderSources.Companion(file)))
-                throw new ArgumentException("THREE_SHADER_SOURCE: expected the material module's ThreeScene.cs.", nameof(threeSceneFile));
+            if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(threeSceneFile), ThreeShaderSources.Companion(file)))
+                throw new ArgumentException("THREE_SHADER_SOURCE: expected AuthorShaders/ThreeScene.cs next to the module.", nameof(threeSceneFile));
             this.threeSceneFile = Path.GetFullPath(threeSceneFile);
         }
         output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind; this.profile = profile;

@@ -11,4 +11,26 @@ public sealed partial class RenderSceneBuilder
         instances[id] = entry with { RenderOrder = order };
         Changed(RenderSceneChangeImpact.Values);
     }
+
+    internal void SetThreeFrustumCulling(string id, bool enabled)
+    {
+        BeginEdit(RenderSceneElementKind.Instance, id);
+        var entry = Find(instances, id, "instance");
+        instances[id] = entry with { DisableFrustumCulling = !enabled };
+        Changed(RenderSceneChangeImpact.Values);
+    }
+
+    internal void SetThreeBatchValues(string id, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
+    {
+        BeginEdit(RenderSceneElementKind.Instance, id);
+        var entry = Find(instances, id, "instance");
+        var check = new ForwardInstance(entry.ObjectId, 0, 0, entry.World, false, id)
+        {
+            InstanceColor = color,
+            InstanceAttributes = attributes
+        };
+        check.ValidateInstanceValues();
+        instances[id] = entry with { Color = color, Attributes = check.InstanceAttributes };
+        Changed(RenderSceneChangeImpact.Values);
+    }
 }

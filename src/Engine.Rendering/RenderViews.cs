@@ -72,10 +72,19 @@ public enum RenderViewPlane
 
 /// <summary>Connect a view image to a named shader sampler, or to standard base color when SampleName is null.</summary>
 public sealed record RenderViewMaterialInput(string MaterialId, string? SampleName, string ViewId,
-    RenderViewPlane Plane = RenderViewPlane.Color);
+    RenderViewPlane Plane = RenderViewPlane.Color)
+{
+    /// <summary>Optional filtering for a named sampler. Depth and unnamed slots use their existing sampling contracts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TextureFilter? Filter { get; init; }
+}
 
 /// <summary>Connect one named post-process image input to a view produced by the same frame.</summary>
-public sealed record RenderViewPostInput(string PassId, string SampleName, string ViewId, RenderViewPlane Plane = RenderViewPlane.Color);
+public sealed record RenderViewPostInput(string PassId, string SampleName, string ViewId, RenderViewPlane Plane = RenderViewPlane.Color)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TextureFilter? Filter { get; init; }
+}
 
 /// <summary>Associate an instance with a layer mask. Unlisted instances use the mask 1 (bit zero).</summary>
 public readonly record struct RenderViewInstanceLayers(uint ObjectId, uint Layers);
@@ -106,6 +115,8 @@ public sealed class RenderViews
     internal long DeclarationBytes { get; }
     private static readonly Texture2DAsset LinearColorSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Srgb,
         TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
+    private static readonly Texture2DAsset FilteredColorSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Srgb,
+        TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     private static readonly Texture2DAsset DepthSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Data,
         TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
     private static readonly Lazy<TextureCubeAsset> CubeSlot = new(() =>
@@ -233,6 +244,8 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
             if (input.SampleName is null && input.Plane != RenderViewPlane.Color)
                 throw new RenderContractException("RENDER_VIEW_BASE_COLOR_PLANE", input.ViewId);
+            if (input.Filter is not null && (input.SampleName is null || !SupportsFilter(input.Plane, input.Filter.Value)))
+                throw new RenderContractException("RENDER_VIEW_SAMPLE_FILTER", input.ViewId);
             bytes = checked(bytes + 128 + RenderDeclarationBudget.TextBytes(input.MaterialId)
                 + RenderDeclarationBudget.TextBytes(input.SampleName) + RenderDeclarationBudget.TextBytes(input.ViewId));
         }
@@ -250,6 +263,8 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
             if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !Views[producer].RetainDepth)
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
+            if (input.Filter is { } filter && !SupportsFilter(input.Plane, filter))
+                throw new RenderContractException("RENDER_VIEW_SAMPLE_FILTER", input.ViewId);
             bytes = checked(bytes + 128 + RenderDeclarationBudget.TextBytes(input.PassId)
                 + RenderDeclarationBudget.TextBytes(input.SampleName) + RenderDeclarationBudget.TextBytes(input.ViewId));
         }
@@ -346,7 +361,7 @@ public sealed class RenderViews
             if (input.SampleName is not { } sample) continue;
             var semantic = input.Plane == RenderViewPlane.Color ? ShaderSemantic.LinearColor : ShaderSemantic.None;
             if (!resources.Any(resource => resource.Name == sample && resource.Kind == "texture2D" && resource.Semantic == semantic)
-                || !textures.TryAdd(sample, input.Plane == RenderViewPlane.Color ? LinearColorSlot : DepthSlot))
+                || !textures.TryAdd(sample, SamplerLayout(input.Plane, input.Filter)))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"{materialId}/{sample} requires an unbound {semantic} sampler2D.");
         }
         // The standard descriptor ABI includes texture metadata. The native renderer overrides
@@ -360,8 +375,12 @@ public sealed class RenderViews
             binding.Shadows, binding.Fields, binding.DeviceBudget, binding.FieldExtentBudget);
     }
 
-    internal static Texture2DAsset SamplerLayout(RenderViewPlane plane) => plane switch
+    private static bool SupportsFilter(RenderViewPlane plane, TextureFilter filter)
+        => filter == TextureFilter.Nearest || plane == RenderViewPlane.Color && filter == TextureFilter.Linear;
+
+    internal static Texture2DAsset SamplerLayout(RenderViewPlane plane, TextureFilter? filter = null) => plane switch
     {
+        RenderViewPlane.Color when filter == TextureFilter.Linear => FilteredColorSlot,
         RenderViewPlane.Color => LinearColorSlot,
         RenderViewPlane.Depth => DepthSlot,
         _ => throw new RenderContractException("RENDER_VIEW_PLANE")

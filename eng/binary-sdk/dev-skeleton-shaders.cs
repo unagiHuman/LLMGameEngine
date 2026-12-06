@@ -59,7 +59,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(cache, "material-cache"), ShaderDevelopmentKind.Material,
             residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration, threeSceneFile: threeSceneFile);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(cache, "post-cache"), ShaderDevelopmentKind.Color,
-            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration);
+            residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration, threeSceneFile: threeSceneFile);
         try
         {
             material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
@@ -347,9 +347,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     if (presenter is null || adopt is null)
                         return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
                     long checkStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    using var companionLock = materialHash is null ? null : OpenThreeScene();
+                    using var companionLock = materialHash is null && postHash is null ? null : OpenThreeScene();
                     using var materialSourceLock = OpenSource(materialFile, materialHash, companionLock);
-                    using var postSourceLock = OpenSource(postFile, postHash);
+                    if (companionLock is not null) companionLock.Position = 0;
+                    using var postSourceLock = OpenSource(postFile, postHash, companionLock);
                     var next = CreateComposition(nextMaterial, nextPost,
                         ReferenceEquals(nextMaterial, acceptedMaterial) ? paths.MaterialPrograms : null);
                     timing?.Record("compositionCheck", checkStart);
@@ -445,10 +446,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             }
             if (materialCandidate is not null && !materialCandidate.Ready.IsCompleted || colorCandidate is not null && !colorCandidate.Ready.IsCompleted) return null;
             using var materialSource = materialHash is null ? null : new FileStream(materialFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var threeSceneSource = materialSource is null ? null : OpenThreeScene();
+            using var threeSceneSource = materialHash is null && postHash is null ? null : OpenThreeScene();
             using var postSource = postHash is null ? null : new FileStream(postFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(materialSource, threeSceneSource), materialHash)
-                || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(postSource)), postHash))
+            bool materialChanged = materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(materialSource, threeSceneSource), materialHash);
+            if (threeSceneSource is not null) threeSceneSource.Position = 0;
+            if (materialChanged || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(postSource, threeSceneSource), postHash))
             {
                 if (materialCandidate is not null) renderer.DiscardBackgroundMaterialShader(materialCandidate);
                 if (colorCandidate is not null) renderer.DiscardBackgroundColorShader(colorCandidate);

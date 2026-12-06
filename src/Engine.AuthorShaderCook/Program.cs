@@ -15,7 +15,7 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
 {
     string file = Path.Combine(game, "AuthorShaders", module + ".cs.txt");
     using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile,
-        kind == ShaderDevelopmentKind.Material ? threeScene : null);
+        threeScene);
     service.Ready.GetAwaiter().GetResult();
     var result = (post is null ? service.RequestAsync(file) : service.RequestSkeletonMaterialAsync(file, post.RequiresSkeletonScreenData, post.SkeletonDeviceBudget)).GetAwaiter().GetResult();
     if (!result.Prepared)
@@ -45,7 +45,8 @@ try
     using var postSource = new FileStream(Path.Combine(game, "AuthorShaders", "PostModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
     using var sceneSource = threeScene is null ? null : new FileStream(threeScene, FileMode.Open, FileAccess.Read, FileShare.Read);
     string materialHash = ThreeShaderSources.Hash(materialSource, sceneSource).ToLowerInvariant();
-    string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
+    if (sceneSource is not null) sceneSource.Position = 0;
+    string postHash = ThreeShaderSources.Hash(postSource, sceneSource).ToLowerInvariant();
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
     var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post);
     if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)

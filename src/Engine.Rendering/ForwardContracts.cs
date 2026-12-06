@@ -197,6 +197,9 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     Matrix4x4 LightViewProjection,Vector3 DirectionToLight,Vector3 LightColor,float LightIntensity,float Ambient,float Exposure)
 {
     [System.Text.Json.Serialization.JsonIgnore] public Vector2 JitterPixels {get;init;}
+    /// <summary>Optional per-frame Forward clear color in linear RGB. Omission preserves the standard clear.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Vector4? ClearColor { get; init; }
     /// <summary>RenderView2D.MaterialValues of the view this camera draws; zero for the main view.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal Vector4 ViewMaterialValues {get;init;}
     /// <summary>RenderView2D.ShadowPcfRadius of the view this camera draws; null for the main view.</summary>
@@ -213,6 +216,8 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     }
     public void Validate()
     {
+        if (ClearColor is { } clear && (!RenderMath.Finite(clear) || clear.W is < 0 or > 1))
+            throw new RenderContractException("CAMERA_CLEAR_COLOR");
         if(!float.IsFinite(JitterPixels.X)||!float.IsFinite(JitterPixels.Y)||MathF.Abs(JitterPixels.X)>1||MathF.Abs(JitterPixels.Y)>1)throw new RenderContractException("CAMERA_JITTER_INPUT");
         if(!RenderMath.Finite(ViewProjection)||!RenderMath.Finite(LightViewProjection)||!RenderMath.Finite(Eye)||!RenderMath.Finite(ViewDirection)||!RenderMath.Finite(DirectionToLight)||!RenderMath.Finite(LightColor)||!float.IsFinite(ViewDirection.LengthSquared())||!float.IsFinite(DirectionToLight.LengthSquared())||ViewDirection.LengthSquared()<1e-8||DirectionToLight.LengthSquared()<1e-8||LightColor.X is <0 or >10000||LightColor.Y is <0 or >10000||LightColor.Z is <0 or >10000||!float.IsFinite(LightIntensity)||LightIntensity is <0 or >10000||!float.IsFinite(Ambient)||Ambient is <0 or >10000||!float.IsFinite(Exposure)||Exposure is <=0 or >10000)throw new RenderContractException("CAMERA_LIGHT_INVALID");
     }

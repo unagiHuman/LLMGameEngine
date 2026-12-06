@@ -1,17 +1,1 @@
-using Engine.Rendering.Live;
-
-public sealed class MaterialModule : ISkeletonMaterialPrograms
-{
-    public MaterialModule(string identity) { }
-
-    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
-    {
-        var renderer = ThreeScene.Create().Renderer;
-        return renderer.CapturePrograms().Select(recipe =>
-        {
-            var program = recipe.Cook();
-            return new SkeletonMaterialProgram(recipe.Id, program.Fragment, program.Vertex,
-                InitialUniforms: program.InitialUniforms);
-        }).ToArray();
-    }
-}
+public sealed class MaterialModule : Engine.Rendering.Live.ThreeMaterialModule<ThreeScene> { public MaterialModule(string identity) { } }

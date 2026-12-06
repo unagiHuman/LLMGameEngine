@@ -2,14 +2,16 @@ using System.Security.Cryptography;
 
 namespace Engine.Rendering.Live;
 
-/// <summary>The optional shared scene file for the game skeleton's Three.js material module.</summary>
+/// <summary>The optional scene file shared by the game skeleton's Three.js author modules.</summary>
 public static class ThreeShaderSources
 {
     /// <summary>Return the fixed companion path when the game opts in by supplying ThreeScene.cs.</summary>
-    public static string? Companion(string materialModule)
+    public static string? Companion(string module)
     {
-        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(materialModule), "MaterialModule.cs.txt")) return null;
-        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(materialModule))!, "ThreeScene.cs");
+        string name = Path.GetFileName(module);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(name, "MaterialModule.cs.txt") &&
+            !StringComparer.OrdinalIgnoreCase.Equals(name, "PostModule.cs.txt")) return null;
+        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(module))!, "ThreeScene.cs");
         return File.Exists(path) ? path : null;
     }
 

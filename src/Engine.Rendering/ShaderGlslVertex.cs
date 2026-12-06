@@ -89,7 +89,7 @@ public sealed partial class ShaderGlslCompiler
         => ShaderErrors.Fail("SHADER_GLSL_VERTEX_RESOURCE",VertexResourceHint,source:source,actual:name);
 
     // The legacy route accepts matrix names only in the standard clip-position expression.
-    private static Unit PrepareVertex(Unit unit, bool threeBuiltins)
+    private static Unit PrepareVertex(Unit unit, bool threeBuiltins, bool threeInstances)
     {
         const string hint="Assign transformed and objectNormal in local space, or use gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0). Read world position in the fragment as vWorldPosition.";
         bool Forbidden(string name)=>name == "gl_Position" ||
@@ -130,8 +130,17 @@ public sealed partial class ShaderGlslCompiler
                     }
                     return v;
                 case Assignment a when a.Target is Name {Value.Text:"gl_Position"} name:
-                    if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*",Left:Binary {Operator.Text:"*",Left:Name {Value.Text:"projectionMatrix"},Right:Name {Value.Text:"modelViewMatrix"}},Right:Call {Identifier.Text:"vec4",Arguments.Length:2} vec}
-                       ||vec.Arguments[1] is not Literal one||one.Value.Text.TrimEnd('f','F')!="1.0")throw Reject(name.Value);
+                    if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*"} product)
+                        throw Reject(name.Value);
+                    var left = product.Left;
+                    var right = product.Right;
+                    if (threeInstances && left is Binary { Operator.Text: "*", Right: Name { Value.Text: "instanceMatrix" } } instancedLeft)
+                        left = instancedLeft.Left;
+                    else if (threeInstances && right is Binary { Operator.Text: "*", Left: Name { Value.Text: "instanceMatrix" } } instancedRight)
+                        right = instancedRight.Right;
+                    if (left is not Binary { Operator.Text: "*", Left: Name { Value.Text: "projectionMatrix" }, Right: Name { Value.Text: "modelViewMatrix" } } ||
+                        right is not Call { Identifier.Text: "vec4", Arguments.Length: 2 } vec || vec.Arguments[1] is not Literal one ||
+                        one.Value.Text.TrimEnd('f','F') != "1.0") throw Reject(name.Value);
                     ExpressionCheck(vec.Arguments[0]);return a with{Target=new Name(new Token("transformed",name.Span)),Value=vec.Arguments[0]};
                 case Assignment a:ExpressionCheck(a.Target);ExpressionCheck(a.Value);return a;
                 case ExpressionStatement e:ExpressionCheck(e.Value);return e;

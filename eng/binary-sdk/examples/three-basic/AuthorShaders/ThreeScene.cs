@@ -1,8 +1,8 @@
-using THREE = Engine.Three;
+using THREE = Engine.Three.THREE;
 
-public static class ThreeScene
+public sealed class ThreeScene : THREE.IScene
 {
-    public static (THREE.WebGLRenderer Renderer, THREE.PerspectiveCamera Camera) Create()
+    public static THREE.WebGLRenderer Create()
     {
         var renderer = new THREE.WebGLRenderer();
         var scene = new THREE.Scene();
@@ -17,9 +17,9 @@ public static class ThreeScene
         {
             uniforms = new() { ["uTime"] = uTime, ["uSunDir"] = uSunDir },
             vertexShader = GroundVertex,
-            fragmentShader = GroundFragment,
-            displacementBound = .45f
+            fragmentShader = GroundFragment
         }));
+        ground.frustumCulled = false;
         ground.rotation.x = -MathF.PI / 2;
         scene.add(ground);
 
@@ -31,8 +31,7 @@ public static class ThreeScene
         {
             uniforms = new() { ["uTime"] = uTime, ["uSunDir"] = uSunDir },
             vertexShader = BoxVertex,
-            fragmentShader = BoxFragment,
-            displacementBound = 0
+            fragmentShader = BoxFragment
         });
         for (int i = 0; i < 6; i++)
         {
@@ -45,12 +44,14 @@ public static class ThreeScene
 
         renderer.setAnimationLoop(time =>
         {
+            camera.aspect = (float)THREE.window.innerWidth / THREE.window.innerHeight;
+            camera.updateProjectionMatrix();
             var seconds = (float)(time / 1000);
             uTime.value = seconds;
             group.rotation.y = .80f * seconds;
             renderer.render(scene, camera);
         });
-        return (renderer, camera);
+        return renderer;
     }
 
     private const string GroundVertex = """

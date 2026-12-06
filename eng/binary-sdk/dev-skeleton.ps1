@@ -48,7 +48,7 @@ $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.c
 $threeSceneFile='AuthorShaders/ThreeScene.cs'
 function Get-DevShaderInputHash($inputs,[string]$path){
     $hash=[string]$inputs[$path]
-    if($path -ceq $shaderFiles[0] -and $inputs.ContainsKey($threeSceneFile)){
+    if($path -cin $shaderFiles -and $inputs.ContainsKey($threeSceneFile)){
         $bytes=[Convert]::FromHexString($hash+[string]$inputs[$threeSceneFile])
         return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     }
@@ -907,7 +907,7 @@ try{
             $changedLogic=@($changed|Where-Object {Test-DevLogicSource $_})
             if($changed -ccontains $threeSceneFile -and $script:active.shaderEnabled){
                 if($accepted.ContainsKey($threeSceneFile) -and $next.ContainsKey($threeSceneFile)){
-                    $changedShaders=@($shaderFiles|Where-Object {$_ -ceq $shaderFiles[0] -or $changed -ccontains $_})
+                    $changedShaders=@($shaderFiles)
                 }else{
                     $fallbackReason='GAME_DEV_THREE_SOURCE_TIER3: adding or removing ThreeScene.cs changes the shader module input set.'
                     $forceProcess=$true

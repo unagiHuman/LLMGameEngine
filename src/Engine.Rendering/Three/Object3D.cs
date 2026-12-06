@@ -3,184 +3,188 @@ using N = System.Numerics;
 
 namespace Engine.Three;
 
-/// <summary>A transform node in a right-handed, Y-up hierarchy.</summary>
-public class Object3D
+public static partial class THREE
 {
-    private readonly List<Object3D> nodes = [];
-    private readonly IReadOnlyList<Object3D> childView;
-    private N.Vector3 lastPosition, lastScale;
-    private N.Quaternion lastRotation;
-    private N.Matrix4x4 local;
-    private bool initialized;
-
-    public Vector3 position { get; } = new();
-    public Euler rotation { get; } = new();
-    public Quaternion quaternion { get; } = new();
-    public Vector3 scale { get; } = new(1, 1, 1);
-    public Vector3 up { get; } = new(0, 1, 0);
-    public Object3D? parent { get; private set; }
-    public IReadOnlyList<Object3D> children => childView;
-    internal int TreeRevision { get; private set; }
-    internal N.Matrix4x4 World { get; private set; }
-
-    public Object3D()
+    /// <summary>A transform node in a right-handed, Y-up hierarchy.</summary>
+    public class Object3D
     {
-        childView = nodes.AsReadOnly();
-        rotation.Changed = () => quaternion.set(rotation.ToQuaternion(), notify: false);
-        quaternion.Changed = () => rotation.Read(quaternion.value);
-    }
+        private readonly List<Object3D> nodes = [];
+        private readonly IReadOnlyList<Object3D> childView;
+        private N.Vector3 lastPosition, lastScale;
+        private N.Quaternion lastRotation;
+        private N.Matrix4x4 local;
+        private bool initialized;
 
-    public Object3D add(Object3D child)
-    {
-        ArgumentNullException.ThrowIfNull(child);
-        for (Object3D? ancestor = this; ancestor is not null; ancestor = ancestor.parent)
-            if (ReferenceEquals(ancestor, child))
-                throw new RenderContractException("THREE_OBJECT_CYCLE", "Object3D.add would create a cycle.");
-        child.removeFromParent();
-        child.parent = this;
-        nodes.Add(child);
-        MarkTree();
-        return this;
-    }
+        public Vector3 position { get; } = new();
+        public Euler rotation { get; } = new();
+        public Quaternion quaternion { get; } = new();
+        public Vector3 scale { get; } = new(1, 1, 1);
+        public Vector3 up { get; } = new(0, 1, 0);
+        public Object3D? parent { get; private set; }
+        public IReadOnlyList<Object3D> children => childView;
+        internal int TreeRevision { get; private set; }
+        internal N.Matrix4x4 World { get; private set; }
 
-    public Object3D add(params Object3D[] objects)
-    {
-        foreach (var child in objects) add(child);
-        return this;
-    }
-
-    public Object3D remove(Object3D child)
-    {
-        if (nodes.Remove(child))
+        public Object3D()
         {
-            child.parent = null;
+            childView = nodes.AsReadOnly();
+            rotation.Changed = () => quaternion.set(rotation.ToQuaternion(), notify: false);
+            quaternion.Changed = () => rotation.Read(quaternion.value);
+        }
+
+        public Object3D add(Object3D child)
+        {
+            ArgumentNullException.ThrowIfNull(child);
+            for (Object3D? ancestor = this; ancestor is not null; ancestor = ancestor.parent)
+                if (ReferenceEquals(ancestor, child))
+                    throw new RenderContractException("THREE_OBJECT_CYCLE", "Object3D.add would create a cycle.");
+            child.removeFromParent();
+            child.parent = this;
+            nodes.Add(child);
             MarkTree();
+            return this;
         }
-        return this;
-    }
 
-    public Object3D removeFromParent()
-    {
-        parent?.remove(this);
-        return this;
-    }
-
-    private void MarkTree()
-    {
-        for (Object3D? node = this; node is not null; node = node.parent) node.TreeRevision++;
-    }
-
-    internal bool RefreshWorld(bool parentChanged)
-    {
-        var p = position.value;
-        var q = quaternion.value;
-        var s = scale.value;
-        bool localChanged = !initialized || p != lastPosition || q != lastRotation || s != lastScale;
-        if (localChanged)
+        public Object3D add(params Object3D[] objects)
         {
-            (lastPosition, lastRotation, lastScale) = (p, q, s);
-            initialized = true;
-            local = Matrix4.Compose(position, quaternion, scale);
+            foreach (var child in objects) add(child);
+            return this;
         }
-        else if (!parentChanged) return false;
-        World = parent is null ? local : local * parent.World;
-        return true;
-    }
 
-    internal void RefreshAncestors()
-    {
-        parent?.RefreshAncestors();
-        // A detached camera can be refreshed independently of scene traversal.
-        RefreshWorld(parent is not null);
-    }
-
-    public void lookAt(float x, float y, float z) => lookAt(new Vector3(x, y, z));
-
-    public void lookAt(Vector3 target)
-    {
-        RefreshAncestors();
-        var z = this is PerspectiveCamera ? World.Translation - target.value : target.value - World.Translation;
-        z = z.LengthSquared() == 0 ? N.Vector3.UnitZ : N.Vector3.Normalize(z);
-        var x = N.Vector3.Cross(up.value, z);
-        if (x.LengthSquared() < 1e-12f)
+        public Object3D remove(Object3D child)
         {
-            z += MathF.Abs(z.Z) > .999f ? N.Vector3.UnitX * .0001f : N.Vector3.UnitZ * .0001f;
-            z = N.Vector3.Normalize(z);
-            x = N.Vector3.Cross(up.value, z);
+            if (nodes.Remove(child))
+            {
+                child.parent = null;
+                MarkTree();
+            }
+            return this;
         }
-        x = N.Vector3.Normalize(x);
-        var y = N.Vector3.Cross(z, x);
-        var orientation = N.Quaternion.CreateFromRotationMatrix(new(
-            x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
-        if (parent is not null)
+
+        public Object3D removeFromParent()
         {
-            if (!N.Matrix4x4.Decompose(parent.World, out var s, out var q, out _) ||
-                MathF.Abs(s.X - s.Y) > .0001f || MathF.Abs(s.X - s.Z) > .0001f)
-                throw ThreeContract.Unsupported("Object3D.lookAt with a non-uniformly scaled parent");
-            orientation = N.Quaternion.Inverse(q) * orientation;
+            parent?.remove(this);
+            return this;
         }
-        quaternion.set(orientation);
+
+        private void MarkTree()
+        {
+            for (Object3D? node = this; node is not null; node = node.parent) node.TreeRevision++;
+        }
+
+        internal bool RefreshWorld(bool parentChanged)
+        {
+            var p = position.value;
+            var q = quaternion.value;
+            var s = scale.value;
+            bool localChanged = !initialized || p != lastPosition || q != lastRotation || s != lastScale;
+            if (localChanged)
+            {
+                (lastPosition, lastRotation, lastScale) = (p, q, s);
+                initialized = true;
+                local = Matrix4.Compose(position, quaternion, scale);
+            }
+            else if (!parentChanged) return false;
+            World = parent is null ? local : local * parent.World;
+            return true;
+        }
+
+        internal void RefreshAncestors()
+        {
+            parent?.RefreshAncestors();
+            // A detached camera can be refreshed independently of scene traversal.
+            RefreshWorld(parent is not null);
+        }
+
+        public void lookAt(float x, float y, float z) => lookAt(new Vector3(x, y, z));
+
+        public void lookAt(Vector3 target)
+        {
+            RefreshAncestors();
+            var z = this is PerspectiveCamera ? World.Translation - target.value : target.value - World.Translation;
+            z = z.LengthSquared() == 0 ? N.Vector3.UnitZ : N.Vector3.Normalize(z);
+            var x = N.Vector3.Cross(up.value, z);
+            if (x.LengthSquared() < 1e-12f)
+            {
+                z += MathF.Abs(z.Z) > .999f ? N.Vector3.UnitX * .0001f : N.Vector3.UnitZ * .0001f;
+                z = N.Vector3.Normalize(z);
+                x = N.Vector3.Cross(up.value, z);
+            }
+            x = N.Vector3.Normalize(x);
+            var y = N.Vector3.Cross(z, x);
+            var orientation = N.Quaternion.CreateFromRotationMatrix(new(
+                x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
+            if (parent is not null)
+            {
+                if (!N.Matrix4x4.Decompose(parent.World, out var s, out var q, out _) ||
+                    MathF.Abs(s.X - s.Y) > .0001f || MathF.Abs(s.X - s.Z) > .0001f)
+                    throw ThreeContract.Unsupported("Object3D.lookAt with a non-uniformly scaled parent");
+                orientation = N.Quaternion.Inverse(q) * orientation;
+            }
+            quaternion.set(orientation);
+        }
     }
-}
 
-public sealed class Scene : Object3D;
-public sealed class Group : Object3D;
+    public sealed class Scene : Object3D;
+    public sealed class Group : Object3D;
 
-/// <summary>A drawable reference to shared geometry and a shared material.</summary>
-public sealed class Mesh(BufferGeometry geometry, ShaderMaterial material) : Object3D
-{
-    public BufferGeometry geometry { get; set; } = geometry ?? throw new ArgumentNullException(nameof(geometry));
-    public ShaderMaterial material { get; set; } = material ?? throw new ArgumentNullException(nameof(material));
-}
-
-/// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
-public sealed class PerspectiveCamera : Object3D
-{
-    public float fov { get; set; }
-    public float aspect { get; set; }
-    public float near { get; set; }
-    public float far { get; set; }
-    public Matrix4 projectionMatrix { get; } = new();
-
-    public PerspectiveCamera(float fov = 50, float aspect = 1, float near = .1f, float far = 2000)
+    /// <summary>A drawable reference to shared geometry and a shared material.</summary>
+    public class Mesh(BufferGeometry geometry, ShaderMaterial material) : Object3D
     {
-        (this.fov, this.aspect, this.near, this.far) = (fov, aspect, near, far);
-        updateProjectionMatrix();
+        public bool frustumCulled { get; set; } = true;
+        public BufferGeometry geometry { get; set; } = geometry ?? throw new ArgumentNullException(nameof(geometry));
+        public ShaderMaterial material { get; set; } = material ?? throw new ArgumentNullException(nameof(material));
     }
 
-    public void updateProjectionMatrix()
+    /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
+    public sealed class PerspectiveCamera : Object3D
     {
-        if (fov is <= 0 or >= 180 || !float.IsFinite(fov) || aspect <= 0 || !float.IsFinite(aspect) ||
-            near <= 0 || !float.IsFinite(near) || !(far > near))
-            throw new RenderContractException("THREE_CAMERA_PROJECTION", "PerspectiveCamera requires 0 < fov < 180, aspect > 0 and 0 < near < far.");
-        var y = 1 / MathF.Tan(fov * (MathF.PI / 360));
-        var a = float.IsPositiveInfinity(far) ? -1 : -(far + near) / (far - near);
-        var b = float.IsPositiveInfinity(far) ? -2 * near : -2 * far * near / (far - near);
-        projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
+        public float fov { get; set; }
+        public float aspect { get; set; }
+        public float near { get; set; }
+        public float far { get; set; }
+        public Matrix4 projectionMatrix { get; } = new();
+
+        public PerspectiveCamera(float fov = 50, float aspect = 1, float near = .1f, float far = 2000)
+        {
+            (this.fov, this.aspect, this.near, this.far) = (fov, aspect, near, far);
+            updateProjectionMatrix();
+        }
+
+        public void updateProjectionMatrix()
+        {
+            if (fov is <= 0 or >= 180 || !float.IsFinite(fov) || aspect <= 0 || !float.IsFinite(aspect) ||
+                near <= 0 || !float.IsFinite(near) || !(far > near))
+                throw new RenderContractException("THREE_CAMERA_PROJECTION", "PerspectiveCamera requires 0 < fov < 180, aspect > 0 and 0 < near < far.");
+            var y = 1 / MathF.Tan(fov * (MathF.PI / 360));
+            var a = float.IsPositiveInfinity(far) ? -1 : -(far + near) / (far - near);
+            var b = float.IsPositiveInfinity(far) ? -2 * near : -2 * far * near / (far - near);
+            projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
+        }
+
+        internal N.Matrix4x4 View()
+        {
+            RefreshAncestors();
+            if (!N.Matrix4x4.Invert(World, out var view))
+                throw new RenderContractException("THREE_CAMERA_TRANSFORM", "PerspectiveCamera matrixWorld is singular.");
+            return view;
+        }
+
+        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection)
+        {
+            // OpenGL clip Y and depth [-w,w] become Vulkan -Y and [0,w].
+            var clip = N.Matrix4x4.Identity;
+            clip.M22 = -1;
+            clip.M33 = clip.M43 = .5f;
+            return new(view * projection * clip, World.Translation,
+                N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, World)),
+                false, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1);
+        }
     }
 
-    internal N.Matrix4x4 View()
+    internal static class ThreeContract
     {
-        RefreshAncestors();
-        if (!N.Matrix4x4.Invert(World, out var view))
-            throw new RenderContractException("THREE_CAMERA_TRANSFORM", "PerspectiveCamera matrixWorld is singular.");
-        return view;
+        internal static RenderContractException Unsupported(string subject, string? hint = null)
+            => new("THREE_UNSUPPORTED", subject) { Hint = hint };
     }
-
-    internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection)
-    {
-        // OpenGL clip Y and depth [-w,w] become Vulkan -Y and [0,w].
-        var clip = N.Matrix4x4.Identity;
-        clip.M22 = -1;
-        clip.M33 = clip.M43 = .5f;
-        return new(view * projection * clip, World.Translation,
-            N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, World)),
-            false, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1);
-    }
-}
-
-internal static class ThreeContract
-{
-    internal static RenderContractException Unsupported(string subject, string? hint = null)
-        => new("THREE_UNSUPPORTED", subject) { Hint = hint };
 }
