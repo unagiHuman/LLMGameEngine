@@ -432,7 +432,7 @@ try{
 
 Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
 
-Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
+Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. See the [distributed template paths](docs/template-paths.md).
 
 Install .NET SDK 10.0.403 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
 

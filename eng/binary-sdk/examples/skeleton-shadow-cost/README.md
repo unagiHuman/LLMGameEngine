@@ -8,7 +8,7 @@ SDK の `new-game.ps1` で標準の骨組みを作り、このフォルダの `G
 
 `frustumCulled: false` の行は表示と影の選別を無効にする。`SHADOW_COST_CULL=off` で作例の影を従来の提出と比較できる。主・追加ビューは `CompileVertex` の変位上限を引き続き使う。影は光源投影の左右上下から完全に外れたものを除く。境界が証明できない生成頂点、スキニング、モーフ、組み込み Deferred 草は従来の経路を使う。
 
-開発ホストの `dev-game.ps1 stats` の `shadowPasses` と、`ENGINE_GPU_PROFILE_DIRECTORY`、`ENGINE_GPU_PROFILE_SCENE=1` を指定した製品の `sceneWork.shadowPasses` に、光源・面ごとの draw、instance、`culledInstances` が出る。`displacementCulledInstances` は変位上限付きの行の除外があった場合に出る。`ENGINE_GPU_PROFILE_VIEWS=1` を加えると段別 GPU timestamp を取得できる。`SHADOW_COST_EXTRA_VIEW=1` で追加ビュー、`SHADOW_COST_LOCAL_LIGHTS=1` で点光源とスポットの面も確認できる。
+開発ホストの `dev-game.ps1 stats -Json` の `shadowPasses` と、`ENGINE_GPU_PROFILE_DIRECTORY`、`ENGINE_GPU_PROFILE_SCENE=1` を指定した製品の `sceneWork.shadowPasses` に、光源・面ごとの draw、instance、`culledInstances` が出る。`displacementCulledInstances` は変位上限付きの行の除外があった場合に出る。`ENGINE_GPU_PROFILE_VIEWS=1` を加えると段別 GPU timestamp を取得できる。`SHADOW_COST_EXTRA_VIEW=1` で追加ビュー、`SHADOW_COST_LOCAL_LIGHTS=1` で点光源とスポットの面も確認できる。
 
 境界の試験では `ENGINE_SHADER_AUDIT_VERTEX_DISPLACEMENT=1` の状態で材質を再 Cook して同じ環境で試験する。実際に GPU で描いた頂点の変位が上限を超え、その診断値が画面に届くと `SHADER_GLSL_VERTEX_DISPLACEMENT_EXCEEDED` に頂点モジュール名が出る。作例で `SHADOW_COST_AUDIT_FAIL=1` を加えると過小な境界を再現する。自分の場面では試験時にカリングを切り、視点と風の時刻を変えて対象を画面に入れる。監査は視点から見えない頂点やすべての入力値に対する数学的な証明を代替しない。
 

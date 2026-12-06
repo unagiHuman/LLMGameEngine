@@ -417,16 +417,11 @@ internal static class ApiIndex
                     md.Append("- ").Append('\u0060').Append(entry.Signature.Replace("|", "\\|")).Append('\u0060').Append(" — ").AppendLine(entry.Summary);
             }
         }
-        string templateList = "\n## Exact template paths\n\nThese are actual distributed paths, including .cs.template / .csproj.template names.\n\n" +
+        string templateList = "# Exact template paths\n\nThese are actual distributed paths, including .cs.template / .csproj.template names.\n\n" +
             string.Join("\n",templatePaths.Select(p=>"- `"+p+"`")) + "\n";
-        md.Append(templateList);
+        md.AppendLine("\n[Exact template paths](template-paths.md)");
         File.WriteAllText(Path.Combine(output, "api-index.md"), md.ToString());
-        string readme=Path.Combine(sdk,"README.md");
-        if(File.Exists(readme))
-        {
-            string current=File.ReadAllText(readme); int at=current.IndexOf("\n## Exact template paths",StringComparison.Ordinal);
-            File.WriteAllText(readme,(at<0?current:current[..at])+templateList);
-        }
+        File.WriteAllText(Path.Combine(output, "template-paths.md"), templateList);
     }
     // The complete v1 index remains authoritative for existing consumers. Search shards
     // are generated from exactly the same entries, preserving every row and type-local order.

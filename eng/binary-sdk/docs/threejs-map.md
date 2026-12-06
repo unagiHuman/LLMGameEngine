@@ -100,7 +100,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。Windows の骨組みは window resize に追従し、pixel ratio に相当する内部倍率は AuthorRenderScale で指定する。出力の最大寸法と必要な確保量は Vulkan device・surface と予算で検査する。 | [C#](#example-78) |
 | `3D label / CSS2DObject / SDF text` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。 | [C#](#example-79) |
 | `TextGeometry / Text3D` | `WindowsTextRasterizer.Extrude / TextExtrudeOptions` | Windows DirectWrite のインストール済みフォントを整形し、字形の輪郭と穴を通常の ForwardMesh にする。size・depth・bevel をワールド単位で指定する。 | [C#](#example-80) |
-| `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-81) |
+| `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。骨組みの GLSL Color pass に汎用の半解像度指定はない。個別の downsample／blur は、型付き Compute で SceneColor から RenderBufferExtent.RenderLevel(1) の作業バッファへ縮小し、blur 後に Color pass で原寸へ合成する。Bloom ならこの公開 composition を使う。 | [C#](#example-81) |
 | **Light and shadow** | | | |
 | `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-82) |
 | `RectAreaLight` | `RenderRectAreaLight / ForwardSceneLighting` | Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。 | [C#](#example-83) |
@@ -158,7 +158,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Unavailable: post and target** | | | |
 | `SMAAPass` | `無し` | smaa-v1 の必須要求は TARGET_REQUIREMENT_UNSATISFIED。Windows Forward では FXAA、MSAA または TAA を選べる。 計画 G8。 | [詳細](#example-123) |
 | **Post-processing** | | | |
-| `SSAOPass` | `ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。カーネルと blur は独自。 | [C#](#example-124) |
+| `SSAOPass` | `ForwardAmbientOcclusion / RenderAuthoringComposer.AmbientOcclusion` | Windows Forward の深度と法線で可視率を推定し、HDR の全色に乗算する。全・半解像度と可視率表示を選べる。骨組みでは組み込み SSAO を使えない。接地にはシーンの方向光の影や作者の接地用デカールを使い、砂利の微細な凹みには [焼き込み AO](../examples/skeleton-texture-bake/README.md) を使う。 | [C#](#example-124) |
 | **Unavailable: post and target** | | | |
 | `GTAOPass` | `無し` | FORWARD_GTAO_UNSUPPORTED。Windows Forward の SSAO を選ぶか、深度・法線で作者パスを作る。 計画 G8。 | [詳細](#example-125) |
 | **Post-processing** | | | |
@@ -195,8 +195,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL while / do / dynamic for` | `ShaderGlslCompiler.RuntimeLoopIterationLimit / CompilePass / CompilePost / CompileMaterial / CompileVertex` | Windows Vulkan の有界ランタイムループ。上限で本体を省いたときは engineLoopLimitReached で判別できる。WebGPU は未検証。 | [C#](#example-150) |
 | `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-151) |
 | **Authored stream techniques** | | | |
-| `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-152) |
-| `God rays / light shafts` | `ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow` | Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。 | [C#](#example-153) |
+| `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。岩に適用する例は [砂利と岩の焼き込み](../examples/skeleton-texture-bake/README.md)。 | [C#](#example-152) |
+| `God rays / light shafts` | `ShaderGlslCompiler.BindShadow / RenderShaderBuilder.ForwardDirectionalShadow` | Windows Forward の Color pass に太陽の影とカスケードを接続する。GLSL で視線上の点を shadowVisibility で検査し、光が届く区間の寄与を足す。少ない step と画素で固定のディザでは、TAA でも消えない模様が残る。 | [C#](#example-153) |
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-154) |
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps / SunLight` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |
@@ -229,7 +229,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OrthographicCamera` | `ForwardCamera.Orthographic / ForwardCamera.ViewProjection` | 正射影の `ViewProjection` と `Orthographic = true` を一緒に設定する。クリップ深度は 0〜1、Y は下向き。骨組みでは `SceneDraw.Camera` に渡す。 | [C#](#example-174) |
 | `Raycaster` | `RenderScenePicker / PointerInput.Ray` | `RenderSceneFrame.CreatePicker().TryPick` は所有フレームの CPU メッシュに交差し、object ID と交点を返す。GPU 頂点変形や材質の alpha を評価する前の形を使う。ray だけなら `PointerInput.Ray` に正規化したポインターを渡す。 | [C#](#example-175) |
 | **Terrain and vegetation** | | | |
-| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances` | SetupScene で VegetationPlacement.Scatter を使って高さ場へ決定的に配置し、固定の草は AddRetainedInstances でまとめる。GPU の配置・風は InstancedMesh の草の行を参照。 | [C#](#example-176) |
+| `MeshSurfaceSampler / scatter / grass` | `VegetationPlacement.Scatter / VegetationMeshBuilder.Cards / RenderSceneBuilder.AddRetainedInstances` | VegetationPlacement.Scatter は高さ場の歩ける斜面に、間隔 0.5 m 以上の格子状で最大 1,024 本の草を置く。向きの法線合わせと埋め込みは行わない。岩は作者が CPU で位置を抽選し、高さと法線を求めて回転・埋め込みを含む変換を作り、SetupScene の AddRetainedInstances に渡す。 | [C#](#example-176) |
 | `ImprovedNoise / TerrainGenerator` | `TerrainHeightfield / TerrainMeshBuilder.Patch / WorldTerrainHeightAuthoring.Bind / ColorPipelineBuilder.BindTerrainHeight` | mm 単位の CPU 高さを地形パッチに渡す。材質と post は `WorldTerrainHeightAuthoring.Bind` で同じ三角形を読み、骨組みの `ConfigurePost` では `colors.BindTerrainHeight` で同じ immutable Data texture を結ぶ。 | [C#](#example-177) |
 | `InstancedMesh / wind grass` | `RenderGrassPopulation / RenderGrassWind` | 骨組みの `SceneDraw.GpuGrass` は GPU で地形に根を置き、同じ 64 Hz の風を色と影に使う。Deferred StandardHalf の主ビューと単一の方向光影を選ぶ。Forward、TAA、追加ビューでは CPU 散布を使う。 | [C#](#example-178) |
 | **Local lighting and atmosphere** | | | |
@@ -242,6 +242,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Object3D.position / matrixAutoUpdate` | `RenderSceneBuilder.SetTransform` | 変更した座標を行列として登録済みの instance に渡す。同じ行列では登録版を維持する。 | [C#](#example-183) |
 | `material.needsUpdate` | `RenderSceneBuilder.SetMaterial / SetMaterialUniform` | 共有材質の値を変更すると参照する物に伝わる。program や sampler の変更は既存の Cook と Live 候補検査を通す。 | [C#](#example-184) |
 | `BufferGeometryUtils.mergeGeometries` | `ForwardGeometry.MergeMeshes / RenderSceneBuilder.AddMesh` | 静的な三角形メッシュと各配置を 1 つの座標系に焼き込み、同じ材質の 1 instance として登録する。UV と属性値を保持し、接線・頂点色・名前付き属性の名前や型が揃わない場合は MESH_MERGE_ATTRIBUTE_MISMATCH。異なる材質や個別に動く物体はグループを分ける。 | [C#](#example-185) |
+| **Texture baking** | | | |
+| `render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps` | `ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField` | GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。 | [C#](#example-186) |
 
 ## Example 1
 
@@ -2602,5 +2604,23 @@ using Engine.Rendering;
 var merged = ForwardGeometry.MergeMeshes("tiles", [(ForwardGeometry.Quad("left"), Matrix4x4.CreateTranslation(-1, 0, 0)), (ForwardGeometry.Quad("right"), Matrix4x4.CreateTranslation(1, 0, 0))]);
 var scene = new RenderSceneBuilder().AddMesh(merged);
 scene.AddOpaqueMaterial("paint", Vector4.One).AddInstance("tiles", merged.Id, "paint", Matrix4x4.Identity, 1);
+```
+
+## Example 186
+
+`render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps`
+
+[ゲーム側の作例](../examples/skeleton-texture-bake/README.md)
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var targets = new ColorPipelineBuilder();
+var baked = targets.StaticDataTexture("gravel", 2, 2, "seed=2;generator=v1",
+    () => [.1f, 0, 0, 1, .5f, 0, 0, 1, .5f, 0, 0, 1, .1f, 0, 0, 1],
+    mipFilter: TextureMipFilter.Linear, address: TextureAddress.Repeat);
+targets.MaterialField("ground", "detail", baked, address: TextureAddress.Repeat);
+// GPU: declare GlslTarget with mipFilter, Cook its CompilePass, then register
+// Compute with RenderComputeUpdateMode.WhenInputsChange and bind via MaterialField.
 ```
 

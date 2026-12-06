@@ -121,6 +121,7 @@ $oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECE
 $receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
 $shareSession=$false
 $identityLock=$null
+$productLock=$null
 if($skeletonDev -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -ceq $oldNonce -and $oldReceipt){
     # Only the verified session sets the second nonce. Its parent retains read
     # locks for all payloads; if the manifest is not locked, do a full check.
@@ -159,12 +160,42 @@ try {
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
     $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
-    if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
+    $sourceLock=Join-Path $gameRoot $lockName
+    . (Join-Path $sdk 'game-product.ps1')
+    if(-not $Development){
+        $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
+        # Restore may create a lock on first use. Keep that write outside the game
+        # source inputs, while retaining a pin for later product builds.
+        $cachedLock=Join-Path $gameRoot ('.cache/product-restore-lock-v1/'+$lockName)
+        $lockInput=if([IO.File]::Exists($sourceLock)){$sourceLock}else{$cachedLock}
+        $lockedRestore=[IO.File]::Exists($lockInput)
+        $productLock=$output+'.'+[Guid]::NewGuid().ToString('N')+'.nuget.lock.json'
+        if($lockedRestore){
+            [IO.File]::Copy($lockInput,$productLock)
+            $arguments+='--locked-mode'
+        }
+        $arguments+=('-p:NuGetLockFilePath='+$productLock)
+    }elseif([IO.File]::Exists($sourceLock)){
+        $arguments+='--locked-mode'
+    }
     & $Dotnet @arguments
     if($LASTEXITCODE -ne 0){$commandExit=$LASTEXITCODE;return}
+    if(!$Development -and !$lockedRestore -and [IO.File]::Exists($productLock)){
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cachedLock))
+        $stagedLock=$cachedLock+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
+        try{
+            [IO.File]::Copy($productLock,$stagedLock)
+            try{[IO.File]::Move($stagedLock,$cachedLock)}
+            catch [IO.IOException]{
+                if(![IO.File]::Exists($cachedLock) -or
+                   (Get-FileHash -LiteralPath $cachedLock).Hash -cne (Get-FileHash -LiteralPath $productLock).Hash){
+                    throw 'GAME_PRODUCT_LOCK_CHANGED: retry the build with stable package inputs.'
+                }
+            }
+        }finally{[IO.File]::Delete($stagedLock)}
+    }
     Write-BuildTiming 'restore'
-    . (Join-Path $sdk 'game-product.ps1')
-    $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
+    if($Development){$sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')}
     Write-BuildTiming 'source-hash-before'
     $authorCooked=$null
     $developmentMarkers=$skeletonDev -and $authorModules -and ([IO.File]::ReadAllText((Join-Path $gameRoot 'GameShell.cs')).Contains('SKELETON_NONFINITE_MARKERS'))
@@ -186,6 +217,7 @@ try {
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    if($productLock){$buildArguments+=('-p:NuGetLockFilePath='+$productLock)}
     if($developmentMarkers){$buildArguments+='-p:SkeletonDevelopmentMarkers=true'}
     if($authorCooked){
         $identity=Join-Path $authorWork 'AuthorShaderIdentity.g.cs'
@@ -281,6 +313,7 @@ try {
 }finally{
     $commandLogWriter.Dispose()
     if($identityLock){$identityLock.Dispose()}
+    if($productLock){[IO.File]::Delete($productLock)}
     if(Test-Path -LiteralPath $receipt){Remove-Item -LiteralPath $receipt}
     $env:ENGINE_BINARY_SDK_RECEIPT=$oldReceipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=$oldNonce
     Set-Location -LiteralPath $oldLocation.Path

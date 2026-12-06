@@ -2,6 +2,8 @@
 
 This Windows Vulkan GPU1 example combines two planar reflections, flow-map water, history-based foam advection, triplanar terrain, caustics and depth-based light shafts in the standard game skeleton.
 
+See [the texture bake example](../skeleton-texture-bake/README.md) for a mipmapped 1024² gravel and rock field.
+
 Generate a game using the SDK that contains this example. Set `$game` to a short new directory and `$sdk` to the published SDK directory.
 
 ```powershell

@@ -6,7 +6,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stat
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
-      [switch]$Summary)
+      [switch]$Summary,[switch]$Json,[switch]$NoWait)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
@@ -22,6 +22,7 @@ if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LO
 if($ProductPacing -and $Command -and $Command -cnotin @('start','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats -ProductPacing or start -ProductPacing.'}
 if($PresentMode -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRESENT_MODE: pass -PresentMode to start.'}
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
+if($NoWait -and $Command -cne 'start'){throw 'GAME_DEV_NO_WAIT: pass -NoWait to start.'}
 if((($Review -or $NoReview -or $ReviewReference) -and $Command -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
@@ -43,9 +44,12 @@ if($Command -and !$preparedAction){
     if($NoReview){$forward.NoReview=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
     if($Summary){$forward.Summary=$true}
+    if($Json){$forward.Json=$true}
+    if($NoWait){$forward.NoWait=$true}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }
+if([Console]::IsOutputRedirected){[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)}
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=if($SessionDirectory){[IO.Path]::GetFullPath($SessionDirectory)}
 $policyPath=Join-Path $sdk 'dev-session-policy.json';$coldRestart=[IO.File]::Exists($policyPath)
 if($coldRestart){$policy=Get-Content -LiteralPath $policyPath -Raw|ConvertFrom-Json -AsHashtable;if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}}
@@ -81,8 +85,8 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
         if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
         if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
-        $json=ConvertTo-Json -InputObject $devArgs -Compress
-        & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $json -Dotnet $Dotnet
+        $scriptArgumentsJson=ConvertTo-Json -InputObject $devArgs -Compress
+        & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $scriptArgumentsJson -Dotnet $Dotnet
     }else{
         $development=@{Project=$game;Dotnet=$Dotnet}
         if($preparedAction){$development.PreparedHostAction=$Command;$development.PreparedHostLifetime=$PreparedHostLifetime}

@@ -30,10 +30,13 @@ $index=Get-Content (Join-Path $SdkRoot 'docs/api-index.json') -Raw | ConvertFrom
 $api=Join-Path $SdkRoot 'find-api.ps1'
 $plain=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas) -join "`n"
 $json=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas -Json) -join "`n" | ConvertFrom-Json
+$indexed=@($index.entries | Where-Object type -CEQ $json.types[0].type | Select-Object -ExpandProperty signature)
 foreach($entry in $json.types[0].members){
-    if(-not $entry.signature -or -not $plain.Contains($entry.signature)){throw 'Missing plain/JSON signature'}
+    if(-not $entry.signature -or $entry.signature -cnotin $indexed){throw 'Missing indexed JSON signature'}
 }
-if(-not $plain.Contains('AddPanel(')){throw 'UiCanvas signature regression'}
+$member=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas -Member AddPanel) -join "`n"
+if(-not $plain.Contains('AddPanel(') -or -not $member.Contains('AddPanel(') -or $member.Length -ge $plain.Length -or
+    $member -match '(?m)^\s+(Example|Diagnostics):'){throw 'UiCanvas short signature regression'}
 $typo=Get-Content (Join-Path $OutputDirectory 'type-typo.json') -Raw | ConvertFrom-Json
 foreach($name in $typo.suggestions){if($name -cnotin $index.entries.type){throw 'Invented API candidate'}}
 $retry=(& $pwsh -NoProfile -File $api -Type $typo.suggestions[0] -Json) -join [Environment]::NewLine | ConvertFrom-Json
@@ -51,8 +54,9 @@ if($ComparisonSdk){
     [IO.File]::WriteAllText((Join-Path $OutputDirectory 'comparison-plain.txt'),$oldPlain)
     [IO.File]::WriteAllText((Join-Path $OutputDirectory 'comparison.json'),$oldJson)
     $expected=$oldJson|ConvertFrom-Json
-    if(($expected.types[0].members.signature -join '|') -cne ($json.types[0].members.signature -join '|') -or
-       $oldPlain.Replace([string][char]13,'').Trim() -cne $plain.Trim()){throw 'Third-round plain/JSON signature comparison mismatch'}
+    if(($expected.types[0].members.signature -join '|') -cne ($json.types[0].members.signature -join '|')){
+        throw 'Third-round JSON signature comparison mismatch'
+    }
 }
 'PASS: locator/manifest from unrelated working directory, actual typo candidates and bounded regex.' | Set-Content (Join-Path $OutputDirectory 'checks.log')
 Get-Content (Join-Path $OutputDirectory 'checks.log')
