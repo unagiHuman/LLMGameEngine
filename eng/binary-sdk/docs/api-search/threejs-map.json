@@ -510,15 +510,19 @@
     },
     {
       "category": "Shader",
-      "name": "renderer size / renderer.setSize / setPixelRatio",
-      "searchTerms": ["renderer.setSize","setSize","setPixelRatio","devicePixelRatio","AuthorRenderScale","window size","resolution"],
-      "engine": "RenderPipelineSettings.OutputWidth / OutputHeight",
-      "difference": "Windows の骨組みは起動時の --width と --height で窓・描画出力を指定する。自動起動の既定は1920×1080。作者の DisplaySrgb post は `GameShell.AuthorRenderScale`（既定 1、0.5〜1）で内部の描画寸法を変え、出力寸法へ復元する。[評価・配布の起動指定](fast-edit-and-delivery.md#evaluation-and-distribution-launch-options)。",
-      "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings();\nint width = settings.OutputWidth, height = settings.OutputHeight;",
+      "name": "renderer.setSize / setPixelRatio / window resize",
+      "searchTerms": ["renderer.setSize","setSize","setPixelRatio","devicePixelRatio","resize","window.resize","window.innerWidth","window.innerHeight","AuthorRenderScale","window size","resolution"],
+      "engine": "GameWindow.Width / Height / SizeRevision / ForwardRenderer.IsWindowPresentationExtent",
+      "difference": "Windows の骨組みでは --width と --height で起動時の出力を指定し、窓の変更・最大化・復元に追従する。SceneDraw.Width／Height で出力の pixel 数、Aspect で投影の縦横比を読む。受理は Vulkan の image・surface 上限と DeviceBudget の残りで決まり、AuthorRenderScale は内部だけを縮小する。[窓と描画の解像度](fast-edit-and-delivery.md#window-size-and-render-resolution)。",
+      "example": "using Engine.Platform.Windows;\nusing Engine.Rendering.Vulkan;\nvar options = new GameWindowOptions(Width: 2560, Height: 1440) { DeviceSizedClient = true };\nif (!ForwardRenderer.IsWindowPresentationExtent(options.Width, options.Height)) throw new System.InvalidOperationException();",
       "refs": [
-        "T:Engine.Rendering.RenderPipelineSettings",
-        "P:Engine.Rendering.RenderPipelineSettings.OutputWidth",
-        "P:Engine.Rendering.RenderPipelineSettings.OutputHeight"
+        "T:Engine.Platform.Windows.GameWindow",
+        "T:Engine.Platform.Windows.GameWindowOptions",
+        "P:Engine.Platform.Windows.GameWindow.Width",
+        "P:Engine.Platform.Windows.GameWindow.Height",
+        "P:Engine.Platform.Windows.GameWindow.SizeRevision",
+        "P:Engine.Platform.Windows.GameWindowOptions.DeviceSizedClient",
+        "M:Engine.Rendering.Vulkan.ForwardRenderer.IsWindowPresentationExtent(System.Int32,System.Int32)"
       ],
       "noEquivalent": false
     },
@@ -1194,7 +1198,7 @@
       "category": "Environment and post",
       "name": "setPixelRatio / renderer.setSize / drawingBufferSize",
       "engine": "RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale",
-      "difference": "描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。",
+      "difference": "描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。Windows の骨組みは window resize に追従し、pixel ratio に相当する内部倍率は AuthorRenderScale で指定する。出力の最大寸法と必要な確保量は Vulkan device・surface と予算で検査する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar size = new RenderPipelineSettings(160, 160, 320, 320);\nsize.Validate();\n_ = RenderSpatialUpscale.Fsr1;",
       "refs": [
         "T:Engine.Rendering.RenderPipelineSettings",

@@ -1,4 +1,3 @@
-#if SHADER_DEVELOPMENT_WORKER
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
@@ -7,8 +6,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    // One window owner submits to this queue. Vulkan command pools, descriptors, writable
-    // attachments and History are separate until the presenter commits the private trial.
+    // One window owner submits to this queue. Commands and descriptors belong to each candidate.
     private sealed class DevelopmentDevice(SystemVulkanContext context, Vk api, Instance instance, Device device)
     {
         private int owners = 1;
@@ -28,14 +26,15 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardRenderer? _developmentDonor;
     private bool _developmentTrialPending;
     private readonly bool _borrowsDevelopmentContext;
-    private readonly HashSet<string> _developmentBorrowedColorPipelines = new(StringComparer.Ordinal);
-    private int _developmentReusedColorPipelines;
     private readonly HashSet<NativeBuffer> _developmentBorrowedBuffers = [];
     private readonly HashSet<NativeImage> _developmentBorrowedImages = [];
     // Retiring material descriptors can still reference an image whose native
     // ownership moved to the accepted candidate. Those descriptors own no image.
     private readonly HashSet<NativeBuffer> _developmentTransferredBuffers = [];
     private readonly HashSet<NativeImage> _developmentTransferredImages = [];
+#if SHADER_DEVELOPMENT_WORKER
+    private readonly HashSet<string> _developmentBorrowedColorPipelines = new(StringComparer.Ordinal);
+    private int _developmentReusedColorPipelines;
     private readonly Dictionary<NativeImage, (string Hash, Format Format)> _developmentSampledImages = [];
     private int _developmentReusedMeshes, _developmentReusedTextures;
     private string[] _developmentInheritedHistories = [], _developmentResetHistories = [];
@@ -44,15 +43,17 @@ public sealed unsafe partial class ForwardRenderer
     public DevelopmentCandidateReuse InspectDevelopmentCandidateReuse() => new(_developmentDevice is not null,
         _developmentReusedMeshes, _developmentReusedTextures, _developmentReusedColorPipelines, _developmentInheritedHistories.ToArray(), _developmentResetHistories.ToArray());
 
+#endif
+
     private void BorrowDevelopmentDevice(ForwardRenderer donor)
     {
         donor.Own();
         if (!OperatingSystem.IsWindows() || !_gpuPresentation || !donor._gpuPresentation ||
-            _pipelineSettings != donor._pipelineSettings || IsDeferred || donor.IsDeferred ||
+            (!_resizeCandidate && _pipelineSettings != donor._pipelineSettings) || IsDeferred || donor.IsDeferred ||
             _usesMotion != donor._usesMotion || _usesSurfaceData != donor._usesSurfaceData ||
             _requestedPhysicalDeviceIndex != donor._requestedPhysicalDeviceIndex ||
-            donor._developmentTrialPending || donor.HasLocalSlots || donor._gpuFrames.Count != 0)
-            throw new RenderContractException("SHADER_DEV_SHARED_DEVICE_PROFILE");
+            donor._developmentTrialPending || (_resizeCandidate ? donor.HasPendingGpuFrames : donor.HasLocalSlots || donor._gpuFrames.Count != 0))
+            throw new RenderContractException(_resizeCandidate ? "GPU_PRESENT_RESIZE_DEVICE_PROFILE" : "SHADER_DEV_SHARED_DEVICE_PROFILE");
 
         donor.Wait();
         var lease = donor._developmentDevice ??= new(donor._context, donor._vk, donor._instance, donor._device);
@@ -81,7 +82,9 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineStatsEnabled = donor._pipelineStatsEnabled;
         _pipelineStatsUnavailable = donor._pipelineStatsUnavailable;
         _gpuProfilePreciseCoverage = donor._gpuProfilePreciseCoverage;
+#if SHADER_DEVELOPMENT_WORKER
         _windowProfileStatisticsSupported = donor._windowProfileStatisticsSupported;
+#endif
         _shadowStatisticsSupported = donor._shadowStatisticsSupported;
         _colorStatisticsSupported = donor._colorStatisticsSupported;
         _gpuWorkStatisticsSupported = donor._gpuWorkStatisticsSupported;
@@ -92,6 +95,7 @@ public sealed unsafe partial class ForwardRenderer
         Created();
     }
 
+#if SHADER_DEVELOPMENT_WORKER
     private MeshTarget? BorrowDevelopmentMesh(ForwardMesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices)
     {
         if (_developmentDonor is not { } donor || RequiresMutableMesh(mesh) || mesh.HasVertexStreams ||
@@ -207,13 +211,18 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+#endif
+
     internal void PrepareDevelopmentAssetTransfer(ForwardRenderer previous)
     {
         if (_developmentDonor is null) return;
         if (!ReferenceEquals(previous, _developmentDonor) ||
             _developmentBorrowedBuffers.Any(buffer => !previous._buffers.Contains(buffer)) ||
-            _developmentBorrowedImages.Any(image => !previous._images.Contains(image)) ||
-            _developmentBorrowedColorPipelines.Any(id => previous._colorPipelines.GetValueOrDefault(id).Handle != _colorPipelines[id].Handle))
+            _developmentBorrowedImages.Any(image => !previous._images.Contains(image))
+#if SHADER_DEVELOPMENT_WORKER
+            || _developmentBorrowedColorPipelines.Any(id => previous._colorPipelines.GetValueOrDefault(id).Handle != _colorPipelines[id].Handle)
+#endif
+            )
             throw new RenderContractException("SHADER_DEV_CANDIDATE_ASSET_OWNER");
         _buffers.EnsureCapacity(_buffers.Count + _developmentBorrowedBuffers.Count);
         _images.EnsureCapacity(_images.Count + _developmentBorrowedImages.Count);
@@ -234,12 +243,16 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach (var image in _developmentBorrowedImages)
         {
+#if SHADER_DEVELOPMENT_WORKER
             previous._developmentSampledImages.Remove(image);
+#endif
             previous._images.Remove(image);
             previous._developmentTransferredImages.Add(image);
             _images.Add(image);
-            TransferAllocation(previous, image.Memory, image.Allocation, handles: 3);
+            TransferAllocation(previous, image.Memory, image.Allocation,
+                handles: image.AttachmentView.Handle != 0 && image.AttachmentView.Handle != image.View.Handle ? 4 : 3);
         }
+#if SHADER_DEVELOPMENT_WORKER
         foreach (var id in _developmentBorrowedColorPipelines)
         {
             previous._colorPipelines.Remove(id);
@@ -247,6 +260,7 @@ public sealed unsafe partial class ForwardRenderer
             Created();
         }
         _developmentBorrowedColorPipelines.Clear();
+#endif
         _developmentBorrowedBuffers.Clear();
         _developmentBorrowedImages.Clear();
         ReleaseDevelopmentDonor();
@@ -279,6 +293,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 }
 
+#if SHADER_DEVELOPMENT_WORKER
 /// <summary>Reuse observed for a private development candidate on the window's logical device.</summary>
 public sealed record DevelopmentCandidateReuse(bool SameDevice, int Meshes, int Textures,
     int ColorPipelines, string[] InheritedHistories, string[] ResetHistories);

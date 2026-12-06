@@ -202,11 +202,21 @@ public sealed class SceneDraw
     /// <summary>True in a fixed-tick capture. Skip game-owned UI while composing this frame.</summary>
     public bool IsCapturing { get; internal set; }
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };
+    /// <summary>Width of the frame's output in pixels. During a trial this is the requested extent.</summary>
+    public int Width { get; }
+    /// <summary>Height of the frame's output in pixels, before any window letterboxing.</summary>
+    public int Height { get; }
     public float Aspect { get; }
     public SceneDraw(int width = 1280, int height = 720, RenderBudgetPolicy? renderBudget = null, RenderSceneBuilder? builder = null)
+        : this(width, height, renderBudget, builder, (width, height)) { }
+
+    internal SceneDraw(int width, int height, RenderBudgetPolicy? renderBudget, RenderSceneBuilder? builder,
+        (int Width, int Height) output)
     {
         RenderBudget = renderBudget;
         Builder = builder ?? (renderBudget is null ? new() : new(renderBudget));
+        Width = output.Width;
+        Height = output.Height;
         Aspect = width / (float)height;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/4, Aspect, .1f, 100); projection.M22 = -projection.M22;
         Camera = Camera with { ViewProjection = Matrix4x4.CreateLookAt(Camera.Eye, Camera.Eye-Camera.ViewDirection, Vector3.UnitY) * projection };

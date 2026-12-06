@@ -23,7 +23,8 @@ public sealed unsafe partial class ForwardRenderer
         var required=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit|FormatFeatureFlags.TransferDstBit;
         if((facts.OptimalTilingFeatures&required)!=required)throw new RenderContractException("RENDER_IMAGE_DEVICE_FORMAT: "+definition.Format);
         if(_pipelinePaths.ColorPipeline.Passes.SelectMany(p=>p.Samples.Values).Any(s=>s.Resource==definition.Resource&&s.Filter==TextureFilter.Linear)&&(facts.OptimalTilingFeatures&FormatFeatureFlags.SampledImageFilterLinearBit)==0)throw new RenderContractException("RENDER_IMAGE_DEVICE_FILTER: "+definition.Format);
-        _authoredImages.Add(pass.Output,Image((uint)width,(uint)height,format,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit));
+        _authoredImages.Add(pass.Output, (definition.Extent.Width != 0 ? BorrowResizeImage(_developmentDonor?._authoredImages.GetValueOrDefault(pass.Output)) : null)
+            ?? Image((uint)width,(uint)height,format,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit));
         AddEffect(ImagePackingPass(definition.Id),pass.Input,ImagePackingResource(definition.Id),8,(int)definition.Format,buffer:_pipelinePaths.ColorPipeline.Buffers.Single(b=>b.Resource==pass.Input));
         _effectSteps.Add(new(pass.Id,ImagePackingResource(definition.Id),pass.Output,9,Custom:pass));
     }

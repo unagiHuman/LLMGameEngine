@@ -246,7 +246,9 @@ public sealed unsafe partial class ForwardRenderer
         if(mode==15)usage|=BufferUsageFlags.TransferDstBit;
         if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=mode==8?(ulong)extent.Width*(uint)extent.Height*(uint)channels*4:(ulong)buffer.Bytes(s.RenderWidth,s.RenderHeight);usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&buffer.Lifetime==RenderResourceLifetime.FrameTransient;
-        _pipelineBuffers.Add(output,transient?new NativeBuffer{Bytes=bytes}:Buffer(bytes,usage,BufferMemoryRole.GpuStorage));
+        var retained = buffer is { Extent.Width: > 0, Lifetime: RenderResourceLifetime.Retained }
+            ? BorrowResizeBuffer(output, bytes) : null;
+        _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } : Buffer(bytes, usage, BufferMemoryRole.GpuStorage)));
     }
     private Pipeline ComputePipeline(SpirvAsset asset,PipelineLayout layout)
     {

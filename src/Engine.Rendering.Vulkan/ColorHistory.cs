@@ -54,7 +54,7 @@ public sealed unsafe partial class ForwardRenderer
                 _pipelineBuffers.Add(id,Buffer((ulong)extent.Width*(ulong)extent.Height*(uint)NumericTextureStorage.BytesPerTexel(h.Format),BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
             }
         }
-        if(_colorHistories.Count>0)ResetColorHistory("created");
+        if(_colorHistories.Count>0)ResetColorHistory(_resizeCandidate ? "window-resize" : "created");
     }
     /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
     public void ResetColorHistory(string reason="explicit")=>ResetColorHistories(reason,false);

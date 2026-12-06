@@ -9,6 +9,8 @@ namespace Engine.Platform.Windows;
 public sealed record GameWindowOptions(string Title = "LLMGameEngine", int Width = 1280, int Height = 720, bool Visible = true)
 {
     public bool Resizable { get; init; } = true;
+    /// <summary>Allow a render host to validate the client extent against its graphics device.</summary>
+    public bool DeviceSizedClient { get; init; }
 }
 
 /// <summary>One owner-thread Win32 window and focused input adapter. Rendering and game update remain caller-owned.</summary>
@@ -54,7 +56,10 @@ public sealed unsafe class GameWindow : IDisposable
     {
         ArgumentNullException.ThrowIfNull(actions); options ??= new();
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("WINDOW_WINDOWS_ONLY");
-        if (string.IsNullOrWhiteSpace(options.Title) || options.Title.Length > 512 || options.Width is < 320 or > 7680 || options.Height is < 200 or > 4320)
+        bool validExtent = options.DeviceSizedClient
+            ? options.Width >= 16 && options.Height >= 16 && options.Width < int.MaxValue - 65536 && options.Height < int.MaxValue - 65536
+            : options.Width is >= 320 and <= 7680 && options.Height is >= 200 and <= 4320;
+        if (string.IsNullOrWhiteSpace(options.Title) || options.Title.Length > 512 || !validExtent)
             throw new ArgumentException("WINDOW_OPTIONS", nameof(options));
         this.actions = actions;
         nint instance = WindowNative.Module(null);
@@ -124,7 +129,7 @@ public sealed unsafe class GameWindow : IDisposable
     {
         if (message == 0x10) { Close(); return true; }
         if (message == 2) { LoseFocus(); windows.TryRemove(window, out _); window = 0; return true; }
-        if (message == 5) { UpdateSize(); return false; }
+        if (message == 5) { UpdateSize(minimized: key == 1); return false; }
         if (message == 7) { focused = true; return false; }
         if (message == 8 || message == 0x1c && key == 0) { LoseFocus(); return false; }
         if (message == 0x215 || message == 0x1f) { if (!releasingCapture) EndMouse(); return false; }
@@ -189,8 +194,13 @@ public sealed unsafe class GameWindow : IDisposable
         if (window != 0 && WindowNative.Captured() == window)
         { releasingCapture = true; try { WindowNative.Release(); } finally { releasingCapture = false; } }
     }
-    private void UpdateSize()
-    { WindowNative.ClientRect(window, out var rect); Width = Math.Max(0, rect.Right - rect.Left); Height = Math.Max(0, rect.Bottom - rect.Top); SizeRevision++; }
+    private void UpdateSize(bool minimized = false)
+    {
+        WindowNative.ClientRect(window, out var rect);
+        int width = minimized ? 0 : Math.Max(0, rect.Right - rect.Left);
+        int height = minimized ? 0 : Math.Max(0, rect.Bottom - rect.Top);
+        if (Width != width || Height != height) { Width = width; Height = height; SizeRevision++; }
+    }
     private void PollControllers()
     {
         for (uint user = 0; user < 4; user++)
