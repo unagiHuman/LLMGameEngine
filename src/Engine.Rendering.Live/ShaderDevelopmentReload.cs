@@ -589,6 +589,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
                         vertex: declaration.Vertex, cancellation: cancellation);
                     var package = cooked.Package;
                     if (ShadowDepthNotice(package, declaration.Id) is { } namedNotice) diagnostics.Add(namedNotice);
+                    diagnostics.AddRange(declaration.Fragment.AuthoringWarnings.Where(d => d.Code == "SHADER_GLSL_CONTROL_EAGER" && d.Severity == "warning")
+                        .Distinct().Select(d => AuthoringWarning(d, file)));
                     if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(declaration.Id + "/fragment", fragmentControl);
                     if (cooked.VertexGlslControl is { } vertexControl) control.TryAdd(declaration.Id + "/vertex", vertexControl);
 #if SHADER_DEVELOPMENT_WORKER
@@ -704,7 +706,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 ? cooker.CookMaterial(geometry.Fragment, geometry.Vertex, cancellation).Package : null;
             RememberCook();
             cookMs = stage.Elapsed.TotalMilliseconds;
-            var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
+            var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d => AuthoringWarning(d, file));
             if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl, SourceBytesSha256 = compile.SingleSourceBytesSha256,
@@ -764,6 +766,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
         }
     }
 #endif
+
+    private static RenderLiveDiagnostic AuthoringWarning(ShaderDiagnostic diagnostic, string file)
+        => new(diagnostic.Code, "Warning", diagnostic.Message, NormalizeLocation(diagnostic.Source?.File, file),
+            diagnostic.Source?.Line ?? 0, diagnostic.Source?.Column ?? 0)
+        { Hint = diagnostic.Code == "SHADER_GLSL_CONTROL_EAGER" ? diagnostic.Hint : null };
 
     private static string NormalizeLocation(string? path,string configuredFile)
     {

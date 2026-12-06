@@ -27,7 +27,9 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は材質フラグメントの mip 付き数値資源で暗黙 LOD を使う。その他の経路では LOD 0。`textureLod` で段を明示できる。
 
-従来の `for (int i=C0; i<C1; i++)` は256回・2段まで既存の展開経路を使う。Compute で既存の条件に合えば FoldRange を使う。これらのループとランタイムループの外では、分岐に従来のマスク選択を使う。
+従来の `for (int i=C0; i<C1; i++)` は256回・2段まで既存の展開経路を使う。Compute で既存の条件に合えば FoldRange を使う。ランタイムループの外にある `if` は、既定では腕の演算見積もりやサンプルで実分岐を選び、それ以外は両腕を評価して値を選ぶ。
+
+Windows Vulkan の材質フラグメントでは、コンパイル前に `glsl.PreferRuntimeBranches = true` を指定すると、小さな `if`／`else` も GPU の分岐を優先する。微分の入力を分岐前に用意できない場合や、`discard` の被覆率を切り抜き影で使う場合は、両腕を評価し `SHADER_GLSL_CONTROL_EAGER` の警告に理由と書き直し方を出す。画面微分は分岐前に計算し、分岐内のテクスチャには事前計算した勾配で `textureGrad`、または明示レベルで `textureLod` を使える。
 
 変数を境界に使う `for`、`<=`・`+=`・`--` を使う `for`、`while`／`do` は、Windows Vulkan の型付きループに下ろす。ループ内の `if` は実分岐で、`break`、`continue`、`return` は選択した経路だけを実行する。`continue` 後は `for` の更新または `do` の条件へ進む。既定はループごとに256回、`RuntimeLoopIterationLimit` で1〜2048回を指定できる。ランタイムループは16段まで、1シェーダー呼び出しのループ本体は合計8192回まで。限界で次の本体を実行しなかった場合、読み取り専用の `engineLoopLimitReached` が真になる。`SHADER_GLSL_LOOP_RUNTIME` と `LastCost.Loops` に設定上限を出す。
 
@@ -49,7 +51,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 ### 材質の画面微分と明示勾配
 
-`CompileMaterial` と `CompileTranslucentMaterial` では `dFdx(x)`、`dFdy(x)`、`fwidth(x)` を使える。`float`／`vec2`／`vec3`／`vec4` を成分ごとに画面ピクセル単位で微分する。`fwidth(x)` は `abs(dFdx(x)) + abs(dFdy(x))`。`textureGrad(sampler, uv, dPdx, dPdy)` は座標・勾配にそれぞれ `vec2` を受ける。mip 付き数値テクスチャではレベル 0 の寸法で勾配をスケールし、長い方のベクトルの長さの log₂ を mip の範囲に収める。mip なしの資源と RGBA8 `Texture2DAsset` は LOD 0。
+材質フラグメントでは `dFdx(x)`、`dFdy(x)`、`fwidth(x)` を使える。varying を代入した局所変数、式、swizzle を含む `float`／`vec2`／`vec3`／`vec4` を成分ごとに画面ピクセル単位で微分する。`fwidth(x)` は `abs(dFdx(x)) + abs(dFdy(x))`。`textureGrad(sampler, uv, dPdx, dPdy)` は座標・勾配にそれぞれ `vec2` を受ける。mip 付き数値テクスチャではレベル 0 の寸法で勾配をスケールし、長い方のベクトルの長さの log₂ を mip の範囲に収める。mip なしの資源と RGBA8 `Texture2DAsset` は LOD 0。
 
 頂点、`CompilePass`、`CompilePost` でこれらを呼ぶと `SHADER_GLSL_DERIVATIVE_STAGE`。CPU 参照は近傍画素の微分や数値資源の解決済み寸法が必要なとき、診断で GPU キャプチャを案内する。明示微分と勾配サンプルの shader IR は schema 51。暗黙 LOD は従来の schema 50。旧 reader は `SHADER_SCHEMA_UNSUPPORTED`、WebGPU は `TARGET_WEBGPU_GLSL_DERIVATIVE_UNSUPPORTED` を返す。
 

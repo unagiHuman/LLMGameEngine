@@ -17,7 +17,8 @@ public sealed partial class ShaderGlslCompiler
             prepared = [];
             if (unit.HasDiscard)
             {
-                NoteEagerControl(statement, "discard coverage must remain available to the masked shadow shader");
+                NoteEagerControl(statement, "discard coverage must remain available to the masked shadow shader",
+                    "Use eager control in the cutout material, or move expensive shading into a separate opaque material without discard.");
                 return false;
             }
             var writes = new HashSet<string>(StringComparer.Ordinal);
@@ -154,7 +155,7 @@ public sealed partial class ShaderGlslCompiler
             // materials changed rendered pixels when these branches moved their footprints or became
             // eager. Keep their established evaluation, including the original derivative position.
             // This is limited to branches selected by the previous compiler, not new GLSL control.
-            if (litMaterial && statement is If branch && WasRuntimeSampleBranch(branch) &&
+            if (!PreferRuntimeBranches && litMaterial && statement is If branch && WasRuntimeSampleBranch(branch) &&
                 (sites.Count != 0 || fallback is not null))
             {
                 diagnostics.Add(new("SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE", "info",
@@ -167,7 +168,8 @@ public sealed partial class ShaderGlslCompiler
                 fallback ??= "the derivative operand is only available inside non-uniform control flow";
             if (fallback is not null)
             {
-                NoteEagerControl(statement, fallback);
+                NoteEagerControl(statement, fallback,
+                    "Compute derivatives before the branch and pass the results into its arms. For texture reads, use textureGrad with precomputed gradients, or textureLod with an explicit level.");
                 return false;
             }
             foreach (var (call, resource) in sites)
@@ -189,8 +191,11 @@ public sealed partial class ShaderGlslCompiler
             return true;
         }
 
-        private void NoteEagerControl(Statement statement, string reason)
-            => diagnostics.Add(new("SHADER_GLSL_CONTROL_EAGER", "info", "GLSL control keeps eager evaluation.",
-                Source: statement.Span, Actual: reason));
+        private void NoteEagerControl(Statement statement, string reason, string hint)
+            => diagnostics.Add(PreferRuntimeBranches
+                ? new("SHADER_GLSL_CONTROL_EAGER", "warning", $"GLSL evaluates both paths because {reason}.",
+                    Source: statement.Span, Actual: reason, Hint: hint)
+                : new("SHADER_GLSL_CONTROL_EAGER", "info", "GLSL control keeps eager evaluation.",
+                    Source: statement.Span, Actual: reason));
     }
 }
