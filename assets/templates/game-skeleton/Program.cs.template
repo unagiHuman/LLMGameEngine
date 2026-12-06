@@ -1464,7 +1464,11 @@ while (window.IsOpen)
                 },
                 validateCombined: logic?.Owner is null ? null : () =>
                 {
-                    try { devReload.ValidateDelta(logic); }
+                    try
+                    {
+                        game.ValidateDevelopmentLogicCandidate(pendingShell!.Value!);
+                        devReload.ValidateDelta(logic);
+                    }
                     catch (Exception e) { throw new InvalidOperationException("GAME_DEV_COMBINED_CSHARP: " + e.Message, e); }
                 },
                 logicRejection: logic is { Owner: null } ? "C#: " + logic.Reason : null);

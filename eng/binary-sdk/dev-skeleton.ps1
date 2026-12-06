@@ -391,13 +391,22 @@ function Build-Candidate([bool]$hot=$false) {
     if($buildEvidence -and (-not $buildEvidence.inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $buildEvidence.inputStamp)){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
     if($hot -and $readyToRunInputs){
         $timing=[Diagnostics.Stopwatch]::GetTimestamp()
-        foreach($name in $readyToRunInputs.Keys){
-            if($name -ceq 'Engine.SkeletonDevelopment.dll'){continue}
-            $path=Join-Path $product $name
-            if([IO.File]::Exists($path) -and (Get-FileHash -LiteralPath $path).Hash -ieq $readyToRunInputs[$name]){
-                [IO.File]::Copy((Join-Path $readyToRun $name),$path,$true)
-            }
-        }
+        # Each image has a private destination and an independent IL identity check.
+        # Join the copies before making the product available to the runtime.
+        $copyFailures=@($readyToRunInputs.Keys | Where-Object {$_ -cne 'Engine.SkeletonDevelopment.dll'} | ForEach-Object -Parallel {
+            $ErrorActionPreference='Stop'
+            try{
+                $inputHashes=$using:readyToRunInputs
+                $path=Join-Path $using:product $_
+                if([IO.File]::Exists($path)){
+                    $stream=[IO.File]::OpenRead($path)
+                    try{$hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}
+                    finally{$stream.Dispose()}
+                    if($hash -ieq $inputHashes[$_]){[IO.File]::Copy((Join-Path $using:readyToRun $_),$path,$true)}
+                }
+            }catch{$_}
+        } -ThrottleLimit 4)
+        if($copyFailures.Count){throw $copyFailures[0]}
         Write-DevTiming 'install-readytorun' $timing
     }
     return $product
@@ -892,6 +901,9 @@ try{
                 $changedShaders.Count+$changedLogic.Count -eq $changed.Count -and
                 @($changedShaders|Where-Object {-not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=2
+                if($changed -ccontains 'Program.cs' -or $changed -ccontains 'GameShell.cs'){
+                    throw 'GAME_DEV_REBUILD_REQUIRED: apply host policy changes separately from a combined C# and Shader update.'
+                }
                 $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $kind=if($changedShaders.Count -eq 2){'both'}elseif($changedShaders[0] -ceq $shaderFiles[0]){'material'}else{'post'}
@@ -904,7 +916,7 @@ try{
                     $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                 }
                 $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
-                    elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);
+                    elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);externalSideEffectsRolledBack=$false;
                     sourceHashes=$sourceHashes;shader=$changedShaders;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupPath=$result.setupPath;setupPathReason=$result.setupPathReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
                     applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;
                     inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;

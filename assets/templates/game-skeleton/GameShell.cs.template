@@ -233,9 +233,7 @@ public sealed class GameShell : IDisposable
         ResetRetainedScene();
     }
 #if SKELETON_DEV
-    // Called at the owner-thread boundary after the candidate has restored and
-    // validated its checkpoint. Renderer and presenter stay with this shell.
-    public void AdoptDevelopmentLogic(GameShell candidate)
+    internal void ValidateDevelopmentLogicCandidate(GameShell candidate)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(candidate);
@@ -243,6 +241,13 @@ public sealed class GameShell : IDisposable
         if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
         if (Tick != candidate.Tick || previous != candidate.previous || Pending != candidate.Pending)
             throw new InvalidOperationException("GAME_DEV_STALE_CHECKPOINT");
+    }
+
+    // Called at the owner-thread boundary after the candidate has restored and
+    // validated its checkpoint. Renderer and presenter stay with this shell.
+    public void AdoptDevelopmentLogic(GameShell candidate)
+    {
+        ValidateDevelopmentLogicCandidate(candidate);
         RestoreDevelopmentLogic(candidate);
         // An update can render a private fork of the accepted Scene. Publish the
         // exact registrations that passed validation with the new rules owner.
