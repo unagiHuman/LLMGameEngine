@@ -31,7 +31,8 @@ public sealed class GameRules
         draw.ShadowsEnabled = false;
         draw.HemisphereLight(new(.25f, .37f, .57f), new(.20f, .16f, .14f), .55f);
         draw.DirectionalLight("sun", Sun, new(1f, .82f, .60f),
-            ForwardLightShadow.DirectionalCascades([8f, 17f, 34f], mapSize: 1024, nearDepth: NearClip, pcfRadius: 0), intensity: 1.55f);
+            ForwardLightShadow.DirectionalCascades([8f, 17f, 34f], mapSize: FixedDither ? 1024 : 2048,
+                nearDepth: NearClip, pcfRadius: FixedDither ? 0 : 1), intensity: 1.55f);
         if (!FixedDither)
         {
             int phaseIndex = (State.Tick + renderFrame) & 4095;

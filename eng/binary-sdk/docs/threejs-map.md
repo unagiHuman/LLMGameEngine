@@ -196,7 +196,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLSL struct / arrays / mat4 / inverse` | `ShaderGlslCompiler.BindArray / BindMatrix / CompilePass` | 固定配列は16要素まで。定数添字の範囲外を拒否し、動的添字は端へ丸める。型付き値に分解するため uniform は所有済みの要素・列を接続する。 | [C#](#example-151) |
 | **Authored stream techniques** | | | |
 | `Triplanar / biplanar` | `ShaderGlslCompiler.CompileMaterial` | ワールド座標の上・横から繰り返しテクスチャを投影し、法線の重みで混ぜる。渓流作例は三面と数値テクスチャの mip を使う。岩に適用する例は [砂利と岩の焼き込み](../examples/skeleton-texture-bake/README.md)。 | [C#](#example-152) |
-| `God rays / light shafts` | `GlslInputs.ScreenPass / ShaderGlslCompiler.BindShadow / ColorSampleBinding.ForwardDirectionalShadow` | Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は位相を描画フレームごとに変える 28 ステップの積分、半解像度のぼかし、深度で重みを付けた拡大を GLSL で記述する。 | [C#](#example-153) |
+| `God rays / light shafts` | `GlslInputs.ScreenPass / ShaderGlslCompiler.BindShadow / ColorSampleBinding.ForwardDirectionalShadow` | Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は高窓から光が届く範囲の 20 ステップ積分、深度付きの分離ぼかしと拡大を GLSL で記述する。 | [C#](#example-153) |
 | `Caustics` | `ColorPipelineBuilder.GlslTarget / Compute / MaterialField` | 周期的な集光模様を Compute で書き、Repeat の数値 sampler を地形へ渡す。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-154) |
 | **Light and shadow** | | | |
 | `CSM / Cascaded Shadow Maps / SunLight` | `ForwardLightShadow.DirectionalCascades / RenderShadowCascadeFitting` | Windows Forward の skeleton で主 Camera の ViewDepth を明示分割。追加の view も同じ影を使う。 | [C#](#example-155) |

@@ -2260,7 +2260,7 @@
       "category": "Authored stream techniques",
       "name": "God rays / light shafts",
       "engine": "GlslInputs.ScreenPass / ShaderGlslCompiler.BindShadow / ColorSampleBinding.ForwardDirectionalShadow",
-      "difference": "Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は位相を描画フレームごとに変える 28 ステップの積分、半解像度のぼかし、深度で重みを付けた拡大を GLSL で記述する。",
+      "difference": "Windows Vulkan Forward の半解像度ターゲットで主深度と太陽のカスケードを読む。作例は高窓から光が届く範囲の 20 ステップ積分、深度付きの分離ぼかしと拡大を GLSL で記述する。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.ScreenPass(graph);\nglsl.BindShadow(\"sunDepth\", graph.ShadowCascades2D(\"sunDepth\", RenderShadowFilter.Interpolated));\nvar rgba = glsl.CompilePass(\"uniform sampler2D sceneDepth; uniform sampler2DShadow sunDepth; void main() { float z = texture(sceneDepth, vUv).r; gl_FragColor = vec4(shadowVisibility(sunDepth, vec3(0.0,z,0.0))); }\");\nvar targets = new ColorPipelineBuilder();\nvar rays = targets.GlslScreenTarget(\"rays\", 1);\nusing var cooker = ShaderDevelopmentCooker.CreateDeclarationCapture();\nvar package = cooker.Cook(rays.BuildGlslPass(graph, \"shadowSample\", rgba), RenderShaderKind.Compute).Package;\ntargets.Compute(\"ray\", package, rays, samples: new System.Collections.Generic.Dictionary<string, ColorSampleBinding> { [\"sceneDepth\"] = ColorSampleBinding.Depth(), [\"sunDepth\"] = ColorSampleBinding.ForwardDirectionalShadow(\"sun\") });\n_ = targets.Build(targets.ToneMap(\"tone\", targets.SceneColor));",
       "refs": [
         "M:Engine.Rendering.GlslInputs.ScreenPass(Engine.Rendering.ShaderGraphBuilder,System.Nullable{Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat}})",
