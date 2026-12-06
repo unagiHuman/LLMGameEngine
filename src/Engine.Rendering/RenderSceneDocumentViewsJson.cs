@@ -53,6 +53,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteString("sampleName", input.SampleName);
             writer.WriteString("viewId", input.ViewId);
             writer.WriteString("plane", input.Plane.ToString());
+            if (input.Filter is { } filter) writer.WriteString("filter", filter.ToString());
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
@@ -73,6 +74,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteString("sampleName", input.SampleName);
             writer.WriteString("viewId", input.ViewId);
             writer.WriteString("plane", input.Plane.ToString());
+            if (input.Filter is { } filter) writer.WriteString("filter", filter.ToString());
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
@@ -148,9 +150,12 @@ public static partial class RenderSceneDocumentJson
             });
             var inputs = Array(root, "materialInputs", 0, (int)Math.Min(int.MaxValue, inputBytes / 128)).Select(input =>
             {
-                Fields(input, "materialId", "sampleName", "viewId", "plane");
+                bool hasFilter = input.TryGetProperty("filter", out _);
+                Fields(input, hasFilter ? ["materialId", "sampleName", "viewId", "plane", "filter"] :
+                    ["materialId", "sampleName", "viewId", "plane"]);
                 return new RenderViewMaterialInput(Text(input, "materialId"), NullableText(input, "sampleName"),
-                    Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"));
+                    Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"))
+                    { Filter = hasFilter ? EnumValue<TextureFilter>(input, "filter") : null };
             });
             var layers = Array(root, "instanceLayers", 0, sceneDocument.OwnedScene.Instances.Length).Select(entry =>
             {
@@ -159,9 +164,12 @@ public static partial class RenderSceneDocumentJson
             });
             var postInputs = Array(root, "postInputs", 0, (int)Math.Min(int.MaxValue, inputBytes / 128)).Select(input =>
             {
-                Fields(input, "passId", "sampleName", "viewId", "plane");
+                bool hasFilter = input.TryGetProperty("filter", out _);
+                Fields(input, hasFilter ? ["passId", "sampleName", "viewId", "plane", "filter"] :
+                    ["passId", "sampleName", "viewId", "plane"]);
                 return new RenderViewPostInput(Text(input, "passId"), Text(input, "sampleName"),
-                    Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"));
+                    Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"))
+                    { Filter = hasFilter ? EnumValue<TextureFilter>(input, "filter") : null };
             });
             var restoredScene = sceneDocument.OwnedScene;
             RenderCubeCapture? cube = null;

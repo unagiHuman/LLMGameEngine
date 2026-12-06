@@ -100,7 +100,10 @@ function Find-ApiText([string]$Text) {
     for ($i = 0; $i -lt $map.rows.Count; $i++) {
         $row = $map.rows[$i]
         $score = Get-ApiSearchScore $row.name ($row.engine + ' ' + $row.difference) $row.searchTerms
-        New-ApiSearchResult 'threejs' $row.name ('docs/threejs-map.md#example-' + ($i + 1)) ($row.engine + ' · ' + $row.difference) $score @($row.examplePath | Where-Object { $_ })
+        $preferred = $row.engine -clike 'Engine.Three.*' -and (ConvertTo-ApiSearchText $row.name) -ceq $normalized
+        $title = if ($preferred) { $row.engine } else { $row.name }
+        if ($preferred) { $score += 300 }
+        New-ApiSearchResult 'threejs' $title ('docs/threejs-map.md#example-' + ($i + 1)) ($row.engine + ' · ' + $row.difference) $score @($row.examplePath | Where-Object { $_ })
     }
 
     $purposePath = 'docs/examples-by-purpose.md'
@@ -168,8 +171,10 @@ function Find-ApiText([string]$Text) {
         if ($bestNameScore -gt $typeScore) {
             $qualified = $group.type + '.' + $bestName
             $signature = @($group.signatures | Where-Object { $_ -cmatch (' ' + [regex]::Escape($bestName) + '(?:[<( ]|$)') } | Select-Object -First 1) -join ''
+            if ($group.type -clike 'Engine.Three.*' -and $bestName -ieq $identifier) { $bestNameScore += 100 }
             New-ApiSearchResult 'api' $qualified 'docs/api-index.md' $signature $bestNameScore @("find-api.ps1 -Type $($group.type) -Member $bestName")
         } elseif ($typeScore) {
+            if ($group.type -clike 'Engine.Three.*' -and $leaf -ieq $identifier) { $typeScore += 100 }
             New-ApiSearchResult 'api' $group.type 'docs/api-index.md' $group.signatures[0] $typeScore @("find-api.ps1 -Type $($group.type)")
         }
     }

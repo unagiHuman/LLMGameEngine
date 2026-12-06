@@ -8,6 +8,8 @@ if ($map.schemaVersion -ne 1 -or -not $map.rows.Count) { throw 'Invalid Three.js
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('# Three.js concepts and the public engine API')
 $lines.Add('')
+$lines.Add('If you already use Three.js, start with [Three.js differences](threejs-differences.md) and the `game-three` template.')
+$lines.Add('')
 $lines.Add('Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.')
 $lines.Add('')
 $lines.Add('| Three.js | Engine entry | Difference | Example |')

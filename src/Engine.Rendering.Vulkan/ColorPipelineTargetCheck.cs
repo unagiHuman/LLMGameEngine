@@ -90,10 +90,10 @@ public sealed partial class ColorPipelinePlan
             check = new(check.Target, check.CanonicalTarget, check.Backend, check.ShaderTarget, check.CompilerImplemented,
                 check.RuntimeImplemented, false, false, check.ExecutionProfile, [..check.Diagnostics, raster], check.StorageBufferBudgets);
         }
-        if (Composition?.Profile.HdrColor == RenderHdrColorFormat.Rgba16Float && check.CanonicalTarget != "windows")
+        if (Composition?.Profile.HdrColor is { } color && color != RenderHdrColorFormat.Rgba32Float && check.CanonicalTarget != "windows")
         {
             var hdr = RenderingAuthoringDiagnostics.Create("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED",
-                "Rgba16Float main HDR requires Windows Vulkan Forward.", "target:geometry", "Windows Vulkan Forward",
+                $"{color} main HDR requires Windows Vulkan Forward.", "target:geometry", "Windows Vulkan Forward",
                 check.CanonicalTarget, "Use the default Rgba32Float setting for this target.", target: target);
             check = new(check.Target,check.CanonicalTarget,check.Backend,check.ShaderTarget,check.CompilerImplemented,
                 check.RuntimeImplemented,check.ShaderCompileCompatible,false,check.ExecutionProfile,[..check.Diagnostics,hdr],check.StorageBufferBudgets);

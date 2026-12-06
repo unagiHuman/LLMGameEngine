@@ -262,6 +262,10 @@ try{
         if($family -cin @('browser-host','browser-scene','browser-surface')){$taskProfile.binariesPathWasm=('lib/'+$family+'/wasm')}
         $taskProfiles+=@($taskProfile)
     }
+    # game-three shares the skeleton profile and its fixed host files.
+    $threeTemplate=Join-Path $taskRoot 'assets/templates/game-three'
+    foreach($file in Get-SdkFiles $threeTemplate){Copy-SdkFile (Join-Path $threeTemplate $file.path) ('templates/game-three/'+$file.path)}
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/examples/three-host/ThreeSceneRules.cs') 'templates/game-three/ThreeSceneRules.cs'
     foreach($profile in $taskProfiles){
         foreach($runtimePath in @($profile.binariesPathCoreClr,$profile.binariesPathNativeAot,$profile.binariesPathWasm) | Where-Object {$_}){
             foreach($assembly in $profile.publicAssemblies){
@@ -431,6 +435,8 @@ try{
 # Engine binary SDK (Windows x64 / Browser Host)
 
 Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
+
+If you already use Three.js, see [Three.js differences](docs/threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`.
 
 Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. See the [distributed template paths](docs/template-paths.md).
 

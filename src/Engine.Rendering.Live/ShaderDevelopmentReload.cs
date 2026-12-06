@@ -175,6 +175,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
     private readonly BlockingCollection<Request> requests = new(1);
     private readonly string file, typeName, root, output, persistent;
+    private readonly string? threeSceneFile;
 #if SHADER_DEVELOPMENT_WORKER
     private readonly string? residentWorkerPath;
 #endif
@@ -206,12 +207,31 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         string? residentWorkerPath,
 #endif
-        ShaderCookProfile profile)    {
+        ShaderCookProfile profile) : this(sourceFile, fullyQualifiedTypeName, compilerRoot, outputDirectory,
+            persistentCacheDirectory, kind,
+#if SHADER_DEVELOPMENT_WORKER
+            residentWorkerPath,
+#endif
+            profile, null) { }
+
+    public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
+        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind,
+#if SHADER_DEVELOPMENT_WORKER
+        string? residentWorkerPath,
+#endif
+        ShaderCookProfile profile, string? threeSceneFile)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile); ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(compilerRoot); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(persistentCacheDirectory);
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
+        if (threeSceneFile is not null)
+        {
+            if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(threeSceneFile), ThreeShaderSources.Companion(file)))
+                throw new ArgumentException("THREE_SHADER_SOURCE: expected AuthorShaders/ThreeScene.cs next to the module.", nameof(threeSceneFile));
+            this.threeSceneFile = Path.GetFullPath(threeSceneFile);
+        }
         output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind; this.profile = profile;
 #if SHADER_DEVELOPMENT_WORKER
         this.residentWorkerPath = residentWorkerPath is null ? null : Path.GetFullPath(residentWorkerPath);
@@ -387,8 +407,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
     {
         try
         {
-            using var live = new RenderLiveCompiler([file], typeName, typeof(IShaderDevelopmentModule));
+            using var live = new RenderLiveCompiler(threeSceneFile is null ? [file] : [file, threeSceneFile], typeName, typeof(IShaderDevelopmentModule));
             live.RequireStableSourceRead = profile == ShaderCookProfile.ProductParityIteration;
+            if (threeSceneFile is not null) live.SharedSceneModuleFile = file;
 #if SHADER_DEVELOPMENT_WORKER
             live.IncrementalShaderParsing = true;
 #endif

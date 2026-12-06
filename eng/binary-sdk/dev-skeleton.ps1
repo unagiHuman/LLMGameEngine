@@ -45,6 +45,15 @@ function Test-DevLogicSource([string]$path) {
         ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
 }
 $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
+$threeSceneFile='AuthorShaders/ThreeScene.cs'
+function Get-DevShaderInputHash($inputs,[string]$path){
+    $hash=[string]$inputs[$path]
+    if($path -cin $shaderFiles -and $inputs.ContainsKey($threeSceneFile)){
+        $bytes=[Convert]::FromHexString($hash+[string]$inputs[$threeSceneFile])
+        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    }
+    return $hash
+}
 function Test-DevShaderModules {
     $present=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
     if($present.Count -ne 0 -and $present.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
@@ -896,9 +905,17 @@ try{
             }
             $changedShaders=@($shaderFiles|Where-Object {$changed -ccontains $_})
             $changedLogic=@($changed|Where-Object {Test-DevLogicSource $_})
+            if($changed -ccontains $threeSceneFile -and $script:active.shaderEnabled){
+                if($accepted.ContainsKey($threeSceneFile) -and $next.ContainsKey($threeSceneFile)){
+                    $changedShaders=@($shaderFiles)
+                }else{
+                    $fallbackReason='GAME_DEV_THREE_SOURCE_TIER3: adding or removing ThreeScene.cs changes the shader module input set.'
+                    $forceProcess=$true
+                }
+            }
             if($hasCombinedUpdate -and $script:active.hot -and $script:active.shaderEnabled -and -not $forceProcess -and
                 $command.command -ceq 'update' -and $changedShaders.Count -gt 0 -and $changedLogic.Count -gt 0 -and
-                $changedShaders.Count+$changedLogic.Count -eq $changed.Count -and
+                @($changed|Where-Object {$changedShaders -cnotcontains $_ -and $changedLogic -cnotcontains $_}).Count -eq 0 -and
                 @($changedShaders|Where-Object {-not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=2
                 if($changed -ccontains 'Program.cs' -or $changed -ccontains 'GameShell.cs'){
@@ -907,7 +924,7 @@ try{
                 $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $kind=if($changedShaders.Count -eq 2){'both'}elseif($changedShaders[0] -ceq $shaderFiles[0]){'material'}else{'post'}
-                [IO.File]::WriteAllText((Join-Path $script:active.control 'combined-shader.txt'),($kind+' '+(($changedShaders|ForEach-Object {[string]$next[$_]}) -join ' ')))
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'combined-shader.txt'),($kind+' '+(($changedShaders|ForEach-Object {Get-DevShaderInputHash $next $_}) -join ' ')))
                 $merged=Set-UpdateCapture $script:active $capture $view $views
                 $applyClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host $script:active 'update-combined' -AsJson;$applyClock.Stop()
                 $shot=$null
@@ -929,7 +946,7 @@ try{
             }
             if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and ($changed.Count -eq 1 -or $hasCombinedShaders) -and @($changed|Where-Object {$shaderFiles -cnotcontains $_ -or -not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=0;$selected=@($shaderFiles|Where-Object {$changed -ccontains $_});$relative=$selected -join ', '
-                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {[string]$next[$_]}) -join ' '))
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {Get-DevShaderInputHash $next $_}) -join ' '))
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()
                 $kind=if($selected.Count -eq 2){'shader-both'}elseif($selected[0] -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
                 $merged=Set-UpdateCapture $script:active $capture $view $views

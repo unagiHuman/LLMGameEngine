@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Engine.Rendering.Vulkan")]
+[assembly: InternalsVisibleTo("Engine.Rendering.Live")]
 [assembly: InternalsVisibleTo("Engine.Rendering.PipelineProbe")]
 
 namespace Engine.Rendering;

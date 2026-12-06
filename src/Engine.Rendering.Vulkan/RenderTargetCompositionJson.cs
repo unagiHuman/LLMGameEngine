@@ -104,7 +104,7 @@ public static class RenderTargetCompositionJson
         if (p.TryGetProperty("hdrColor", out var hdrColor))
         {
             if (hdrColor.ValueKind != JsonValueKind.Number || !hdrColor.TryGetInt32(out int format))
-                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float or Rgba16Float.");
+                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT", "Select Rgba32Float, Rgba16Float or Rgba8Unorm.");
             profile = profile.WithHdrColor((RenderHdrColorFormat)format);
         }
         var rq=root.GetProperty("requirements");if(rq.ValueKind!=JsonValueKind.Array||rq.GetArrayLength() is <1 or >16)throw new RenderContractException("TARGET_REQUIREMENT");

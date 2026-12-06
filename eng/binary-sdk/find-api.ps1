@@ -98,7 +98,10 @@ if ($Query) {
     return
 }
 if($ThreeJs){
-    $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
+    $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex) | Sort-Object -Stable @{
+        Expression = { if (!$Regex -and $_.row.engine -clike 'Engine.Three.*' -and
+            (Get-ThreeJsKey $_.row.name) -ceq (Get-ThreeJsKey $ThreeJs)) { 0 } else { 1 } }
+    })
     if(-not $mapped -and -not $Regex){
         # Preserve literal mapping order. Free-text topics can still reach the performance guide.
         $mapped=@(Find-ApiPerformanceGuidance $ThreeJs | Sort-Object @{Expression='score';Descending=$true}, title | ForEach-Object {
@@ -182,7 +185,12 @@ $matches=@($index.entries | Where-Object {
     $typeMatches -and $memberMatches
 })
 if($Type -and -not $Regex -and @($matches | Where-Object type -IEQ $Type).Count){$matches=@($matches | Where-Object type -IEQ $Type)}
-$groups=@($matches | Group-Object type | Sort-Object Name)
+$groups=@($matches | Group-Object type | Sort-Object @{
+    Expression = {
+        if ($Type -and !$Regex -and $_.Name -clike 'Engine.Three.*' -and ($_.Name -split '\.')[-1] -ieq $Type) { 0 }
+        else { 1 }
+    }
+}, Name)
 if(-not $groups -and -not $diagnostic){
     # Rank actual metadata names, never invented aliases or whole-index output.
     $query=if($Member){$Member}elseif($Type){$Type}elseif($Code){$Code}else{$Category}

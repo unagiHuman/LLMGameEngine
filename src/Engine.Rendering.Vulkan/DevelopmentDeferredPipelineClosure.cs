@@ -13,8 +13,8 @@ public sealed partial class DevelopmentPipelinePackage
     private static void ValidateDeferredSettings(RenderPipelineSettings settings)
     {
         ValidateSettings(settings);
-        if (settings.HdrColor == RenderHdrColorFormat.Rgba16Float)
-            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Deferred does not support Rgba16Float main HDR.");
+        if (settings.HdrColor != RenderHdrColorFormat.Rgba32Float)
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"Deferred does not support {settings.HdrColor} main HDR.");
     }
 
     private static readonly string[] GBufferNames = ["package.json", "layout.json", "fragment.ir.json", "vertex.ir.json", "gbuffer.slang", "fixed-forward.slang", "vertex.spv", "vertex.reflection.json", "gbuffer.spv", "gbuffer.reflection.json"];

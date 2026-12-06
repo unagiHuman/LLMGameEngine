@@ -26,6 +26,12 @@ function Format-SkeletonCodeLocation([string]$File, [string]$Source, [int]$Offse
 }
 function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='', [IO.FileInfo[]]$InputFiles) {
     if(-not $PSBoundParameters.ContainsKey('InputFiles')){$InputFiles=Get-ChildItem -LiteralPath $Game -File -Recurse -Force}
+    # A game-three game keeps the SDK-owned ThreeSceneRules.cs byte-identical; its author code in
+    # AuthorShaders uses Engine.Three names such as THREE.ShaderMaterial, which the bridge check would match.
+    $threeAdapter=Join-Path $Sdk 'templates/game-three/ThreeSceneRules.cs'
+    $threeRules=Join-Path $Game 'ThreeSceneRules.cs'
+    $threeGame=[IO.File]::Exists($threeAdapter) -and [IO.File]::Exists($threeRules) -and
+        (Get-FileHash -LiteralPath $threeRules).Hash -ceq (Get-FileHash -LiteralPath $threeAdapter).Hash
     foreach($file in $InputFiles){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
         if($relative -match '^(work|reference)/'){continue}
@@ -45,6 +51,7 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
             $location=Format-SkeletonCodeLocation $relative $source $word.offset
             throw "GAME_DEV_RENDER_PLAN_FORMAT: $location contains '$($word.word)', a shader or render-plan type outside the standard development adapter. $(Get-SkeletonHostRecovery)"
         }
+        if($threeGame -and ($relative -ceq 'ThreeSceneRules.cs' -or $relative.StartsWith('AuthorShaders/',[StringComparison]::Ordinal))){continue}
         if($relative -cnotin @('GameShell.cs','Program.cs')){
             # Only the SDK-owned, byte-identical adapter may contain the bridge's shader types.
             $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}

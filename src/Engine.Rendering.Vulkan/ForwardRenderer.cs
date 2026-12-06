@@ -285,16 +285,16 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         else { if(pipelinePaths?.PresentationUpscale is not null)throw new RenderContractException("GPU_PRESENT_UPSCALE_ONLY");settings?.Validate(); }
         var plan = pipelinePaths?.ColorPipeline;
         var hdrColor = settings?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
-        if (plan?.Composition?.Profile.HdrColor == RenderHdrColorFormat.Rgba16Float)
+        if (plan?.Composition?.Profile.HdrColor is { } declaredColor && declaredColor != RenderHdrColorFormat.Rgba32Float)
         {
             if (settings is null)
-                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float requires an HDR pipeline.");
-            hdrColor = RenderHdrColorFormat.Rgba16Float;
+                throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"{declaredColor} requires an HDR pipeline.");
+            hdrColor = declaredColor;
         }
-        if (hdrColor == RenderHdrColorFormat.Rgba16Float &&
+        if (hdrColor != RenderHdrColorFormat.Rgba32Float &&
             (!OperatingSystem.IsWindows() || plan?.Deferred is not null ||
              plan?.Composition is { Profile.Target: not "windows" }))
-            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", "Rgba16Float main HDR requires Windows Vulkan Forward.");
+            throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"{hdrColor} main HDR requires Windows Vulkan Forward.");
         Msaa=SelectMsaa(settings,plan);
         plan?.ValidateGlslScreenTarget(OperatingSystem.IsWindows() ? "windows" : "other", Msaa, plan.Deferred is not null);
         _ownedMsaaShaders=paths.OwnedMsaaShaders;
