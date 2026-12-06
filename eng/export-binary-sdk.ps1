@@ -392,6 +392,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/capture-image.cs') 'capture-image.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/capture-review.cs') 'capture-review.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/capture-review.ps1') 'capture-review.ps1'
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Gameplay.Scene/CaptureReview.cs') 'capture-review-core.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-api-search.ps1') 'verify-api-search.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'

@@ -60,6 +60,10 @@ Load PNG/JPEG through `draw.Assets.Image` in `SetupScene` and reuse it across ma
 
 Compare MSAA and TAA at the same resolution and camera settings. Include the MSAA sample and resolve work or the TAA resolve, history copies and motion preparation. Check fine edges in stills and in motion. See [Forward TAA CPU preparation](#forward-taa-cpu-preparation) and the [MSAA example](../examples/forward-msaa/README.md).
 
+With Windows Forward TAA, the skeleton's default `PostModule` output feeds the resolve. With `SkeletonPostSettings.AfterToneMap = true`, the resolve runs on the input before tone mapping and the `PostModule` runs afterward. Trace the input bindings for authored passes. A pass contributes to the TAA resolve when its output reaches the resolve's color input. An auxiliary target sampled only by a post after TAA is outside that accumulation.
+
+TAA blends the current sample with reprojected, validated history. Changing jitter or time-varying noise in the resolve input can converge across frames. A screen-space pattern that supplies the same value at the same pixel in a static view persists across that average, and effects added after the resolve bypass it. Use [original-size review crops](fast-edit-and-delivery.md#inspect-captures) to check fixed dither and one-pixel patterns.
+
 ## Measurement details
 
 Use the same scene, camera, resolution, device, warmup and frame count when comparing changes. Record frame-time distribution and input latency as well as GPU time; a faster GPU does not guarantee responsive input. These are diagnostic measurements, not a frame-rate or image-quality guarantee.

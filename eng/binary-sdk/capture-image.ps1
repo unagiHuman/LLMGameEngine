@@ -14,7 +14,8 @@ param(
     [ValidateRange(1,64)][int]$Gain=8,
     [string]$Previous,
     [string]$Reference,
-    [string]$Regions
+    [string]$Regions,
+    [string]$PatternFrame
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'capture-review.ps1')
@@ -24,10 +25,11 @@ if($Command -ieq 'review'){
         Regions=$Regions;Threshold=$Threshold;Gain=$Gain}
     if($Previous){$reviewArgs.Previous=[IO.Path]::GetFullPath($Previous)}
     if($Reference){$reviewArgs.Reference=[IO.Path]::GetFullPath($Reference)}
+    if($PatternFrame){$reviewArgs.PatternFrame=[IO.Path]::GetFullPath($PatternFrame)}
     $result=Invoke-CaptureReviewExport @reviewArgs
     return ($result | ConvertTo-Json -Depth 12)
 }
-if($Previous -or $Reference -or $Regions){throw 'CAPTURE_REVIEW_OPTIONS: pass -Previous, -Reference and -Regions to review.'}
+if($Previous -or $Reference -or $Regions -or $PatternFrame){throw 'CAPTURE_REVIEW_OPTIONS: pass -Previous, -Reference, -Regions and -PatternFrame to review.'}
 Initialize-CaptureImage
 $inputFile=[IO.Path]::GetFullPath($InputPath)
 $outputFile=[IO.Path]::GetFullPath($Output)

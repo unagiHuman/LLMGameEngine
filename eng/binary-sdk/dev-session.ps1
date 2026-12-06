@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[string]$ReviewReference,
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [switch]$Summary)
 $ErrorActionPreference='Stop'
@@ -50,7 +50,7 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
         }
     }
 }
-function Complete-CaptureReview([hashtable]$result,[string]$view,[bool]$batch,[string]$reference,$history) {
+function Complete-CaptureReview([hashtable]$result,[string]$view,[bool]$batch,[string]$reference,$history,[bool]$detailed) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
     try {
         if(-not $result.capture){throw 'GAME_DEV_CAPTURE_REVIEW: the update did not produce a capture.'}
@@ -75,8 +75,9 @@ function Complete-CaptureReview([hashtable]$result,[string]$view,[bool]$batch,[s
             }
         }
         $review=Invoke-CaptureReviewExport -InputFile $result.capture -Output ($result.capture+'.review') `
-            -Reference $reference -CurrentRows $rows -PreviousByView $previous
-        $result.review=@{folder=$review.output;summary=$review.summary;images=@($review.review.images)}
+            -Reference $reference -CurrentRows $rows -PreviousByView $previous -Quick:(!$detailed)
+        $result.review=[ordered]@{images=@($review.review.images);inspection=[Engine.Gameplay.Scene.CaptureReview]::InspectionTip;
+            folder=$review.output;summary=$review.summary}
     }catch{
         $result.reviewError=$_.Exception.Message
     }finally{$result.reviewMs=$timer.Elapsed.TotalMilliseconds}
@@ -124,7 +125,7 @@ if($Action -ceq 'serve') {
     $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
     $child=$null;$pending=$null;$pendingPng=$null;$pendingRaw=$null;$pendingBatch=$false;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     $captureHistory=[Collections.Generic.List[object]]::new()
-    $pendingReview=$false;$pendingReference=$null;$pendingView='default'
+    $pendingReview=$false;$pendingReviewDetailed=$false;$pendingReference=$null;$pendingView='default'
     $program=Join-Path $state.project 'Program.cs'
     $watchAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
     try {
@@ -161,9 +162,9 @@ if($Action -ceq 'serve') {
                         foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}}
                         $result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks}
                         Complete-PngCapture $result $pendingPng $pendingRaw $pendingBatch
-                        if($pendingReview){Complete-CaptureReview $result $pendingView $pendingBatch $pendingReference $captureHistory}
+                        if($pendingReview -and $result.capture){Complete-CaptureReview $result $pendingView $pendingBatch $pendingReference $captureHistory $pendingReviewDetailed}
                         if($result.capture){$captureHistory.Add(@{path=$result.capture;view=$pendingView;batch=$pendingBatch})}
-                        $pendingPng=$null;$pendingReview=$false;$pendingReference=$null;$pendingView='default';$pendingBatch=$false
+                        $pendingPng=$null;$pendingReview=$false;$pendingReviewDetailed=$false;$pendingReference=$null;$pendingView='default';$pendingBatch=$false
                         $result.sessionTiming.responsePublishedUtcTicks=[DateTime]::UtcNow.Ticks
                         Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress)
                         $pending=$null
@@ -201,7 +202,7 @@ if($Action -ceq 'serve') {
                 $pendingReceived=[DateTime]::UtcNow.Ticks;$request=Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
                 [IO.File]::Delete($requestPath);$pending=[string]$request.id
                 $pendingPng=[string]$request.pngOutput;$pendingRaw=[string]$request.command.capture;$pendingBatch=[bool]$request.command.views
-                $pendingReview=[bool]$request.review;$pendingReference=[string]$request.reviewReference
+                $pendingReview=[bool]$request.review;$pendingReviewDetailed=[bool]$request.reviewDetailed;$pendingReference=[string]$request.reviewReference
                 $pendingView=if($request.command.view){[string]$request.command.view}else{'default'}
                 $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks
                 if($request.command.command -ceq 'stop'){$state.state='stopping';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
@@ -219,7 +220,10 @@ $state=Read-State
 if($Action -ceq 'status') {if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'};$state|ConvertTo-Json -Compress;exit}
 if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
-if(($Review -and $Action -cne 'update') -or ($ReviewReference -and -not $Review)){throw 'GAME_DEV_CAPTURE_REVIEW: pass -Review and optional -ReviewReference to update.'}
+if((($Review -or $NoReview -or $ReviewReference) -and $Action -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
+    throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
+}
+$reviewEnabled=$Action -ceq 'update' -and -not $NoReview -and ($ReviewReference -or -not $PSBoundParameters.ContainsKey('Review') -or $Review)
 if($ReviewReference){
     $ReviewReference=[IO.Path]::GetFullPath($ReviewReference)
     if(-not [IO.Directory]::Exists($ReviewReference)){throw 'GAME_DEV_CAPTURE_REVIEW_REFERENCE: supply an existing reference folder.'}
@@ -280,7 +284,11 @@ try {
         (Get-Item -LiteralPath $summaryLog).Length
     }else{0}
     $request=@{id=$id;command=$command;pngOutput=$pngOutput}
-    if($Review){$request.review=$true;if($ReviewReference){$request.reviewReference=$ReviewReference}}
+    if($reviewEnabled){
+        $request.review=$true
+        if($Review -or $ReviewReference){$request.reviewDetailed=$true}
+        if($ReviewReference){$request.reviewReference=$ReviewReference}
+    }
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') ($request|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     $nextAliveCheck=0
@@ -312,7 +320,7 @@ try {
             dispatchToDetectionMs=$(if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0})
             responseWaitMs=$(if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0})
         }
-        if($Review){$result.timings.reviewMs=$result.reviewMs}
+        if($result.Contains('reviewMs')){$result.timings.reviewMs=$result.reviewMs}
     }
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
@@ -327,13 +335,21 @@ try {
             $result.comparison.withinThreePercent=$sameMode -and [Math]::Abs($meanDelta) -le 3 -and [Math]::Abs($p95Delta) -le 3
         }
     }
-    $json=$result|ConvertTo-Json -Depth 32 -Compress
+    if($result.review){
+        $orderedResult=[ordered]@{review=$result.review}
+        foreach($key in $result.Keys){if($key -cne 'review'){$orderedResult[$key]=$result[$key]}}
+        $json=$orderedResult|ConvertTo-Json -Depth 32 -Compress
+    }else{$json=$result|ConvertTo-Json -Depth 32 -Compress}
     if($Summary -and $Action -ceq 'update' -and $result.mode -cne 'rejected' -and $result.applied -ne $false -and !$result.captureError -and !$result.reviewError){
         $clientResult=Join-Path $control ('client-response-'+$id+'.json')
         Write-Atomic $clientResult $json
         $path=if($result.capture){$result.capture}else{$Capture}
         . (Join-Path $PSScriptRoot 'command-output.ps1')
         $warnings=@(Get-SdkCommandWarnings $summaryLog $summaryLogOffset)
+        if($result.review){
+            foreach($image in $result.review.images){Write-Output "Overview: $($image.overview)  Original-size crops: $($image.crops -join ', ')"}
+            Write-Output $result.review.inspection
+        }
         Write-Output "Development update $($result.mode) after $($clock.ElapsedMilliseconds) ms ($($warnings.Count) reported warnings). Capture: $path"
         Write-Output "Result: $clientResult"
         Write-Output "Session log: $summaryLog"

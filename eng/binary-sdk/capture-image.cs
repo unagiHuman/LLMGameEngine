@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
+using Engine.Gameplay.Scene;
 
 public sealed partial class CaptureImage
 {
@@ -34,7 +34,10 @@ public sealed partial class CaptureImage
         if (stream.Length > MaxPixels * 4L)
             throw new ArgumentException("CAPTURE_IMAGE_SIZE: image file exceeds the capture limit.");
         if (Path.GetExtension(path).Equals(".ppm", StringComparison.OrdinalIgnoreCase))
-            return ReadPpm(stream);
+        {
+            CaptureReview review = CaptureReview.ReadPpm(stream);
+            return new(review.Width, review.Height, review.Pixels);
+        }
         if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("CAPTURE_IMAGE_FORMAT: supply a P6 PPM or PNG.");
 
@@ -55,46 +58,7 @@ public sealed partial class CaptureImage
     private static int ReadBigEndian(ReadOnlySpan<byte> bytes)
         => bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
 
-    private static CaptureImage ReadPpm(Stream stream)
-    {
-        using var input = new BufferedStream(stream);
-        string Token(out int delimiter)
-        {
-            Span<byte> token = stackalloc byte[24];
-            int next;
-            while (true)
-            {
-                next = input.ReadByte();
-                if (next == '#')
-                {
-                    do { next = input.ReadByte(); } while (next >= 0 && next != '\n');
-                }
-                if (!IsSpace(next)) break;
-            }
-            int length = 0;
-            while (next >= 0 && !IsSpace(next) && length < token.Length)
-            {
-                token[length++] = (byte)next;
-                next = input.ReadByte();
-            }
-            if (length == 0 || !IsSpace(next)) throw new ArgumentException("CAPTURE_IMAGE_FORMAT: invalid PPM header.");
-            delimiter = next;
-            return Encoding.ASCII.GetString(token[..length]);
-        }
-
-        if (Token(out _) != "P6" ||
-            !int.TryParse(Token(out _), NumberStyles.None, CultureInfo.InvariantCulture, out int width) ||
-            !int.TryParse(Token(out _), NumberStyles.None, CultureInfo.InvariantCulture, out int height) ||
-            Token(out int delimiter) != "255")
-            throw new ArgumentException("CAPTURE_IMAGE_FORMAT: expected 8-bit RGB P6 PPM.");
-        if (delimiter == '\r' && input.ReadByte() != '\n') input.Position--;
-        var bytes = new byte[ByteCount(width, height)];
-        input.ReadExactly(bytes);
-        if (input.ReadByte() != -1) throw new ArgumentException("CAPTURE_IMAGE_SIZE: extra bytes after PPM pixels.");
-        return new CaptureImage(width, height, bytes);
-    }
-
-    private static bool IsSpace(int value) => value is ' ' or '\t' or '\r' or '\n' or '\v' or '\f';
+    public CaptureReview ForReview() => new(Width, Height, rgb);
 
     private static void CopyRows(Bitmap bitmap, byte[] bytes, bool write)
     {

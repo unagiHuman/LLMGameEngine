@@ -5,7 +5,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stat
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
-      [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[string]$ReviewReference,
+      [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
@@ -22,8 +22,8 @@ if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LO
 if($ProductPacing -and $Command -and $Command -cnotin @('start','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats -ProductPacing or start -ProductPacing.'}
 if($PresentMode -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRESENT_MODE: pass -PresentMode to start.'}
 if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
-if(($Review -and $Command -cne 'update') -or ($ReviewReference -and -not $Review)){
-    throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> -Review [-ReviewReference <folder>].'
+if((($Review -or $NoReview -or $ReviewReference) -and $Command -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
+    throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
 if($RebuildScene -and $Command -cne 'update'){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update.'}
 if($FixedView -and (($Command -and $Command -cne 'start') -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start -FixedTick <tick> -FixedView <name>.'}
@@ -39,7 +39,8 @@ if($Command -and !$preparedAction){
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
     foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene','PresentMode')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Views){$forward.Views=$Views -join ','}
-    if($Review){$forward.Review=$true}
+    if($PSBoundParameters.ContainsKey('Review')){$forward.Review=$Review}
+    if($NoReview){$forward.NoReview=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
     if($Summary){$forward.Summary=$true}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
