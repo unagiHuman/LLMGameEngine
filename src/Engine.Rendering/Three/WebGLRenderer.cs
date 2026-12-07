@@ -115,6 +115,7 @@ public static partial class THREE
                 sources.Clear();
                 dataLayouts.Clear();
                 imageLayouts.Clear();
+                canvasLayouts.Clear();
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
@@ -130,7 +131,7 @@ public static partial class THREE
                         registered.material.CheckAlive();
                         CheckCookMaterial(registered.material);
                     }
-                    if (node is InstancedMesh batch)
+                    if (node is Mesh batch && IsBatch(batch))
                     {
                         CaptureBatch(batch);
                         continue;
@@ -201,7 +202,7 @@ public static partial class THREE
                     else forwardPrograms.Add(shape, recipe);
                     continue;
                 }
-                if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
+                if (recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;
                 var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound, material.toneMapped);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
@@ -286,7 +287,7 @@ public static partial class THREE
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, InstanceRegistration>? nextInstances = null;
-                Dictionary<InstancedMesh, Batch>? nextBatches = null;
+                Dictionary<Mesh, Batch>? nextBatches = null;
                 ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
                 RefreshLayers();
@@ -295,7 +296,7 @@ public static partial class THREE
             else if (geometryChanged || batchChanged || poseUpdates.Count != 0)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
-                Dictionary<InstancedMesh, Batch>? nextBatches = null;
+                Dictionary<Mesh, Batch>? nextBatches = null;
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -387,7 +388,7 @@ public static partial class THREE
         private void ApplyTopology(RenderSceneBuilder candidate, N.Matrix4x4 view,
             out Dictionary<BufferGeometry, GeometryRegistration> nextGeometry,
             out Dictionary<Mesh, InstanceRegistration> nextInstances,
-            out Dictionary<InstancedMesh, Batch> nextBatches)
+            out Dictionary<Mesh, Batch> nextBatches)
         {
             nextGeometry = new();
             nextInstances = new();
@@ -415,9 +416,9 @@ public static partial class THREE
                     }
                     nextGeometry.Add(mesh.geometry, geometry);
                 }
-                if (mesh is InstancedMesh batch)
+                if (IsBatch(mesh))
                 {
-                    nextBatches.Add(batch, ApplyBatch(candidate, batch, geometry.Id, recipe, batches.GetValueOrDefault(batch), view));
+                    nextBatches.Add(mesh, ApplyBatch(candidate, mesh, geometry.Id, recipe, batches.GetValueOrDefault(mesh), view));
                     continue;
                 }
                 float order = Order(mesh, view);

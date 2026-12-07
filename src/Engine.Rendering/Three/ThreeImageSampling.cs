@@ -64,7 +64,7 @@ internal sealed class ThreeImageSampling(ShaderGraphBuilder graph, ShaderSampled
 
     internal Rgba Sample(Uv uv, Scalar lod)
     {
-        if (image.UsesFieldSampler) return graph.Sample(resource, uv, lod, source);
+        if (image.UsesFieldSampler) return graph.Sample(resource, uv, image.Sampler.Mip ? lod : F(0), source);
         var min = image.Sampler.Min;
         bool minLinear = min is THREE.LinearFilter or THREE.LinearMipmapNearestFilter or THREE.LinearMipmapLinearFilter;
         bool magLinear = image.Sampler.Mag == THREE.LinearFilter;

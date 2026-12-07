@@ -14,6 +14,7 @@ public static partial class THREE
         private readonly Dictionary<Texture, ThreeTextureSource> sources = new();
         private readonly Dictionary<DataTexture, (TextureLayout Layout, int Version)> dataLayouts = new();
         private readonly Dictionary<ImageTexture, ThreeImageLayout> imageLayouts = new();
+        private readonly Dictionary<CanvasTexture, (int Width, int Height, int Version)> canvasLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
         private RenderViewPostInput[] postViewInputs = [];
         private RenderViews? views;
@@ -45,7 +46,7 @@ public static partial class THREE
             foreach (var target in resources.Targets)
                 if (cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
                     usesOffscreenCameras = retainInactiveViews = true;
-            var formats = resources.Targets.Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
+            var formats = resources.Targets.Where(target => target.format != RedFormat).Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
             var variants = new List<ThreeColorRecipe>();
             foreach (var material in resources.Materials)
             {
@@ -157,6 +158,9 @@ public static partial class THREE
             if (target is not null && cookedTargets.TryGetValue(target, out var cooked))
             {
                 target.texture.CheckSampler("WebGLRenderTarget");
+                if (target.format == RedFormat || target.texture.generateMipmaps)
+                    throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
+                        "Record RedFormat or mipmapped targets as fullscreen draws before the first scene render.");
                 if (texture is DepthTexture depth && (depth != cooked.Layout.Depth || depth.Layout != DepthSampler))
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use a cooked nearest-clamp depth attachment.");
                 source = new(cooked.Id, SourceKind.View, texture, texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color);
@@ -169,6 +173,12 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{image.url}': the image belongs to another scene factory.");
                 source = new(Name("threeImage", (uint)imageLayouts.Count), SourceKind.Data, image, RenderViewPlane.Color);
                 imageLayouts.Add(image, image.ImageLayout());
+                if (image is CanvasTexture canvas)
+                {
+                    if (canvas.image.Columns == 0 || canvas.image.Rows == 0)
+                        throw CanvasError("SIZE", "CanvasTexture requires a canvas with positive width and height.");
+                    canvasLayouts.Add(canvas, (canvas.image.Columns, canvas.image.Rows, canvas.version));
+                }
                 sources.Add(image, source);
                 return source;
             }
@@ -188,7 +198,7 @@ public static partial class THREE
             var source = sources[material.Samplers[name]];
             var sampler = source.Kind switch
             {
-                SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip),
+                SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip, source.Texture is DataTexture { IsHalf: true }),
                 SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
                     ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),
                 _ => graph.Texture2D(name, source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor)
@@ -205,6 +215,9 @@ public static partial class THREE
             foreach (var (data, layout) in dataLayouts)
                 if (data.Layout != layout.Layout)
                     throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", "DataTexture sampler changed after Cook.");
+            foreach (var (canvas, layout) in canvasLayouts)
+                if (canvas.image.Columns != layout.Width || canvas.image.Rows != layout.Height)
+                    throw CanvasError("LAYOUT_CHANGED", "CanvasTexture dimensions are fixed after Cook. Change its pixels and set needsUpdate.");
             foreach (var (image, layout) in imageLayouts)
                 if (image.ImageLayout() != layout)
                     throw new RenderContractException("THREE_TEXTURE_LAYOUT_CHANGED", $"TextureLoader '{image.url}': sampler or UV transform changed after Cook.");
@@ -218,6 +231,12 @@ public static partial class THREE
                 if (data.Version == cached.Version) continue;
                 setData(sources[data].Id, data.CopyPixels());
                 dataLayouts[data] = (cached.Layout, data.Version);
+            }
+            foreach (var (canvas, cached) in canvasLayouts)
+            {
+                if (canvas.version == cached.Version) continue;
+                setData(sources[canvas].Id, canvas.CookPixels().Pixels);
+                canvasLayouts[canvas] = (cached.Width, cached.Height, canvas.version);
             }
         }
 

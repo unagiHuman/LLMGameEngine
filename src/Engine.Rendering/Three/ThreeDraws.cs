@@ -156,9 +156,21 @@ public static partial class THREE
                 if (!targets.Add(target))
                     throw new RenderContractException("THREE_TARGET_LOAD",
                         $"Draw {i + 1} reuses a target. Keep its scene draws consecutive, and set autoClear = false after the first clear.");
-                if (draw.Scene is not null && (!target.depthBuffer || target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
+                if (draw.Scene is not null && target.format == RedFormat)
+                    throw new RenderContractException("THREE_TARGET_RED_RASTER",
+                        $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
+                if (draw.Scene is not null && (target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
+                    throw new RenderContractException("THREE_TARGET_RASTER_SAMPLER",
+                        $"{draw.Label}: scene targets support clamp without mipmaps. Use a fullscreen numerical target before the first scene render for mipmaps or repeat.");
+                if (draw.Scene is not null && !target.depthBuffer)
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
                         "Scene targets require depthBuffer and clamp sampling without mipmaps.");
+                if (i > main && target.format == RedFormat)
+                    throw new RenderContractException("THREE_TARGET_RED_COLOR_PASS",
+                        $"{draw.Label}: RedFormat belongs to a fullscreen numerical target before the first scene render.");
+                if (i > main && target.texture.generateMipmaps)
+                    throw new RenderContractException("THREE_TARGET_COLOR_PASS_SAMPLER",
+                        $"{draw.Label}: mipmaps require a fullscreen numerical target before the first scene render.");
                 if (target.depthTexture is { } depth && (depth.Layout != DepthSampler ||
                     i > main || draw.Scene is null))
                     throw ThreeContract.Unsupported(draw.Label + " depthTexture", "Use a scene target with nearest clamp depth sampling.");

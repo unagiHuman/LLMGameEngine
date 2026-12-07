@@ -23,9 +23,17 @@ public sealed partial class ShaderGlslCompiler
 {
     internal bool EnableThreeVertexBuiltins { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
+    internal bool RedThreeColorTarget { get; set; }
     internal bool QuantizeThreeColorTarget { get; set; }
     internal Func<string, ShaderExpr<ShaderFloat3>, ShaderExpr<ShaderFloat3>>? ThreeColorChunk { get; set; }
     internal Func<ShaderExpr<ShaderFloat4>, ShaderExpr<ShaderFloat4>>? ThreeMaterialOutput { get; set; }
+
+    private ShaderExpr<ShaderFloat4> StoreThreeRed(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
+    {
+        var zero = graph.Constant(0f);
+        var red = graph.Vector4(graph.Component(rgba, 0), zero, zero, graph.Constant(1f), source);
+        return graph.Select(graph.GlslFinite(rgba.NodeId, source), red, rgba, source);
+    }
 
     private ShaderExpr<ShaderFloat4> StoreThreeUnorm(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
     {

@@ -131,7 +131,7 @@ public static partial class THREE
                         RefreshWorld(force: true);
                         Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
                         Dictionary<Mesh, InstanceRegistration>? objects = null;
-                        Dictionary<InstancedMesh, Batch>? groups = null;
+                        Dictionary<Mesh, Batch>? groups = null;
                         ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
                             out geometry, out objects, out groups));
                         (geometries, instances, batches) = (geometry!, objects!, groups!);
