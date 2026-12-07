@@ -289,7 +289,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             + (usesGlslNoiseLibrary ? GlslSpirvInlining.NoiseCacheSuffix : "")
             + (postShadowInlining ? GlslSpirvInlining.PostShadowCacheSuffix : "")));
     private void Capacity()
-    { if (postCache.Count + materialCache.Count + gBufferCache.Count + gBufferLightingCache.Count >= CacheBudget.MemoryEntries){if(BudgetedCache&&!FlowCompatibilityLimits)RetireMemoryEntry();else throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");} }
+    {
+        int entries = postCache.Count + materialCache.Count + gBufferCache.Count + gBufferLightingCache.Count;
+        if (entries < CacheBudget.MemoryEntries) return;
+        if (BudgetedCache && !FlowCompatibilityLimits) RetireMemoryEntry();
+        else throw ShaderCookCacheSnapshot.CapacityError(entries + 1, CacheBudget.MemoryEntries);
+    }
     private void Store(Dictionary<string, Dictionary<string, byte[]>> cache, string key, Dictionary<string, byte[]> files)
     {
         long bytes = files.Values.Sum(v => (long)v.Length);

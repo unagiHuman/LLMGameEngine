@@ -13,10 +13,11 @@ public static partial class THREE
         private readonly bool mapped;
         private readonly ThreeDisplay? display;
         private readonly bool perView;
+        private readonly bool instanceColor;
         internal MeshColorMaterial Material { get; }
         internal ForwardMaterial? Imported => (Material as MeshStandardMaterial)?.Imported;
 
-        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView)
+        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false)
         {
             Material = material;
             transparent = material.transparent;
@@ -24,7 +25,17 @@ public static partial class THREE
             mapped = material.map is not null;
             this.display = display;
             this.perView = perView;
+            this.instanceColor = instanceColor;
         }
+
+        internal readonly record struct ProgramShape(Type MaterialType, bool Transparent, bool Flat, bool InstanceColor,
+            SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image);
+
+        internal ProgramShape Shape(ThreeTextureSource? map)
+            => new(Material.GetType(), transparent, flat, instanceColor, map?.Kind, map?.Plane ?? default,
+                map?.Texture.SamplingMip ?? default,
+                map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
+                (map?.Texture as ImageTexture)?.ImageLayout());
 
         internal void SyncSampler(ShaderMaterial sampler)
         {
@@ -127,10 +138,12 @@ public static partial class THREE
             yield return (MaterialShaderAuthoring.OutputFogSettings, new(ShaderValueType.Float4, values.FogSettings));
         }
 
-        internal ThreeMaterialProgram Cook(ThreeMaterialRecipe recipe)
+        internal ShaderProgram CookFragment(ThreeMaterialRecipe recipe)
         {
             var g = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var tint = g.Uniform<ShaderFloat4>(Tint, ShaderSemantic.LinearColor);
+            if (instanceColor)
+                tint = g.Multiply(tint, g.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
             var rgba = tint;
             if (mapped)
             {
@@ -174,9 +187,7 @@ public static partial class THREE
             string entry = (transparent ? "shade" : recipe.Id) + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transparent) entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(entry, lit, classic);
-            var fragment = g.BuildSurface(entry, surface, deviceMaterialAbi: true);
-            return new(fragment, MaterialShaderAuthoring.Vertex(), UniformValues(recipe.InitialForwardValues)
-                .ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal));
+            return g.BuildSurface(entry, surface, deviceMaterialAbi: true);
         }
 
         private static ShaderExpr<ShaderFloat4> SampleImage(ShaderGraphBuilder graph, ShaderSampled2D sampler,

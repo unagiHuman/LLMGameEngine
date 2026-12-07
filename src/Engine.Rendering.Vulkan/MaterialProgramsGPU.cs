@@ -468,11 +468,21 @@ public sealed unsafe partial class ForwardRenderer
         if(_programCubeSampler.Handle==0&&_materialProgramLibrary.Programs.Values.Any(p=>p.Fragment.Resources.Any(r=>r.Kind=="textureCube"))){var sampler=new SamplerCreateInfo{SType=StructureType.SamplerCreateInfo,MagFilter=Filter.Linear,MinFilter=Filter.Linear,MipmapMode=SamplerMipmapMode.Linear,AddressModeU=SamplerAddressMode.ClampToEdge,AddressModeV=SamplerAddressMode.ClampToEdge,AddressModeW=SamplerAddressMode.ClampToEdge,MaxLod=32};Check(_vk.CreateSampler(_device,in sampler,null,out _programCubeSampler),"CreateDeviceCubeSampler");Created();}
         CreateShadowMaterialProgramLayout();
         CreateCascadeMaterialProgramLayout();
+        // Author material IDs own separate bindings. Identical Cook packages can
+        // also share their immutable native pipelines and descriptor set layout.
+        var nativePrograms = _materialProgramLibrary.IsAuthorComposition
+            ? new Dictionary<MaterialShaderPackage, ProgramTarget>(ReferenceEqualityComparer.Instance) : null;
         foreach(var pair in _materialProgramLibrary.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))
         {
             var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment,pair.Value.Vertex),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
-            bool attributes = UsesForwardVertexAttributes(pair.Value);
             _materialProgramPipelines.Add(pair.Key,target);
+            if (nativePrograms is not null && nativePrograms.TryGetValue(pair.Value, out var shared))
+            {
+                (target.Forward, target.Shadow, target.Layout, target.InputLayout) =
+                    (shared.Forward, shared.Shadow, shared.Layout, shared.InputLayout);
+                continue;
+            }
+            bool attributes = UsesForwardVertexAttributes(pair.Value);
             if (attributes || MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment) || pair.Value.Vertex.UsesGlslVertexFields ||
                 MaterialShaderAuthoring.IsGlslLit(pair.Value.Fragment) || pair.Value.Fragment.UsesImplicitImageSampling ||
                 pair.Value.UsesShadowProjectedMip && pair.Value.ImageSamplers().Length != 0)
@@ -488,6 +498,7 @@ public sealed unsafe partial class ForwardRenderer
             else target.Forward=Pipeline(forwardVertex,forwardFragment,_forwardPass,target.Layout,false,false,attributeOffsets:attributes,
                 facingAsset: pair.Value.FacingAsset(forwardProduct), sceneLightShader: pair.Value);
             target.Shadow=Pipeline(pair.Value.Asset("shadow"),!_profileOpaqueNamedShadow && pair.Value.Manifest.MaskedShadowVersion==1?pair.Value.Asset("shadow-fragment"):null,_shadowPass,target.Layout,true,false,attributeOffsets:attributes);
+            nativePrograms?.Add(pair.Value, target);
         }
     }
     private readonly bool _profileOpaqueNamedShadow = GpuProfileOutput.DirectoryPath is not null &&
@@ -710,7 +721,21 @@ public sealed unsafe partial class ForwardRenderer
     {
         _materialHashes.Clear();_materialHashContext=null;
         _materialBlendHashes.Clear();_materialBlendHashRemovals.Clear();_materialBlendHashRemovals.Capacity=0;
-        foreach(var target in _materialProgramPipelines.Values){FreePipeline(target.Forward);FreePipeline(target.Shadow);target.Forward=default;target.Shadow=default;if(target.InputLayout.Handle!=0){if(target.Layout.Handle!=0){_vk.DestroyPipelineLayout(_device,target.Layout,null);Destroyed();}_vk.DestroyDescriptorSetLayout(_device,target.InputLayout,null);Destroyed();target.InputLayout=default;}target.Layout=default;}
+        var pipelines = new HashSet<ulong>();
+        var inputLayouts = new HashSet<ulong>();
+        foreach (var target in _materialProgramPipelines.Values)
+        {
+            if (pipelines.Add(target.Forward.Handle)) FreePipeline(target.Forward);
+            if (pipelines.Add(target.Shadow.Handle)) FreePipeline(target.Shadow);
+            target.Forward = target.Shadow = default;
+            if (target.InputLayout.Handle != 0 && inputLayouts.Add(target.InputLayout.Handle))
+            {
+                if (target.Layout.Handle != 0) { _vk.DestroyPipelineLayout(_device, target.Layout, null); Destroyed(); }
+                _vk.DestroyDescriptorSetLayout(_device, target.InputLayout, null); Destroyed();
+            }
+            target.InputLayout = default;
+            target.Layout = default;
+        }
         if(_programPipelineLayout.Handle!=0){_vk.DestroyPipelineLayout(_device,_programPipelineLayout,null);Destroyed();_programPipelineLayout=default;}
         if(_programInputLayout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,_programInputLayout,null);Destroyed();_programInputLayout=default;}
         if(_shadowProgramPipelineLayout.Handle!=0){_vk.DestroyPipelineLayout(_device,_shadowProgramPipelineLayout,null);Destroyed();_shadowProgramPipelineLayout=default;}

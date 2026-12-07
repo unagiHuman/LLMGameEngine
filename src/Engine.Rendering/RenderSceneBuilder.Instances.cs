@@ -43,6 +43,12 @@ public sealed partial class RenderSceneBuilder
     /// <summary>Set frustumCulled to false to keep every instance in camera and shadow submissions.</summary>
     public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
         ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow, float renderOrder, bool frustumCulled)
+        => AddInstances(id, meshId, materialId, worlds, firstObjectId, colors, attributes, castShadow, renderOrder, frustumCulled, true);
+
+    /// <summary>Declare a collection with explicit shadow reception for all rows.</summary>
+    public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
+        ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow, float renderOrder,
+        bool frustumCulled, bool receiveShadow)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
@@ -74,7 +80,7 @@ public sealed partial class RenderSceneBuilder
         {
             var ownedWorlds = worlds.ToArray();
             var ownedColors = colors.ToArray();
-            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow, renderOrder, frustumCulled));
+            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow, renderOrder, frustumCulled, receiveShadow));
             if (!result.Applied)
             {
                 var error = result.Diagnostics[0];
@@ -92,8 +98,8 @@ public sealed partial class RenderSceneBuilder
             for (int j = 0; j < streams.Length; j++)
                 values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);
             Vector3? tint = colors.IsEmpty ? null : colors[i];
-            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, disableFrustumCulling: !frustumCulled);
-            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, disableFrustumCulling: !frustumCulled);
+            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, receiveShadow, disableFrustumCulling: !frustumCulled);
+            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, receiveShadow, disableFrustumCulling: !frustumCulled);
         }
         return this;
     }

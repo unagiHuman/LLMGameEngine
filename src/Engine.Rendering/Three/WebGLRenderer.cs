@@ -100,8 +100,10 @@ public static partial class THREE
                 recipes.Clear();
                 recipeOrder.Clear();
                 forwardRecipes.Clear();
+                instancedForwardRecipes.Clear();
                 forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
+                hasShaderBatches = false;
                 sources.Clear();
                 dataLayouts.Clear();
                 imageLayouts.Clear();
@@ -134,7 +136,7 @@ public static partial class THREE
                     foreach (var material in resources.Materials)
                         if (!material.UsedAsQuad && accounted.Add(material)) CaptureMaterial(material);
                     foreach (var material in resources.ForwardMaterials)
-                        if (!material.Disposed) CaptureForwardMaterial(material);
+                        if (!material.Disposed && !instancedForwardRecipes.ContainsKey(material)) CaptureForwardMaterial(material);
                 }
                 FreezeResources();
                 FreezeComposer();
@@ -174,14 +176,24 @@ public static partial class THREE
 
         private void ShareMaterialPrograms()
         {
-            // Separate material IDs own independent uniform values. Only identical
-            // shader declarations without per-instance streams or sampler bindings share Cook.
+            // Material IDs keep independent values and textures. For stock shaders,
+            // fog and shadow/side selection are uniforms, instance flags or Cook variants.
+            var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
             var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement, bool ToneMapped),
                 ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
                 var material = recipe.Material;
-                if (recipe.Standard is not null || recipe.Instanced is not null || material.Samplers.Count != 0) continue;
+                if (recipe.Standard is { } standard)
+                {
+                    if (standard.Imported is not null) continue;
+                    var map = material.Samplers.TryGetValue("map", out var texture) ? sources[texture] : null;
+                    var shape = standard.Shape(map);
+                    if (forwardPrograms.TryGetValue(shape, out var shared)) recipe.SharedProgram = shared;
+                    else forwardPrograms.Add(shape, recipe);
+                    continue;
+                }
+                if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
                 var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound, material.toneMapped);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
@@ -258,9 +270,10 @@ public static partial class THREE
                     poseUpdates.Add((entry, world, order));
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
-            bool batchChanged = batches.Values.Any(BatchChanged);
+            bool batchChanged = batches.Values.Any(entry => BatchChanged(entry,
+                BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
             topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
-                batchRecipes[entry.Mesh].Material != entry.Mesh.material);
+                !MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh));
             if (topologyChanged)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
@@ -292,8 +305,8 @@ public static partial class THREE
                     {
                         nextBatches = new(batches);
                         foreach (var (mesh, batch) in batches)
-                            if (BatchChanged(batch))
-                                nextBatches[mesh] = ApplyBatch(candidate, mesh, batch.GeometryId, batchRecipes[mesh], batch);
+                            if (BatchChanged(batch, BatchCastShadow(mesh), BatchReceiveShadow(mesh), BatchOrder(mesh, view)))
+                                nextBatches[mesh] = ApplyBatch(candidate, mesh, batch.GeometryId, batchRecipes[mesh], batch, view);
                     }
                 });
                 if (nextGeometry is not null) geometries = nextGeometry;
@@ -396,7 +409,7 @@ public static partial class THREE
                 }
                 if (mesh is InstancedMesh batch)
                 {
-                    nextBatches.Add(batch, ApplyBatch(candidate, batch, geometry.Id, recipe, batches.GetValueOrDefault(batch)));
+                    nextBatches.Add(batch, ApplyBatch(candidate, batch, geometry.Id, recipe, batches.GetValueOrDefault(batch), view));
                     continue;
                 }
                 float order = Order(mesh, view);

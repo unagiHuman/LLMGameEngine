@@ -258,7 +258,12 @@ public static partial class THREE
 
         public ThreeMaterialProgram Cook()
         {
-            if (Standard is { } standard) return standard.Cook(this);
+            if (Standard is { } standard)
+            {
+                var standardProgram = (SharedProgram ?? this).CookShaders();
+                return new(standardProgram.Fragment, standardProgram.Vertex, standard.UniformValues(InitialForwardValues)
+                    .ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal));
+            }
             var values = Material.ReadValues().ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal);
             var identity = N.Matrix4x4.Identity;
             if (!PerViewCamera)
@@ -275,6 +280,12 @@ public static partial class THREE
         private (ShaderProgram Fragment, ShaderProgram Vertex) CookShaders()
         {
             if (shaders is { } cached) return cached;
+            if (Standard is { } standard)
+            {
+                var program = (standard.CookFragment(this), MaterialShaderAuthoring.Vertex());
+                shaders = program;
+                return program;
+            }
             var fragmentGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var vertexGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var fragment = new ShaderGlslCompiler(fragmentGraph);
@@ -300,7 +311,7 @@ public static partial class THREE
                 string vertexSource = Material.vertexShader;
                 if (Instanced is { } mesh && vertexSource.Contains("USE_INSTANCING", StringComparison.Ordinal))
                     vertexSource = "#define USE_INSTANCING 1\n" +
-                        (mesh.instanceColor is null ? "" : "#define USE_INSTANCING_COLOR 1\n") + vertexSource;
+                        (mesh.HasInstanceColor ? "#define USE_INSTANCING_COLOR 1\n" : "") + vertexSource;
                 var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, Id + ".vert"));
                 if (ScreenOutput is { } display)
                     display.BindMaterialOutput(fragmentGraph, fragment, Material.toneMapped, PerViewCamera);
