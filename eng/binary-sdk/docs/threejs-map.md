@@ -2707,6 +2707,8 @@ mesh.instanceMatrix.needsUpdate = true;
 [ゲーム側の作例](../docs/threejs-differences.md)
 
 ```csharp
+var group = new Engine.Three.THREE.Group();
+group.add(new Engine.Three.THREE.Mesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial()));
 var box = new Engine.Three.THREE.Box3().setFromObject(group);
 var size = box.getSize(new Engine.Three.THREE.Vector3());
 ```
@@ -2718,6 +2720,7 @@ var size = box.getSize(new Engine.Three.THREE.Vector3());
 [ゲーム側の作例](../docs/threejs-differences.md)
 
 ```csharp
+var lamp = new Engine.Three.THREE.Object3D();
 lamp.userData["base"] = lamp.position.y;
 lamp.position.y = lamp.userData["base"] + 0.6;
 ```
@@ -2740,6 +2743,8 @@ var anisotropy = renderer.capabilities.getMaxAnisotropy();
 [ゲーム側の作例](../docs/threejs-differences.md)
 
 ```csharp
+var obj = new Engine.Three.THREE.Object3D();
+var matrix = new Engine.Three.THREE.Matrix4().compose(obj.position, obj.quaternion, obj.scale);
 matrix.decompose(obj.position, obj.quaternion, obj.scale);
 ```
 
@@ -2750,6 +2755,8 @@ matrix.decompose(obj.position, obj.quaternion, obj.scale);
 [ゲーム側の作例](../docs/threejs-differences.md)
 
 ```csharp
-fxaa.material.uniforms["resolution"].value.set(1.0 / width, 1.0 / height);
+double width = 1280, height = 720;
+var material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { ["resolution"] = new(new Engine.Three.THREE.Vector2()) } });
+material.uniforms["resolution"].value.set(1.0 / width, 1.0 / height);
 ```
 
