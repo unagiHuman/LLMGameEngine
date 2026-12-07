@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />

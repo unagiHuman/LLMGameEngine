@@ -35,6 +35,13 @@
           "Silk.NET.Core": "2.23.0"
         }
       },
+      "engine.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
       "engine.authoring": {
         "type": "Project",
         "dependencies": {
@@ -107,6 +114,7 @@
       "engine.rendering.live": {
         "type": "Project",
         "dependencies": {
+          "Engine.Assets": "[1.0.0, )",
           "Engine.Rendering.Live.Contracts": "[1.0.0, )",
           "Engine.Rendering.Vulkan": "[1.0.0, )"
         }

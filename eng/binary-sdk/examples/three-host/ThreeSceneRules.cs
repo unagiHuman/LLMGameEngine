@@ -1,9 +1,11 @@
+using Engine.Gameplay;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
+using Engine.Three;
 using THREE = Engine.Three.THREE;
 
 // Shared adapter for the generated game-skeleton's host types.
-public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene : THREE.IScene
+public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonThreeAssets, ISkeletonPresentationInput where TScene : THREE.IScene
 {
     public sealed class StateData { public long Tick { get; set; } }
     public StateData State { get; set; } = new();
@@ -12,14 +14,50 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
     public void Step(in Input input) => State.Tick++;
     public void Hud(HudLines hud) { }
 
-    private readonly THREE.WebGLRenderer renderer = THREE.WebGLRenderer.CreateScene<TScene>();
+    private ThreeAssetSnapshot? assets;
+    private THREE.WebGLRenderer? createdRenderer;
+    private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
     private SceneDraw draw = null!;
+
+    public void SetThreeAssets(ThreeAssetSnapshot snapshot)
+    {
+        if (createdRenderer is not null)
+            throw new RenderContractException("THREE_ASSET_HOST", "Supply the owned assets before creating the Three scene.");
+        assets = snapshot;
+    }
+
+    public void PresentPointerInput(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps)
+    {
+        if (createdRenderer?.domElement is not { HasListeners: true } surface) return;
+        foreach (var pointer in pointers)
+        {
+            if (pointer.Pointer.Source != InputSource.Mouse) continue;
+            if (pointer.SurfaceHeight <= 0 && pointer.Kind is PointerEventKind.Down or PointerEventKind.Move) continue;
+            var action = pointer.Kind switch
+            {
+                PointerEventKind.Down => THREE.PointerAction.Down,
+                PointerEventKind.Up => THREE.PointerAction.Up,
+                PointerEventKind.Move => THREE.PointerAction.Move,
+                _ => THREE.PointerAction.Cancel
+            };
+            var button = pointer.Button switch
+            {
+                PointerButton.Middle => THREE.MouseButton.Middle,
+                PointerButton.Secondary => THREE.MouseButton.Right,
+                _ => THREE.MouseButton.Left
+            };
+            surface.DispatchPointer(new(action, button, pointer.Position.X, pointer.Position.Y, pointer.SurfaceHeight));
+        }
+        if (wheelSteps != 0) surface.DispatchWheel(wheelSteps);
+    }
 
     public void SetupScene(SceneDraw draw)
     {
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);
         draw.SceneLighting = renderer.SceneLighting;
+        draw.Environment = renderer.SceneEnvironment;
+        draw.EnvironmentBackground = renderer.SceneEnvironmentBackground;
     }
 
     public void UpdateScene(SceneDraw draw)
@@ -29,6 +67,8 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Update(draw.Builder, State.Tick * (1000.0 / 64), SetUniform);
         draw.SceneLighting = renderer.SceneLighting;
+        draw.Environment = renderer.SceneEnvironment;
+        draw.EnvironmentBackground = renderer.SceneEnvironmentBackground;
         draw.Views = renderer.SceneViews();
         renderer.UpdateTextures(SetDataTexture);
         renderer.UpdatePostValues(SetPostValue);
@@ -88,6 +128,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
 
     public void Inspect(JsonFields fields)
     {
+        if (createdRenderer is null) return;
         fields.Add("threeDeclarationRebuilds", renderer.declarationRebuilds);
         fields.Add("threeTopologyEdits", renderer.topologyEdits);
         fields.Add("threeReplans", renderer.threeReplans);

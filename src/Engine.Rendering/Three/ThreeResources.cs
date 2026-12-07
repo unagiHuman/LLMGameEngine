@@ -49,7 +49,7 @@ public static partial class THREE
             var variants = new List<ThreeColorRecipe>();
             foreach (var material in resources.Materials)
             {
-                if (!material.UsedAsQuad || cookedQuads.Contains(material)) continue;
+                if (!material.UsedAsQuad || cookedQuads.Contains(material) || IsComposerMaterial(material)) continue;
                 foreach (var format in formats) variants.Add(new(Name("threeColor", (uint)variants.Count), material, format));
             }
             optionalColors = variants.ToArray();
@@ -224,6 +224,7 @@ public static partial class THREE
         public void UpdatePostValues(Action<string?, string, ThreeUniformValue> setValue)
         {
             if (frameRejected) return;
+            SubmitComposerValues(setValue);
             foreach (var draw in declaration)
                 if (draw.Material is { } material)
                     foreach (var (name, value) in material.ReadValues())

@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault></PropertyGroup>
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Engine.Core/Engine.Core.csproj" /></ItemGroup>
 </Project>

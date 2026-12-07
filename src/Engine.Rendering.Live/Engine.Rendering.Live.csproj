@@ -10,6 +10,7 @@
     <Compile Include="../Engine.Reload.CoreClr/DevelopmentSetupAnalysis.cs" Link="DevelopmentSetupAnalysis.cs" />
     <ProjectReference Include="../Engine.Rendering.Live.Contracts/Engine.Rendering.Live.Contracts.csproj" />
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />
     <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>CompilerSdkVersion</_Parameter1><_Parameter2>$(NETCoreSdkVersion)</_Parameter2></AssemblyAttribute>

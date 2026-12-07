@@ -32,6 +32,7 @@ public static partial class THREE
         internal readonly List<WebGLRenderTarget> Targets = [];
         internal readonly List<DataTexture> Textures = [];
         internal readonly List<ImageTexture> Images = [];
+        internal readonly List<HDRTexture> Environments = [];
     }
 
     /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>
@@ -70,14 +71,18 @@ public static partial class THREE
         }
 
         /// <summary>Create an author scene and attach its resize callbacks to the returned renderer.</summary>
-        public static WebGLRenderer CreateScene<TScene>() where TScene : IScene
+        public static WebGLRenderer CreateScene<TScene>() where TScene : IScene => CreateScene<TScene>(null);
+
+        public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets) where TScene : IScene
         {
             var previous = resizeRegistration;
             var previousResources = resourceRegistration;
+            var previousAssets = productAssets;
             var listeners = new List<Action>();
             var resources = new CreatedResources();
             resizeRegistration = listeners;
             resourceRegistration = resources;
+            productAssets = assets;
             try
             {
                 var renderer = TScene.Create();
@@ -89,6 +94,7 @@ public static partial class THREE
             {
                 resizeRegistration = previous;
                 resourceRegistration = previousResources;
+                productAssets = previousAssets;
             }
         }
     }

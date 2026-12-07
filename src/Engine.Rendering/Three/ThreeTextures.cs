@@ -29,6 +29,7 @@ public static partial class THREE
     public class Texture
     {
         internal Texture() { }
+        public Mapping mapping { get; set; } = UVMapping;
         public Filter minFilter { get; set; } = LinearFilter;
         public Filter magFilter { get; set; } = LinearFilter;
         public Wrapping wrapS { get; set; } = ClampToEdgeWrapping;

@@ -14,6 +14,7 @@ public static partial class THREE
         private readonly ThreeDisplay? display;
         private readonly bool perView;
         internal MeshColorMaterial Material { get; }
+        internal ForwardMaterial? Imported => (Material as MeshStandardMaterial)?.Imported;
 
         internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView)
         {
@@ -28,12 +29,13 @@ public static partial class THREE
         internal void SyncSampler(ShaderMaterial sampler)
         {
             var material = Material;
+            if (material is MeshStandardMaterial standard) standard.CheckImportedSlots();
             if (material.wireframe)
                 throw UnsupportedProperty(material.GetType().Name + ".wireframe", "Use a filled surface (wireframe = false).");
             if (transparent != material.transparent || flat != (material is MeshLitMaterial { flatShading: true }) || mapped != (material.map is not null))
                 throw UnsupportedProperty(material.GetType().Name + " changed transparent, flatShading or map presence after Cook",
                     "Create each material variant in ThreeScene.Create() and assign it to mesh.material.");
-            if (material.map is { } map)
+            if (Imported is null && material.map is { } map)
             {
                 if (map is not (ImageTexture or DataTexture or RenderTargetTexture))
                     throw UnsupportedProperty(material.GetType().Name + ".map", "Use a TextureLoader image, DataTexture or color target texture.");
@@ -58,12 +60,23 @@ public static partial class THREE
             };
         }
 
-        internal ForwardMaterial Forward(string id, ForwardRasterState raster)
-            => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE." + Material.GetType().Name)
+        internal ForwardMaterial Forward(string id, ForwardRasterState raster, Values values = default)
+        {
+            if (Imported is { } imported)
+                return imported with
+                {
+                    Id = id, RasterState = raster, BaseColorLinear = values.Color,
+                    Metallic = values.Metal, Roughness = Math.Max(.045f, values.Rough),
+                    // Even a base-color-only glTF material uses the same PBR
+                    // lighting path before and after assigning an environment.
+                    PbrMaps = (imported.PbrMaps ?? new()) with { EmissionColorLinear = values.Emissive, EmissionStrength = 1 }
+                };
+            return new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE." + Material.GetType().Name)
             {
                 Blend = transparent ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque,
                 RasterState = raster
             };
+        }
 
         internal readonly record struct Values(N.Vector4 Color, float Metal, float Rough, N.Vector3 Emissive,
             N.Vector3 Specular, float Shininess, N.Vector3 FogColor, N.Vector4 FogSettings);
@@ -79,7 +92,7 @@ public static partial class THREE
             if (!material.fog) fog = null;
             var emission = lit is null ? N.Vector3.Zero : CheckedColor(lit.emissive, "emissive") * Range(lit.emissiveIntensity, "emissiveIntensity");
             if (!RenderMath.Finite(emission)) throw Invalid("emissiveIntensity");
-            return new(new(color, transparent ? opacity : 1), Range(standard?.metalness ?? 0, "metalness", 1),
+            return new(new(color, transparent || Imported?.AlphaCutoff is not null ? opacity : 1), Range(standard?.metalness ?? 0, "metalness", 1),
                 Range(standard?.roughness ?? 1, "roughness", 1), emission,
                 phong is null ? N.Vector3.Zero : CheckedColor(phong.specular, "specular"), Range(phong?.shininess ?? 30, "shininess"),
                 fog?.ColorLinear ?? N.Vector3.Zero, fog is { Mode: ForwardDepthFogMode.Range }

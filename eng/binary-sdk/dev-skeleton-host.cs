@@ -1035,8 +1035,16 @@ internal sealed class DevelopmentSkeletonInput
         last = held;
     }
 
-    public void DrainWindow(Engine.Platform.Windows.GameWindow window, Engine.Gameplay.InputActionMap map)
+    public void DrainWindow(Engine.Platform.Windows.GameWindow window, Engine.Gameplay.InputActionMap map,
+        Action<Engine.Gameplay.PointerSample[], double>? presentation = null)
     {
+        void DrainSnapshot()
+        {
+            var snapshot = map.TakeSnapshot();
+            Record(snapshot, window);
+            var pointers = window.TakePointerEvents();
+            presentation?.Invoke(pointers, -snapshot["orbit-wheel"].Value / 120d);
+        }
         while (!Full && window.IsOpen && Peek(out var message, window.Handle, 0, 0, 1) != 0)
         {
             Translate(ref message); Dispatch(ref message);
@@ -1046,10 +1054,9 @@ internal sealed class DevelopmentSkeletonInput
                 throw new InvalidOperationException("WINDOW_CALLBACK", error);
             }
             if (!window.IsOpen) break;
-            Record(map.TakeSnapshot(), window);
-            window.TakePointerEvents();
+            DrainSnapshot();
         }
-        if (!Full && window.IsOpen) Record(map.TakeSnapshot(), window);
+        if (!Full && window.IsOpen) DrainSnapshot();
     }
 
     public void DispatchSentWindowMessages(Engine.Platform.Windows.GameWindow window, DevelopmentFocusRelay relay)

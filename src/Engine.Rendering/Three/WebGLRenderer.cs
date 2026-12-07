@@ -11,6 +11,7 @@ public static partial class THREE
     {
         private readonly Dictionary<ShaderMaterial, ThreeMaterialRecipe> recipes = new();
         private readonly List<ThreeMaterialRecipe> recipeOrder = [];
+        private IReadOnlyList<ThreeMaterialRecipe>? shaderRecipes;
         private Dictionary<BufferGeometry, GeometryRegistration> geometries = new();
         private Dictionary<Mesh, InstanceRegistration> instances = new();
         private List<(Object3D Object, int Parent)> nodes = [];
@@ -70,6 +71,7 @@ public static partial class THREE
                 commands.Clear();
                 activeTarget = null;
                 clearRequested = false;
+                composerSelection = null;
                 double? oldTime = Clock.FrameMilliseconds;
                 Clock.FrameMilliseconds = milliseconds;
                 var previousWindow = currentWindow;
@@ -87,6 +89,7 @@ public static partial class THREE
             }
             if (clearRequested)
                 throw ThreeContract.Unsupported("WebGLRenderer.clear() without a following draw");
+            CheckComposerDraws();
         }
 
         /// <summary>Record the initial main pass at time zero and enumerate its shader recipes on the CPU.</summary>
@@ -134,11 +137,13 @@ public static partial class THREE
                         if (!material.Disposed) CaptureForwardMaterial(material);
                 }
                 FreezeResources();
+                FreezeComposer();
                 ShareMaterialPrograms();
                 InitializeDrawPlan();
+                shaderRecipes = ShaderRecipes();
                 frozen = true;
             }
-            return recipeOrder.AsReadOnly();
+            return shaderRecipes!;
         }
 
         private void CaptureMaterial(ShaderMaterial material)
@@ -206,7 +211,8 @@ public static partial class THREE
                 ApplyEdit(builder, candidate =>
                 {
                     foreach (var recipe in recipeOrder)
-                        candidate.AddMaterial(recipe.Standard is { } standard ? standard.Forward(recipe.Id, standard.Raster()) : recipe.Material.Forward(recipe.Id));
+                        candidate.AddMaterial(recipe.Standard is { } standard
+                            ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues) : recipe.Material.Forward(recipe.Id));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }
@@ -219,7 +225,7 @@ public static partial class THREE
             }
             RefreshLayers();
             submittedValues = new ThreeForwardMaterial.Values?[forwardRecipeOrder.Count];
-            submittedRaster = acceptedForward.Materials.Select(value => value.Raster).ToArray();
+            submittedMaterials = acceptedForward.Materials.ToArray();
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
             return DrawCamera(mainDraw);

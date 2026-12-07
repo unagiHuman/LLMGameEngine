@@ -26,7 +26,7 @@ public static partial class THREE
         public string outputColorSpace { get; set; } = SRGBColorSpace;
         internal ThreeDisplay Display { get; private set; } = ThreeDisplay.Default;
         internal Texture? ScreenBackground { get; private set; }
-        private bool CompensateScreen => declaration[^1].Scene is not null;
+        private bool CompensateScreen => composer is null && declaration[^1].Scene is not null;
         private ShaderProgram? compensateClear;
         private readonly Dictionary<Vector4, Vector4> screenClears = new();
 
@@ -64,7 +64,7 @@ public static partial class THREE
             for (int i = 0; i < draws.Count; i++)
             {
                 var draw = draws[i];
-                if (draw.Scene?.background is null or Color) continue;
+                if (draw.Scene?.background is null or Color or HDRTexture) continue;
                 if (draw.Scene.background is not (ImageTexture or DataTexture) || draw.Target is not null || !CompensateScreen)
                     throw ThreeContract.Unsupported("Scene.background",
                         "Use Color on any view, or an ImageTexture or DataTexture on a scene drawn directly to the screen.");

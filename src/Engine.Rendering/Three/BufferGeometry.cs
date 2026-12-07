@@ -83,6 +83,29 @@ public static partial class THREE
 
         public BufferGeometry() => attributes = new(this);
 
+        private readonly ForwardMesh? importedMesh;
+        private readonly (int Geometry, int Position, int Normal, int Uv) importedVersions;
+
+        internal BufferGeometry(ForwardMesh mesh) : this()
+        {
+            importedMesh = mesh;
+            var position = new float[checked(mesh.Vertices.Length * 3)];
+            var normal = new float[position.Length];
+            var uv = new float[checked(mesh.Vertices.Length * 2)];
+            for (int i = 0; i < mesh.Vertices.Length; i++)
+            {
+                var vertex = mesh.Vertices[i];
+                (position[i * 3], position[i * 3 + 1], position[i * 3 + 2]) = (vertex.Position.X, vertex.Position.Y, vertex.Position.Z);
+                (normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]) = (vertex.Normal.X, vertex.Normal.Y, vertex.Normal.Z);
+                (uv[i * 2], uv[i * 2 + 1]) = (vertex.Uv.X, vertex.Uv.Y);
+            }
+            setAttribute("position", new(position, 3));
+            setAttribute("normal", new(normal, 3));
+            setAttribute("uv", new(uv, 2));
+            indices = mesh.Indices;
+            importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
+        }
+
         public sealed class BufferAttributes
         {
             private readonly BufferGeometry geometry;
@@ -199,6 +222,13 @@ public static partial class THREE
 
         internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
         {
+            if (importedMesh is { } imported)
+            {
+                if (importedVersions != (Revision, PositionVersion, NormalVersion, UvVersion))
+                    throw ThreeContract.Unsupported("Editing GLTFLoader geometry", "Edit the source model and Cook it again to preserve tangents and vertex colors.");
+                RenderSceneBudget.Mesh(imported.Vertices.Length, imported.Indices.Length, budget, id);
+                return new(imported with { Id = id });
+            }
             var positions = Positions();
             var normals = getAttribute("normal");
             var uv = getAttribute("uv");
