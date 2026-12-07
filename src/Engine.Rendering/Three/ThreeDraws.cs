@@ -53,16 +53,16 @@ public static partial class THREE
             clearRequested = true;
         }
 
-        public void setClearColor(Color color, float alpha = 1)
+        public void setClearColor(Color color, double alpha = 1)
         {
             ArgumentNullException.ThrowIfNull(color);
-            var value = new N.Vector4(color.r, color.g, color.b, alpha);
+            var value = new N.Vector4(color.value, ToFloat(alpha));
             if (!RenderMath.Finite(value) || alpha is < 0 or > 1)
                 throw new RenderContractException("THREE_CLEAR_COLOR", "setClearColor requires finite linear RGB and alpha in [0,1].");
             clearColor = value;
         }
 
-        public void setClearColor(int color, float alpha = 1) => setClearColor(new Color(color), alpha);
+        public void setClearColor(int color, double alpha = 1) => setClearColor(new Color(color), alpha);
 
         private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material)
         {
@@ -72,7 +72,7 @@ public static partial class THREE
             // initialize its attachments even when subsequent draws will load them.
             bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
             N.Vector4? color = scene?.background is { } background
-                ? new(background.r, background.g, background.b, 1)
+                ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearColor;
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {

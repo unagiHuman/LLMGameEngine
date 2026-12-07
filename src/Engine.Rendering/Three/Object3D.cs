@@ -126,7 +126,7 @@ public static partial class THREE
             RefreshWorld(parent is not null);
         }
 
-        public void lookAt(float x, float y, float z) => lookAt(new Vector3(x, y, z));
+        public void lookAt(double x, double y, double z) => lookAt(new Vector3(x, y, z));
 
         public void lookAt(Vector3 target)
         {
@@ -172,14 +172,15 @@ public static partial class THREE
     /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
     public sealed class PerspectiveCamera : Object3D
     {
-        public float fov { get; set; }
-        public float aspect { get; set; }
-        public float near { get; set; }
-        public float far { get; set; }
+        private float fieldOfView, aspectRatio, nearPlane, farPlane;
+        public double fov { get => fieldOfView; set => fieldOfView = ToFloat(value); }
+        public double aspect { get => aspectRatio; set => aspectRatio = ToFloat(value); }
+        public double near { get => nearPlane; set => nearPlane = ToFloat(value); }
+        public double far { get => farPlane; set => farPlane = ToFloat(value); }
         public Matrix4 projectionMatrix { get; } = new();
         public Matrix4 matrixWorldInverse { get; } = new();
 
-        public PerspectiveCamera(float fov = 50, float aspect = 1, float near = .1f, float far = 2000)
+        public PerspectiveCamera(double fov = 50, double aspect = 1, double near = .1, double far = 2000)
         {
             (this.fov, this.aspect, this.near, this.far) = (fov, aspect, near, far);
             updateProjectionMatrix();
@@ -187,6 +188,7 @@ public static partial class THREE
 
         public void updateProjectionMatrix()
         {
+            var (fov, aspect, near, far) = (fieldOfView, aspectRatio, nearPlane, farPlane);
             if (fov is <= 0 or >= 180 || !float.IsFinite(fov) || aspect <= 0 || !float.IsFinite(aspect) ||
                 near <= 0 || !float.IsFinite(near) || !(far > near))
                 throw new RenderContractException("THREE_CAMERA_PROJECTION", "PerspectiveCamera requires 0 < fov < 180, aspect > 0 and 0 < near < far.");

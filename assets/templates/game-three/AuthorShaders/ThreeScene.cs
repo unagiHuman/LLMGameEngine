@@ -8,9 +8,9 @@ public sealed class ThreeScene : THREE.IScene
     {
         var renderer = new THREE.WebGLRenderer(new() { antialias = true });
         var scene = new THREE.Scene { background = new THREE.Color(0xbbd7e9) };
-        var camera = new THREE.PerspectiveCamera(48, (float)window.innerWidth / window.innerHeight, .1f, 100);
+        var camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, .1, 100);
         camera.position.set(4, 3, 6);
-        camera.lookAt(0, .6f, 0);
+        camera.lookAt(0, .6, 0);
 
         THREE.ShaderMaterial material(int color) => new(new()
         {
@@ -33,19 +33,19 @@ public sealed class ThreeScene : THREE.IScene
         });
 
         var ground = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), material(0x668956));
-        ground.rotation.x = -MathF.PI / 2;
-        var box = new THREE.Mesh(new THREE.BoxGeometry(1.5f, 1.5f, 1.5f), material(0xd87942));
-        box.position.y = .75f;
+        ground.rotation.x = -Math.PI / 2;
+        var box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), material(0xd87942));
+        box.position.y = .75;
         scene.add(ground, box);
 
         window.addEventListener("resize", () =>
         {
-            camera.aspect = (float)window.innerWidth / window.innerHeight;
+            camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
         });
         renderer.setAnimationLoop(ms =>
         {
-            box.rotation.y = (float)(ms * .0006);
+            box.rotation.y = ms * .0006;
             renderer.render(scene, camera);
         });
         return renderer;
