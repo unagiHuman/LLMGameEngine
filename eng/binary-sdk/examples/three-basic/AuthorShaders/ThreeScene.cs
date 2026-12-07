@@ -6,12 +6,12 @@ public sealed class ThreeScene : THREE.IScene
     {
         var renderer = new THREE.WebGLRenderer();
         var scene = new THREE.Scene();
-        var camera = new THREE.PerspectiveCamera(49, 16f / 9, .1f, 60);
-        camera.position.set(5.2f, 3.6f, 6.6f);
-        camera.lookAt(0, .35f, 0);
+        var camera = new THREE.PerspectiveCamera(49, 16.0 / 9, .1, 60);
+        camera.position.set(5.2, 3.6, 6.6);
+        camera.lookAt(0, .35, 0);
 
-        var uTime = new THREE.Uniform(0f);
-        var uSunDir = new THREE.Uniform(new THREE.Vector3(-.55f, .76f, .31f).normalize());
+        var uTime = new THREE.Uniform(0);
+        var uSunDir = new THREE.Uniform(new THREE.Vector3(-.55, .76, .31).normalize());
 
         var ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14, 72, 72), new THREE.ShaderMaterial(new()
         {
@@ -20,13 +20,13 @@ public sealed class ThreeScene : THREE.IScene
             fragmentShader = GroundFragment
         }));
         ground.frustumCulled = false;
-        ground.rotation.x = -MathF.PI / 2;
+        ground.rotation.x = -Math.PI / 2;
         scene.add(ground);
 
         var group = new THREE.Group();
-        group.position.y = .98f;
+        group.position.y = .98;
         scene.add(group);
-        var geometry = new THREE.BoxGeometry(.82f, .86f, .74f);
+        var geometry = new THREE.BoxGeometry(.82, .86, .74);
         var material = new THREE.ShaderMaterial(new()
         {
             uniforms = new() { ["uTime"] = uTime, ["uSunDir"] = uSunDir },
@@ -36,19 +36,19 @@ public sealed class ThreeScene : THREE.IScene
         for (int i = 0; i < 6; i++)
         {
             var box = new THREE.Mesh(geometry, material);
-            float angle = i * MathF.PI / 3;
-            box.position.set(MathF.Cos(angle) * 1.75f, (i % 2) * .24f, MathF.Sin(angle) * 1.75f);
-            box.rotation.set(.13f * i, -angle, .12f);
+            var angle = i * Math.PI / 3;
+            box.position.set(Math.Cos(angle) * 1.75, (i % 2) * .24, Math.Sin(angle) * 1.75);
+            box.rotation.set(.13 * i, -angle, .12);
             group.add(box);
         }
 
         renderer.setAnimationLoop(time =>
         {
-            camera.aspect = (float)THREE.window.innerWidth / THREE.window.innerHeight;
+            camera.aspect = THREE.window.innerWidth / THREE.window.innerHeight;
             camera.updateProjectionMatrix();
-            var seconds = (float)(time / 1000);
+            var seconds = time / 1000;
             uTime.value = seconds;
-            group.rotation.y = .80f * seconds;
+            group.rotation.y = .80 * seconds;
             renderer.render(scene, camera);
         });
         return renderer;

@@ -8,9 +8,9 @@ public static partial class THREE
         static abstract WebGLRenderer Create();
     }
 
-    public readonly record struct Window(int innerWidth, int innerHeight)
+    public readonly record struct Window(double innerWidth, double innerHeight)
     {
-        public float devicePixelRatio => 1;
+        public double devicePixelRatio => 1;
 
         public void addEventListener(string type, Action callback)
         {
@@ -53,15 +53,15 @@ public static partial class THREE
         /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
         public bool? Antialias { get; }
 
-        public void setSize(int width, int height)
+        public void setSize(double width, double height)
         {
-            if (width != viewport.innerWidth || height != viewport.innerHeight)
+            if (Math.Floor(width) != viewport.innerWidth || Math.Floor(height) != viewport.innerHeight)
                 throw new Engine.Rendering.RenderContractException("THREE_WINDOW_SIZE",
                     "The Windows host owns the backbuffer size. Use window.innerWidth and window.innerHeight.");
         }
 
-        public float getPixelRatio() => 1;
-        public void setPixelRatio(float ratio)
+        public double getPixelRatio() => 1;
+        public void setPixelRatio(double ratio)
         {
             if (ratio != 1)
                 throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");

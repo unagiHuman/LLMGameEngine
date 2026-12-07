@@ -4,63 +4,87 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public sealed class Vector2(float x = 0, float y = 0)
+    // Keep the existing float math and packed GPU representations behind the number API.
+    private static float ToFloat(double value) => (float)value;
+    private static int FloorToInt(double value) => checked((int)Math.Floor(value));
+
+    /// <summary>A mutable numerical array that rounds writes to float32.</summary>
+    public sealed class Float32Array(int length)
     {
-        public float x { get; set; } = x;
-        public float y { get; set; } = y;
-        internal N.Vector2 value => new(x, y);
-        public Vector2 set(float x, float y)
+        internal float[] Storage { get; } = new float[length];
+        public int Length => Storage.Length;
+        public double this[int index] { get => Storage[index]; set => Storage[index] = ToFloat(value); }
+    }
+
+    public sealed class Vector2(double x = 0, double y = 0)
+    {
+        private N.Vector2 current = new(ToFloat(x), ToFloat(y));
+        public double x { get => current.X; set => current.X = ToFloat(value); }
+        public double y { get => current.Y; set => current.Y = ToFloat(value); }
+        internal N.Vector2 value => current;
+        public Vector2 set(double x, double y)
         {
-            (this.x, this.y) = (x, y);
+            current = new(ToFloat(x), ToFloat(y));
             return this;
         }
         public Vector2 normalize()
         {
-            float length = value.Length();
-            return length == 0 ? this : set(x / length, y / length);
+            float length = current.Length();
+            return length == 0 ? this : set(current.X / length, current.Y / length);
         }
     }
 
     public static class MathUtils
     {
-        public static float lerp(float x, float y, float t) => (1 - t) * x + t * y;
-        public static float randFloat(float low, float high) => low + (high - low) * Random.Shared.NextSingle();
-        public static float randFloatSpread(float range) => range * (.5f - Random.Shared.NextSingle());
+        public static double lerp(double x, double y, double t)
+        {
+            float weight = ToFloat(t);
+            return (1 - weight) * ToFloat(x) + weight * ToFloat(y);
+        }
+
+        public static double randFloat(double low, double high)
+        {
+            float minimum = ToFloat(low);
+            return minimum + (ToFloat(high) - minimum) * Random.Shared.NextSingle();
+        }
+
+        public static double randFloatSpread(double range) => ToFloat(range) * (.5f - Random.Shared.NextSingle());
     }
 
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
-    public sealed class Vector3(float x = 0, float y = 0, float z = 0)
+    public sealed class Vector3(double x = 0, double y = 0, double z = 0)
     {
-        public float x { get; set; } = x;
-        public float y { get; set; } = y;
-        public float z { get; set; } = z;
-        internal N.Vector3 value => new(x, y, z);
+        private N.Vector3 current = new(ToFloat(x), ToFloat(y), ToFloat(z));
+        public double x { get => current.X; set => current.X = ToFloat(value); }
+        public double y { get => current.Y; set => current.Y = ToFloat(value); }
+        public double z { get => current.Z; set => current.Z = ToFloat(value); }
+        internal N.Vector3 value => current;
 
-        internal Vector3 set(N.Vector3 v) => set(v.X, v.Y, v.Z);
-        public Vector3 set(float x, float y, float z)
+        internal Vector3 set(N.Vector3 v)
         {
-            (this.x, this.y, this.z) = (x, y, z);
+            current = v;
             return this;
         }
+        public Vector3 set(double x, double y, double z) => set(new N.Vector3(ToFloat(x), ToFloat(y), ToFloat(z)));
 
         public Vector3 copy(Vector3 v) => set(v.value);
-        public Vector3 setScalar(float scalar) => set(scalar, scalar, scalar);
+        public Vector3 setScalar(double scalar) => set(scalar, scalar, scalar);
         public Vector3 clone() => new(x, y, z);
         public Vector3 add(Vector3 v) => set(value + v.value);
         public Vector3 sub(Vector3 v) => set(value - v.value);
-        public Vector3 addScaledVector(Vector3 v, float s) => set(value + v.value * s);
-        public Vector3 multiplyScalar(float s) => set(value * s);
+        public Vector3 addScaledVector(Vector3 v, double s) => set(value + v.value * ToFloat(s));
+        public Vector3 multiplyScalar(double s) => set(value * ToFloat(s));
         public Vector3 normalize()
         {
-            float len = length();
+            float len = value.Length();
             return len == 0 ? this : multiplyScalar(1 / len);
         }
 
         public Vector3 cross(Vector3 v) => crossVectors(this, v);
         public Vector3 crossVectors(Vector3 a, Vector3 b) => set(N.Vector3.Cross(a.value, b.value));
-        public float dot(Vector3 v) => N.Vector3.Dot(value, v.value);
-        public float length() => value.Length();
-        public float distanceTo(Vector3 v) => N.Vector3.Distance(value, v.value);
+        public double dot(Vector3 v) => N.Vector3.Dot(value, v.value);
+        public double length() => value.Length();
+        public double distanceTo(Vector3 v) => N.Vector3.Distance(value, v.value);
         public Vector3 applyMatrix4(Matrix4 m)
         {
             var p = N.Vector4.Transform(new N.Vector4(value, 1), m.value);
@@ -68,39 +92,60 @@ public static partial class THREE
         }
 
         public Vector3 applyQuaternion(Quaternion q) => set(N.Vector3.Transform(value, q.value));
-        public Vector3 lerp(Vector3 v, float alpha) => set(value + (v.value - value) * alpha);
+        public Vector3 lerp(Vector3 v, double alpha) => set(value + (v.value - value) * ToFloat(alpha));
     }
 
     /// <summary>A mutable matrix with column-major elements and column-vector semantics.</summary>
     public sealed class Matrix4
     {
-        public float[] elements { get; } = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        private readonly float[] storage = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        public Elements elements { get; }
+        internal N.Vector4 Column(int index) => new(storage[index * 4], storage[index * 4 + 1],
+            storage[index * 4 + 2], storage[index * 4 + 3]);
+
+        public Matrix4() => elements = new(storage);
+
+        public sealed class Elements : IReadOnlyList<double>
+        {
+            private readonly float[] storage;
+            internal Elements(float[] storage) => this.storage = storage;
+            public int Length => storage.Length;
+            public int Count => Length;
+            public double this[int index] { get => storage[index]; set => storage[index] = ToFloat(value); }
+            public IEnumerator<double> GetEnumerator()
+            {
+                foreach (float value in storage) yield return value;
+            }
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        }
 
         // A row-vector numerics matrix is the transpose of the Three.js matrix.
         internal N.Matrix4x4 value => new(
-            elements[0], elements[1], elements[2], elements[3],
-            elements[4], elements[5], elements[6], elements[7],
-            elements[8], elements[9], elements[10], elements[11],
-            elements[12], elements[13], elements[14], elements[15]);
+            storage[0], storage[1], storage[2], storage[3],
+            storage[4], storage[5], storage[6], storage[7],
+            storage[8], storage[9], storage[10], storage[11],
+            storage[12], storage[13], storage[14], storage[15]);
 
         internal Matrix4 set(N.Matrix4x4 m)
         {
-            (elements[0], elements[1], elements[2], elements[3]) = (m.M11, m.M12, m.M13, m.M14);
-            (elements[4], elements[5], elements[6], elements[7]) = (m.M21, m.M22, m.M23, m.M24);
-            (elements[8], elements[9], elements[10], elements[11]) = (m.M31, m.M32, m.M33, m.M34);
-            (elements[12], elements[13], elements[14], elements[15]) = (m.M41, m.M42, m.M43, m.M44);
+            (storage[0], storage[1], storage[2], storage[3]) = (m.M11, m.M12, m.M13, m.M14);
+            (storage[4], storage[5], storage[6], storage[7]) = (m.M21, m.M22, m.M23, m.M24);
+            (storage[8], storage[9], storage[10], storage[11]) = (m.M31, m.M32, m.M33, m.M34);
+            (storage[12], storage[13], storage[14], storage[15]) = (m.M41, m.M42, m.M43, m.M44);
             return this;
         }
 
-        public Matrix4 set(float n11, float n12, float n13, float n14, float n21, float n22, float n23, float n24,
-            float n31, float n32, float n33, float n34, float n41, float n42, float n43, float n44)
-            => set(new N.Matrix4x4(n11, n21, n31, n41, n12, n22, n32, n42,
-                n13, n23, n33, n43, n14, n24, n34, n44));
+        public Matrix4 set(double n11, double n12, double n13, double n14, double n21, double n22, double n23, double n24,
+            double n31, double n32, double n33, double n34, double n41, double n42, double n43, double n44)
+            => set(new N.Matrix4x4(ToFloat(n11), ToFloat(n21), ToFloat(n31), ToFloat(n41),
+                ToFloat(n12), ToFloat(n22), ToFloat(n32), ToFloat(n42),
+                ToFloat(n13), ToFloat(n23), ToFloat(n33), ToFloat(n43),
+                ToFloat(n14), ToFloat(n24), ToFloat(n34), ToFloat(n44)));
 
         public Matrix4 identity() => set(N.Matrix4x4.Identity);
         public Matrix4 copy(Matrix4 m) => set(m.value);
         public Matrix4 clone() => new Matrix4().copy(this);
-        public Matrix4 makeRotationY(float radians) => set(N.Matrix4x4.CreateRotationY(radians));
+        public Matrix4 makeRotationY(double radians) => set(N.Matrix4x4.CreateRotationY(ToFloat(radians)));
         public Matrix4 multiply(Matrix4 m) => set(m.value * value);
         public Matrix4 premultiply(Matrix4 m) => set(value * m.value);
         public Matrix4 compose(Vector3 position, Quaternion quaternion, Vector3 scale)
@@ -121,11 +166,11 @@ public static partial class THREE
         internal Action? Changed;
         internal N.Quaternion value => current;
 
-        public Quaternion(float x = 0, float y = 0, float z = 0, float w = 1) => current = new(x, y, z, w);
-        public float x { get => current.X; set => set(value, y, z, w); }
-        public float y { get => current.Y; set => set(x, value, z, w); }
-        public float z { get => current.Z; set => set(x, y, value, w); }
-        public float w { get => current.W; set => set(x, y, z, value); }
+        public Quaternion(double x = 0, double y = 0, double z = 0, double w = 1) => current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+        public double x { get => current.X; set => set(value, y, z, w); }
+        public double y { get => current.Y; set => set(x, value, z, w); }
+        public double z { get => current.Z; set => set(x, y, value, w); }
+        public double w { get => current.W; set => set(x, y, z, value); }
 
         internal Quaternion set(N.Quaternion q, bool notify = true)
         {
@@ -134,12 +179,12 @@ public static partial class THREE
             return this;
         }
 
-        public Quaternion set(float x, float y, float z, float w) => set(new N.Quaternion(x, y, z, w));
+        public Quaternion set(double x, double y, double z, double w) => set(new N.Quaternion(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w)));
         public Quaternion copy(Quaternion q) => set(q.value);
         public Quaternion clone() => new(x, y, z, w);
         public Quaternion identity() => set(N.Quaternion.Identity);
         public Quaternion setFromEuler(Euler e) => set(e.ToQuaternion());
-        public Quaternion setFromAxisAngle(Vector3 axis, float angle) => set(N.Quaternion.CreateFromAxisAngle(axis.value, angle));
+        public Quaternion setFromAxisAngle(Vector3 axis, double angle) => set(N.Quaternion.CreateFromAxisAngle(axis.value, ToFloat(angle)));
         public Quaternion multiply(Quaternion q) => set(current * q.value);
         public Quaternion premultiply(Quaternion q) => set(q.value * current);
         public Quaternion normalize() => set(current.LengthSquared() == 0 ? N.Quaternion.Identity : N.Quaternion.Normalize(current));
@@ -152,21 +197,21 @@ public static partial class THREE
         private string axes;
         internal Action? Changed;
 
-        public Euler(float x = 0, float y = 0, float z = 0, string order = "XYZ")
+        public Euler(double x = 0, double y = 0, double z = 0, string order = "XYZ")
         {
             axes = ValidateOrder(order);
-            (ax, ay, az) = (x, y, z);
+            (ax, ay, az) = (ToFloat(x), ToFloat(y), ToFloat(z));
         }
 
-        public float x { get => ax; set => set(value, ay, az); }
-        public float y { get => ay; set => set(ax, value, az); }
-        public float z { get => az; set => set(ax, ay, value); }
+        public double x { get => ax; set => set(value, ay, az); }
+        public double y { get => ay; set => set(ax, value, az); }
+        public double z { get => az; set => set(ax, ay, value); }
         public string order { get => axes; set => set(ax, ay, az, value); }
 
-        public Euler set(float x, float y, float z, string? order = null)
+        public Euler set(double x, double y, double z, string? order = null)
         {
             axes = ValidateOrder(order ?? axes);
-            (ax, ay, az) = (x, y, z);
+            (ax, ay, az) = (ToFloat(x), ToFloat(y), ToFloat(z));
             Changed?.Invoke();
             return this;
         }
@@ -226,25 +271,29 @@ public static partial class THREE
     /// <summary>A mutable linear RGB color. The hexadecimal constructor and setter decode sRGB.</summary>
     public sealed class Color
     {
-        public float r { get; set; } = 1;
-        public float g { get; set; } = 1;
-        public float b { get; set; } = 1;
+        private N.Vector3 current = N.Vector3.One;
+        internal N.Vector3 value => current;
+        public double r { get => current.X; set => current.X = ToFloat(value); }
+        public double g { get => current.Y; set => current.Y = ToFloat(value); }
+        public double b { get => current.Z; set => current.Z = ToFloat(value); }
 
         public Color() { }
         public Color(int hex) => set(hex);
-        public Color(float r, float g, float b) => setRGB(r, g, b);
+        public Color(double r, double g, double b) => setRGB(r, g, b);
 
         public Color set(int hex) => setRGB(Linear(hex >> 16), Linear(hex >> 8), Linear(hex));
         public Color set(Color color) => copy(color);
 
-        public Color setRGB(float r, float g, float b)
+        public Color setRGB(double r, double g, double b)
         {
-            (this.r, this.g, this.b) = (r, g, b);
+            current = new(ToFloat(r), ToFloat(g), ToFloat(b));
             return this;
         }
 
         public Color copy(Color color) => setRGB(color.r, color.g, color.b);
-        public Color setHSL(float h, float s, float l)
+        public Color setHSL(double h, double s, double l) => SetHsl(ToFloat(h), ToFloat(s), ToFloat(l));
+
+        private Color SetHsl(float h, float s, float l)
         {
             h -= MathF.Floor(h);
             s = Math.Clamp(s, 0, 1);
@@ -262,8 +311,12 @@ public static partial class THREE
             return setRGB(r + offset, g + offset, b + offset);
         }
         public Color clone() => new(r, g, b);
-        public Color lerp(Color color, float alpha)
-            => setRGB(r + (color.r - r) * alpha, g + (color.g - g) * alpha, b + (color.b - b) * alpha);
+        public Color lerp(Color color, double alpha)
+        {
+            float weight = ToFloat(alpha);
+            var (r, g, b) = (value.X, value.Y, value.Z);
+            return setRGB(r + (color.value.X - r) * weight, g + (color.value.Y - g) * weight, b + (color.value.Z - b) * weight);
+        }
 
         private static float Linear(int channel)
         {

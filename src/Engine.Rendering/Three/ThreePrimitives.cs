@@ -7,9 +7,10 @@ public static partial class THREE
 {
     public sealed class SphereGeometry : BufferGeometry
     {
-        public SphereGeometry(float radius = 1, int widthSegments = 32, int heightSegments = 16)
+        public SphereGeometry(double radius = 1, double widthSegments = 32, double heightSegments = 16)
         {
-            int width = Math.Max(3, widthSegments), height = Math.Max(2, heightSegments);
+            float r = ToFloat(radius);
+            int width = Math.Max(3, FloorToInt(widthSegments)), height = Math.Max(2, FloorToInt(heightSegments));
             long vertices = checked((width + 1L) * (height + 1L));
             long indexCount = checked((long)width * (height - 1) * 6);
             RenderDeclarationBudget.Check(checked(vertices * 32 + indexCount * 4));
@@ -29,7 +30,7 @@ public static partial class THREE
                 normal[i * 3 + 1] = cosTheta;
                 normal[i * 3 + 2] = sinPhi * sinTheta;
                 for (int component = 0; component < 3; component++)
-                    position[i * 3 + component] = radius * normal[i * 3 + component];
+                    position[i * 3 + component] = r * normal[i * 3 + component];
                 uv[i * 2] = u + (y == 0 ? .5f / width : y == height ? -.5f / width : 0);
                 uv[i * 2 + 1] = 1 - v;
                 if (x == width || y == height) continue;
@@ -46,9 +47,11 @@ public static partial class THREE
 
     public sealed class IcosahedronGeometry : BufferGeometry
     {
-        public IcosahedronGeometry(float radius = 1, int detail = 0)
+        public IcosahedronGeometry(double radius = 1, double detail = 0)
         {
-            int divisions = checked(Math.Max(0, detail) + 1);
+            float r = ToFloat(radius);
+            int subdivisions = Math.Max(0, FloorToInt(detail));
+            int divisions = checked(subdivisions + 1);
             long count = checked(60L * divisions * divisions);
             RenderDeclarationBudget.Check(checked(count * 32));
             var position = new float[checked((int)(count * 3))];
@@ -82,13 +85,13 @@ public static partial class THREE
             }
             setAttribute("position", new(position, 3));
             setAttribute("uv", new(uv, 2));
-            if (detail > 0)
-                setAttribute("normal", new(position.Select((component, i) => radius == 0 ? 0 : component / radius).ToArray(), 3));
+            if (subdivisions > 0)
+                setAttribute("normal", new(position.Select(component => r == 0 ? 0 : component / r).ToArray(), 3));
             else computeVertexNormals();
 
             void Add(N.Vector3 direction)
             {
-                var p = direction * radius;
+                var p = direction * r;
                 (position[row * 3], position[row * 3 + 1], position[row * 3 + 2]) = (p.X, p.Y, p.Z);
                 uv[row * 2] = MathF.Atan2(direction.Z, -direction.X) / MathF.Tau + .5f;
                 uv[row * 2 + 1] = MathF.Asin(direction.Y) / MathF.PI + .5f;

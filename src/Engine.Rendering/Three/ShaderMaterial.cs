@@ -122,11 +122,9 @@ public static partial class THREE
             {
                 if (!uniforms.TryGetValue(name, out var uniform) || uniform?.value is not Matrix4 matrix)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix4.");
-                var elements = matrix.elements;
                 for (int i = 0; i < 4; i++)
                 {
-                    int j = i * 4;
-                    var column = new N.Vector4(elements[j], elements[j + 1], elements[j + 2], elements[j + 3]);
+                    var column = matrix.Column(i);
                     if (!RenderMath.Finite(column))
                         throw new RenderContractException("THREE_SHADER_UNIFORM_VALUE", $"ShaderMaterial.uniforms['{name}'].value must be finite.");
                     yield return (MatrixColumn(name, i), new(ShaderValueType.Float4, column));
@@ -173,12 +171,12 @@ public static partial class THREE
             var result = uniform?.value switch
             {
                 float n => new ThreeUniformValue(ShaderValueType.Float, new(n, 0, 0, 0)),
-                double n => new ThreeUniformValue(ShaderValueType.Float, new((float)n, 0, 0, 0)),
+                double n => new ThreeUniformValue(ShaderValueType.Float, new(ToFloat(n), 0, 0, 0)),
                 int n => new ThreeUniformValue(ShaderValueType.Float, new(n, 0, 0, 0)),
                 bool b => new ThreeUniformValue(ShaderValueType.Bool, new(b ? 1 : 0, 0, 0, 0)),
                 Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v.value, 0, 0)),
                 Vector3 v => new ThreeUniformValue(ShaderValueType.Float3, new(v.value, 0)),
-                Color c => new ThreeUniformValue(ShaderValueType.Float3, new(c.r, c.g, c.b, 0)),
+                Color c => new ThreeUniformValue(ShaderValueType.Float3, new(c.value, 0)),
                 N.Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v, 0, 0)),
                 N.Vector4 v => new ThreeUniformValue(ShaderValueType.Float4, v),
                 _ => throw ThreeContract.Unsupported($"ShaderMaterial.uniforms['{name}'].value ({uniform?.value?.GetType().Name ?? "null"})",
