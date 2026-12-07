@@ -14,9 +14,10 @@ public static partial class THREE
     public enum Side { FrontSide = 0, BackSide = 1, DoubleSide = 2 }
 
     /// <summary>A reference shared by any number of ShaderMaterial uniforms dictionaries.</summary>
-    public sealed class Uniform(object value)
+    public sealed class Uniform(object? value)
     {
-        public object value { get; set; } = value;
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public object value { get; set; } = value!;
     }
 
     public sealed class Uniforms : Dictionary<string, Uniform>
@@ -97,13 +98,16 @@ public static partial class THREE
                     throw new RenderContractException("THREE_SHADER_UNIFORM_NAME", $"ShaderMaterial.uniforms['{name}'] conflicts with a built-in or is not a GLSL identifier.");
             }
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
-                .Where(pair => pair.Value?.value is Texture)
-                .ToDictionary(pair => pair.Key, pair => (Texture)pair.Value.value, StringComparer.Ordinal));
+                .Where(pair => pair.Value?.value is Texture || pair.Value is { value: null } &&
+                    Regex.IsMatch(fragmentShader, @"\buniform\s+sampler2D\s+" + Regex.Escape(pair.Key) + @"\s*;"))
+                .ToDictionary(pair => pair.Key, pair => pair.Value.value as Texture ?? UnboundSampler, StringComparer.Ordinal));
             matrixLayout = uniforms.Where(pair => pair.Value?.value is Matrix4).Select(pair => pair.Key).ToArray();
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.value is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             if (register) resourceRegistration?.Materials.Add(this);
         }
+
+        private static readonly Texture UnboundSampler = new();
 
         internal Texture SamplerValue(string name)
             => uniforms.TryGetValue(name, out var uniform) && uniform?.value is Texture texture ? texture
