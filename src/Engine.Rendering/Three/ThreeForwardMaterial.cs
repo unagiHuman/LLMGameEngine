@@ -1,0 +1,178 @@
+using Engine.Rendering;
+using N = System.Numerics;
+
+namespace Engine.Three;
+
+public static partial class THREE
+{
+    internal sealed class ThreeForwardMaterial
+    {
+        private const string Tint = "threeTint", Metalness = "threeMetalness", Roughness = "threeRoughness", Emission = "threeEmission";
+        private readonly bool transparent;
+        private readonly bool flat;
+        private readonly bool mapped;
+        private readonly ThreeDisplay? display;
+        private readonly bool perView;
+        internal MeshColorMaterial Material { get; }
+
+        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView)
+        {
+            Material = material;
+            transparent = material.transparent;
+            flat = material is MeshLitMaterial { flatShading: true };
+            mapped = material.map is not null;
+            this.display = display;
+            this.perView = perView;
+        }
+
+        internal void SyncSampler(ShaderMaterial sampler)
+        {
+            var material = Material;
+            if (material.wireframe)
+                throw UnsupportedProperty(material.GetType().Name + ".wireframe", "Use a filled surface (wireframe = false).");
+            if (transparent != material.transparent || flat != (material is MeshLitMaterial { flatShading: true }) || mapped != (material.map is not null))
+                throw UnsupportedProperty(material.GetType().Name + " changed transparent, flatShading or map presence after Cook",
+                    "Create each material variant in ThreeScene.Create() and assign it to mesh.material.");
+            if (material.map is { } map)
+            {
+                if (map is not (ImageTexture or DataTexture or RenderTargetTexture))
+                    throw UnsupportedProperty(material.GetType().Name + ".map", "Use a TextureLoader image, DataTexture or color target texture.");
+                sampler.uniforms["map"].value = map;
+            }
+        }
+
+        internal ForwardRasterState Raster()
+        {
+            var material = Material;
+            return new()
+            {
+                Side = material.side switch
+                {
+                    FrontSide => ForwardSide.Front, BackSide => ForwardSide.Back, DoubleSide => ForwardSide.Double,
+                    _ => throw UnsupportedProperty(material.GetType().Name + ".side", "Use FrontSide, BackSide or DoubleSide.")
+                },
+                ShadowSide = ForwardShadowSide.ThreeJs,
+                DepthCompare = ForwardDepthCompare.LessOrEqual,
+                DepthTest = material.depthTest ? null : false,
+                DepthWrite = material.depthWrite
+            };
+        }
+
+        internal ForwardMaterial Forward(string id, ForwardRasterState raster)
+            => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE." + Material.GetType().Name)
+            {
+                Blend = transparent ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque,
+                RasterState = raster
+            };
+
+        internal readonly record struct Values(N.Vector4 Color, float Metal, float Rough, N.Vector3 Emissive,
+            N.Vector3 Specular, float Shininess, N.Vector3 FogColor, N.Vector4 FogSettings);
+
+        internal Values ReadValues(ForwardDepthFogSettings? fog)
+        {
+            var material = Material;
+            var color = CheckedColor(material.color, "color");
+            float opacity = Range(material.opacity, "opacity", 1);
+            var standard = material as MeshStandardMaterial;
+            var lit = material as MeshLitMaterial;
+            var phong = material as MeshPhongMaterial;
+            if (!material.fog) fog = null;
+            var emission = lit is null ? N.Vector3.Zero : CheckedColor(lit.emissive, "emissive") * Range(lit.emissiveIntensity, "emissiveIntensity");
+            if (!RenderMath.Finite(emission)) throw Invalid("emissiveIntensity");
+            return new(new(color, transparent ? opacity : 1), Range(standard?.metalness ?? 0, "metalness", 1),
+                Range(standard?.roughness ?? 1, "roughness", 1), emission,
+                phong is null ? N.Vector3.Zero : CheckedColor(phong.specular, "specular"), Range(phong?.shininess ?? 30, "shininess"),
+                fog?.ColorLinear ?? N.Vector3.Zero, fog is { Mode: ForwardDepthFogMode.Range }
+                    ? new(0, fog.Near, fog.Far, 0) : new(1, 0, 1, fog?.Density ?? 0));
+        }
+
+        private N.Vector3 CheckedColor(Color? color, string property)
+            => color is { value: var rgb } && RenderMath.Finite(rgb) && N.Vector3.Min(rgb, N.Vector3.Zero) == N.Vector3.Zero &&
+                N.Vector3.Max(rgb, N.Vector3.One) == N.Vector3.One ? rgb : throw Invalid(property);
+
+        private float Range(double value, string property, float max = float.MaxValue)
+            => value >= 0 && value <= max ? (float)value : throw Invalid(property);
+
+        private RenderContractException Invalid(string property)
+            => new("THREE_MATERIAL_VALUE", $"{Material.GetType().Name}.{property} is outside its supported finite range.");
+
+        internal IEnumerable<(string Name, ThreeUniformValue Value)> UniformValues(Values values)
+        {
+            yield return (Tint, new(ShaderValueType.Float4, values.Color));
+            if (Material is MeshStandardMaterial)
+            {
+                yield return (Metalness, new(ShaderValueType.Float, new(values.Metal, 0, 0, 0)));
+                yield return (Roughness, new(ShaderValueType.Float, new(values.Rough, 0, 0, 0)));
+            }
+            if (Material is MeshLitMaterial) yield return (Emission, new(ShaderValueType.Float3, new(values.Emissive, 0)));
+            if (Material is MeshPhongMaterial)
+            {
+                yield return (MaterialShaderAuthoring.ClassicSpecularUniform, new(ShaderValueType.Float3, new(values.Specular, 0)));
+                yield return (MaterialShaderAuthoring.ClassicShininessUniform, new(ShaderValueType.Float, new(values.Shininess, 0, 0, 0)));
+            }
+            yield return (MaterialShaderAuthoring.OutputFogColor, new(ShaderValueType.Float3, new(values.FogColor, 0)));
+            yield return (MaterialShaderAuthoring.OutputFogSettings, new(ShaderValueType.Float4, values.FogSettings));
+        }
+
+        internal ThreeMaterialProgram Cook(ThreeMaterialRecipe recipe)
+        {
+            var g = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
+            var tint = g.Uniform<ShaderFloat4>(Tint, ShaderSemantic.LinearColor);
+            var rgba = tint;
+            if (mapped)
+            {
+                var sampler = recipe.Sample!("map", g);
+                var uv = g.Input<ShaderFloat2>("uv");
+                if (sampler.ThreeTarget) uv = g.ToThreeTargetUv(uv);
+                var texel = sampler.ThreeImage is { } image
+                    ? SampleImage(g, sampler, image, uv)
+                    : sampler.Binding.Kind == "texture2D" ? g.SampleImage(sampler, uv) : g.Sample(sampler, uv, g.Constant(0f));
+                if (texel.Semantic != ShaderSemantic.LinearColor)
+                {
+                    g.EnsureNative(new("threeMapLinear", ShaderValueType.Float4, ShaderSemantic.LinearColor,
+                        [new("value", ShaderValueType.Float4)], "value", [ShaderStage.Fragment], ["float32"]));
+                    texel = g.Call<ShaderFloat4>("threeMapLinear", null, ShaderValue.From(texel));
+                }
+                rgba = g.Multiply(tint, texel);
+                if (!transparent) rgba = g.Compose(g.Rgb(rgba), g.Constant(1f));
+            }
+            bool lit = Material is MeshLitMaterial;
+            bool standard = Material is MeshStandardMaterial;
+            var classic = Material switch
+            {
+                MeshPhongMaterial => ForwardClassicLighting.Phong,
+                MeshLambertMaterial => ForwardClassicLighting.Lambert,
+                _ => (ForwardClassicLighting?)null
+            };
+            var zero = g.Constant(N.Vector3.Zero, ShaderSemantic.LinearColor);
+            var normal = g.Input<ShaderFloat3>(flat ? MaterialShaderAuthoring.FlatNormalInput : "worldNormal", ShaderSemantic.WorldNormal);
+            var surface = new ShaderMaterialSurface(rgba, standard ? g.Uniform<ShaderFloat>(Metalness) : g.Constant(0f),
+                standard ? g.Uniform<ShaderFloat>(Roughness) : g.Constant(1f),
+                lit ? g.Uniform<ShaderFloat3>(Emission, ShaderSemantic.LinearColor) : g.Rgb(rgba), normal)
+            { GlslLit = lit, ClassicLighting = classic, LightingRadiance = lit ? null : zero };
+
+            if (classic == ForwardClassicLighting.Phong)
+            {
+                _ = g.Uniform<ShaderFloat3>(MaterialShaderAuthoring.ClassicSpecularUniform);
+                _ = g.Uniform<ShaderFloat>(MaterialShaderAuthoring.ClassicShininessUniform);
+            }
+            _ = g.Uniform<ShaderFloat3>(MaterialShaderAuthoring.OutputFogColor);
+            _ = g.Uniform<ShaderFloat4>(MaterialShaderAuthoring.OutputFogSettings);
+            string entry = (transparent ? "shade" : recipe.Id) + (display is { } output
+                ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
+            if (transparent) entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(entry, lit, classic);
+            var fragment = g.BuildSurface(entry, surface, deviceMaterialAbi: true);
+            return new(fragment, MaterialShaderAuthoring.Vertex(), UniformValues(recipe.InitialForwardValues)
+                .ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal));
+        }
+
+        private static ShaderExpr<ShaderFloat4> SampleImage(ShaderGraphBuilder graph, ShaderSampled2D sampler,
+            ThreeImageLayout image, ShaderExpr<ShaderFloat2> uv)
+        {
+            // TextureLoader Cook already linearizes sRGB texels before filtering and mip generation.
+            var source = new ShaderSourceSpan("<three-map>", 1, 0, "map");
+            var sampling = new ThreeImageSampling(graph, sampler, image, source);
+            return sampling.SampleWithGradients(sampling.Transform(uv), graph.FragmentDerivativeX(uv, source), graph.FragmentDerivativeY(uv, source));
+        }
+    }
+}

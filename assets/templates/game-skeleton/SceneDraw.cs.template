@@ -105,7 +105,8 @@ public sealed class SceneDraw
     private List<RenderRectAreaLight>? rectAreaLights;
     private RenderHemisphereLight? hemisphere;
     private ForwardSceneLighting? retainedLighting;
-    internal ForwardSceneLighting? RetainedLighting() => retainedLighting ??= BuildLighting();
+    public ForwardSceneLighting? SceneLighting { get; set; }
+    internal ForwardSceneLighting? RetainedLighting() => SceneLighting ?? (retainedLighting ??= BuildLighting());
 
 #if SKELETON_DEV
     internal SceneDraw ForkForDevelopment(RenderSceneBuilder builder)
@@ -124,6 +125,7 @@ public sealed class SceneDraw
     /// <summary>Clear the retained local lights before replacing their declarations in UpdateScene.</summary>
     public void ClearLighting()
     {
+        SceneLighting = null;
         retainedLighting = null;
         directLights = null;
         lightFalloff = null;
@@ -132,8 +134,8 @@ public sealed class SceneDraw
         rectAreaLights = null;
         hemisphere = null;
     }
-    internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null && rectAreaLights is null ? null
-        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies, rectAreaLights);
+    internal ForwardSceneLighting? BuildLighting() => SceneLighting ?? (directLights is null && hemisphere is null && rectAreaLights is null ? null
+        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows, spotCookies, rectAreaLights));
 
     /// <summary>One-sided rectangle emitting along cross(up, right). Also draw a mesh to show the panel.</summary>
     public void RectAreaLight(string id, Vector3 position, Vector3 right, Vector3 up, float width, float height,

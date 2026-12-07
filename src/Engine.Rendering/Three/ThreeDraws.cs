@@ -88,7 +88,7 @@ public static partial class THREE
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
             bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
-            N.Vector4? color = scene?.background is { } background
+            N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearColor;
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
@@ -111,7 +111,11 @@ public static partial class THREE
             clearRequested = false;
         }
 
-        internal void RenderQuad(FullScreenQuad quad) => AddDraw(null, null, quad.material);
+        internal void RenderQuad(FullScreenQuad quad)
+        {
+            quad.material.CheckAlive();
+            AddDraw(null, null, quad.material);
+        }
 
         public IReadOnlyList<ThreeDraw> CaptureDraws()
         {

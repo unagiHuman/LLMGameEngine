@@ -9,6 +9,17 @@ public static partial class MaterialShaderAuthoring
     public const string PremultipliedTemporalBindingAbi="engine-premultiplied-temporal-surface-v1";
     public const string TransparentTemporalCapability="forward-transparent-temporal-v1";
     private const string PremultipliedPrefix="enginePremultiplied_";
+    private const string ForwardPremultipliedPrefix=PremultipliedPrefix+"surface_";
+    internal static string ForwardPremultipliedEntryPoint(string entry, bool lit, ForwardClassicLighting? model) =>
+        PremultipliedEntryPoint("surface_" + (model?.ToString() ?? (lit ? "Pbr" : "Unlit")) + "_" + entry);
+    internal static bool IsForwardPremultipliedEntry(string entry) =>
+        entry.StartsWith(ForwardPremultipliedPrefix+"Unlit_",StringComparison.Ordinal) || IsLitForwardPremultipliedEntry(entry);
+    internal static bool IsLitForwardPremultipliedEntry(string entry) =>
+        entry.StartsWith(ForwardPremultipliedPrefix+"Pbr_",StringComparison.Ordinal) || ClassicPremultipliedModel(entry) is not null;
+    private static ForwardClassicLighting? ClassicPremultipliedModel(string entry) =>
+        entry.StartsWith(ForwardPremultipliedPrefix+"Lambert_",StringComparison.Ordinal) ? ForwardClassicLighting.Lambert :
+        entry.StartsWith(ForwardPremultipliedPrefix+"Phong_",StringComparison.Ordinal) ? ForwardClassicLighting.Phong :
+        entry.StartsWith(ForwardPremultipliedPrefix+"Toon_",StringComparison.Ordinal) ? ForwardClassicLighting.Toon : null;
     /// <summary>An explicit entry-point marker is retained in owned IR; no field or old IR serialization changes.</summary>
     public static string PremultipliedEntryPoint(string entry)
     {if(!ShaderTypes.Identifier(entry))throw new RenderContractException("MATERIAL_PREMULTIPLIED_ENTRY");return PremultipliedPrefix+entry;}

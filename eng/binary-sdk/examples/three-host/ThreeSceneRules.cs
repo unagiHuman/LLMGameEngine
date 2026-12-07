@@ -19,6 +19,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
     {
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);
+        draw.SceneLighting = renderer.SceneLighting;
     }
 
     public void UpdateScene(SceneDraw draw)
@@ -27,6 +28,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
         this.draw = draw;
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Update(draw.Builder, State.Tick * (1000.0 / 64), SetUniform);
+        draw.SceneLighting = renderer.SceneLighting;
         draw.Views = renderer.SceneViews();
         renderer.UpdateTextures(SetDataTexture);
         renderer.UpdatePostValues(SetPostValue);

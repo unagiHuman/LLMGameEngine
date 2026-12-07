@@ -20,6 +20,14 @@ public sealed partial class RenderSceneBuilder
         Changed(RenderSceneChangeImpact.Values);
     }
 
+    internal void SetThreeReceiveShadow(string id, bool enabled)
+    {
+        BeginEdit(RenderSceneElementKind.Instance, id);
+        var entry = Find(instances, id, "instance");
+        instances[id] = entry with { ReceiveShadow = enabled };
+        Changed(RenderSceneChangeImpact.Values);
+    }
+
     internal void SetThreeBatchValues(string id, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);

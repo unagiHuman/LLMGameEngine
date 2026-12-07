@@ -237,11 +237,12 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         {
             LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
-            PreferRuntimeBranches = PreferRuntimeBranches
+            PreferRuntimeBranches = PreferRuntimeBranches, ThreeColorChunk = ThreeColorChunk
         };
         try
         {
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
+            if (ThreeMaterialOutput is { } display) result = display(result);
             if (QuantizeThreeColorTarget) result = StoreThreeUnorm(result, lower.Current);
             linked?.Finish();
             var coverage = lower.Coverage();
@@ -405,6 +406,7 @@ public sealed partial class ShaderGlslCompiler
         private Mask discarded = False;
         private ShaderSourceSpan? discardSource;
         internal ShaderMaterialSurface? LitSurface { get; private set; }
+        internal Func<string, ShaderExpr<ShaderFloat3>, ShaderExpr<ShaderFloat3>>? ThreeColorChunk { get; init; }
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
             internal readonly Dictionary<string,OutlinedFunction> Built=new(StringComparer.Ordinal);
@@ -1692,6 +1694,12 @@ public sealed partial class ShaderGlslCompiler
         private Data Invoke(Call call)
         {
             string name=call.Identifier.Text;var at=call.Span;
+            if (ThreeColorChunk is { } chunk && name is "engineThreeToneChunk" or "engineThreeColorChunk")
+            {
+                if (call.Arguments.Length != 1) throw TypeError(at, "A Three output chunk requires one vec3 argument.", name);
+                var rgb = math.As<ShaderFloat3>(Numeric(Evaluate(call.Arguments[0]), at), at);
+                return new Data("vec3", ShaderGlslArithmetic.From(chunk(name, rgb)));
+            }
             Data[]? libraryArguments = null;
             int functionStart = graph.NodeCount;
             if (includeNoise && ShaderGlslLibrary.HasOverload(name))
@@ -1791,6 +1799,11 @@ public sealed partial class ShaderGlslCompiler
                 var uv = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]), at), at);
                 var dx = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[2]), at), at);
                 var dy = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[3]), at), at);
+                if (resource.ThreeImage is { } image)
+                {
+                    var imageSampling = new ThreeImageSampling(graph, resource, image, at);
+                    return new("vec4", ShaderGlslArithmetic.From(imageSampling.SampleWithGradients(imageSampling.Transform(uv), dx, dy)));
+                }
                 if (resource.ThreeTarget)
                 {
                     uv = graph.ToThreeTargetUv(uv, at);
@@ -1813,13 +1826,13 @@ public sealed partial class ShaderGlslCompiler
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler.",name);
                 if (level.Type != "int")
                     throw TypeError(at, "texelFetch and textureSize require an integer LOD.", name);
-                var lod = mips ? math.As<ShaderFloat>(resource.ThreeTarget && Typed(level)
+                var lod = mips ? math.As<ShaderFloat>((resource.ThreeTarget || resource.ThreeImage is not null) && Typed(level)
                     ? CastTyped(level, ShaderValueType.Float, at).Number : level.Number, at) : default;
                 var size=ShaderGlslArithmetic.From(mips ? graph.BufferExtent(resource,lod,at) : graph.BufferExtent(resource,at));
                 if(!fetch)return new("ivec2",size);
                 var index=Evaluate(call.Arguments[1]);
                 if(index.Type!="ivec2")throw TypeError(at,"texelFetch requires ivec2 coordinates.",index.Type);
-                if (resource.ThreeTarget && Typed(index)) index = CastTyped(index, ShaderValueType.Float2, at);
+                if ((resource.ThreeTarget || resource.ThreeImage is not null) && Typed(index)) index = CastTyped(index, ShaderValueType.Float2, at);
                 var one=math.Scalar(1,at);
                 var edge=math.Call("clamp",[index.Number,math.Scalar(0,at),math.Binary("-",size,one,at)],at);
                 var coordinate = math.As<ShaderFloat2>(edge,at);
@@ -1837,6 +1850,19 @@ public sealed partial class ShaderGlslCompiler
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
                 hoistedFootprints.TryGetValue(call, out var footprint);
                 var uv=math.As<ShaderFloat2>(Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]),at),at);
+                if (resource.ThreeImage is { } imageTexture)
+                {
+                    var imageSampling = new ThreeImageSampling(graph, resource, imageTexture, at);
+                    var imageUv = imageSampling.Transform(uv);
+                    if (name == "textureLod" || post || passEntry || vertexEntry)
+                    {
+                        var imageLod = name == "textureLod" ? math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]), at), at) : graph.Constant(0f, at);
+                        return new("vec4", ShaderGlslArithmetic.From(imageSampling.Sample(imageUv, imageLod)));
+                    }
+                    var dx = footprint is null ? graph.FragmentDerivativeX(uv, at) : math.As<ShaderFloat2>(footprint.Dx, at);
+                    var dy = footprint is null ? graph.FragmentDerivativeY(uv, at) : math.As<ShaderFloat2>(footprint.Dy, at);
+                    return new("vec4", ShaderGlslArithmetic.From(imageSampling.SampleWithGradients(imageUv, dx, dy)));
+                }
                 if (resource.ThreeTarget) uv = graph.ToThreeTargetUv(uv, at);
                 bool image = resource.Binding.Kind == "texture2D";
                 if (image && name != "textureLod" && !(post || passEntry || vertexEntry))

@@ -48,6 +48,9 @@ public static partial class THREE
             drawPlans.AddFirst(activePlan);
             drawPlanBytes = activePlan.Bytes;
             CheckFrameValues();
+            acceptedForward = PrepareForwardFrame();
+            for (int i = 0; i < forwardRecipeOrder.Count; i++)
+                forwardRecipeOrder[i].InitialForwardValues = acceptedForward.Materials[i].Uniforms;
             if (usesOffscreenCameras)
                 foreach (var draw in declaration)
                     if (draw.Scene is not null && !draw.LoadsTarget) _ = PerViewCamera(draw);
@@ -88,11 +91,16 @@ public static partial class THREE
             try
             {
                 Advance(milliseconds);
+                SyncForwardSamplers();
+                CheckDisplaySettings();
+                if (ReadScreenBackground(commands) != ScreenBackground)
+                    throw new RenderContractException("THREE_BACKGROUND_CHANGED", "Set Scene.background's Texture in Create() and Cook the scene.");
                 CheckResourceLayouts();
                 if (Matches(activePlan))
                 {
                     CheckFrameValues();
                     CheckSceneChanges();
+                    acceptedForward = PrepareForwardFrame();
                     return true;
                 }
 
@@ -105,10 +113,12 @@ public static partial class THREE
                 bool newRoots = !prior.Layers.Keys.SequenceEqual(next.Layers.Keys);
                 if (newRoots) nodes = [];
                 ApplyDrawPlan(next);
+                ForwardFrame candidateForward;
                 try
                 {
                     CheckFrameValues();
                     CheckSceneChanges(force: newRoots);
+                    candidateForward = PrepareForwardFrame();
                     if (newRoots)
                     {
                         RefreshWorld(force: true);
@@ -147,6 +157,7 @@ public static partial class THREE
                     threeLastReplanMilliseconds = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                 }
                 RefreshLayers(membershipChanged: newRoots, switchedPlan: true);
+                acceptedForward = candidateForward;
                 return true;
             }
             catch (RenderContractException error)

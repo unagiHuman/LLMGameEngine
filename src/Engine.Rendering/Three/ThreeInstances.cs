@@ -104,11 +104,12 @@ public static partial class THREE
         {
             if (mesh.material.transparent)
                 throw ThreeContract.Unsupported("InstancedMesh with transparent ShaderMaterial", "Use opaque materials for a retained batch.");
-            var material = mesh.material;
+            var material = mesh.material as ShaderMaterial ?? throw UnsupportedProperty("InstancedMesh.material", "Use ShaderMaterial for InstancedMesh, or Mesh for standard materials.");
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
                 Instanced = mesh,
                 PerViewCamera = usesOffscreenCameras,
+                ScreenOutput = CompensateScreen ? Display : null,
                 InstanceAttributes = mesh.geometry.InstanceAttributes.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal),
                 Sample = (name, graph) => MaterialSampler(graph, name, material)
             };
@@ -118,15 +119,18 @@ public static partial class THREE
 
         private ThreeMaterialRecipe ResolveRecipe(Mesh mesh)
         {
+            mesh.material.CheckAlive();
             if (mesh is InstancedMesh instanced)
             {
                 if (batchRecipes.TryGetValue(instanced, out var batch) && batch.Material == mesh.material) return batch;
                 throw ThreeContract.Unsupported("InstancedMesh added or assigned a different material after Cook",
                     "Declare each InstancedMesh in the first frame and change its count or rows afterward.");
             }
-            if (recipes.TryGetValue(mesh.material, out var recipe)) return recipe;
-            throw new RenderContractException("THREE_MATERIAL_NOT_COOKED",
-                "Create ShaderMaterial inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
+            if (mesh.material is ShaderMaterial shader && recipes.TryGetValue(shader, out var recipe)) return recipe;
+            if (mesh.material is MeshColorMaterial standard && forwardRecipes.TryGetValue(standard, out var forward)) return forward;
+            throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", mesh.material is ShaderMaterial
+                ? "Create ShaderMaterial inside ThreeScene.Create(). Additional Mesh objects can share a cooked material."
+                : "Create the material inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
         }
 
         private static bool BatchChanged(Batch entry)

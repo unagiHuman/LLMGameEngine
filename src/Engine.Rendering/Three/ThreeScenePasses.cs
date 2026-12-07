@@ -42,8 +42,9 @@ public static partial class THREE
 
         private HashSet<Object3D>? HiddenMeshes(Scene scene)
         {
-            if (scene.HiddenSubtreeCount == 0) return null;
-            HashSet<Object3D>? hidden = null;
+            var materials = scene.InvisibleMaterials();
+            HashSet<Object3D>? hidden = materials.Length == 0 ? null : new(materials);
+            if (scene.HiddenSubtreeCount == 0) return hidden;
             visibilityStack.Push((scene, false));
             while (visibilityStack.TryPop(out var item))
             {
@@ -145,6 +146,9 @@ public static partial class THREE
         {
             var draw = commands[index];
             var camera = usesOffscreenCameras ? PerViewCamera(draw) : draw.RenderCamera!;
+            if (draw.Target is null && CompensateScreen)
+                camera = camera with { ThreeDisplay = usesOffscreenCameras,
+                    ClearColor = camera.ClearColor is { } color ? ScreenClear(color) : null };
             return sequences[index] is { } sequence ? camera with { ThreeSequence = sequence } : camera;
         }
 

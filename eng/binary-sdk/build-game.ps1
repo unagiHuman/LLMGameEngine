@@ -252,6 +252,15 @@ try {
             Copy-Item -LiteralPath (Join-Path $sdk 'shaders/development-nonfinite.comp.spv') -Destination $destination
         }
         if($authorCooked){$destination=Join-Path $output 'shaders/author';[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $authorCooked -Destination $destination -Recurse}
+        if($authorCooked -and -not $Development){
+            $authorManifest=Get-Content -LiteralPath (Join-Path $authorCooked 'author-shaders.json') -Raw | ConvertFrom-Json
+            foreach($image in $authorManifest.threeImageInputs){
+                if($image -cnotmatch '\Aassets/(?!.*(?:^|/)\.\.?(?:/|$))[^:\\?*]+\.(?i:png|jpe?g)\z'){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
+                $imagePath=[IO.Path]::GetFullPath((Join-Path $output $image))
+                if(-not $imagePath.StartsWith((Join-Path $output 'assets')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
+                [IO.File]::Delete($imagePath)
+            }
+        }
         if(-not $Development -and $manifest.templateId -ceq 'game-skeleton-v1'){
             . (Join-Path $sdk 'standard-release-common.ps1')
             Add-SkeletonRuntimeShaders $sdk $output $binding.manifestSha256 $true

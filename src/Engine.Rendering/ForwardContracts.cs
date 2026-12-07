@@ -205,6 +205,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     /// <summary>RenderView2D.ShadowPcfRadius of the view this camera draws; null for the main view.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal int? ViewShadowPcfRadius {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] internal ThreeCameraFrame? ThreeCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeDisplay { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal ThreeRasterSequence? ThreeSequence { get; init; }
     public static ForwardCamera Patch {get;}=new(Matrix4x4.Identity,new(0,0,4),Vector3.UnitZ,true,Matrix4x4.Identity,Vector3.UnitZ,Vector3.One,1,0,1);
     public static ForwardCamera Game {get;}

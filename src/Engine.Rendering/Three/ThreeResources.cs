@@ -13,6 +13,7 @@ public static partial class THREE
     {
         private readonly Dictionary<Texture, ThreeTextureSource> sources = new();
         private readonly Dictionary<DataTexture, (TextureLayout Layout, int Version)> dataLayouts = new();
+        private readonly Dictionary<ImageTexture, ThreeImageLayout> imageLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
         private RenderViewPostInput[] postViewInputs = [];
         private RenderViews? views;
@@ -142,7 +143,11 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers) _ = RequireSource(texture, name);
             }
             if (createdResources is { } resources)
+            {
                 foreach (var data in resources.Textures) _ = RequireSource(data, "DataTexture");
+                foreach (var image in resources.Images) _ = RequireSource(image, "TextureLoader");
+            }
+            if (ScreenBackground is { } background) _ = RequireSource(background, "Scene.background");
         }
 
         private ThreeTextureSource RequireSource(Texture texture, string name)
@@ -156,6 +161,15 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use a cooked nearest-clamp depth attachment.");
                 source = new(cooked.Id, SourceKind.View, texture, texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color);
                 sources.Add(texture, source);
+                return source;
+            }
+            if (texture is ImageTexture image)
+            {
+                if (createdResources is null || !createdResources.Images.Contains(image))
+                    throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{image.url}': the image belongs to another scene factory.");
+                source = new(Name("threeImage", (uint)imageLayouts.Count), SourceKind.Data, image, RenderViewPlane.Color);
+                imageLayouts.Add(image, image.ImageLayout());
+                sources.Add(image, source);
                 return source;
             }
             if (texture is not DataTexture data)
@@ -180,6 +194,7 @@ public static partial class THREE
                 _ => graph.Texture2D(name, source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor)
             };
             sampler.ThreeTarget = source.Kind != SourceKind.Data;
+            if (source.Texture is ImageTexture image) image.BindSampler(sampler);
             return sampler;
         }
 
@@ -190,6 +205,9 @@ public static partial class THREE
             foreach (var (data, layout) in dataLayouts)
                 if (data.Layout != layout.Layout)
                     throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", "DataTexture sampler changed after Cook.");
+            foreach (var (image, layout) in imageLayouts)
+                if (image.ImageLayout() != layout)
+                    throw new RenderContractException("THREE_TEXTURE_LAYOUT_CHANGED", $"TextureLoader '{image.url}': sampler or UV transform changed after Cook.");
         }
 
         public void UpdateTextures(Action<string, float[]> setData)

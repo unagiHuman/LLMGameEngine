@@ -29,6 +29,11 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
     # A game-three game keeps the SDK-owned ThreeSceneRules.cs byte-identical; its author code in
     # AuthorShaders uses Engine.Three names such as THREE.ShaderMaterial, which the bridge check would match.
     $threeAdapter=Join-Path $Sdk 'templates/game-three/ThreeSceneRules.cs'
+    $sourceTemplate=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../assets/templates/game-skeleton'))
+    if($TemplateDirectory -and [IO.Path]::GetFullPath($TemplateDirectory) -ieq $sourceTemplate){
+        $sourceAdapter=Join-Path $PSScriptRoot 'examples/three-host/ThreeSceneRules.cs'
+        if([IO.File]::Exists($sourceAdapter)){$threeAdapter=$sourceAdapter}
+    }
     $threeRules=Join-Path $Game 'ThreeSceneRules.cs'
     $threeGame=[IO.File]::Exists($threeAdapter) -and [IO.File]::Exists($threeRules) -and
         (Get-FileHash -LiteralPath $threeRules).Hash -ceq (Get-FileHash -LiteralPath $threeAdapter).Hash

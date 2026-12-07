@@ -874,7 +874,10 @@ try{
                 Add-DevGlslControl $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
             }
-            $assetChanges=@($changed | Where-Object {$_ -like 'assets/*'})
+            $threeImages=@(if($script:active.shaderEnabled -and $next.ContainsKey($threeSceneFile)){
+                $changed | Where-Object {$_ -match '^assets/.+\.(png|jpe?g)$'}
+            })
+            $assetChanges=@($changed | Where-Object {$_ -like 'assets/*' -and $threeImages -notcontains $_})
             if($hasAssets -and $assetChanges.Count -and $assetChanges.Count -eq $changed.Count -and $script:active.hot -and
                 -not $forceProcess -and $command.command -ceq 'update'){
                 $assetHashes=@{}
@@ -904,6 +907,7 @@ try{
                 $forceProcess=$true
             }
             $changedShaders=@($shaderFiles|Where-Object {$changed -ccontains $_})
+            if($threeImages.Count){$changedShaders=@($shaderFiles)}
             $changedLogic=@($changed|Where-Object {Test-DevLogicSource $_})
             if($changed -ccontains $threeSceneFile -and $script:active.shaderEnabled){
                 if($accepted.ContainsKey($threeSceneFile) -and $next.ContainsKey($threeSceneFile)){
@@ -915,7 +919,7 @@ try{
             }
             if($hasCombinedUpdate -and $script:active.hot -and $script:active.shaderEnabled -and -not $forceProcess -and
                 $command.command -ceq 'update' -and $changedShaders.Count -gt 0 -and $changedLogic.Count -gt 0 -and
-                @($changed|Where-Object {$changedShaders -cnotcontains $_ -and $changedLogic -cnotcontains $_}).Count -eq 0 -and
+                @($changed|Where-Object {$changedShaders -cnotcontains $_ -and $changedLogic -cnotcontains $_ -and $threeImages -notcontains $_}).Count -eq 0 -and
                 @($changedShaders|Where-Object {-not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=2
                 if($changed -ccontains 'Program.cs' -or $changed -ccontains 'GameShell.cs'){
@@ -944,8 +948,11 @@ try{
                 Add-MaterialDiagnostic $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
             }
-            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and ($changed.Count -eq 1 -or $hasCombinedShaders) -and @($changed|Where-Object {$shaderFiles -cnotcontains $_ -or -not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
-                $attemptTier=0;$selected=@($shaderFiles|Where-Object {$changed -ccontains $_});$relative=$selected -join ', '
+            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and
+                ($changedShaders.Count -eq 1 -or $hasCombinedShaders) -and
+                @($changed|Where-Object {$threeImages -notcontains $_ -and $shaderFiles -cnotcontains $_}).Count -eq 0 -and
+                @($changedShaders|Where-Object {-not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
+                $attemptTier=0;$selected=$changedShaders;$relative=$selected -join ', '
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {Get-DevShaderInputHash $next $_}) -join ' '))
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()
                 $kind=if($selected.Count -eq 2){'shader-both'}elseif($selected[0] -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
