@@ -5,7 +5,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public abstract class Material
+    public abstract partial class Material
     {
         public string name { get; set; } = "";
         public Side side { get; set; } = FrontSide;
@@ -39,7 +39,7 @@ public static partial class THREE
         }
     }
 
-    public abstract class MeshColorMaterialParameters
+    public abstract class MeshColorMaterialParameters : MaterialBlendingParameters
     {
         public Color color { get; init; } = new(0xffffff);
         public Texture? map { get; init; }
@@ -67,6 +67,7 @@ public static partial class THREE
     {
         public double roughness { get; init; } = 1;
         public double metalness { get; init; }
+        public Texture? envMap { get; init; }
     }
 
     public sealed class MeshPhongMaterialParameters : MeshLitMaterialParameters
@@ -83,6 +84,7 @@ public static partial class THREE
             (map, side, transparent, opacity, visible, fog, depthWrite, depthTest, wireframe) =
                 (parameters.map, parameters.side, parameters.transparent, parameters.opacity, parameters.visible,
                  parameters.fog, parameters.depthWrite, parameters.depthTest, parameters.wireframe);
+            InitializeBlend(parameters);
             resourceRegistration?.ForwardMaterials.Add(this);
         }
 
@@ -114,10 +116,11 @@ public static partial class THREE
     public sealed partial class MeshStandardMaterial : MeshLitMaterial
     {
         public MeshStandardMaterial(MeshStandardMaterialParameters? parameters = null) : base(parameters ?? new())
-            => (roughness, metalness) = (parameters?.roughness ?? 1, parameters?.metalness ?? 0);
+            => (roughness, metalness, envMap) = (parameters?.roughness ?? 1, parameters?.metalness ?? 0, parameters?.envMap);
 
         public double roughness { get; set; }
         public double metalness { get; set; }
+        public Texture? envMap { get; set; }
     }
 
     public sealed class MeshPhongMaterial : MeshLitMaterial

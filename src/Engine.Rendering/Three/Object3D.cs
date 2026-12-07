@@ -149,7 +149,7 @@ public static partial class THREE
         public void lookAt(Vector3 target)
         {
             RefreshAncestors();
-            var z = this is PerspectiveCamera ? World.Translation - target.value : target.value - World.Translation;
+            var z = isCamera ? World.Translation - target.value : target.value - World.Translation;
             z = z.LengthSquared() == 0 ? N.Vector3.UnitZ : N.Vector3.Normalize(z);
             var x = N.Vector3.Cross(up.value, z);
             if (x.LengthSquared() < 1e-12f)

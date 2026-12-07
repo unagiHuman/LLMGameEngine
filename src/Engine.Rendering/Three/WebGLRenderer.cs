@@ -65,11 +65,21 @@ public static partial class THREE
             AddDraw(scene, camera, null);
         }
 
+        public void render(Scene scene, OrthographicCamera camera)
+        {
+            ArgumentNullException.ThrowIfNull(scene);
+            ArgumentNullException.ThrowIfNull(camera);
+            if (activeTarget?.depthTexture is null)
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Render an OrthographicCamera to a WebGLRenderTarget with a DepthTexture before the main camera.");
+            AddDraw(scene, null, null, camera);
+        }
+
         private void Advance(double milliseconds)
         {
             if (animation is not null)
             {
                 commands.Clear();
+                requestedCube = null;
                 activeTarget = null;
                 clearRequested = false;
                 composerSelection = null;
@@ -112,15 +122,18 @@ public static partial class THREE
                 forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
                 hasShaderBatches = false;
+                hasGroupedTransparency = false;
                 sources.Clear();
                 dataLayouts.Clear();
                 imageLayouts.Clear();
+                canvasLayouts.Clear();
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
                 ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
                 RegisterCookResources();
+                FreezeCube();
                 FreezeSceneLayers();
                 Collect();
                 foreach (var (node, _) in nodes)
@@ -130,7 +143,7 @@ public static partial class THREE
                         registered.material.CheckAlive();
                         CheckCookMaterial(registered.material);
                     }
-                    if (node is InstancedMesh batch)
+                    if (node is Mesh batch && IsBatch(batch))
                     {
                         CaptureBatch(batch);
                         continue;
@@ -138,6 +151,7 @@ public static partial class THREE
                     if (node is Mesh { material: ShaderMaterial shader }) CaptureMaterial(shader);
                     if (node is Mesh { material: MeshColorMaterial standard }) CaptureForwardMaterial(standard);
                 }
+                CheckTransparentBatchQueue();
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
@@ -187,7 +201,7 @@ public static partial class THREE
             // Material IDs keep independent values and textures. For stock shaders,
             // fog and shadow/side selection are uniforms, instance flags or Cook variants.
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
-            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement, bool ToneMapped),
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped),
                 ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
@@ -201,8 +215,8 @@ public static partial class THREE
                     else forwardPrograms.Add(shape, recipe);
                     continue;
                 }
-                if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
-                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound, material.toneMapped);
+                if (recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;
+                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.UsesTranslucentProgram, material.CaptureBlend() is not null, material.displacementBound, material.toneMapped);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
             }
@@ -232,7 +246,8 @@ public static partial class THREE
                 {
                     foreach (var recipe in recipeOrder)
                         candidate.AddMaterial(recipe.Standard is { } standard
-                            ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues) : recipe.Material.Forward(recipe.Id));
+                            ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues)
+                            : recipe.Material.Forward(recipe.Id, instanceAttributes: recipe.InstanceAttributes.Count != 0));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }
@@ -286,7 +301,7 @@ public static partial class THREE
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, InstanceRegistration>? nextInstances = null;
-                Dictionary<InstancedMesh, Batch>? nextBatches = null;
+                Dictionary<Mesh, Batch>? nextBatches = null;
                 ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
                 RefreshLayers();
@@ -295,7 +310,7 @@ public static partial class THREE
             else if (geometryChanged || batchChanged || poseUpdates.Count != 0)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
-                Dictionary<InstancedMesh, Batch>? nextBatches = null;
+                Dictionary<Mesh, Batch>? nextBatches = null;
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -387,7 +402,7 @@ public static partial class THREE
         private void ApplyTopology(RenderSceneBuilder candidate, N.Matrix4x4 view,
             out Dictionary<BufferGeometry, GeometryRegistration> nextGeometry,
             out Dictionary<Mesh, InstanceRegistration> nextInstances,
-            out Dictionary<InstancedMesh, Batch> nextBatches)
+            out Dictionary<Mesh, Batch> nextBatches)
         {
             nextGeometry = new();
             nextInstances = new();
@@ -415,9 +430,9 @@ public static partial class THREE
                     }
                     nextGeometry.Add(mesh.geometry, geometry);
                 }
-                if (mesh is InstancedMesh batch)
+                if (IsBatch(mesh))
                 {
-                    nextBatches.Add(batch, ApplyBatch(candidate, batch, geometry.Id, recipe, batches.GetValueOrDefault(batch), view));
+                    nextBatches.Add(mesh, ApplyBatch(candidate, mesh, geometry.Id, recipe, batches.GetValueOrDefault(mesh), view));
                     continue;
                 }
                 float order = Order(mesh, view);
@@ -452,7 +467,7 @@ public static partial class THREE
         }
 
         private static float Order(Mesh mesh, N.Matrix4x4 view)
-            => mesh.material.transparent ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
+            => mesh.material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
 
         private void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
         {

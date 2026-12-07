@@ -51,6 +51,7 @@ public sealed partial class RenderSceneBuilder
             InstanceColor = entry.Color,
             OwnedInstanceAttributes = entry.Attributes,
             BatchInstance = entry.Batch,
+            TransparentBatch = entry.TransparentBatch,
             RenderOrder = entry.RenderOrder,
             ReceiveShadow = entry.ReceiveShadow,
             DisableFrustumCulling = entry.DisableFrustumCulling

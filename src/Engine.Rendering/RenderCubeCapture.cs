@@ -14,21 +14,29 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
 
     /// <summary>When Update is false, capture once on a renderer without this completed cube and otherwise retain it.</summary>
     public bool CaptureIfMissing { get; init; }
+    public bool GenerateMipmaps { get; init; }
+    public RenderViewColorFormat? SampleColorFormat { get; init; }
+    public Vector4? ClearColor { get; init; }
 
     internal void Validate()
     {
         RenderLight.ValidateId(Id);
         if (!RenderMath.Finite(Origin) || !float.IsFinite(Near) || !float.IsFinite(Far) || Near <= 0 || Far <= Near
-            || ExcludeObjectId == 0)
+            || ExcludeObjectId == 0 || (ClearColor is { } clear && !RenderMath.Finite(clear)))
             throw new RenderContractException("RENDER_CUBE_CAMERA", Id);
         if (FaceSize < 1 || FaceSize > DeviceBudgetMaximumFaceSize || !BitOperations.IsPow2(FaceSize))
             throw new RenderContractException("RENDER_CUBE_FACE_SIZE", Id);
+        if (SampleColorFormat is { } format && !Enum.IsDefined(format))
+            throw new RenderContractException("RENDER_CUBE_FORMAT", Id);
         if (Prefilter is { } options && (options.DiffuseSize is < 1 or > 16 || !BitOperations.IsPow2(options.DiffuseSize)
             || options.Samples is < 1 or > EnvironmentLighting.MaximumSamples))
             throw new RenderContractException("RENDER_CUBE_PREFILTER", Id);
     }
 
-    internal int SourceMips => Prefilter is null ? 1 : 1 + BitOperations.Log2((uint)FaceSize);
+    internal int SourceMips => Prefilter is null ? SampleMips : 1 + BitOperations.Log2((uint)FaceSize);
+    internal int SampleMips => GenerateMipmaps ? 1 + BitOperations.Log2((uint)FaceSize) : 1;
+    internal bool SeparateSampleImage => Prefilter is not null && SampleColorFormat is { } format &&
+        (format != RenderViewColorFormat.Rgba32Float || SampleMips != SourceMips);
     internal int SpecularMips => FaceSize == 1 ? 1 : 1 + Math.Max(1, BitOperations.Log2((uint)FaceSize) - 3);
 
     internal long AttachmentBytes()
@@ -46,6 +54,7 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
         long total = 6L * FaceSize * FaceSize * 24 + Bytes(FaceSize, SourceMips);
         if (Prefilter is { } options)
             total += Bytes(FaceSize, SpecularMips) + Bytes(options.DiffuseSize, 1);
+        if (SeparateSampleImage) total += Bytes(FaceSize, SampleMips);
         return total;
     }
 
@@ -56,8 +65,12 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 2, 1, Near, Far);
         projection.M11 = -projection.M11;
         projection.M22 = -projection.M22;
+        var view = Matrix4x4.CreateLookAt(Origin, Origin + direction, up);
+        var openGl = new Vector4(projection.M11, -projection.M22, 2 * projection.M33 + 1, 2 * projection.M43);
         return lighting with { Eye = Origin, ViewDirection = -direction, Orthographic = false,
-            ViewProjection = Matrix4x4.CreateLookAt(Origin, Origin + direction, up) * projection };
+            ViewProjection = view * projection, ClearColor = ClearColor ?? lighting.ClearColor,
+            ThreeDisplay = false,
+            ThreeCamera = lighting.ThreeCamera is null ? null : new(view, openGl) };
     }
 }
 

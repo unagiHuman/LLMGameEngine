@@ -3,6 +3,26 @@
   "rows": [
     {
       "category": "Material",
+      "name": "Material.blending / CustomBlending",
+      "engine": "ForwardColorBlend",
+      "difference": "色と α の係数・式を Windows Forward に渡す。透過物はビューごとに奥から描く。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshBasicMaterial(new() { transparent = true, depthWrite = false, blending = THREE.CustomBlending,\n    blendSrc = THREE.OneFactor, blendDst = THREE.OneMinusSrcAlphaFactor, blendEquationAlpha = THREE.AddEquation });",
+      "refs": [
+        "T:Engine.Rendering.ForwardColorBlend"
+      ],
+      "searchTerms": [
+        "blending",
+        "AdditiveBlending",
+        "MultiplyBlending",
+        "NoBlending",
+        "blendSrcAlpha",
+        "premultipliedAlpha"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
+    },
+    {
+      "category": "Material",
       "name": "MeshStandardMaterial.color / roughness / metalness",
       "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
       "difference": "linear RGBA。metallic/roughness 既定 0/.5。",
@@ -265,6 +285,60 @@
         "M:Engine.Assets.PrimitiveFactory.Box(System.String,Engine.Core.Numerics.Prototypes.Fix64,Engine.Core.Numerics.Prototypes.Fix64,Engine.Core.Numerics.Prototypes.Fix64)"
       ],
       "noEquivalent": false
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "InstancedBufferGeometry / instanceCount",
+      "engine": "Engine.Three.THREE.InstancedBufferGeometry",
+      "difference": "Mesh と ShaderMaterial に接続。名前付き float 属性と instanceCount はフレームごとに更新できる。透過時はバッチを奥から描き、行の順序を保つ。加算・カスタムブレンドも使える。",
+      "example": "using Engine.Three;\nvar plane = new THREE.PlaneGeometry();\nvar geometry = new THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };\ngeometry.attributes.position = plane.attributes.position;\nvar rows = new THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4);\ngeometry.setAttribute(\"aFoam\", rows);\nvar material = new THREE.ShaderMaterial(new() { transparent = true, depthWrite = false, blending = THREE.AdditiveBlending, vertexShader = \"attribute vec4 aFoam; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aFoam.xyz, 1.0); }\" });\nvar mesh = new THREE.Mesh(geometry, material) { frustumCulled = false };\nrows.array[0] = 2;\nrows.needsUpdate = true;\ngeometry.instanceCount = 0;",
+      "refs": [
+        "T:Engine.Three.THREE.InstancedBufferGeometry"
+      ],
+      "searchTerms": [
+        "instanceCount",
+        "instanced attribute vec4",
+        "transparent InstancedBufferGeometry",
+        "instanced AdditiveBlending",
+        "instanced CustomBlending"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-river-foam/README.md"
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BufferAttribute.setUsage / DynamicDrawUsage / StaticDrawUsage",
+      "engine": "Engine.Three.THREE.Float32BufferAttribute.setUsage",
+      "difference": "静的・動的のヒントを保存する。通常の頂点属性、InstancedBufferAttribute、instanceMatrix で使用できる。",
+      "example": "var row = new Engine.Three.THREE.BufferAttribute(new float[] { 0, 0, 0 }, 3);\nrow.setUsage(Engine.Three.THREE.DynamicDrawUsage);\nvar mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.PlaneGeometry(), new Engine.Three.THREE.ShaderMaterial(), 1);\nmesh.instanceMatrix.setUsage(Engine.Three.THREE.StaticDrawUsage);",
+      "refs": [
+        "T:Engine.Three.THREE.Float32BufferAttribute",
+        "T:Engine.Three.THREE.BufferAttribute"
+      ],
+      "searchTerms": [
+        "setUsage",
+        "instanceMatrix.setUsage"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BufferGeometryUtils.mergeGeometries / mergeVertices / computeBoundingSphere",
+      "engine": "Engine.Three.Addons.BufferGeometryUtils",
+      "difference": "同じ頂点属性と index 有無の三角形を結合する。法線や UV の境界を保って頂点をまとめる。単一材質の Mesh で描画し、useGroups の範囲は groups に記録する。",
+      "example": "var a = new Engine.Three.THREE.PlaneGeometry();\nvar b = new Engine.Three.THREE.PlaneGeometry(2, 1);\nvar merged = Engine.Three.Addons.BufferGeometryUtils.mergeGeometries([a, b], useGroups: true);\nvar welded = Engine.Three.Addons.BufferGeometryUtils.mergeVertices(merged);\nwelded.computeVertexNormals();\nwelded.computeBoundingSphere();",
+      "refs": [
+        "T:Engine.Three.Addons.BufferGeometryUtils",
+        "T:Engine.Three.THREE.BufferGeometry"
+      ],
+      "searchTerms": [
+        "mergeGeometries",
+        "mergeVertices",
+        "computeBoundingSphere"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
     },
     {
       "category": "Geometry and mesh",
@@ -659,6 +733,61 @@
         "M:Engine.Rendering.Vulkan.ForwardRenderer.ReplaceDataTexture(System.String,System.ReadOnlySpan{System.Single},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{Engine.Rendering.Vulkan.RenderBufferFormat},System.Nullable{Engine.Rendering.TextureFilter},System.Nullable{Engine.Rendering.TextureAddress})"
       ],
       "noEquivalent": false
+    },
+    {
+      "category": "Texture",
+      "name": "RedFormat / DataTexture / WebGLRenderTarget",
+      "engine": "Engine.Three.THREE.DataTexture / Engine.Three.THREE.WebGLRenderTarget",
+      "difference": "入力は 1 成分。byte、float、IEEE binary16 の ushort を受ける。数値ターゲットは固定の fullscreen prepass に限る。shader で .r を読む。",
+      "example": "var heights = new Engine.Three.THREE.DataTexture(new byte[] { 128 }, 1, 1, Engine.Three.THREE.RedFormat);\nvar target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { format = Engine.Three.THREE.RedFormat, depthBuffer = false });",
+      "refs": [
+        "T:Engine.Three.THREE.DataTexture",
+        "T:Engine.Three.THREE.WebGLRenderTarget"
+      ],
+      "searchTerms": [
+        "RedFormat",
+        "DataTexture HalfFloatType"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Texture",
+      "name": "WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping",
+      "engine": "Engine.Three.THREE.WebGLRenderTargetOptions",
+      "difference": "先行する固定サイズの数値ターゲットで mip 連鎖を生成する。両軸 RepeatWrapping と textureLod が使える。シーンターゲットは clamp・mipmap なし。",
+      "example": "var target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, generateMipmaps = true, minFilter = Engine.Three.THREE.LinearMipmapLinearFilter, wrapS = Engine.Three.THREE.RepeatWrapping, wrapT = Engine.Three.THREE.RepeatWrapping });",
+      "refs": [
+        "T:Engine.Three.THREE.WebGLRenderTargetOptions",
+        "T:Engine.Three.THREE.WebGLRenderTarget"
+      ],
+      "searchTerms": [
+        "render target mipmaps",
+        "generateMipmaps",
+        "LinearMipmapLinearFilter",
+        "RepeatWrapping"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Texture",
+      "name": "CanvasTexture / document.createElement / getContext",
+      "engine": "Engine.Three.THREE.CanvasTexture / Engine.Three.THREE.CanvasRenderingContext2D",
+      "difference": "CPU の 2D canvas を sRGB の Cooked 画像として使う。パス、塗り、線、変換、クリップ、勾配と RGBA imageData に対応。",
+      "example": "var canvas = Engine.Three.THREE.document.createElement(\"canvas\");\ncanvas.width = canvas.height = 32;\nvar ctx = canvas.getContext(\"2d\");\nctx.fillStyle = \"#8b4\";\nctx.fillRect(0, 0, 32, 32);\nvar texture = new Engine.Three.THREE.CanvasTexture(canvas);",
+      "refs": [
+        "T:Engine.Three.THREE.CanvasTexture",
+        "T:Engine.Three.THREE.CanvasRenderingContext2D"
+      ],
+      "searchTerms": [
+        "CanvasTexture",
+        "canvas",
+        "document.createElement",
+        "getImageData"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
     },
     {
       "category": "Renderer",
@@ -1157,6 +1286,25 @@
         "CubeTexture",
         "scene.environment"
       ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "CubeCamera.update / WebGLCubeRenderTarget.texture",
+      "engine": "RenderCubeCapture",
+      "difference": "6面を先に GPU で取得。取得をスキップするフレームは直前のキューブを保持する。",
+      "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar target = new THREE.WebGLCubeRenderTarget(32, new() { type = THREE.HalfFloatType,\n    generateMipmaps = true, minFilter = THREE.LinearMipmapLinearFilter });\nvar cube = new THREE.CubeCamera(.1, 30, target);\ncube.position.set(0, 1, 0);\ncube.update(renderer, scene);\nscene.environment = target.texture;\nrenderer.render(scene, new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
+      "refs": [
+        "T:Engine.Rendering.RenderCubeCapture"
+      ],
+      "searchTerms": [
+        "CubeCamera",
+        "WebGLCubeRenderTarget",
+        "samplerCube",
+        "envMap",
+        "scene.environment"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
     },
     {
       "category": "Environment and post",
@@ -2341,6 +2489,24 @@
     },
     {
       "category": "GLSL inputs",
+      "name": "OrthographicCamera / DepthTexture.compareFunction",
+      "engine": "RenderView2D",
+      "difference": "別カメラから nearest clamp の深度を出力する。LessEqualCompare は sampler2DShadow で比較する。",
+      "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar depth = new THREE.DepthTexture(64, 64, THREE.FloatType) { compareFunction = THREE.LessEqualCompare };\nvar target = new THREE.WebGLRenderTarget(64, 64, new() { depthTexture = depth, depthBuffer = true });\nvar camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0, 8);\ncamera.position.set(0, 4, 3);\ncamera.lookAt(0, 0, 0);\nrenderer.setRenderTarget(target);\nrenderer.render(new THREE.Scene(), camera);\nrenderer.setRenderTarget(null);\nrenderer.render(new THREE.Scene(), new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
+      "refs": [
+        "T:Engine.Rendering.RenderView2D"
+      ],
+      "searchTerms": [
+        "DepthTexture",
+        "LessEqualCompare",
+        "sampler2DShadow",
+        "OrthographicCamera"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
+    },
+    {
+      "category": "GLSL inputs",
       "name": "WebGLRenderTarget.texture / DepthTexture in a later material",
       "engine": "GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial",
       "difference": "Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。",
@@ -2798,11 +2964,12 @@
       "category": "Three.js-style authoring",
       "name": "InstancedMesh",
       "engine": "Engine.Three.THREE.InstancedMesh",
-      "difference": "不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。",
-      "example": "var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);\nmesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());\nmesh.instanceMatrix.needsUpdate = true;",
+      "difference": "ShaderMaterial と組み込み材質の不透明・透過に対応。透過した組み込み材質では opacity と setColorAt を併用できる。バッチ内は行の登録順。",
+      "example": "using Engine.Three;\nvar material = new THREE.MeshStandardMaterial(new() { transparent = true, opacity = 0.6, depthWrite = false });\nvar mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, 2);\nmesh.setMatrixAt(0, new THREE.Matrix4());\nmesh.instanceMatrix.needsUpdate = true;\nmesh.setColorAt(0, new THREE.Color(0x90bcc0));\nmesh.instanceColor.needsUpdate = true;",
       "refs": ["T:Engine.Three.THREE.InstancedMesh"],
+      "searchTerms": ["transparent InstancedMesh", "InstancedMesh opacity", "InstancedMesh.setColorAt"],
       "noEquivalent": false,
-      "examplePath": "docs/threejs-differences.md"
+      "examplePath": "examples/three-river-foam/README.md"
     },
     {
       "category": "Three.js-style authoring",

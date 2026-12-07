@@ -30,7 +30,7 @@ public static partial class THREE
         public Uniforms() : base(StringComparer.Ordinal) { }
     }
 
-    public sealed class ShaderMaterialParameters
+    public sealed class ShaderMaterialParameters : MaterialBlendingParameters
     {
         public Uniforms uniforms { get; init; } = new();
         public string? vertexShader { get; init; }
@@ -92,6 +92,7 @@ public static partial class THREE
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
             depthTest = parameters.depthTest;
+            InitializeBlend(parameters);
             (cookedSide, cookedTransparent, visible, opacity) = (side, transparent, parameters.visible, parameters.opacity);
             toneMapped = parameters.toneMapped;
             foreach (string name in uniforms.Keys)
@@ -104,7 +105,7 @@ public static partial class THREE
             }
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
                 .Where(pair => pair.Value?.rawValue is Texture || pair.Value is { rawValue: null } &&
-                    Regex.IsMatch(fragmentShader, @"\buniform\s+sampler2D\s+" + Regex.Escape(pair.Key) + @"\s*;"))
+                    Regex.IsMatch(fragmentShader, @"\buniform\s+sampler(?:2D(?:Shadow)?|Cube)\s+" + Regex.Escape(pair.Key) + @"\s*;"))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
             matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix4).Select(pair => pair.Key).ToArray();
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not Matrix4)
@@ -120,6 +121,7 @@ public static partial class THREE
 
         internal void CheckLayout()
         {
+            _ = CaptureBlend();
             if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
             if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
                 throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
@@ -220,16 +222,20 @@ public static partial class THREE
             return result;
         }
 
-        internal ForwardMaterial Forward(string id) => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE.ShaderMaterial")
+        internal ForwardMaterial Forward(string id, bool instanceAttributes = false)
+            => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE.ShaderMaterial")
         {
             CullWithVertexDisplacement = displacementBound.HasValue,
+            UsePremultipliedAttributeOffsets = instanceAttributes && UsesTranslucentProgram,
             RasterState = new()
             {
                 Side = side switch { Side.FrontSide => ForwardSide.Front, Side.BackSide => ForwardSide.Back, _ => ForwardSide.Double },
                 DepthCompare = ForwardDepthCompare.LessOrEqual,
                 DepthTest = depthTest ? null : false,
                 DepthWrite = depthWrite,
-                ForceSinglePass = forceSinglePass
+                ForceSinglePass = forceSinglePass,
+                ColorBlend = CaptureBlend(),
+                SortBackToFront = UsesTranslucentProgram
             }
         };
     }
@@ -297,8 +303,13 @@ public static partial class THREE
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
             Material.BindValues(fragmentGraph, fragment);
-            foreach (var name in Material.Samplers.Keys)
+            foreach (var (name, texture) in Material.Samplers)
             {
+                if (texture is CubeRenderTargetTexture)
+                {
+                    fragment.BindCube(name, fragmentGraph.TextureCube(name));
+                    continue;
+                }
                 var sampler = Sample ?? throw new RenderContractException("THREE_SAMPLER_PRODUCER",
                     $"Capture ShaderMaterial '{Id}' through its WebGLRenderer before cooking a texture sampler.");
                 fragment.BindResource(name, sampler(name, fragmentGraph));
@@ -321,11 +332,13 @@ public static partial class THREE
                 if (ScreenOutput is { } display)
                     display.BindMaterialOutput(fragmentGraph, fragment, Material.toneMapped, PerViewCamera);
                 var fragmentSource = Material.ThreeFragmentSource(ScreenOutput.HasValue);
-                var rgba = Material.transparent
+                bool translucent = Material.UsesTranslucentProgram;
+                var rgba = translucent
                     ? fragment.CompileTranslucentMaterial(fragmentSource, Id + ".frag", cookedVertex)
                     : fragment.CompileMaterial(fragmentSource, Id + ".frag", cookedVertex);
-                var surface = Material.transparent ? GlslOutputs.TranslucentMaterial(fragmentGraph, rgba) : GlslOutputs.Material(fragmentGraph, rgba);
-                var cookedFragment = fragmentGraph.BuildSurface(Id, surface, deviceMaterialAbi: true);
+                var surface = translucent ? GlslOutputs.TranslucentMaterial(fragmentGraph, rgba) : GlslOutputs.Material(fragmentGraph, rgba);
+                var entry = Material.CaptureBlend() is null ? Id : MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(Id);
+                var cookedFragment = fragmentGraph.BuildSurface(entry, surface, deviceMaterialAbi: true);
                 shaders = (cookedFragment, cookedVertex);
                 return shaders.Value;
             }

@@ -8,7 +8,7 @@ public static partial class THREE
     public enum Filter { Nearest = 1003, NearestMipmapNearest = 1004, NearestMipmapLinear = 1005,
         Linear = 1006, LinearMipmapNearest = 1007, LinearMipmapLinear = 1008 }
     public enum Wrapping { Repeat = 1000, ClampToEdge = 1001, MirroredRepeat = 1002 }
-    public enum Format { Rgba = 1023, Depth = 1026 }
+    public enum Format { Rgba = 1023, Depth = 1026, Red = 1028 }
 
     public const TextureType UnsignedByteType = TextureType.UnsignedByte;
     public const TextureType UnsignedIntType = TextureType.UnsignedInt;
@@ -25,6 +25,7 @@ public static partial class THREE
     public const Wrapping MirroredRepeatWrapping = Wrapping.MirroredRepeat;
     public const Format RGBAFormat = Format.Rgba;
     public const Format DepthFormat = Format.Depth;
+    public const Format RedFormat = Format.Red;
 
     public class Texture
     {
@@ -66,29 +67,41 @@ public static partial class THREE
     {
         private readonly byte[]? bytes;
         private readonly float[]? floats;
+        private readonly ushort[]? halves;
+        public Format format { get; }
+        public TextureType type { get; }
+        internal bool IsHalf => type == HalfFloatType;
         public int width { get; }
         public int height { get; }
-        public Array data => (Array?)bytes ?? floats!;
+        public Array data => (Array?)bytes ?? (Array?)floats ?? halves!;
         internal int Version => version;
 
         public DataTexture(byte[] data, double width, double height, Format format = RGBAFormat, TextureType type = UnsignedByteType)
-            : this(data, null, FloorToInt(width), FloorToInt(height), format, type) { }
+            : this(data, null, null, FloorToInt(width), FloorToInt(height), format, type) { }
 
         public DataTexture(float[] data, double width, double height, Format format = RGBAFormat, TextureType type = FloatType)
-            : this(null, data, FloorToInt(width), FloorToInt(height), format, type) { }
+            : this(null, data, null, FloorToInt(width), FloorToInt(height), format, type) { }
 
         public DataTexture(Float32Array data, double width, double height, Format format = RGBAFormat, TextureType type = FloatType)
             : this((data ?? throw new ArgumentNullException(nameof(data))).Storage, width, height, format, type) { }
 
-        private DataTexture(byte[]? bytes, float[]? floats, int width, int height, Format format, TextureType type)
+        public DataTexture(ushort[] data, double width, double height, Format format = RedFormat, TextureType type = HalfFloatType)
+            : this(null, null, data, FloorToInt(width), FloorToInt(height), format, type) { }
+
+        private DataTexture(byte[]? bytes, float[]? floats, ushort[]? halves, int width, int height, Format format, TextureType type)
         {
-            if (format != RGBAFormat || type != (floats is null ? UnsignedByteType : FloatType))
-                throw ThreeContract.Unsupported("DataTexture.format/type", "Use RGBAFormat with UnsignedByteType (byte[]) or FloatType (float[]).");
-            if (width <= 0 || height <= 0 || checked((long)width * height) > int.MaxValue / 4 ||
-                (bytes?.Length ?? floats?.Length) != 4L * width * height)
-                throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", "DataTexture needs width × height × 4 components.");
+            var storageType = halves is not null ? HalfFloatType : floats is not null ? FloatType : UnsignedByteType;
+            if (format is not (RGBAFormat or RedFormat) ||
+                format == RGBAFormat && type == HalfFloatType || type != storageType)
+                throw ThreeContract.Unsupported("DataTexture.format/type",
+                    "Use RGBAFormat or RedFormat with UnsignedByteType (byte[]) or FloatType (float[]). RedFormat also supports HalfFloatType (ushort[] IEEE binary16 bits).");
+            int components = format == RedFormat ? 1 : 4;
+            if (width <= 0 || height <= 0 || (long)width * height > int.MaxValue / 4 ||
+                (bytes?.Length ?? floats?.Length ?? halves?.Length) != (long)components * width * height)
+                throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", $"DataTexture needs width × height × {components} components.");
             RenderDeclarationBudget.Check(checked((long)width * height * 16));
-            (this.bytes, this.floats, this.width, this.height) = (bytes, floats, width, height);
+            (this.bytes, this.floats, this.halves, this.width, this.height, this.format, this.type) =
+                (bytes, floats, halves, width, height, format, type);
             minFilter = magFilter = NearestFilter;
             resourceRegistration?.Textures.Add(this);
         }
@@ -97,6 +110,17 @@ public static partial class THREE
         {
             // The numerical sampler reads row zero at v=0. DataTexture's default
             // flipY=false already puts its first supplied row at that coordinate.
+            if (format == RedFormat)
+            {
+                var rgba = new float[checked(width * height * 4)];
+                for (int i = 0; i < rgba.Length / 4; i++)
+                {
+                    rgba[4 * i] = floats is not null ? floats[i] : halves is not null
+                        ? (float)BitConverter.UInt16BitsToHalf(halves[i]) : bytes![i] / 255f;
+                    rgba[4 * i + 3] = 1;
+                }
+                return rgba;
+            }
             if (floats is not null) return (float[])floats.Clone();
             var result = new float[bytes!.Length];
             for (int i = 0; i < result.Length; i++) result[i] = bytes[i] / 255f;
@@ -106,21 +130,49 @@ public static partial class THREE
 
     public sealed class DepthTexture : Texture
     {
+        private TextureType depthType;
+        private DepthCompareFunction? comparison;
+        private bool frozen;
         public TextureType type
         {
-            get => UnsignedIntType;
+            get => depthType;
             set
             {
-                if (value != UnsignedIntType)
-                    throw ThreeContract.Unsupported("DepthTexture.type", "Use UnsignedIntType for the host-managed depth attachment.");
+                if (value is not (UnsignedIntType or FloatType))
+                    throw new RenderContractException("THREE_DEPTH_TYPE", "DepthTexture.type requires UnsignedIntType or FloatType.");
+                if (frozen && value != depthType)
+                    throw new RenderContractException("THREE_DEPTH_LAYOUT_CHANGED", "Choose DepthTexture.type before the first render.");
+                depthType = value;
             }
+        }
+
+        public DepthCompareFunction? compareFunction
+        {
+            get => comparison;
+            set
+            {
+                if (value is not (null or LessEqualCompare))
+                    throw new RenderContractException("THREE_DEPTH_COMPARE", "DepthTexture.compareFunction requires null or LessEqualCompare.");
+                if (frozen && value != comparison)
+                    throw new RenderContractException("THREE_DEPTH_LAYOUT_CHANGED", "Choose DepthTexture.compareFunction before the first render.");
+                comparison = value;
+            }
+        }
+
+        internal TextureLayout CookSampler()
+        {
+            frozen = true;
+            return Layout;
         }
         public int width { get; private set; }
         public int height { get; private set; }
         internal WebGLRenderTarget? Owner { get; set; }
 
-        public DepthTexture(double width, double height)
+        public DepthTexture(double width, double height) : this(width, height, UnsignedIntType) { }
+
+        public DepthTexture(double width, double height, TextureType type)
         {
+            this.type = type;
             Resize(FloorToInt(width), FloorToInt(height));
             minFilter = magFilter = NearestFilter;
         }
@@ -134,6 +186,7 @@ public static partial class THREE
 
     public sealed class WebGLRenderTargetOptions
     {
+        public DepthTexture? depthTexture { get; init; }
         public TextureType type { get; init; } = UnsignedByteType;
         public Format format { get; init; } = RGBAFormat;
         public bool depthBuffer { get; init; } = true;
@@ -156,6 +209,7 @@ public static partial class THREE
         public int width { get; private set; }
         public int height { get; private set; }
         public TextureType type { get; }
+        public Format format { get; }
         public bool depthBuffer { get; }
         public RenderTargetTexture texture { get; }
         public DepthTexture? depthTexture
@@ -178,10 +232,10 @@ public static partial class THREE
         public WebGLRenderTarget(double width, double height, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
-            if (options.format != RGBAFormat || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
+            if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
-                    "WebGLRenderTarget requires RGBAFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
-            (type, depthBuffer) = (options.type, options.depthBuffer);
+                    "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
+            (type, format, depthBuffer) = (options.type, options.format, options.depthBuffer);
             texture = new(this)
             {
                 generateMipmaps = options.generateMipmaps,
@@ -189,6 +243,7 @@ public static partial class THREE
                 wrapS = options.wrapS, wrapT = options.wrapT
             };
             setSize(width, height);
+            depthTexture = options.depthTexture;
             resourceRegistration?.Targets.Add(this);
         }
 

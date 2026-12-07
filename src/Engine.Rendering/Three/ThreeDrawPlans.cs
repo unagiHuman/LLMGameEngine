@@ -52,6 +52,7 @@ public static partial class THREE
             drawPlanBytes = activePlan.Bytes;
             CheckFrameValues();
             acceptedForward = PrepareForwardFrame();
+            cubePrefilter = acceptedForward.Environment.Lighting?.ViewCaptureId == CubeId;
             for (int i = 0; i < forwardRecipeOrder.Count; i++)
                 forwardRecipeOrder[i].InitialForwardValues = acceptedForward.Materials[i].Uniforms;
             if (usesOffscreenCameras)
@@ -76,7 +77,7 @@ public static partial class THREE
             {
                 var draw = commands[i];
                 var expected = plan.Draws[i];
-                if (draw.Target != expected.Target || draw.Scene != expected.Scene || draw.Camera != expected.Camera ||
+                if (draw.Target != expected.Target || draw.Scene != expected.Scene || draw.SceneCamera != expected.SceneCamera ||
                     draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Layout != expected.Layout)
                     return false;
             }
@@ -94,10 +95,12 @@ public static partial class THREE
             // The previous commands are the last accepted camera, clear, target extent and visibility snapshot.
             (commands, previousCommands) = (previousCommands, commands);
             commands.Clear();
+            var previousCube = acceptedCube;
             if (animation is null) commands.AddRange(previousCommands);
             try
             {
                 Advance(milliseconds);
+                AcceptCube();
                 SyncForwardSamplers();
                 CheckDisplaySettings();
                 if (ReadScreenBackground(commands) != ScreenBackground)
@@ -131,7 +134,7 @@ public static partial class THREE
                         RefreshWorld(force: true);
                         Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
                         Dictionary<Mesh, InstanceRegistration>? objects = null;
-                        Dictionary<InstancedMesh, Batch>? groups = null;
+                        Dictionary<Mesh, Batch>? groups = null;
                         ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
                             out geometry, out objects, out groups));
                         (geometries, instances, batches) = (geometry!, objects!, groups!);
@@ -170,6 +173,7 @@ public static partial class THREE
             catch (RenderContractException error)
             {
                 (commands, previousCommands) = (previousCommands, commands);
+                acceptedCube = previousCube;
                 composerSelection = activePlan.ComposerPasses;
                 lastDiagnostic = error.Message;
                 frameRejected = true;
@@ -189,19 +193,11 @@ public static partial class THREE
             foreach (var entry in instances.Values)
                 if (!entry.Matches(entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
             foreach (var entry in batches.Values)
-                if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
-
-            if (commands.Count > 32 && commands.Any(draw => draw.Hidden is not null))
             {
-                var selections = new List<ThreeDraw>();
-                foreach (var draw in commands)
-                {
-                    if (draw.Scene is null || selections.Any(other => SameSelection(draw, other))) continue;
-                    if (selections.Count == 32)
-                        throw new RenderContractException("THREE_SCENE_LAYERS", "One renderer supports at most 32 distinct scene visibility selections per frame.");
-                    selections.Add(draw);
-                }
+                if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
+                CheckBatch(entry.Mesh);
             }
+            CheckTransparentBatchQueue();
         }
 
         private DrawPlan PrepareDrawPlan()
@@ -298,7 +294,9 @@ public static partial class THREE
             if (expected.Kind != SourceKind.View || plane != expected.Plane || texture.Layout != original.Layout ||
                 target is null || !cookedTargets.TryGetValue(target, out var cooked) ||
                 target.texture.Layout != cooked.Layout.Sampler || target.depthTexture != cooked.Layout.Depth ||
-                (plane == RenderViewPlane.Depth && (texture != cooked.Layout.Depth || texture.Layout != cooked.Layout.DepthSampler)) ||
+                (plane == RenderViewPlane.Depth && (texture != cooked.Layout.Depth || texture.Layout != cooked.Layout.DepthSampler ||
+                    texture is DepthTexture depth && original is DepthTexture prior &&
+                    (depth.compareFunction != prior.compareFunction || depth.type != prior.type))) ||
                 (sources.TryGetValue(texture, out var known) && known.Kind != SourceKind.View))
                 throw IncompatibleSampler(name);
             return new(cooked.Id, SourceKind.View, texture, plane);

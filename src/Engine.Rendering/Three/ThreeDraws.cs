@@ -26,6 +26,8 @@ public static partial class THREE
     public sealed record ThreeDraw(string Id, WebGLRenderTarget? Target, Scene? Scene, PerspectiveCamera? Camera,
         ShaderMaterial? Material, N.Vector4? ClearColor)
     {
+        internal OrthographicCamera? OrthographicCamera { get; init; }
+        internal Object3D? SceneCamera => (Object3D?)Camera ?? OrthographicCamera;
         internal bool LoadsTarget { get; init; }
         internal N.Matrix4x4 View { get; init; }
         internal N.Matrix4x4 Projection { get; init; }
@@ -40,7 +42,7 @@ public static partial class THREE
         int Width, int Height)
     {
         internal static TargetLayout Capture(WebGLRenderTarget target) => new(target.texture.Layout, target.depthTexture,
-            target.depthTexture?.Layout, target.width, target.height);
+            target.depthTexture?.CookSampler(), target.width, target.height);
     }
 
     public sealed partial class WebGLRenderer
@@ -81,7 +83,7 @@ public static partial class THREE
 
         public void setClearColor(int color, double alpha = 1) => setClearColor(new Color(color), alpha);
 
-        private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material)
+        private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material, OrthographicCamera? orthographic = null)
         {
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
@@ -94,6 +96,7 @@ public static partial class THREE
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
                 LoadsTarget = load,
+                OrthographicCamera = orthographic,
                 Hidden = scene is null ? null : HiddenMeshes(scene),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
             };
@@ -105,6 +108,16 @@ public static partial class THREE
                 {
                     View = view, Projection = projection,
                     RenderCamera = camera.Forward(view, projection) with { ClearColor = color }
+                };
+            }
+            if (orthographic is not null)
+            {
+                var view = orthographic.View();
+                var projection = orthographic.projectionMatrix.value;
+                draw = draw with
+                {
+                    View = view, Projection = projection,
+                    RenderCamera = orthographic.Forward(view, projection) with { ClearColor = color }
                 };
             }
             commands.Add(draw);
@@ -130,6 +143,8 @@ public static partial class THREE
             int lastScene = Array.FindLastIndex(draws, draw => draw.Scene is not null);
             if (lastScene < 0 || draws[^1].Target is not null)
                 throw ThreeContract.Unsupported("WebGLRenderer requires a scene draw and a final screen draw");
+            if (draws[lastScene].OrthographicCamera is not null)
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
             int main = lastScene;
             while (main > 0 && draws[main].LoadsTarget && draws[main - 1].Target == draws[main].Target) main--;
             int[] ends = new int[draws.Length];
@@ -156,9 +171,21 @@ public static partial class THREE
                 if (!targets.Add(target))
                     throw new RenderContractException("THREE_TARGET_LOAD",
                         $"Draw {i + 1} reuses a target. Keep its scene draws consecutive, and set autoClear = false after the first clear.");
-                if (draw.Scene is not null && (!target.depthBuffer || target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
+                if (draw.Scene is not null && target.format == RedFormat)
+                    throw new RenderContractException("THREE_TARGET_RED_RASTER",
+                        $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
+                if (draw.Scene is not null && (target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
+                    throw new RenderContractException("THREE_TARGET_RASTER_SAMPLER",
+                        $"{draw.Label}: scene targets support clamp without mipmaps. Use a fullscreen numerical target before the first scene render for mipmaps or repeat.");
+                if (draw.Scene is not null && !target.depthBuffer)
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
                         "Scene targets require depthBuffer and clamp sampling without mipmaps.");
+                if (i > main && target.format == RedFormat)
+                    throw new RenderContractException("THREE_TARGET_RED_COLOR_PASS",
+                        $"{draw.Label}: RedFormat belongs to a fullscreen numerical target before the first scene render.");
+                if (i > main && target.texture.generateMipmaps)
+                    throw new RenderContractException("THREE_TARGET_COLOR_PASS_SAMPLER",
+                        $"{draw.Label}: mipmaps require a fullscreen numerical target before the first scene render.");
                 if (target.depthTexture is { } depth && (depth.Layout != DepthSampler ||
                     i > main || draw.Scene is null))
                     throw ThreeContract.Unsupported(draw.Label + " depthTexture", "Use a scene target with nearest clamp depth sampling.");
@@ -170,6 +197,7 @@ public static partial class THREE
 
         private void CheckFrameValues()
         {
+            CheckVisibilityCapacity();
             int start = 0;
             for (int i = 0; i < commands.Count; i++)
             {
@@ -188,7 +216,7 @@ public static partial class THREE
             var first = draws[start];
             var load = draws[index];
             if (start == index || first.Target != load.Target || first.Scene is null || load.Scene is null ||
-                first.Camera != load.Camera || first.View != load.View || first.Projection != load.Projection || first.Layout != load.Layout ||
+                first.SceneCamera != load.SceneCamera || first.View != load.View || first.Projection != load.Projection || first.Layout != load.Layout ||
                 load.Scene.background is not null)
                 throw new RenderContractException("THREE_TARGET_LOAD",
                     $"Draw {index + 1}: use consecutive scene draws with the same camera and no overlay background. The first draw initializes the target.");

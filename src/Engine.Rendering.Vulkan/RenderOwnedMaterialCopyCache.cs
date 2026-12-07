@@ -50,6 +50,7 @@ internal sealed class RenderOwnedMaterialCopyCache
         var x=a.BaseColorLinear;var y=b.BaseColorLinear;
         return ReferenceEquals(a,b)||(a.Id==b.Id&&a.AssetSha256==b.AssetSha256&&a.SourceSymbol==b.SourceSymbol
             &&a.Blend==b.Blend&&a.AuthorOrderedPremultiplied==b.AuthorOrderedPremultiplied
+            &&a.UsePremultipliedAttributeOffsets==b.UsePremultipliedAttributeOffsets
             &&a.ShadowPcfRadius==b.ShadowPcfRadius
             &&a.CullWithVertexDisplacement==b.CullWithVertexDisplacement
             &&a.ImportSourceSha256==b.ImportSourceSha256&&a.ImportTextureSha256==b.ImportTextureSha256&&a.ImportAdapter==b.ImportAdapter

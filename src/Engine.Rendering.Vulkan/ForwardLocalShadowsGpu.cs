@@ -71,7 +71,12 @@ public sealed unsafe partial class ForwardRenderer
             if (IsDeferred || _directionalShadows.Count > 0 || UsesOpaqueDepthPhase ||
                 _mayReadOpaqueColor || _mayReadOpaqueViewDepth ||
                 scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true)
+            {
+                if (scene.Instances.Any(instance => instance.TransparentBatch is not null))
+                    throw new RenderContractException("THREE_INSTANCE_TRANSPARENT_RECEIVE_SHADOW",
+                        "This scene's active shadows and Forward shader inputs cannot share the shadowless frame binding. Enable receiveShadow on the affected meshes or disable shadow casting on the lights.");
                 throw new RenderContractException("FORWARD_RECEIVE_SHADOW_PIPELINE", "ReceiveShadow=false requires Forward without authored directional shadow resources, opaque snapshots, or explicit vertex streams.");
+            }
         }
         object slot = CurrentShadowSlot;
         if (scene.Lighting is not { LocalShadows.Count: > 0 } lighting)

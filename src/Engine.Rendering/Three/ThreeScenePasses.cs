@@ -11,12 +11,13 @@ public static partial class THREE
         private RenderViewInstanceLayers[] instanceLayers = [];
         private ThreeRasterSequence?[] sequences = [];
         private uint[] drawLayers = [];
+        private uint cubeLayers;
         private ThreeDraw[] layerDraws = [];
         private bool useInstanceLayers;
         private bool layersChanged;
         private long layerMembership;
         private sealed record LayerBindings(long Membership, ThreeDraw[] Selection, uint[] Masks,
-            ThreeRasterSequence?[] Sequences, RenderViewInstanceLayers[] Instances, bool UsesLayers);
+            ThreeRasterSequence?[] Sequences, RenderViewInstanceLayers[] Instances, bool UsesLayers, uint CubeLayers, ThreeDraw? CubeSelection);
 
         private void FreezeSceneLayers()
         {
@@ -25,12 +26,12 @@ public static partial class THREE
             sequences = new ThreeRasterSequence?[declaration.Length];
         }
 
-        private static Dictionary<Scene, uint> SceneLayers(ThreeDraw[] draws)
+        private Dictionary<Scene, uint> SceneLayers(ThreeDraw[] draws)
         {
             var layers = new Dictionary<Scene, uint>();
-            foreach (var draw in draws)
+            foreach (var scene in draws.Select(draw => draw.Scene).Append(cookedCube?.Selection.Scene).OfType<Scene>())
             {
-                if (draw.Scene is not { } scene || layers.ContainsKey(scene)) continue;
+                if (layers.ContainsKey(scene)) continue;
                 if (layers.Count == 32)
                     throw new RenderContractException("THREE_SCENE_LAYERS", "One renderer supports at most 32 distinct Scene roots.");
                 layers.Add(scene, 1u << layers.Count);
@@ -62,28 +63,44 @@ public static partial class THREE
                 ? second.Hidden is { } other && hidden.SetEquals(other)
                 : second.Hidden is null);
 
+        private ThreeDraw? layerCubeSelection;
+
+        private void CheckVisibilityCapacity()
+        {
+            var cube = acceptedCube?.Selection;
+            if (commands.Count + (cube is null ? 0 : 1) <= 32 ||
+                cube?.Hidden is null && !commands.Any(draw => draw.Hidden is not null)) return;
+            var selections = new List<ThreeDraw>();
+            foreach (var draw in commands.Append(cube).OfType<ThreeDraw>())
+            {
+                if (draw.Scene is null || selections.Any(other => SameSelection(draw, other))) continue;
+                if (selections.Count == 32)
+                    throw new RenderContractException("THREE_SCENE_LAYERS", "One renderer supports at most 32 distinct scene visibility selections per frame.");
+                selections.Add(draw);
+            }
+        }
+
         private void RefreshLayers(bool membershipChanged = true, bool switchedPlan = false)
         {
             if (membershipChanged) layerMembership++;
-            if (!membershipChanged && !switchedPlan && SameVisibility(layerDraws)) return;
-            if (activePlan.LayerCache is { } cached && cached.Membership == layerMembership && SameVisibility(cached.Selection))
+            if (!membershipChanged && !switchedPlan && SameVisibility(layerDraws) && SameCubeSelection(layerCubeSelection)) return;
+            if (activePlan.LayerCache is { } cached && cached.Membership == layerMembership && SameVisibility(cached.Selection) && SameCubeSelection(cached.CubeSelection))
             {
-                (layerDraws, drawLayers, sequences, instanceLayers, useInstanceLayers) =
-                    (cached.Selection, cached.Masks, cached.Sequences, cached.Instances, cached.UsesLayers);
+                (layerDraws, drawLayers, sequences, instanceLayers, useInstanceLayers, cubeLayers, layerCubeSelection) =
+                    (cached.Selection, cached.Masks, cached.Sequences, cached.Instances, cached.UsesLayers, cached.CubeLayers, cached.CubeSelection);
                 layersChanged = true;
                 return;
             }
 
-            bool hasHidden = commands.Any(draw => draw.Hidden is not null);
+            bool hasHidden = commands.Any(draw => draw.Hidden is not null) || acceptedCube?.Selection.Hidden is not null;
             // Reuse the Scene masks when visibility is unmodified. Otherwise assign one bit
             // per distinct draw selection so the same scene can have different visible objects.
             var selections = new List<ThreeDraw>();
             uint[] masks = new uint[commands.Count];
-            for (int i = 0; i < commands.Count; i++)
+            uint Select(ThreeDraw draw)
             {
-                var draw = commands[i];
-                if (draw.Scene is null) continue;
-                if (!hasHidden) { masks[i] = sceneLayers[draw.Scene]; continue; }
+                if (draw.Scene is null) return 0;
+                if (!hasHidden) return sceneLayers[draw.Scene];
                 int selection = selections.FindIndex(other => SameSelection(draw, other));
                 if (selection < 0)
                 {
@@ -92,8 +109,11 @@ public static partial class THREE
                     selection = selections.Count;
                     selections.Add(draw);
                 }
-                masks[i] = 1u << selection;
+                return 1u << selection;
             }
+            for (int i = 0; i < commands.Count; i++) masks[i] = Select(commands[i]);
+            layerCubeSelection = acceptedCube?.Selection;
+            cubeLayers = layerCubeSelection is { } cube ? Select(cube) : 0;
 
             foreach (var scene in sceneLayers.Keys) sceneRevisions[scene] = scene.TreeRevision;
             useInstanceLayers = hasHidden || sceneLayers.Count > 1;
@@ -108,7 +128,7 @@ public static partial class THREE
                     uint mask = hasHidden ? 0 : sceneLayers[root];
                     for (int i = 0; i < selections.Count; i++)
                         if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true) mask |= 1u << i;
-                    if (node is InstancedMesh batch)
+                    if (node is Mesh batch && IsBatch(batch))
                     {
                         var entry = batches[batch];
                         for (uint i = 0; i < entry.Worlds.Length; i++) layers.Add(entry.FirstObject + i, mask);
@@ -129,10 +149,13 @@ public static partial class THREE
             // Selection masks may grow with the scene. The plan cache retains only masks whose
             // size was already charged to the input budget and presence needs no Hidden set.
             if (!hasHidden && sequences.All(sequence => sequence is null) && instanceLayers.Length * 32L <= layerDraws.Length * 384L)
-                activePlan.LayerCache = new(layerMembership, layerDraws, drawLayers, sequences, instanceLayers, useInstanceLayers);
+                activePlan.LayerCache = new(layerMembership, layerDraws, drawLayers, sequences, instanceLayers, useInstanceLayers, cubeLayers, layerCubeSelection);
             else activePlan.LayerCache = null;
             layersChanged = true;
         }
+
+        private bool SameCubeSelection(ThreeDraw? selection)
+            => acceptedCube?.Selection is { } cube ? selection is not null && SameSelection(cube, selection) : selection is null;
 
         private bool SameVisibility(ThreeDraw[] previous)
         {
@@ -165,15 +188,18 @@ public static partial class THREE
                 throw new RenderContractException("THREE_VIEW_CAMERA_TRANSFORM",
                     "Additional Three camera renders require a rigid camera transform for the GLSL normalMatrix.");
             var projection = draw.Projection;
+            bool orthographic = draw.OrthographicCamera is not null;
             if (projection.M12 != 0 || projection.M13 != 0 || projection.M14 != 0 ||
                 projection.M21 != 0 || projection.M23 != 0 || projection.M24 != 0 ||
-                projection.M31 != 0 || projection.M32 != 0 || projection.M34 != -1 ||
-                projection.M41 != 0 || projection.M42 != 0 || projection.M44 != 0)
+                projection.M31 != 0 || projection.M32 != 0 ||
+                (orthographic ? projection.M34 != 0 || projection.M44 != 1 :
+                    projection.M34 != -1 || projection.M41 != 0 || projection.M42 != 0 || projection.M44 != 0))
                 throw new RenderContractException("THREE_VIEW_CAMERA_PROJECTION",
-                    "Use PerspectiveCamera.updateProjectionMatrix() for a render sequence with additional cameras.");
+                    "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
             return draw.RenderCamera! with
             {
-                ThreeCamera = new(view, new(projection.M11, projection.M22, projection.M33, projection.M43))
+                ThreeCamera = new(view, new(projection.M11, projection.M22, projection.M33, projection.M43),
+                    orthographic ? new(projection.M41, projection.M42) : null)
             };
         }
     }

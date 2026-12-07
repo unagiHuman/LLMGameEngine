@@ -37,7 +37,7 @@ public static partial class THREE
     }
 
     /// <summary>Cooked PNG or JPEG, bound to the same GLSL sampler ABI as a DataTexture.</summary>
-    public sealed class ImageTexture : Texture
+    public class ImageTexture : Texture
     {
         private readonly ThreeImage? image;
         public string url { get; }
@@ -72,11 +72,12 @@ public static partial class THREE
         internal TextureFilter FieldFilter => UsesFieldSampler ? SamplingFilter : TextureFilter.Nearest;
         internal TextureAddress FieldAddress => UsesFieldSampler ? SamplingAddress : TextureAddress.Clamp;
 
+        internal virtual ThreeImage ReadImage() => image ??
+            throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{url}': the author shader Cook did not supply pixels.");
+
         internal (int Width, int Height, float[] Pixels) CookPixels()
         {
-            if (image is null)
-                throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{url}': the author shader Cook did not supply pixels.");
-            var (width, height, bytes) = image;
+            var (width, height, bytes) = ReadImage();
             RenderDeclarationBudget.Check(checked((long)width * height * 16));
             var values = new float[bytes.Length];
             int row = width * 4;

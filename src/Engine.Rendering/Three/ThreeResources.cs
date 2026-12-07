@@ -4,7 +4,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public enum SourceKind { Data, NumericTarget, View, Main, ColorPass }
+    public enum SourceKind { Data, NumericTarget, View, Main, ColorPass, Cube }
 
     public sealed record ThreeTextureSource(string Id, SourceKind Kind, Texture Texture, RenderViewPlane Plane);
     public sealed record ThreeColorRecipe(string Id, ShaderMaterial Material, TextureType Type);
@@ -14,6 +14,7 @@ public static partial class THREE
         private readonly Dictionary<Texture, ThreeTextureSource> sources = new();
         private readonly Dictionary<DataTexture, (TextureLayout Layout, int Version)> dataLayouts = new();
         private readonly Dictionary<ImageTexture, ThreeImageLayout> imageLayouts = new();
+        private readonly Dictionary<CanvasTexture, (int Width, int Height, int Version)> canvasLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
         private RenderViewPostInput[] postViewInputs = [];
         private RenderViews? views;
@@ -45,7 +46,7 @@ public static partial class THREE
             foreach (var target in resources.Targets)
                 if (cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
                     usesOffscreenCameras = retainInactiveViews = true;
-            var formats = resources.Targets.Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
+            var formats = resources.Targets.Where(target => target.format != RedFormat).Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
             var variants = new List<ThreeColorRecipe>();
             foreach (var material in resources.Materials)
             {
@@ -90,6 +91,7 @@ public static partial class THREE
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
             var readers = new List<RenderViewMaterialInput>();
+            var cubeReaders = new List<RenderCubeMaterialInput>();
             foreach (var recipe in recipeOrder)
                 foreach (var (name, texture) in recipe.Material.Samplers)
                 {
@@ -100,10 +102,12 @@ public static partial class THREE
                             Filter = texture.SamplingFilter, UseFallback = !declaration.Any(draw => draw.Id == source.Id),
                             Previous = declaration.Any(draw => draw.Id == source.Id) ? null : PreviousView(texture)
                         });
+                    else if (source.Kind == SourceKind.Cube) cubeReaders.Add(new(recipe.Id, name));
                     else if (source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{recipe.Id}/{name} reads {source.Id}, which is drawn after mesh materials.");
                 }
             materialViewInputs = readers.ToArray();
+            cubeMaterialInputs = cubeReaders.ToArray();
 
             var postReaders = new List<RenderViewPostInput>();
             bool hasRaster = false;
@@ -112,7 +116,7 @@ public static partial class THREE
                 var draw = declaration[i];
                 hasRaster |= draw.Scene is not null;
                 if (draw.Material is not { } material) continue;
-                if (!material.UsesFullscreenVertex() || material.transparent)
+                if (!material.UsesFullscreenVertex() || material.UsesTranslucentProgram)
                     throw ThreeContract.Unsupported(draw.Label + " FullScreenQuad.material",
                         "Use the fullscreen built-in vertex shader and an opaque fragmentShader.");
                 bool numerical = draw.Target is { } target && sources[target.texture].Kind == SourceKind.NumericTarget;
@@ -121,6 +125,8 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers)
                 {
                     var source = RequireSource(texture, name);
+                    if (source.Kind == SourceKind.Cube)
+                        throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
                     if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i)
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{draw.Id}/{name} reads {source.Id} before it is produced.");
@@ -138,9 +144,11 @@ public static partial class THREE
             postViewInputs = postReaders.ToArray();
             foreach (var material in optionalColors.Select(variant => variant.Material).Distinct())
             {
-                if (!material.UsesFullscreenVertex() || material.transparent)
+                if (!material.UsesFullscreenVertex() || material.UsesTranslucentProgram)
                     throw ThreeContract.Unsupported("FullScreenQuad.material", "Use the fullscreen built-in vertex shader and an opaque fragmentShader.");
-                foreach (var (name, texture) in material.Samplers) _ = RequireSource(texture, name);
+                foreach (var (name, texture) in material.Samplers)
+                    if (RequireSource(texture, name).Kind == SourceKind.Cube)
+                        throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
             }
             if (createdResources is { } resources)
             {
@@ -153,10 +161,19 @@ public static partial class THREE
         private ThreeTextureSource RequireSource(Texture texture, string name)
         {
             if (sources.TryGetValue(texture, out var source)) return source;
+            if (texture is CubeRenderTargetTexture cube)
+            {
+                CheckCubeTexture(cube, name);
+                sources.Add(cube, source = new(CubeId, SourceKind.Cube, cube, RenderViewPlane.Color));
+                return source;
+            }
             var target = texture is RenderTargetTexture color ? color.Target : (texture as DepthTexture)?.Owner;
             if (target is not null && cookedTargets.TryGetValue(target, out var cooked))
             {
                 target.texture.CheckSampler("WebGLRenderTarget");
+                if (target.format == RedFormat || target.texture.generateMipmaps)
+                    throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
+                        "Record RedFormat or mipmapped targets as fullscreen draws before the first scene render.");
                 if (texture is DepthTexture depth && (depth != cooked.Layout.Depth || depth.Layout != DepthSampler))
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use a cooked nearest-clamp depth attachment.");
                 source = new(cooked.Id, SourceKind.View, texture, texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color);
@@ -169,6 +186,12 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{image.url}': the image belongs to another scene factory.");
                 source = new(Name("threeImage", (uint)imageLayouts.Count), SourceKind.Data, image, RenderViewPlane.Color);
                 imageLayouts.Add(image, image.ImageLayout());
+                if (image is CanvasTexture canvas)
+                {
+                    if (canvas.image.Columns == 0 || canvas.image.Rows == 0)
+                        throw CanvasError("SIZE", "CanvasTexture requires a canvas with positive width and height.");
+                    canvasLayouts.Add(canvas, (canvas.image.Columns, canvas.image.Rows, canvas.version));
+                }
                 sources.Add(image, source);
                 return source;
             }
@@ -188,12 +211,13 @@ public static partial class THREE
             var source = sources[material.Samplers[name]];
             var sampler = source.Kind switch
             {
-                SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip),
+                SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip, source.Texture is DataTexture { IsHalf: true }),
                 SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
                     ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),
                 _ => graph.Texture2D(name, source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor)
             };
             sampler.ThreeTarget = source.Kind != SourceKind.Data;
+            sampler.CompareLessOrEqual = source.Texture is DepthTexture { compareFunction: LessEqualCompare };
             if (source.Texture is ImageTexture image) image.BindSampler(sampler);
             return sampler;
         }
@@ -205,6 +229,9 @@ public static partial class THREE
             foreach (var (data, layout) in dataLayouts)
                 if (data.Layout != layout.Layout)
                     throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", "DataTexture sampler changed after Cook.");
+            foreach (var (canvas, layout) in canvasLayouts)
+                if (canvas.image.Columns != layout.Width || canvas.image.Rows != layout.Height)
+                    throw CanvasError("LAYOUT_CHANGED", "CanvasTexture dimensions are fixed after Cook. Change its pixels and set needsUpdate.");
             foreach (var (image, layout) in imageLayouts)
                 if (image.ImageLayout() != layout)
                     throw new RenderContractException("THREE_TEXTURE_LAYOUT_CHANGED", $"TextureLoader '{image.url}': sampler or UV transform changed after Cook.");
@@ -218,6 +245,12 @@ public static partial class THREE
                 if (data.Version == cached.Version) continue;
                 setData(sources[data].Id, data.CopyPixels());
                 dataLayouts[data] = (cached.Layout, data.Version);
+            }
+            foreach (var (canvas, cached) in canvasLayouts)
+            {
+                if (canvas.version == cached.Version) continue;
+                setData(sources[canvas].Id, canvas.CookPixels().Pixels);
+                canvasLayouts[canvas] = (cached.Width, cached.Height, canvas.version);
             }
         }
 
@@ -237,12 +270,13 @@ public static partial class THREE
             int count = 0;
             var previousViews = ReferenceEquals(viewPlan, activePlan) ? views : activePlan.ViewCache;
             uint? mainLayers = useInstanceLayers ? drawLayers[mainDraw] : null;
-            bool dirty = previousViews is null || previousViews.MainLayers != mainLayers || previousViews.RetainInactiveViews != retainInactiveViews ||
+            var cube = SceneCube();
+            bool dirty = previousViews is null || previousViews.CubeCapture != cube || previousViews.MainLayers != mainLayers || previousViews.RetainInactiveViews != retainInactiveViews ||
                 layersChanged && !previousViews.InstanceLayers.SequenceEqual(instanceLayers);
             for (int i = 0; i < mainDraw; i++)
             {
                 var draw = commands[i];
-                if (draw.LoadsTarget || draw.Camera is null || draw.Target is not { } target) continue;
+                if (draw.LoadsTarget || draw.SceneCamera is null || draw.Target is not { } target) continue;
                 string id = declaration[i].Id;
                 var cameraValue = DrawCamera(i);
                 var format = ViewFormat(target);
@@ -262,9 +296,9 @@ public static partial class THREE
                 count++;
             }
             if (dirty || (previousViews?.Views.Count ?? 0) != count)
-                views = count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null
+                views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null
                     ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
-                        mainLayers, retainInactiveViews, activePlan.Color)
+                        mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs)
                     : null;
             else views = previousViews;
             viewPlan = activePlan;

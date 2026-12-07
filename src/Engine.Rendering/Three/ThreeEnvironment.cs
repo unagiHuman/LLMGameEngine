@@ -4,8 +4,9 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public enum Mapping { UV = 300, EquirectangularReflection = 303 }
+    public enum Mapping { UV = 300, CubeReflection = 301, EquirectangularReflection = 303 }
     public const Mapping UVMapping = Mapping.UV;
+    public const Mapping CubeReflectionMapping = Mapping.CubeReflection;
     public const Mapping EquirectangularReflectionMapping = Mapping.EquirectangularReflection;
 
     public sealed class HDRTexture : Texture
@@ -47,7 +48,8 @@ public static partial class THREE
         public double backgroundIntensity { get; set; } = 1;
     }
 
-    private readonly record struct ThreeEnvironment(ForwardEnvironment? Lighting, ForwardEnvironmentBackground? Background);
+    private readonly record struct ThreeEnvironment(ForwardEnvironment? Lighting, ForwardEnvironmentBackground? Background,
+        float? MaterialEnvironmentIntensity = null);
 
     public sealed partial class WebGLRenderer
     {
@@ -61,7 +63,17 @@ public static partial class THREE
                 foreach (var root in sceneLayers.Keys)
                     if (root != scene && (root.environment is not null || root.background is HDRTexture))
                         throw UnsupportedProperty("Distinct HDR environments in WebGLRenderer.render scenes", "Share one Scene across these views.");
-            if (scene.environment is null && backdrop is null) return default;
+            CubeRenderTargetTexture? materialCube = null;
+            foreach (var recipe in forwardRecipeOrder)
+            {
+                var map = recipe.Standard!.EnvironmentMap;
+                if (map is null || map == materialCube) continue;
+                if (map is not CubeRenderTargetTexture cube)
+                    throw new RenderContractException("THREE_ENV_MAP", "MeshStandardMaterial.envMap requires a WebGLCubeRenderTarget texture.");
+                CheckCubeTexture(cube, "MeshStandardMaterial.envMap");
+                materialCube = cube;
+            }
+            if (scene.environment is null && backdrop is null && materialCube is null) return default;
 
             HDRTexture Owned(Texture texture, string property)
             {
@@ -71,7 +83,20 @@ public static partial class THREE
                 return hdr;
             }
             ForwardEnvironment? lighting = null;
-            if (scene.environment is { } texture)
+            float? overrideIntensity = null;
+            if (scene.environment is CubeRenderTargetTexture sceneCube)
+                CheckCubeTexture(sceneCube, "Scene.environment");
+            if (materialCube is not null)
+            {
+                if (scene.environment is not (null or CubeRenderTargetTexture))
+                    throw new RenderContractException("THREE_ENV_MAP_MIX", "Use the same CubeCamera texture for material and scene lighting.");
+                overrideIntensity = scene.environment is null ? 0 : ToFloat(scene.environmentIntensity);
+                ForwardEnvironment.ValidateIntensity(overrideIntensity.Value);
+                lighting = ForwardEnvironment.FromScene(CubeId);
+            }
+            else if (scene.environment is CubeRenderTargetTexture)
+                lighting = ForwardEnvironment.FromScene(CubeId, ToFloat(scene.environmentIntensity));
+            else if (scene.environment is { } texture)
             {
                 lighting = new(Owned(texture, "Scene.environment").Lighting, ToFloat(scene.environmentIntensity));
                 lighting.Validate();
@@ -83,7 +108,9 @@ public static partial class THREE
                     ToFloat(scene.backgroundBlurriness), ToFloat(scene.backgroundIntensity));
                 background.Validate();
             }
-            return new(lighting, background);
+            if (frozen && !cubePrefilter && lighting?.ViewCaptureId == CubeId)
+                throw new RenderContractException("THREE_CUBE_ENV_NOT_COOKED", "Assign the cube to envMap or Scene.environment in the first frame to Cook its lighting filter.");
+            return new(lighting, background, overrideIntensity);
         }
     }
 }

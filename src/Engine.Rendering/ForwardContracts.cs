@@ -94,6 +94,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     /// in declaration order with local-to-world transforms. False preserves the single-instance contract.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AuthorOrderedPremultiplied {get;init;}
+    internal bool UsePremultipliedAttributeOffsets { get; init; }
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
     public Texture2DAsset? BaseTexture { get; init; }
     /// <summary>Optional maps for the standard Forward PBR surface.</summary>
@@ -226,7 +227,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     }
 }
 
-internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Perspective);
+internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Projection, Vector2? OrthographicOffset = null);
 internal sealed record ThreeRasterSequence(uint[] Masks, IReadOnlyDictionary<uint, uint> Layers)
 {
     internal bool Includes(uint mask, ForwardInstance instance)
