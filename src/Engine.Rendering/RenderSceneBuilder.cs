@@ -110,7 +110,7 @@ public sealed partial class RenderSceneBuilder
     private sealed record MaterialEntry(ForwardMaterial Material, string? TextureId, bool GeneratedIdentity);
     private sealed record InstanceEntry(string MeshId, string MaterialId, Matrix4x4 World, uint ObjectId, bool CastShadow,
         Vector3? Color = null, IReadOnlyList<ForwardInstanceAttribute>? Attributes = null, bool Batch = false, float RenderOrder = 0,
-        bool ReceiveShadow = true, bool DisableFrustumCulling = false);
+        bool ReceiveShadow = true, bool DisableFrustumCulling = false, TransparentInstanceBatch? TransparentBatch = null);
 
     /// <summary>Registration takes a copy of vertex/index arrays; later caller mutation cannot change this builder.</summary>
     public RenderSceneBuilder AddMesh(ForwardMesh mesh) => declaring ? DeclareMesh(mesh) : AddMeshCore(mesh);
@@ -256,21 +256,22 @@ public sealed partial class RenderSceneBuilder
 
     private RenderSceneBuilder AddInstanceCore(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow,
         Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false, float renderOrder = 0,
-        bool receiveShadow = true, bool disableFrustumCulling = false)
+        bool receiveShadow = true, bool disableFrustumCulling = false, TransparentInstanceBatch? transparentBatch = null)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
 #endif
         if (ValidatesRetainedCandidate)
             return ApplyRetainedEdit(candidate => candidate.AddInstanceCore(id, meshId, materialId, world, objectId,
-                castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling));
+                castShadow, color, attributes, batch, renderOrder, receiveShadow, disableFrustumCulling, transparentBatch));
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
         ValidateRenderOrder(id, renderOrder);
         if (instances.ContainsKey(id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
         if (objectId == 0) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId=0; reason=zero; allowed=nonzero unique uint. Use typed PrimitiveScene.Bind for assigned ids.");
         if (!objectIds.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId={objectId}; reason=duplicate; existingInstance={instances.First(p => p.Value.ObjectId == objectId).Key}. Use distinct ids or a nonoverlapping PrimitiveScene.Bind range.");
-        instances.Add(id, new(meshId, materialId, world, objectId, castShadow, color, attributes is null ? null : Array.AsReadOnly(attributes), batch, renderOrder, receiveShadow, disableFrustumCulling));
+        instances.Add(id, new(meshId, materialId, world, objectId, castShadow, color, attributes is null ? null : Array.AsReadOnly(attributes),
+            batch, renderOrder, receiveShadow, disableFrustumCulling, transparentBatch));
         Register(RenderSceneElementKind.Instance, id); Changed(RenderSceneChangeImpact.Topology);
         return this;
     }

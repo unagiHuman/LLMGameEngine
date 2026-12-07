@@ -36,7 +36,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly bool _legacyMaterialValidation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_MATERIAL_VALIDATION")=="1";
     private sealed record MaterialValidationProof(ShaderProgram Program,MaterialProgramBinding Binding,long TextureBytes);
     private readonly Dictionary<string,MaterialValidationProof> _materialValidationProofs=new(StringComparer.Ordinal);
-    private sealed record MaterialBlendHash(string NativeInputHash,ForwardMaterialBlend Blend,string Hash);
+    private sealed record MaterialBlendHash(string NativeInputHash,ForwardMaterialBlend Blend,bool AttributeOffsets,string Hash);
     private readonly Dictionary<string,MaterialBlendHash> _materialBlendHashes=new(StringComparer.Ordinal);
     private readonly List<string> _materialBlendHashRemovals=[];
     private long _materialBindingValidationRuns,_materialBindingValidationReuses,_materialBackendValidationRuns,_materialBackendValidationReuses;
@@ -434,10 +434,12 @@ public sealed unsafe partial class ForwardRenderer
         if(material.Blend==ForwardMaterialBlend.Opaque)return hash;
         // Preserve the exact legacy Opaque hash. Blend selects a different native pipeline;
         // memoize its derived identity without repeating complete input hashing or allocation.
-        if(_materialBlendHashes.TryGetValue(material.Id,out var old)&&old.NativeInputHash==hash&&old.Blend==material.Blend)return old.Hash;
-        string blendHash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hash+"\nforward-material-blend="+material.Blend)));
+        bool attributeOffsets=material.UsePremultipliedAttributeOffsets;
+        if(_materialBlendHashes.TryGetValue(material.Id,out var old)&&old.NativeInputHash==hash&&old.Blend==material.Blend&&old.AttributeOffsets==attributeOffsets)return old.Hash;
+        string blendIdentity=hash+"\nforward-material-blend="+material.Blend+(attributeOffsets?"\nattribute-offsets-v1":"");
+        string blendHash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(blendIdentity)));
         if(_materialBlendHashes.ContainsKey(material.Id)||_materialBlendHashes.Count<RenderMaterialHashCache.MaximumEntries)
-            _materialBlendHashes[material.Id]=new(hash,material.Blend,blendHash);
+            _materialBlendHashes[material.Id]=new(hash,material.Blend,attributeOffsets,blendHash);
         return blendHash;
     }
     private string MaterialValueHash(ForwardMaterial material)=>ResolveMaterialProgram(material)?.ContentSha256??"";
@@ -526,7 +528,9 @@ public sealed unsafe partial class ForwardRenderer
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
                 var program=target.Program??throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
-                target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:MainTransparentPass,program.Layout,false,false,true,materialBlend:material.Blend,transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment));
+                target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:MainTransparentPass,program.Layout,false,false,true,materialBlend:material.Blend,
+                    transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment),
+                    attributeOffsets: material.UsePremultipliedAttributeOffsets && UsesForwardVertexAttributes(program.Package));
             }
             return target;
         }

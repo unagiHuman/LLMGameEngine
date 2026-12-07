@@ -9,6 +9,9 @@ public readonly record struct ForwardInstanceAttribute(string Name, ShaderValueT
 internal readonly record struct BoundRetainedShadowCaster(int MaterialIndex, int MeshIndex);
 internal sealed record RetainedDrawOptions(uint? Layers, BoundRetainedShadowCaster? ShadowCaster);
 
+// Runtime metadata for rows that share one position in the transparent draw queue.
+internal sealed record TransparentInstanceBatch(uint FirstObjectId, Vector3 SortPosition);
+
 public sealed partial record ForwardInstance
 {
     private readonly IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes;
@@ -28,6 +31,7 @@ public sealed partial record ForwardInstance
     internal IReadOnlyList<ForwardInstanceAttribute>? OwnedInstanceAttributes { init => instanceAttributes = value; }
     internal const int MaximumInstanceAttributes = 4;
     internal bool BatchInstance { get; init; }
+    internal TransparentInstanceBatch? TransparentBatch { get; init; }
     internal RetainedDrawOptions? RetainedDraw { get; init; }
     internal uint? RetainedLayers => RetainedDraw?.Layers;
     internal BoundRetainedShadowCaster? RetainedShadow => RetainedDraw?.ShadowCaster;

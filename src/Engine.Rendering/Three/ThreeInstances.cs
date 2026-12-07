@@ -170,11 +170,16 @@ public static partial class THREE
         private readonly Dictionary<Mesh, ThreeMaterialRecipe> batchRecipes = new();
         private Dictionary<Mesh, Batch> batches = new();
         private bool hasShaderBatches;
+        private bool hasGroupedTransparency;
+
+        // Only a scene with a shadow-casting light needs the alternate descriptors.
+        private bool OmitShadowlessBinding => hasGroupedTransparency && acceptedForward.Lighting?.LocalShadows.Count is not > 0;
 
         private sealed record Batch(string Id, uint FirstObject, int ReservedObjects, Mesh Mesh, BufferGeometry Geometry, string GeometryId,
             N.Matrix4x4 ObjectWorld, bool FrustumCulled, bool CastShadow, bool ReceiveShadow, float Order,
-            int MatrixVersion, int ColorVersion, int GeometryVersion,
-            N.Matrix4x4[] LocalRows, N.Matrix4x4[] Worlds, N.Vector3[] Colors, AttributeSnapshot[] Attributes);
+            int MatrixVersion, int ColorVersion, int GeometryVersion, int GeometryPositionVersion,
+            N.Matrix4x4[] LocalRows, N.Matrix4x4[] Worlds, N.Vector3[] Colors, AttributeSnapshot[] Attributes,
+            TransparentInstanceBatch? TransparentDraw);
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
 
@@ -182,14 +187,13 @@ public static partial class THREE
 
         private void CaptureBatch(Mesh mesh)
         {
-            if (mesh.geometry is InstancedBufferGeometry) CheckGeometryBatch(mesh);
+            CheckBatch(mesh);
+            hasGroupedTransparency |= UsesGroupedTransparency(mesh);
             if (mesh is InstancedMesh && mesh.material is MeshColorMaterial standard)
             {
                 batchRecipes.Add(mesh, CaptureForwardMaterial(standard, instanced: true));
                 return;
             }
-            if (mesh.material.transparent)
-                throw ThreeContract.Unsupported("InstancedMesh with transparent ShaderMaterial", "Use opaque materials for a retained batch.");
             var material = mesh.material as ShaderMaterial ?? throw UnsupportedProperty("InstancedMesh.material", "Use a built-in mesh material or ShaderMaterial.");
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
@@ -224,22 +228,42 @@ public static partial class THREE
                 : "Create the material inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
         }
 
-        private static void CheckGeometryBatch(Mesh mesh)
+        private static void CheckBatch(Mesh mesh)
         {
-            if (mesh is InstancedMesh || mesh.material is not ShaderMaterial || mesh.material.transparent)
-                throw new RenderContractException("THREE_INSTANCE_GEOMETRY_MATERIAL",
-                    "Use InstancedBufferGeometry on Mesh with an opaque ShaderMaterial.");
-            if (!mesh.geometry.InstanceAttributes.Any())
-                throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_LAYOUT",
-                    "InstancedBufferGeometry requires at least one InstancedBufferAttribute.");
+            if (mesh.geometry is InstancedBufferGeometry)
+            {
+                if (mesh is InstancedMesh || mesh.material is not ShaderMaterial)
+                    throw new RenderContractException("THREE_INSTANCE_GEOMETRY_MATERIAL",
+                        "Use InstancedBufferGeometry on Mesh with ShaderMaterial.");
+                if (!mesh.geometry.InstanceAttributes.Any())
+                    throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_LAYOUT",
+                        "InstancedBufferGeometry requires at least one InstancedBufferAttribute.");
+            }
+            if (UsesGroupedTransparency(mesh) && mesh.castShadow)
+                throw new RenderContractException("THREE_INSTANCE_TRANSPARENT_SHADOW",
+                    "Transparent instance batches require castShadow = false. Use a separate opaque mesh to cast a shadow.");
+        }
+
+        private static bool UsesGroupedTransparency(Mesh mesh) => mesh.material.UsesTranslucentProgram &&
+            mesh.material is not MeshStandardMaterial { Imported: not null };
+
+        private void CheckTransparentBatchQueue()
+        {
+            if (batchRecipes.Count != 0 &&
+                nodes.Any(entry => entry.Object is Mesh mesh && IsBatch(mesh) && UsesGroupedTransparency(mesh)) &&
+                nodes.Any(entry => entry.Object is Mesh { material: MeshStandardMaterial { Imported: { } source } } &&
+                    RenderSceneTransparency.IsSorted(source.Blend)))
+                throw new RenderContractException("THREE_INSTANCE_TRANSPARENT_QUEUE",
+                    "Transparent instance batches require a scene-authored material for other transparent meshes in the scene. Imported glTF BLEND uses a separate straight-alpha queue.");
         }
 
         private static bool MatchesBatchMaterial(ThreeMaterialRecipe recipe, Mesh mesh)
             => IsBatch(mesh) && ((Material?)recipe.Standard?.Material ?? recipe.Material) == mesh.material;
 
         private bool BatchCastShadow(Mesh mesh) => mesh.material is MeshColorMaterial && CastShadow(mesh);
-        private static bool BatchReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial || mesh.receiveShadow;
-        private static float BatchOrder(Mesh mesh, N.Matrix4x4 view) => mesh.material is MeshColorMaterial ? Order(mesh, view) : 0;
+        private bool BatchReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial || mesh.receiveShadow || OmitShadowlessBinding;
+        private static float BatchOrder(Mesh mesh, N.Matrix4x4 view)
+            => mesh.material is MeshStandardMaterial { Imported: not null } ? Order(mesh, view) : 0;
 
         private static bool BatchChanged(Batch entry, bool castShadow, bool receiveShadow, float order)
         {
@@ -248,7 +272,9 @@ public static partial class THREE
             return mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Worlds.Length || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
                 castShadow != entry.CastShadow || receiveShadow != entry.ReceiveShadow || order != entry.Order ||
                 (instanced?.instanceMatrix.Version ?? -1) != entry.MatrixVersion || (instanced?.ColorVersion ?? -1) != entry.ColorVersion ||
-                mesh.geometry.Revision != entry.GeometryVersion || entry.Attributes.Any(item => item.Source.Version != item.Version);
+                mesh.geometry.Revision != entry.GeometryVersion ||
+                (entry.TransparentDraw is not null && mesh.geometry.PositionVersion != entry.GeometryPositionVersion) ||
+                entry.Attributes.Any(item => item.Source.Version != item.Version);
         }
 
         private static int BatchCount(Mesh mesh) => mesh is InstancedMesh instanced
@@ -258,7 +284,7 @@ public static partial class THREE
             Batch? previous, N.Matrix4x4 view)
         {
             var instanced = mesh as InstancedMesh;
-            if (mesh.geometry is InstancedBufferGeometry) CheckGeometryBatch(mesh);
+            CheckBatch(mesh);
             var attributes = recipe.Standard is null ? mesh.geometry.InstanceAttributes.ToArray() : [];
             if (attributes.Length != recipe.InstanceAttributes.Count ||
                 attributes.Any(pair => !recipe.InstanceAttributes.TryGetValue(pair.Key, out var type) || type != pair.Value.Type))
@@ -286,6 +312,14 @@ public static partial class THREE
             var localRows = newLocalRows ? (instanced is null ? [] : instanced.LocalRows.ToArray()) : previous!.LocalRows;
             bool matrices = resize || newLocalRows || mesh.World != previous!.ObjectWorld;
             var worlds = matrices ? BuildWorlds(mesh, count, localRows) : previous!.Worlds;
+            var transparentDraw = previous?.TransparentDraw;
+            if (UsesGroupedTransparency(mesh))
+            {
+                bool boundsChanged = previous is null || mesh.geometry != previous.Geometry ||
+                    mesh.geometry.Revision != previous.GeometryVersion || mesh.geometry.PositionVersion != previous.GeometryPositionVersion;
+                if (matrices || boundsChanged)
+                    transparentDraw = new(first, BatchSortPosition(mesh, localRows.AsSpan(0, instanced is null ? 0 : count), boundsChanged));
+            }
             int colorVersion = instanced?.ColorVersion ?? -1;
             var colors = resize || previous!.ColorVersion != colorVersion
                 ? Enumerable.Range(0, count).Select(row => instanced?.ColorAt(row) ?? N.Vector3.One).ToArray()
@@ -307,18 +341,20 @@ public static partial class THREE
                 if (previous is not null) RemoveBatch(builder, previous);
                 if (worlds.Length > 0)
                     builder.AddInstances(id, geometry, recipe.Id, worlds, first, colors, streams.Select(s => s.Data).ToArray(),
-                        castShadow, order, mesh.frustumCulled, receiveShadow);
+                        castShadow, order, mesh.frustumCulled, receiveShadow, transparentDraw);
             }
             else
             {
                 if (matrices) PatchWorlds(builder, id, previous.Worlds, worlds);
-                if (castShadow != previous.CastShadow || receiveShadow != previous.ReceiveShadow || order != previous.Order)
+                if (castShadow != previous.CastShadow || receiveShadow != previous.ReceiveShadow || order != previous.Order ||
+                    transparentDraw != previous.TransparentDraw)
                     for (int row = 0; row < worlds.Length; row++)
                     {
                         string rowId = RowId(id, row);
                         if (castShadow != previous.CastShadow) builder.SetCastShadow(rowId, castShadow);
                         if (receiveShadow != previous.ReceiveShadow) builder.SetThreeReceiveShadow(rowId, receiveShadow);
                         if (order != previous.Order) builder.SetThreeRenderOrder(rowId, order);
+                        if (transparentDraw != previous.TransparentDraw) builder.SetTransparentInstanceBatch(rowId, transparentDraw!);
                     }
                 if (colors != previous.Colors || !streams.SequenceEqual(previous.Attributes))
                 {
@@ -332,9 +368,44 @@ public static partial class THREE
                 }
             }
             return new(id, first, reserved, mesh, mesh.geometry, geometry, mesh.World, mesh.frustumCulled, castShadow, receiveShadow, order, matrixVersion,
-                colorVersion, mesh.geometry.Revision, localRows, worlds, colors, streams);
+                colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw);
         }
 
+        private static N.Vector3 BatchSortPosition(Mesh mesh, ReadOnlySpan<N.Matrix4x4> localRows, bool boundsChanged)
+        {
+            if (boundsChanged || mesh.geometry.boundingSphere is null) mesh.geometry.computeBoundingSphere();
+            var bounds = mesh.geometry.boundingSphere!;
+            var center = bounds.center.value;
+
+            // Bound the active instance matrices in object space. GLSL attributes do
+            // not alter this sort key, and no camera can change the order of the rows.
+            N.Vector3 combined = default;
+            float radius = -1;
+            foreach (var local in localRows)
+            {
+                var next = N.Vector3.Transform(center, local);
+                var scale = MathF.Max(N.Vector3.TransformNormal(N.Vector3.UnitX, local).Length(),
+                    MathF.Max(N.Vector3.TransformNormal(N.Vector3.UnitY, local).Length(),
+                        N.Vector3.TransformNormal(N.Vector3.UnitZ, local).Length()));
+                float size = (float)bounds.radius * scale;
+                var delta = next - combined;
+                float distance = delta.Length();
+                if (radius < 0 || size >= distance + radius)
+                {
+                    (combined, radius) = (next, size);
+                }
+                else if (radius < distance + size)
+                {
+                    float union = (distance + radius + size) * .5f;
+                    combined += delta * ((union - radius) / distance);
+                    radius = union;
+                }
+            }
+            var world = N.Vector3.Transform(localRows.IsEmpty ? center : combined, mesh.World);
+            if (!RenderMath.Finite(world))
+                throw new RenderContractException("THREE_INSTANCE_SORT_BOUNDS", "Transparent instance bounds must have a finite world center.");
+            return world;
+        }
         private static N.Matrix4x4[] BuildWorlds(Mesh mesh, int count, N.Matrix4x4[] local)
         {
             var result = new N.Matrix4x4[count];

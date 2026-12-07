@@ -193,7 +193,11 @@ public static partial class THREE
             foreach (var entry in instances.Values)
                 if (!entry.Matches(entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
             foreach (var entry in batches.Values)
+            {
                 if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
+                CheckBatch(entry.Mesh);
+            }
+            CheckTransparentBatchQueue();
         }
 
         private DrawPlan PrepareDrawPlan()
