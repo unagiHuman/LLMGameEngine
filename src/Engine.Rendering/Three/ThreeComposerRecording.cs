@@ -30,7 +30,7 @@ public static partial class THREE
             if (pass is not (RenderPass or ShaderPass or UnrealBloomPass or OutputPass))
                 throw new RenderContractException("THREE_COMPOSER_PASS_UNSUPPORTED",
                     $"{pass.GetType().Name} has no Cook path. Use RenderPass, ShaderPass, UnrealBloomPass or OutputPass.");
-            if (!registered && (frozen || currentWindow is not null))
+            if (!registered && (frozen || inAnimationCallback))
                 throw new RenderContractException("THREE_COMPOSER_PASS_NOT_COOKED",
                     "Add each possible pass in ThreeScene.Create(). Use enabled, removePass or addPass on an existing registered pass.");
             if (pass is ShaderPass shader)

@@ -37,69 +37,17 @@ public sealed unsafe partial class ForwardRenderer
             InitializationEnd("vulkan-instance", instanceStart);
             Created();
         }
-        uint count = 0;
-        Check(_vk.EnumeratePhysicalDevices(_instance, ref count, null), "EnumeratePhysicalDevicesCount");
-        if (count == 0) throw new NotSupportedException("No Vulkan physical device found.");
-        var devices = new PhysicalDevice[count];
-        fixed (PhysicalDevice* pointer = devices)
-            Check(_vk.EnumeratePhysicalDevices(_instance, ref count, pointer), "EnumeratePhysicalDevices");
-        PhysicalDeviceProperties selectedProperties = default;
-        Format selectedDepth = default;
-        uint selectedFamily = 0;
-        QueueFlags selectedQueueFlags = 0;
-        int selectedRank = -1;
-        for(int physicalIndex=0;physicalIndex<devices.Length;physicalIndex++)
-        {
-            PhysicalDevice candidate=devices[physicalIndex]; if(_requestedPhysicalDeviceIndex is {} requested&&requested!=(uint)physicalIndex)continue;
-            _vk.GetPhysicalDeviceProperties(candidate, out PhysicalDeviceProperties properties);
-            if (properties.ApiVersion < required || properties.DeviceType == PhysicalDeviceType.Cpu) continue;
-            _vk.GetPhysicalDeviceFormatProperties(candidate, Format.R8G8B8A8Unorm, out FormatProperties format);
-            var requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
-            if(_defaultFxaaShaderPath is not null)requiredFormat |= FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
-            if ((format.OptimalTilingFeatures & requiredFormat) != requiredFormat) continue;
-            if(_defaultFxaaShaderPath is not null && (properties.Limits.MaxStorageBufferRange < (ulong)_renderWidth*_renderHeight*4 || properties.Limits.MaxComputeWorkGroupInvocations < 64)) continue;
-            requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
-            if(_pipelineSettings is not null){_vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var hdr);if((hdr.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit))!=(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit)||properties.Limits.MaxStorageBufferRange<64*1024*1024||properties.Limits.MaxComputeWorkGroupInvocations<64)continue;}
-            _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32Uint,out var idProperties);
-            if((idProperties.OptimalTilingFeatures&requiredFormat)!=requiredFormat||properties.Limits.MaxColorAttachments<2)continue;
-            if(_usesMotion&&(idProperties.OptimalTilingFeatures&FormatFeatureFlags.SampledImageBit)==0)continue;
-            if(_usesSurfaceData)
-            {
-                _vk.GetPhysicalDeviceFeatures(candidate,out var surfaceFeatures);
-                _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var surfaceFormat);
-                var surfaceRequired=FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
-                if(properties.Limits.MaxColorAttachments<3||!surfaceFeatures.IndependentBlend||(surfaceFormat.OptimalTilingFeatures&surfaceRequired)!=surfaceRequired)continue;
-            }
-            if (properties.Limits.MaxPushConstantsSize < 80) continue;
-            Format candidateDepth = default;
-            foreach (Format depth in new[] { Format.D32Sfloat, Format.D16Unorm })
-            {
-                _vk.GetPhysicalDeviceFormatProperties(candidate, depth, out FormatProperties depthProperties);
-                var depthRequired=FormatFeatureFlags.DepthStencilAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
-                if ((depthProperties.OptimalTilingFeatures & depthRequired) == depthRequired)
-                { candidateDepth = depth; break; }
-            }
-            if (candidateDepth == default) continue;
-            uint familiesCount = 0;
-            _vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, null);
-            var families = new QueueFamilyProperties[familiesCount];
-            fixed (QueueFamilyProperties* pointer = families)
-                _vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, pointer);
-            for (uint family = 0; family < familiesCount; family++)
-            {
-                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||(_pipelineSettings is not null||_defaultFxaaShaderPath is not null)&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
-                string candidateName = Marshal.PtrToStringUTF8((nint)properties.DeviceName)!;
-                int rank = VulkanDeviceSelection.Rank(properties.DeviceType, candidateName);
-                if (rank > selectedRank)
-                {
-                    _physical = candidate; selectedProperties = properties; selectedFamily = family; selectedQueueFlags = families[family].QueueFlags; selectedRank = rank; selectedDepth = candidateDepth;_timestampBits=families[family].TimestampValidBits;_timestampPeriod=properties.Limits.TimestampPeriod;
-                }
-                break;
-            }
-        }
+        var (physical, selectedProperties, selectedDepth, selectedFamily, queue, selectedRank) =
+            SelectPhysicalDevice(_vk, _instance, required, _requestedPhysicalDeviceIndex,
+                _pipelineSettings is not null, _defaultFxaaShaderPath is not null, _usesMotion, _usesSurfaceData,
+                (ulong)_renderWidth * _renderHeight * 4, Check);
         if (selectedRank < 0 && Msaa != RenderMsaaSamples.Disabled)
             throw new RenderContractException("FORWARD_MSAA_DEVICE_UNAVAILABLE", "No Vulkan 1.2 device provides the Forward graphics, HDR, identity, and depth formats.");
         if (selectedRank < 0){if(_defaultFxaaShaderPath is not null)throw new RenderContractException("FORWARD_FXAA_DEVICE_UNSUPPORTED", "Requires one graphics+compute queue, RGBA8 sampled/color/transfer, 64 compute invocations and a packed output storage buffer for the selected extent.");if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
+        _physical = physical;
+        var selectedQueueFlags = queue.QueueFlags;
+        _timestampBits = queue.TimestampValidBits;
+        _timestampPeriod = selectedProperties.Limits.TimestampPeriod;
         _depthFormat = selectedDepth;
         _mainDepthFormat = selectedDepth;
         if (UsesStencil)
@@ -234,4 +182,78 @@ public sealed unsafe partial class ForwardRenderer
             .WithTextureAnisotropy(textureAnisotropy ? selectedProperties.Limits.MaxSamplerAnisotropy : 1);
     }
 
+
+    private static (PhysicalDevice Device, PhysicalDeviceProperties Properties, Format Depth, uint Family,
+        QueueFamilyProperties Queue, int Rank) SelectPhysicalDevice(Vk vk, Instance instance, uint required,
+        uint? requestedIndex, bool pipeline, bool fxaa, bool motion, bool surfaceData, ulong outputBytes,
+        Action<Result, string> check)
+    {
+        uint count = 0;
+        check(vk.EnumeratePhysicalDevices(instance, ref count, null), "EnumeratePhysicalDevicesCount");
+        if (count == 0) throw new NotSupportedException("No Vulkan physical device found.");
+        var devices = new PhysicalDevice[count];
+        fixed (PhysicalDevice* pointer = devices)
+            check(vk.EnumeratePhysicalDevices(instance, ref count, pointer), "EnumeratePhysicalDevices");
+        PhysicalDeviceProperties selectedProperties = default;
+        Format selectedDepth = default;
+        uint selectedFamily = 0;
+        PhysicalDevice selected = default;
+        QueueFamilyProperties selectedQueue = default;
+        int selectedRank = -1;
+        for(int physicalIndex=0;physicalIndex<devices.Length;physicalIndex++)
+        {
+            PhysicalDevice candidate=devices[physicalIndex]; if(requestedIndex is {} requested&&requested!=(uint)physicalIndex)continue;
+            vk.GetPhysicalDeviceProperties(candidate, out PhysicalDeviceProperties properties);
+            if (properties.ApiVersion < required || properties.DeviceType == PhysicalDeviceType.Cpu) continue;
+            vk.GetPhysicalDeviceFormatProperties(candidate, Format.R8G8B8A8Unorm, out FormatProperties format);
+            var requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
+            if(fxaa)requiredFormat |= FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
+            if ((format.OptimalTilingFeatures & requiredFormat) != requiredFormat) continue;
+            if(fxaa && (properties.Limits.MaxStorageBufferRange < outputBytes || properties.Limits.MaxComputeWorkGroupInvocations < 64)) continue;
+            requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
+            if(pipeline){vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var hdr);if((hdr.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit))!=(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit)||properties.Limits.MaxStorageBufferRange<64*1024*1024||properties.Limits.MaxComputeWorkGroupInvocations<64)continue;}
+            vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32Uint,out var idProperties);
+            if((idProperties.OptimalTilingFeatures&requiredFormat)!=requiredFormat||properties.Limits.MaxColorAttachments<2)continue;
+            if(motion&&(idProperties.OptimalTilingFeatures&FormatFeatureFlags.SampledImageBit)==0)continue;
+            if(surfaceData)
+            {
+                vk.GetPhysicalDeviceFeatures(candidate,out var surfaceFeatures);
+                vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var surfaceFormat);
+                var surfaceRequired=FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
+                if(properties.Limits.MaxColorAttachments<3||!surfaceFeatures.IndependentBlend||(surfaceFormat.OptimalTilingFeatures&surfaceRequired)!=surfaceRequired)continue;
+            }
+            if (properties.Limits.MaxPushConstantsSize < 80) continue;
+            Format candidateDepth = default;
+            foreach (Format depth in new[] { Format.D32Sfloat, Format.D16Unorm })
+            {
+                vk.GetPhysicalDeviceFormatProperties(candidate, depth, out FormatProperties depthProperties);
+                var depthRequired=FormatFeatureFlags.DepthStencilAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
+                if ((depthProperties.OptimalTilingFeatures & depthRequired) == depthRequired)
+                { candidateDepth = depth; break; }
+            }
+            if (candidateDepth == default) continue;
+            uint familiesCount = 0;
+            vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, null);
+            var families = new QueueFamilyProperties[familiesCount];
+            fixed (QueueFamilyProperties* pointer = families)
+                vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, pointer);
+            for (uint family = 0; family < familiesCount; family++)
+            {
+                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||(pipeline||fxaa)&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
+                string candidateName = Marshal.PtrToStringUTF8((nint)properties.DeviceName)!;
+                int rank = VulkanDeviceSelection.Rank(properties.DeviceType, candidateName);
+                if (rank > selectedRank)
+                {
+                    selected = candidate;
+                    selectedProperties = properties;
+                    selectedFamily = family;
+                    selectedQueue = families[family];
+                    selectedRank = rank;
+                    selectedDepth = candidateDepth;
+                }
+                break;
+            }
+        }
+        return (selected, selectedProperties, selectedDepth, selectedFamily, selectedQueue, selectedRank);
+    }
 }

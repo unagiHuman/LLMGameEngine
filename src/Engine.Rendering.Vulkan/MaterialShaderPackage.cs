@@ -17,7 +17,9 @@ public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TextureSamplingVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? FacingSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? SceneLightSourceSha256 {get;init;}
- [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? RasterOutputNames {get;init;}}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? RasterOutputNames {get;init;}
+ [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool LargeProductFiles { get; init; }
+}
 
 /// <summary>Validated owned graphics products. Cooked developer shaders are not a hostile-code GPU sandbox.</summary>
 public sealed class MaterialShaderPackage
@@ -137,7 +139,13 @@ public sealed class MaterialShaderPackage
         var fragment=diagnosticFragment??ReadIr(fragmentBytes);
         var vertex=diagnosticVertex??ReadIr(vertexBytes);
         productLimit=ShaderProductLimits.For(fragment,vertex);ShaderProductLimits.Check(fragmentBytes.Length,fragment);ShaderProductLimits.Check(vertexBytes.Length,vertex);
-        byte[] source=ReadOwned(Path.Combine(folder,"material.slang")),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
+        int fileLimit = ShaderProductLimits.LegacyMaterialFileBytes;
+        if (m.LargeProductFiles)
+        {
+            if (productLimit <= fileLimit) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+            fileLimit = productLimit;
+        }
+        byte[] source=ReadOwned(Path.Combine(folder,"material.slang"),fileLimit),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
         if(HashOwned("fixed-forward.slang",fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||
             !KnownHdrHash(HashOwned("fixed-hdr.slang",hdrSource))||HashOwned("material.slang",source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)
             throw new RenderContractException("MATERIAL_PACKAGE_HASH");
@@ -158,7 +166,7 @@ public sealed class MaterialShaderPackage
             throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         if(m.BaseSchema is 2 or 4)
         {
-            byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"));
+            byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"),fileLimit);
             if(HashOwned("surface.slang",surface)!=m.SurfaceSourceSha256||verifiedRectAreaLights is null && Encoding.UTF8.GetString(surface)!=MaterialSource(m,MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
         }
         var assets=new Dictionary<string,SpirvAsset>(StringComparer.Ordinal);string reflection="";
@@ -218,7 +226,7 @@ public sealed class MaterialShaderPackage
             var (name,entry,stage,execution)=expected[i];var product=m.Products[i];
             if(product is null||product.Name!=name||product.Entry!=entry||product.Stage!=stage)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             string binaryName = name + ".spv", layoutName = name + ".reflection.json";
-            byte[] binary=ReadOwned(Path.Combine(folder,binaryName)),layout=ReadOwned(Path.Combine(folder,layoutName));
+            byte[] binary=ReadOwned(Path.Combine(folder,binaryName),fileLimit),layout=ReadOwned(Path.Combine(folder,layoutName),fileLimit);
             if(HashOwned(binaryName,binary)!=product.BinarySha256||HashOwned(layoutName,layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
             string layoutText=Encoding.UTF8.GetString(layout);
             bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
@@ -336,7 +344,7 @@ public sealed class MaterialShaderPackage
         if ((found & 15u) != (localShadows ? 15u : 3u)) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
-    public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256)) + (m.ColorShadowReceiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=selected-cascade") + (m.ColorDepthSourceSha256 is null ? "" : "\ncolor-depth=" + m.ColorDepthSourceSha256)));
+    public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256)) + (m.ColorShadowReceiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=selected-cascade") + (m.ColorDepthSourceSha256 is null ? "" : "\ncolor-depth=" + m.ColorDepthSourceSha256) + (m.LargeProductFiles ? "\nlarge-product-files" : "")));
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]

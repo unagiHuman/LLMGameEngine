@@ -20,9 +20,13 @@ public static partial class THREE
         private Action<double>? animation;
         private bool frozen;
         private bool initialized;
-        private Window viewport = new(1280, 720);
+        private (int innerWidth, int innerHeight) viewport = (1280, 720);
 
-        public void SetViewport(int width, int height) => viewport = new(width, height);
+        public void SetViewport(int width, int height)
+        {
+            viewport = (width, height);
+            sceneWindow.SetExtent(width, height);
+        }
         public WebGLCapabilities capabilities { get; } = new();
         private uint nextObjectId = 1;
         private uint nextGeometryId;
@@ -86,9 +90,9 @@ public static partial class THREE
                 double? oldTime = Clock.FrameMilliseconds;
                 Clock.FrameMilliseconds = milliseconds;
                 var previousWindow = currentWindow;
-                var previousLocation = currentLocation;
-                currentWindow = viewport;
-                currentLocation = sceneLocation;
+                bool previousCallback = inAnimationCallback;
+                currentWindow = sceneWindow;
+                inAnimationCallback = true;
                 try
                 {
                     if (lastViewport != viewport)
@@ -101,7 +105,7 @@ public static partial class THREE
                 finally
                 {
                     currentWindow = previousWindow;
-                    currentLocation = previousLocation;
+                    inAnimationCallback = previousCallback;
                     Clock.FrameMilliseconds = oldTime;
                 }
             }

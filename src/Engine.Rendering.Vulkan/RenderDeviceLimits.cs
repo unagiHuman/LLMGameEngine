@@ -107,19 +107,54 @@ public sealed unsafe partial class ForwardRenderer
     private RenderDeviceLimits _deviceLimits=null!;
     private bool _memoryBudgetSupported;
     private string _memoryDeviceKey="";
-    private RenderDeviceMemory QueryDeviceMemory()
+    private RenderDeviceMemory QueryDeviceMemory() => QueryDeviceMemory(_vk, _physical, _memoryBudgetSupported);
+
+    private static RenderDeviceMemory QueryDeviceMemory(Vk vk, PhysicalDevice physical, bool memoryBudgetSupported)
     {
         var budget=new PhysicalDeviceMemoryBudgetPropertiesEXT{SType=StructureType.PhysicalDeviceMemoryBudgetPropertiesExt};
-        var memory=new PhysicalDeviceMemoryProperties2{SType=StructureType.PhysicalDeviceMemoryProperties2,PNext=_memoryBudgetSupported?&budget:null};
-        _vk.GetPhysicalDeviceMemoryProperties2(_physical,&memory);
+        var memory=new PhysicalDeviceMemoryProperties2{SType=StructureType.PhysicalDeviceMemoryProperties2,PNext=memoryBudgetSupported?&budget:null};
+        vk.GetPhysicalDeviceMemoryProperties2(physical,&memory);
         var heaps=new RenderMemoryHeap[memory.MemoryProperties.MemoryHeapCount];
         for(uint i=0;i<heaps.Length;i++)
         {
             var heap=memory.MemoryProperties.MemoryHeaps[(int)i];
             heaps[i]=new(i,heap.Size,(heap.Flags&MemoryHeapFlags.DeviceLocalBit)!=0,
-                _memoryBudgetSupported?budget.HeapBudget[(int)i]:null,_memoryBudgetSupported?budget.HeapUsage[(int)i]:null);
+                memoryBudgetSupported?budget.HeapBudget[(int)i]:null,memoryBudgetSupported?budget.HeapUsage[(int)i]:null);
         }
-        return new(heaps,_memoryBudgetSupported);
+        return new(heaps,memoryBudgetSupported);
     }
     public RenderDeviceMemory QueryMemoryBudget(){Own();return QueryDeviceMemory();}
+
+    // Cook runs before Forward has a logical device. Use the same default Forward
+    // adapter selection, without allocating render resources or creating a queue.
+    internal static (string Name, RenderDeviceMemory Memory)? ProbeForwardCookMemory()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var vk = Vk.GetApi();
+            uint required = Vk.MakeVersion(1, 1, 0);
+            uint version = 0;
+            if (vk.EnumerateInstanceVersion(ref version) != Result.Success || version < required) return null;
+            var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = required };
+            var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
+            if (vk.CreateInstance(in create, null, out var instance) != Result.Success) return null;
+            try
+            {
+                var selection = SelectPhysicalDevice(vk, instance, required, requestedIndex: null, pipeline: true,
+                    fxaa: false, motion: false, surfaceData: false, outputBytes: 0, check: SharedGpuNative.Check);
+                if (selection.Rank < 0) return null;
+                var properties = selection.Properties;
+                string name = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)properties.DeviceName) ?? "Vulkan";
+                bool memoryBudgetSupported = SharedGpuNative.DeviceExtensions(vk, selection.Device).Contains("VK_EXT_memory_budget");
+                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported));
+            }
+            finally { vk.DestroyInstance(instance, null); }
+        }
+        catch (Exception error) when (error is NotSupportedException or DllNotFoundException or
+            FileNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
 }

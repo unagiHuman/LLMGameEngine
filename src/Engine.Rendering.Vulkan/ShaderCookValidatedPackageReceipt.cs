@@ -67,7 +67,7 @@ internal sealed class ShaderCookValidatedPackageReceipt
 
 public sealed partial class ShaderDevelopmentCooker
 {
-    // Keep receipt payload separate from the unchanged file cache's 32 entries / 64 MiB.
+    // Bound the receipt payload separately using the file cache's entry and byte limits.
     // Exceeding this additional logical bound falls back to ordinary owned byte validation.
     private readonly Dictionary<string, ShaderCookValidatedPackageReceipt> validatedCookPackages = new(StringComparer.Ordinal);
     private long validatedCookPackageBytes;

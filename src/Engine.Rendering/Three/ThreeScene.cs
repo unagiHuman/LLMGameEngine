@@ -8,10 +8,18 @@ public static partial class THREE
         static abstract WebGLRenderer Create();
     }
 
-    public readonly record struct Window(double innerWidth, double innerHeight)
+    public sealed class Window(double innerWidth, double innerHeight)
     {
+        public double innerWidth { get; private set; } = innerWidth;
+        public double innerHeight { get; private set; } = innerHeight;
         public double devicePixelRatio => 1;
-        public Location location { get; internal init; }
+        public Location location { get; internal set; }
+
+        internal void SetExtent(double width, double height)
+            => (innerWidth, innerHeight) = (width, height);
+
+        public void Deconstruct(out double innerWidth, out double innerHeight)
+            => (innerWidth, innerHeight) = (this.innerWidth, this.innerHeight);
 
         public void addEventListener(string type, Action callback)
         {
@@ -31,7 +39,8 @@ public static partial class THREE
     }
 
     [ThreadStatic] private static Window? currentWindow;
-    [ThreadStatic] private static Location currentLocation;
+    [ThreadStatic] private static Window? fallbackWindow;
+    [ThreadStatic] private static bool inAnimationCallback;
     [ThreadStatic] private static List<Action>? resizeRegistration;
     [ThreadStatic] private static CreatedResources? resourceRegistration;
 
@@ -47,7 +56,7 @@ public static partial class THREE
     }
 
     /// <summary>Host window context for scene creation and callbacks. Cook uses 1280 × 720 and an empty query.</summary>
-    public static Window window => (currentWindow ?? new(1280, 720)) with { location = currentLocation };
+    public static Window window => currentWindow ?? (fallbackWindow ??= new(1280, 720));
 
     public sealed class WebGLRendererParameters
     {
@@ -57,10 +66,10 @@ public static partial class THREE
     public sealed partial class WebGLRenderer
     {
         private IReadOnlyList<Action> resizeListeners = [];
-        private Window lastViewport = new(1280, 720);
+        private (int innerWidth, int innerHeight) lastViewport = (1280, 720);
         private CreatedResources? createdResources;
         private string? requestedView;
-        private Location sceneLocation;
+        private Window sceneWindow = new(1280, 720);
 
         public WebGLRenderer() { }
         public WebGLRenderer(WebGLRendererParameters parameters)
@@ -87,7 +96,7 @@ public static partial class THREE
         public void SetCaptureView(string? captureView)
         {
             if (string.Equals(requestedView, captureView, StringComparison.Ordinal)) return;
-            sceneLocation = string.IsNullOrEmpty(captureView) ? default : new(captureView);
+            sceneWindow.location = string.IsNullOrEmpty(captureView) ? default : new(captureView);
             requestedView = captureView;
         }
 
@@ -103,7 +112,7 @@ public static partial class THREE
             var previous = resizeRegistration;
             var previousResources = resourceRegistration;
             var previousAssets = productAssets;
-            var previousLocation = currentLocation;
+            var previousWindow = currentWindow;
             var listeners = new List<Action>();
             var resources = new CreatedResources();
             resizeRegistration = listeners;
@@ -111,13 +120,17 @@ public static partial class THREE
             productAssets = assets;
             try
             {
-                var location = string.IsNullOrEmpty(captureView) ? default : new Location(captureView);
-                currentLocation = location;
+                var sceneWindow = new Window(1280, 720)
+                {
+                    location = string.IsNullOrEmpty(captureView) ? default : new(captureView)
+                };
+                currentWindow = sceneWindow;
                 var renderer = TScene.Create();
                 renderer.resizeListeners = listeners.ToArray();
                 renderer.createdResources = resources;
                 renderer.requestedView = captureView;
-                renderer.sceneLocation = location;
+                sceneWindow.SetExtent(renderer.viewport.innerWidth, renderer.viewport.innerHeight);
+                renderer.sceneWindow = sceneWindow;
                 return renderer;
             }
             finally
@@ -125,7 +138,7 @@ public static partial class THREE
                 resizeRegistration = previous;
                 resourceRegistration = previousResources;
                 productAssets = previousAssets;
-                currentLocation = previousLocation;
+                currentWindow = previousWindow;
             }
         }
     }

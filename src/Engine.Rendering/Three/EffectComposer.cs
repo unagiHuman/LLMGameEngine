@@ -73,7 +73,7 @@ public sealed class EffectComposer
     internal Pass At(int index) => registered[index];
     internal static string PassId(int index) => FormattableString.Invariant($"three-composer-{index}");
 
-    internal bool[] Select(THREE.Window viewport, bool running)
+    internal bool[] Select((int innerWidth, int innerHeight) viewport, bool running)
     {
         if (!renderToScreen)
             throw new RenderContractException("THREE_COMPOSER_SCREEN", "The Windows host requires EffectComposer.renderToScreen = true.");

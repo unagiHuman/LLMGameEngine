@@ -81,6 +81,7 @@ public sealed record SkeletonMaterialProgram(string Id, ShaderProgram Fragment, 
     /// <summary>Cook the Windows Forward lit GLSL color variant that orients normals for Back or Double raster sides.
     /// Also set the bound ForwardMaterial's RasterState.Side. Shadow faces are controlled by RasterState.ShadowSide.</summary>
     public bool CookFacingNormals { get; init; }
+    internal string? AuthorMaterialName { get; init; }
 }
 
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
@@ -419,8 +420,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
             live.IncrementalShaderParsing = true;
 #endif
+            var cacheBudget = threeSceneFile is null ? null : ShaderCookCacheBudget.ForThreeScene();
+            if (cacheBudget is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
+                Console.WriteLine($"THREE_SHADER_COOK_BUDGET entries={cacheBudget.MemoryEntries} memoryBytes={cacheBudget.MemoryBytes} " +
+                    $"entryBytes={cacheBudget.EntryBytes} fileBytes={cacheBudget.FileBytes}. {cacheBudget.ThreeDeviceSummary}");
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
-                null, profile)
+                cacheBudget, profile)
             {
                 ShadowDepth = SkeletonShadowDepth(),
                 ColorShadowReceiver = SkeletonColorShadowReceiver(),
@@ -618,7 +623,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     // original variant for scenes without additional Forward lights.
                     var raster = declaration.CookFacingNormals ? new ForwardRasterState { Side = ForwardSide.Double } : default;
                     var cooked = cooker.CookMaterial(declaration.Fragment, raster, sceneLighting: true, localShadows: true,
-                        vertex: declaration.Vertex, cancellation: cancellation);
+                        vertex: declaration.Vertex, cancellation: cancellation, screenData: false,
+                        authorMaterial: string.IsNullOrWhiteSpace(declaration.AuthorMaterialName)
+                            ? $"material '{declaration.Id}' in ThreeScene.cs"
+                            : $"material '{declaration.AuthorMaterialName}' ({declaration.Id}) in ThreeScene.cs");
                     var package = cooked.Package;
                     if (ShadowDepthNotice(package, declaration.Id) is { } namedNotice) diagnostics.Add(namedNotice);
                     diagnostics.AddRange(declaration.Fragment.AuthoringWarnings.Where(d => d.Code == "SHADER_GLSL_CONTROL_EAGER" && d.Severity == "warning")
