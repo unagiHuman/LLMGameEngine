@@ -11,6 +11,7 @@ public static partial class THREE
     public readonly record struct Window(double innerWidth, double innerHeight)
     {
         public double devicePixelRatio => 1;
+        public Location location { get; internal init; }
 
         public void addEventListener(string type, Action callback)
         {
@@ -21,7 +22,16 @@ public static partial class THREE
         }
     }
 
+    /// <summary>The query string supplied by the host for a scene's requested view.</summary>
+    public readonly struct Location
+    {
+        private readonly string? query;
+        internal Location(string captureView) => query = "?view=" + Uri.EscapeDataString(captureView);
+        public string search => query ?? "";
+    }
+
     [ThreadStatic] private static Window? currentWindow;
+    [ThreadStatic] private static Location currentLocation;
     [ThreadStatic] private static List<Action>? resizeRegistration;
     [ThreadStatic] private static CreatedResources? resourceRegistration;
 
@@ -35,8 +45,8 @@ public static partial class THREE
         internal readonly List<HDRTexture> Environments = [];
     }
 
-    /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>
-    public static Window window => currentWindow ?? new(1280, 720);
+    /// <summary>Host window context for scene creation and callbacks. Cook uses 1280 × 720 and an empty query.</summary>
+    public static Window window => (currentWindow ?? new(1280, 720)) with { location = currentLocation };
 
     public sealed class WebGLRendererParameters
     {
@@ -48,6 +58,8 @@ public static partial class THREE
         private IReadOnlyList<Action> resizeListeners = [];
         private Window lastViewport = new(1280, 720);
         private CreatedResources? createdResources;
+        private string? requestedView;
+        private Location sceneLocation;
 
         public WebGLRenderer() { }
         public WebGLRenderer(WebGLRendererParameters parameters)
@@ -70,14 +82,27 @@ public static partial class THREE
                 throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");
         }
 
+        /// <summary>Set the host's view for the next animation callback. An empty view clears the query.</summary>
+        public void SetCaptureView(string? captureView)
+        {
+            if (string.Equals(requestedView, captureView, StringComparison.Ordinal)) return;
+            sceneLocation = string.IsNullOrEmpty(captureView) ? default : new(captureView);
+            requestedView = captureView;
+        }
+
         /// <summary>Create an author scene and attach its resize callbacks to the returned renderer.</summary>
         public static WebGLRenderer CreateScene<TScene>() where TScene : IScene => CreateScene<TScene>(null);
 
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets) where TScene : IScene
+            => CreateScene<TScene>(assets, null);
+
+        /// <summary>Create an author scene with the host's initial requested view.</summary>
+        public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView) where TScene : IScene
         {
             var previous = resizeRegistration;
             var previousResources = resourceRegistration;
             var previousAssets = productAssets;
+            var previousLocation = currentLocation;
             var listeners = new List<Action>();
             var resources = new CreatedResources();
             resizeRegistration = listeners;
@@ -85,9 +110,13 @@ public static partial class THREE
             productAssets = assets;
             try
             {
+                var location = string.IsNullOrEmpty(captureView) ? default : new Location(captureView);
+                currentLocation = location;
                 var renderer = TScene.Create();
                 renderer.resizeListeners = listeners.ToArray();
                 renderer.createdResources = resources;
+                renderer.requestedView = captureView;
+                renderer.sceneLocation = location;
                 return renderer;
             }
             finally
@@ -95,6 +124,7 @@ public static partial class THREE
                 resizeRegistration = previous;
                 resourceRegistration = previousResources;
                 productAssets = previousAssets;
+                currentLocation = previousLocation;
             }
         }
     }
