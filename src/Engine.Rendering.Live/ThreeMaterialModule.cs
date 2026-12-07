@@ -10,6 +10,10 @@ public abstract class ThreeMaterialModule<TScene> : ISkeletonMaterialPrograms wh
         {
             var material = recipe.Cook();
             return new SkeletonMaterialProgram(recipe.Id, material.Fragment, material.Vertex,
-                InitialUniforms: material.InitialUniforms) { CookFacingNormals = recipe.CookFacingNormals };
+                InitialUniforms: material.InitialUniforms)
+            {
+                CookFacingNormals = recipe.CookFacingNormals,
+                AuthorMaterialName = recipe.Material.name
+            };
         }).ToArray();
 }
