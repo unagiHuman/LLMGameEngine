@@ -94,6 +94,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     /// in declaration order with local-to-world transforms. False preserves the single-instance contract.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AuthorOrderedPremultiplied {get;init;}
+    internal bool UsePremultipliedAttributeOffsets { get; init; }
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
     public Texture2DAsset? BaseTexture { get; init; }
     /// <summary>Optional maps for the standard Forward PBR surface.</summary>

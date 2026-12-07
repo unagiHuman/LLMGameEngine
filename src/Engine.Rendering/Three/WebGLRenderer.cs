@@ -122,6 +122,7 @@ public static partial class THREE
                 forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
                 hasShaderBatches = false;
+                hasGroupedTransparency = false;
                 sources.Clear();
                 dataLayouts.Clear();
                 imageLayouts.Clear();
@@ -150,6 +151,7 @@ public static partial class THREE
                     if (node is Mesh { material: ShaderMaterial shader }) CaptureMaterial(shader);
                     if (node is Mesh { material: MeshColorMaterial standard }) CaptureForwardMaterial(standard);
                 }
+                CheckTransparentBatchQueue();
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
@@ -244,7 +246,8 @@ public static partial class THREE
                 {
                     foreach (var recipe in recipeOrder)
                         candidate.AddMaterial(recipe.Standard is { } standard
-                            ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues) : recipe.Material.Forward(recipe.Id));
+                            ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues)
+                            : recipe.Material.Forward(recipe.Id, instanceAttributes: recipe.InstanceAttributes.Count != 0));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }

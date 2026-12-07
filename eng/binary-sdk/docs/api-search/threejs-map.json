@@ -290,17 +290,20 @@
       "category": "Geometry and mesh",
       "name": "InstancedBufferGeometry / instanceCount",
       "engine": "Engine.Three.THREE.InstancedBufferGeometry",
-      "difference": "Mesh と不透明 ShaderMaterial に接続。index と頂点属性を移し、名前付き float 行を GLSL の attribute から読む。既定の描画数は最短ストリーム長。",
-      "example": "var plane = new Engine.Three.THREE.PlaneGeometry();\nvar geometry = new Engine.Three.THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };\ngeometry.attributes.position = plane.attributes.position;\ngeometry.setAttribute(\"aBlade\", new Engine.Three.THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4));",
+      "difference": "Mesh と ShaderMaterial に接続。名前付き float 属性と instanceCount はフレームごとに更新できる。透過時はバッチを奥から描き、行の順序を保つ。加算・カスタムブレンドも使える。",
+      "example": "using Engine.Three;\nvar plane = new THREE.PlaneGeometry();\nvar geometry = new THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };\ngeometry.attributes.position = plane.attributes.position;\nvar rows = new THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4);\ngeometry.setAttribute(\"aFoam\", rows);\nvar material = new THREE.ShaderMaterial(new() { transparent = true, depthWrite = false, blending = THREE.AdditiveBlending, vertexShader = \"attribute vec4 aFoam; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aFoam.xyz, 1.0); }\" });\nvar mesh = new THREE.Mesh(geometry, material) { frustumCulled = false };\nrows.array[0] = 2;\nrows.needsUpdate = true;\ngeometry.instanceCount = 0;",
       "refs": [
         "T:Engine.Three.THREE.InstancedBufferGeometry"
       ],
       "searchTerms": [
         "instanceCount",
-        "instanced attribute vec4"
+        "instanced attribute vec4",
+        "transparent InstancedBufferGeometry",
+        "instanced AdditiveBlending",
+        "instanced CustomBlending"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/three-instanced-attributes/README.md"
+      "examplePath": "examples/three-river-foam/README.md"
     },
     {
       "category": "Geometry and mesh",
@@ -2961,11 +2964,12 @@
       "category": "Three.js-style authoring",
       "name": "InstancedMesh",
       "engine": "Engine.Three.THREE.InstancedMesh",
-      "difference": "不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。",
-      "example": "var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);\nmesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());\nmesh.instanceMatrix.needsUpdate = true;",
+      "difference": "ShaderMaterial と組み込み材質の不透明・透過に対応。透過した組み込み材質では opacity と setColorAt を併用できる。バッチ内は行の登録順。",
+      "example": "using Engine.Three;\nvar material = new THREE.MeshStandardMaterial(new() { transparent = true, opacity = 0.6, depthWrite = false });\nvar mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, 2);\nmesh.setMatrixAt(0, new THREE.Matrix4());\nmesh.instanceMatrix.needsUpdate = true;\nmesh.setColorAt(0, new THREE.Color(0x90bcc0));\nmesh.instanceColor.needsUpdate = true;",
       "refs": ["T:Engine.Three.THREE.InstancedMesh"],
+      "searchTerms": ["transparent InstancedMesh", "InstancedMesh opacity", "InstancedMesh.setColorAt"],
       "noEquivalent": false,
-      "examplePath": "docs/threejs-differences.md"
+      "examplePath": "examples/three-river-foam/README.md"
     },
     {
       "category": "Three.js-style authoring",

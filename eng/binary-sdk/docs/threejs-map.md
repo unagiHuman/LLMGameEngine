@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | rig と input binding が操作と既定値を決める。 | [C#](#example-19) |
 | **Geometry and mesh** | | | |
 | `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-20) |
-| `InstancedBufferGeometry / instanceCount` | `Engine.Three.THREE.InstancedBufferGeometry` | Mesh と不透明 ShaderMaterial に接続。index と頂点属性を移し、名前付き float 行を GLSL の attribute から読む。既定の描画数は最短ストリーム長。 | [C#](#example-21) |
+| `InstancedBufferGeometry / instanceCount` | `Engine.Three.THREE.InstancedBufferGeometry` | Mesh と ShaderMaterial に接続。名前付き float 属性と instanceCount はフレームごとに更新できる。透過時はバッチを奥から描き、行の順序を保つ。加算・カスタムブレンドも使える。 | [C#](#example-21) |
 | `BufferAttribute.setUsage / DynamicDrawUsage / StaticDrawUsage` | `Engine.Three.THREE.Float32BufferAttribute.setUsage` | 静的・動的のヒントを保存する。通常の頂点属性、InstancedBufferAttribute、instanceMatrix で使用できる。 | [C#](#example-22) |
 | `BufferGeometryUtils.mergeGeometries / mergeVertices / computeBoundingSphere` | `Engine.Three.Addons.BufferGeometryUtils` | 同じ頂点属性と index 有無の三角形を結合する。法線や UV の境界を保って頂点をまとめる。単一材質の Mesh で描画し、useGroups の範囲は groups に記録する。 | [C#](#example-23) |
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-24) |
@@ -261,7 +261,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Three.js-style authoring** | | | |
 | `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-197) |
 | `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-198) |
-| `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | 不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。 | [C#](#example-199) |
+| `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | ShaderMaterial と組み込み材質の不透明・透過に対応。透過した組み込み材質では opacity と setColorAt を併用できる。バッチ内は行の登録順。 | [C#](#example-199) |
 | `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-200) |
 | `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-201) |
 | `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-202) |
@@ -513,13 +513,20 @@ var geometry = PrimitiveFactory.Box("box", Fix64.One, Fix64.One, Fix64.One);
 
 `InstancedBufferGeometry / instanceCount`
 
-[ゲーム側の作例](../examples/three-instanced-attributes/README.md)
+[ゲーム側の作例](../examples/three-river-foam/README.md)
 
 ```csharp
-var plane = new Engine.Three.THREE.PlaneGeometry();
-var geometry = new Engine.Three.THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };
+using Engine.Three;
+var plane = new THREE.PlaneGeometry();
+var geometry = new THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };
 geometry.attributes.position = plane.attributes.position;
-geometry.setAttribute("aBlade", new Engine.Three.THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4));
+var rows = new THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4);
+geometry.setAttribute("aFoam", rows);
+var material = new THREE.ShaderMaterial(new() { transparent = true, depthWrite = false, blending = THREE.AdditiveBlending, vertexShader = "attribute vec4 aFoam; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aFoam.xyz, 1.0); }" });
+var mesh = new THREE.Mesh(geometry, material) { frustumCulled = false };
+rows.array[0] = 2;
+rows.needsUpdate = true;
+geometry.instanceCount = 0;
 ```
 
 ## Example 22
@@ -2834,12 +2841,16 @@ renderer.setRenderTarget(target);
 
 `InstancedMesh`
 
-[ゲーム側の作例](../docs/threejs-differences.md)
+[ゲーム側の作例](../examples/three-river-foam/README.md)
 
 ```csharp
-var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);
-mesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());
+using Engine.Three;
+var material = new THREE.MeshStandardMaterial(new() { transparent = true, opacity = 0.6, depthWrite = false });
+var mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, 2);
+mesh.setMatrixAt(0, new THREE.Matrix4());
 mesh.instanceMatrix.needsUpdate = true;
+mesh.setColorAt(0, new THREE.Color(0x90bcc0));
+mesh.instanceColor.needsUpdate = true;
 ```
 
 ## Example 200

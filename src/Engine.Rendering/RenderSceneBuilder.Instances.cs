@@ -49,6 +49,12 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
         ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow, float renderOrder,
         bool frustumCulled, bool receiveShadow)
+        => AddInstances(id, meshId, materialId, worlds, firstObjectId, colors, attributes, castShadow, renderOrder,
+            frustumCulled, receiveShadow, null);
+
+    internal RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds,
+        uint firstObjectId, ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow,
+        float renderOrder, bool frustumCulled, bool receiveShadow, TransparentInstanceBatch? transparentBatch)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
@@ -80,7 +86,8 @@ public sealed partial class RenderSceneBuilder
         {
             var ownedWorlds = worlds.ToArray();
             var ownedColors = colors.ToArray();
-            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow, renderOrder, frustumCulled, receiveShadow));
+            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors,
+                streams, castShadow, renderOrder, frustumCulled, receiveShadow, transparentBatch));
             if (!result.Applied)
             {
                 var error = result.Diagnostics[0];
@@ -98,10 +105,20 @@ public sealed partial class RenderSceneBuilder
             for (int j = 0; j < streams.Length; j++)
                 values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);
             Vector3? tint = colors.IsEmpty ? null : colors[i];
-            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, receiveShadow, disableFrustumCulling: !frustumCulled);
-            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder, receiveShadow, disableFrustumCulling: !frustumCulled);
+            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values,
+                true, renderOrder, receiveShadow, !frustumCulled, transparentBatch);
+            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values,
+                true, renderOrder, receiveShadow, !frustumCulled, transparentBatch);
         }
         return this;
+    }
+
+    internal void SetTransparentInstanceBatch(string id, TransparentInstanceBatch batch)
+    {
+        BeginEdit(RenderSceneElementKind.Instance, id);
+        var entry = Find(instances, id, "instance");
+        instances[id] = entry with { TransparentBatch = batch };
+        Changed(RenderSceneChangeImpact.Values);
     }
 
     private static void ValidateRenderOrder(string id, float renderOrder)

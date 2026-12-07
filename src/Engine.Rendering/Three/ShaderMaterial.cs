@@ -222,9 +222,11 @@ public static partial class THREE
             return result;
         }
 
-        internal ForwardMaterial Forward(string id) => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE.ShaderMaterial")
+        internal ForwardMaterial Forward(string id, bool instanceAttributes = false)
+            => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE.ShaderMaterial")
         {
             CullWithVertexDisplacement = displacementBound.HasValue,
+            UsePremultipliedAttributeOffsets = instanceAttributes && UsesTranslucentProgram,
             RasterState = new()
             {
                 Side = side switch { Side.FrontSide => ForwardSide.Front, Side.BackSide => ForwardSide.Back, _ => ForwardSide.Double },
