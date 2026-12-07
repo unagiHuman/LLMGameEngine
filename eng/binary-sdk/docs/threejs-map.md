@@ -252,6 +252,11 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-188) |
 | `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-189) |
 | `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | 不透明材質の保持集合。行列や色を変更したら対応する needsUpdate を立てる。 | [C#](#example-190) |
+| `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-191) |
+| `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-192) |
+| `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-193) |
+| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 位置・回転・スケールを取り出し、再構成する。Object3D の Euler と Quaternion は連動する。 | [C#](#example-194) |
+| `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-195) |
 
 ## Example 1
 
@@ -2693,5 +2698,58 @@ renderer.setRenderTarget(target);
 var mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial(), 2);
 mesh.setMatrixAt(0, new Engine.Three.THREE.Matrix4());
 mesh.instanceMatrix.needsUpdate = true;
+```
+
+## Example 191
+
+`Box3.setFromObject / expandByObject`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+var box = new Engine.Three.THREE.Box3().setFromObject(group);
+var size = box.getSize(new Engine.Three.THREE.Vector3());
+```
+
+## Example 192
+
+`Object3D.userData / isMesh / castShadow / receiveShadow`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+lamp.userData["base"] = lamp.position.y;
+lamp.position.y = lamp.userData["base"] + 0.6;
+```
+
+## Example 193
+
+`WebGLRenderer.capabilities.getMaxAnisotropy`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+var renderer = new Engine.Three.THREE.WebGLRenderer();
+var anisotropy = renderer.capabilities.getMaxAnisotropy();
+```
+
+## Example 194
+
+`Matrix4.decompose / Matrix4.compose / Object3D.quaternion`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+matrix.decompose(obj.position, obj.quaternion, obj.scale);
+```
+
+## Example 195
+
+`Uniform.value.set / ShaderPass.uniforms`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+fxaa.material.uniforms["resolution"].value.set(1.0 / width, 1.0 / height);
 ```
 

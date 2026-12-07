@@ -9,7 +9,6 @@ public static partial class THREE
     {
         public Color color { get; set; } = color?.clone() ?? new(0xffffff);
         public double intensity { get; set; } = intensity;
-        public bool castShadow { get; set; }
     }
 
     public sealed class AmbientLight(Color? color = null, double intensity = 1) : Light(color, intensity);

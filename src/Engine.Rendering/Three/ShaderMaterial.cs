@@ -16,8 +16,13 @@ public static partial class THREE
     /// <summary>A reference shared by any number of ShaderMaterial uniforms dictionaries.</summary>
     public sealed class Uniform(object? value)
     {
+        private UniformValue current = UniformValue.From(value);
+
         [System.Diagnostics.CodeAnalysis.AllowNull]
-        public object value { get; set; } = value!;
+        public UniformValue value { get => current; set => current = value ?? UniformValue.Empty; }
+
+        /// <summary>Read or assign a value already stored in an object variable.</summary>
+        public object? rawValue { get => current.RawValue; set => current = UniformValue.From(value); }
     }
 
     public sealed class Uniforms : Dictionary<string, Uniform>
@@ -98,11 +103,11 @@ public static partial class THREE
                     throw new RenderContractException("THREE_SHADER_UNIFORM_NAME", $"ShaderMaterial.uniforms['{name}'] conflicts with a built-in or is not a GLSL identifier.");
             }
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
-                .Where(pair => pair.Value?.value is Texture || pair.Value is { value: null } &&
+                .Where(pair => pair.Value?.rawValue is Texture || pair.Value is { rawValue: null } &&
                     Regex.IsMatch(fragmentShader, @"\buniform\s+sampler2D\s+" + Regex.Escape(pair.Key) + @"\s*;"))
-                .ToDictionary(pair => pair.Key, pair => pair.Value.value as Texture ?? UnboundSampler, StringComparer.Ordinal));
-            matrixLayout = uniforms.Where(pair => pair.Value?.value is Matrix4).Select(pair => pair.Key).ToArray();
-            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.value is not Matrix4)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
+            matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix4).Select(pair => pair.Key).ToArray();
+            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             if (register) resourceRegistration?.Materials.Add(this);
         }
@@ -110,7 +115,7 @@ public static partial class THREE
         private static readonly Texture UnboundSampler = new();
 
         internal Texture SamplerValue(string name)
-            => uniforms.TryGetValue(name, out var uniform) && uniform?.value is Texture texture ? texture
+            => uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture texture ? texture
                 : throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires a Texture.");
 
         internal void CheckLayout()
@@ -140,7 +145,7 @@ public static partial class THREE
             foreach (var (name, type) in UniformLayout) yield return (name, Read(name, type));
             foreach (string name in matrixLayout)
             {
-                if (!uniforms.TryGetValue(name, out var uniform) || uniform?.value is not Matrix4 matrix)
+                if (!uniforms.TryGetValue(name, out var uniform) || uniform?.rawValue is not Matrix4 matrix)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix4.");
                 for (int i = 0; i < 4; i++)
                 {
@@ -196,7 +201,7 @@ public static partial class THREE
 
         private static ThreeUniformValue ReadUniform(string name, Uniform? uniform)
         {
-            var result = uniform?.value switch
+            var result = uniform?.rawValue switch
             {
                 float n => new ThreeUniformValue(ShaderValueType.Float, new(n, 0, 0, 0)),
                 double n => new ThreeUniformValue(ShaderValueType.Float, new(ToFloat(n), 0, 0, 0)),
@@ -207,7 +212,7 @@ public static partial class THREE
                 Color c => new ThreeUniformValue(ShaderValueType.Float3, new(c.value, 0)),
                 N.Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v, 0, 0)),
                 N.Vector4 v => new ThreeUniformValue(ShaderValueType.Float4, v),
-                _ => throw ThreeContract.Unsupported($"ShaderMaterial.uniforms['{name}'].value ({uniform?.value?.GetType().Name ?? "null"})",
+                _ => throw ThreeContract.Unsupported($"ShaderMaterial.uniforms['{name}'].value ({uniform?.rawValue?.GetType().Name ?? "null"})",
                     "Use a scalar, bool, Vector2, Vector3, Matrix4, Color or System.Numerics.Vector2 or Vector4.")
             };
             if (!RenderMath.Finite(result.Value))

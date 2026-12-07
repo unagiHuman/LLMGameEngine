@@ -23,6 +23,7 @@ public static partial class THREE
         private Window viewport = new(1280, 720);
 
         public void SetViewport(int width, int height) => viewport = new(width, height);
+        public WebGLCapabilities capabilities { get; } = new();
         private uint nextObjectId = 1;
         private uint nextGeometryId;
         private RenderBudgetPolicy budget = RenderBudgetPolicy.Compatibility;
