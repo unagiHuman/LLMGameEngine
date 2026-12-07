@@ -235,10 +235,18 @@ public sealed unsafe partial class ForwardRenderer
         // Bytes 208..223 (render view values) exist only in colour-pass frames; shadow frames copy the first 208.
         var c = input.Scene.Camera;
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);
-        if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(data, 52, c.ThreeCamera?.Perspective ?? c.ViewMaterialValues);
+        if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(data, 52, c.ThreeCamera?.Projection ?? c.ViewMaterialValues);
         // Three materials are unlit and never cast shadows. Their per-view camera uses
         // the otherwise unused light matrix and the four colour-pass extension values.
         Matrix(data,0,c.ViewProjection);Matrix(data,16,c.ThreeCamera?.View ?? c.LightViewProjection);
+        if (c.ThreeCamera?.OrthographicOffset is { } offset)
+        {
+            // The three homogeneous components of a rigid view's basis are zero.
+            // Carry the off-center projection translation and its lens kind there.
+            data[19] = offset.X;
+            data[23] = offset.Y;
+            data[27] = 1;
+        }
         // Perspective Three screen passes use the negative flag. Existing shaders
         // only test for a positive orthographic flag, and the frame layout stays fixed.
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:c.ThreeDisplay?-1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
@@ -891,8 +899,15 @@ public sealed unsafe partial class ForwardRenderer
         {
             var instance = source[i];
             if (!_premultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
-            sort |= instance.RenderOrder < previous;
-            previous = instance.RenderOrder;
+            float order = instance.RenderOrder;
+            if (!instance.BatchInstance && scene.Materials[instance.MaterialIndex].RasterState.SortBackToFront)
+            {
+                var center = MeshClipBounds(scene.Meshes[instance.MeshIndex])?.Center ?? new(0, 0, 0, 1);
+                var world = Vector4.Transform(center, instance.World);
+                order = Vector3.Dot(new Vector3(world.X, world.Y, world.Z) - scene.Camera.Eye, scene.Camera.ViewDirection);
+            }
+            sort |= order < previous;
+            previous = order;
             _orderedPremultiplied.Add((offset, previous, i));
         }
         if (sort) _orderedPremultiplied.Sort(static (a, b) =>

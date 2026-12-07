@@ -13,6 +13,9 @@ public static partial class RenderSceneDocumentJson
         writer.WriteNumber("faceSize", capture.FaceSize);
         writer.WriteBoolean("update", capture.Update);
         if (capture.CaptureIfMissing) writer.WriteBoolean("captureIfMissing", true);
+        if (capture.GenerateMipmaps) writer.WriteBoolean("generateMipmaps", true);
+        if (capture.SampleColorFormat is { } format) writer.WriteString("sampleColorFormat", format.ToString());
+        if (capture.ClearColor is { } clear) Numbers(writer, "clearColor", [clear.X, clear.Y, clear.Z, clear.W]);
         writer.WriteNumber("near", capture.Near);
         writer.WriteNumber("far", capture.Far);
         writer.WriteNumber("layers", capture.Layers);
@@ -54,7 +57,14 @@ public static partial class RenderSceneDocumentJson
         string[] fields = ["id", "origin", "faceSize", "update", "near", "far", "layers", "excludeObjectId",
             "prefilter", "materialInputs", "environment"];
         bool hasCaptureIfMissing = cube.TryGetProperty("captureIfMissing", out var captureIfMissing);
-        Fields(cube, hasCaptureIfMissing ? [.. fields, "captureIfMissing"] : fields);
+        bool hasMipmaps = cube.TryGetProperty("generateMipmaps", out var mipmaps);
+        bool hasColorFormat = cube.TryGetProperty("sampleColorFormat", out _);
+        bool hasClearColor = cube.TryGetProperty("clearColor", out _);
+        if (hasCaptureIfMissing) fields = [.. fields, "captureIfMissing"];
+        if (hasMipmaps) fields = [.. fields, "generateMipmaps"];
+        if (hasColorFormat) fields = [.. fields, "sampleColorFormat"];
+        if (hasClearColor) fields = [.. fields, "clearColor"];
+        Fields(cube, fields);
         var exclude = cube.GetProperty("excludeObjectId");
         var filter = cube.GetProperty("prefilter");
         RenderCubePrefilter? options = null;
@@ -67,7 +77,10 @@ public static partial class RenderSceneDocumentJson
             cube.GetProperty("update").GetBoolean(), Number(cube, "near"), Number(cube, "far"), cube.GetProperty("layers").GetUInt32(),
             exclude.ValueKind == JsonValueKind.Null ? null : exclude.GetUInt32(), options)
         {
-            CaptureIfMissing = hasCaptureIfMissing && captureIfMissing.GetBoolean()
+            CaptureIfMissing = hasCaptureIfMissing && captureIfMissing.GetBoolean(),
+            GenerateMipmaps = hasMipmaps && mipmaps.GetBoolean(),
+            SampleColorFormat = hasColorFormat ? EnumValue<RenderViewColorFormat>(cube, "sampleColorFormat") : null,
+            ClearColor = hasClearColor ? Vector4Value(cube, "clearColor") : null
         };
         var inputs = Array(cube, "materialInputs", 0, (int)Math.Min(int.MaxValue, inputBytes / 128)).Select(input =>
         {

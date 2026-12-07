@@ -226,7 +226,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     }
 }
 
-internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Perspective);
+internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Projection, Vector2? OrthographicOffset = null);
 internal sealed record ThreeRasterSequence(uint[] Masks, IReadOnlyDictionary<uint, uint> Layers)
 {
     internal bool Includes(uint mask, ForwardInstance instance)

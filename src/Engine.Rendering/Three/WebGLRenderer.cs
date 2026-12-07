@@ -65,11 +65,21 @@ public static partial class THREE
             AddDraw(scene, camera, null);
         }
 
+        public void render(Scene scene, OrthographicCamera camera)
+        {
+            ArgumentNullException.ThrowIfNull(scene);
+            ArgumentNullException.ThrowIfNull(camera);
+            if (activeTarget?.depthTexture is null)
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Render an OrthographicCamera to a WebGLRenderTarget with a DepthTexture before the main camera.");
+            AddDraw(scene, null, null, camera);
+        }
+
         private void Advance(double milliseconds)
         {
             if (animation is not null)
             {
                 commands.Clear();
+                requestedCube = null;
                 activeTarget = null;
                 clearRequested = false;
                 composerSelection = null;
@@ -121,6 +131,7 @@ public static partial class THREE
                 ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
                 RegisterCookResources();
+                FreezeCube();
                 FreezeSceneLayers();
                 Collect();
                 foreach (var (node, _) in nodes)
@@ -187,7 +198,7 @@ public static partial class THREE
             // Material IDs keep independent values and textures. For stock shaders,
             // fog and shadow/side selection are uniforms, instance flags or Cook variants.
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
-            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement, bool ToneMapped),
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped),
                 ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
@@ -202,7 +213,7 @@ public static partial class THREE
                     continue;
                 }
                 if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
-                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound, material.toneMapped);
+                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.UsesTranslucentProgram, material.CaptureBlend() is not null, material.displacementBound, material.toneMapped);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
             }
@@ -452,7 +463,7 @@ public static partial class THREE
         }
 
         private static float Order(Mesh mesh, N.Matrix4x4 view)
-            => mesh.material.transparent ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
+            => mesh.material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
 
         private void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
         {

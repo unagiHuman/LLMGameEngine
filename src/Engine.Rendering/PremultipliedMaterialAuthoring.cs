@@ -9,6 +9,10 @@ public static partial class MaterialShaderAuthoring
     public const string PremultipliedTemporalBindingAbi="engine-premultiplied-temporal-surface-v1";
     public const string TransparentTemporalCapability="forward-transparent-temporal-v1";
     private const string PremultipliedPrefix="enginePremultiplied_";
+    private const string UnmultipliedForwardMarker = "engineStraightBlend_";
+    internal static string UnmultipliedForwardEntryPoint(string entry) => UnmultipliedForwardMarker + entry;
+    internal static bool HasUnmultipliedForwardOutput(ShaderProgram program) =>
+        IsPremultiplied(program) && program.EntryPoint.Contains(UnmultipliedForwardMarker, StringComparison.Ordinal);
     private const string ForwardPremultipliedPrefix=PremultipliedPrefix+"surface_";
     internal static string ForwardPremultipliedEntryPoint(string entry, bool lit, ForwardClassicLighting? model) =>
         PremultipliedEntryPoint("surface_" + (model?.ToString() ?? (lit ? "Pbr" : "Unlit")) + "_" + entry);

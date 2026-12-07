@@ -434,7 +434,12 @@ public static partial class RenderSceneDocumentJson
         bool hasColorWrite = value.TryGetProperty("colorWrite", out var colorWrite);
         if (hasStencil) fields = [.. fields, "stencil"];
         if (hasColorWrite) fields = [.. fields, "colorWrite"];
+        bool hasColorBlend = value.TryGetProperty("colorBlend", out var colorBlend);
+        bool hasSort = value.TryGetProperty("sortBackToFront", out var sort);
+        if (hasColorBlend) fields = [.. fields, "colorBlend"];
+        if (hasSort) fields = [.. fields, "sortBackToFront"];
         Fields(value, fields);
+        if (hasColorBlend) Fields(colorBlend, "enabled", "source", "destination", "operation", "sourceAlpha", "destinationAlpha", "alphaOperation");
         if (hasStencil) Fields(stencil, "func", "ref", "funcMask", "writeMask", "fail", "zFail", "zPass");
         byte StencilByte(string name)
         {
@@ -463,7 +468,12 @@ public static partial class RenderSceneDocumentJson
             StencilFail = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "fail") : default,
             StencilZFail = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "zFail") : default,
             StencilZPass = hasStencil ? EnumValue<ForwardStencilOp>(stencil, "zPass") : default,
-            ColorWrite = hasColorWrite ? colorWrite.GetBoolean() : null
+            ColorWrite = hasColorWrite ? colorWrite.GetBoolean() : null,
+            SortBackToFront = hasSort && sort.GetBoolean(),
+            ColorBlend = hasColorBlend ? new(colorBlend.GetProperty("enabled").GetBoolean(),
+                EnumValue<ForwardBlendFactor>(colorBlend, "source"), EnumValue<ForwardBlendFactor>(colorBlend, "destination"),
+                EnumValue<ForwardBlendOperation>(colorBlend, "operation"), EnumValue<ForwardBlendFactor>(colorBlend, "sourceAlpha"),
+                EnumValue<ForwardBlendFactor>(colorBlend, "destinationAlpha"), EnumValue<ForwardBlendOperation>(colorBlend, "alphaOperation")) : null
         };
     }
 
@@ -501,6 +511,19 @@ public static partial class RenderSceneDocumentJson
             writer.WriteEndObject();
         }
         if (state.ColorWrite is { } color) writer.WriteBoolean("colorWrite", color);
+        if (state.SortBackToFront) writer.WriteBoolean("sortBackToFront", true);
+        if (state.ColorBlend is { } blend)
+        {
+            writer.WriteStartObject("colorBlend");
+            writer.WriteBoolean("enabled", blend.Enabled);
+            writer.WriteString("source", blend.Source.ToString());
+            writer.WriteString("destination", blend.Destination.ToString());
+            writer.WriteString("operation", blend.Operation.ToString());
+            writer.WriteString("sourceAlpha", blend.SourceAlpha.ToString());
+            writer.WriteString("destinationAlpha", blend.DestinationAlpha.ToString());
+            writer.WriteString("alphaOperation", blend.AlphaOperation.ToString());
+            writer.WriteEndObject();
+        }
         writer.WriteEndObject();
     }
 

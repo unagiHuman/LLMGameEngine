@@ -54,7 +54,7 @@ public sealed partial class ShaderGlslCompiler
     {
         if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
-        if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+        if(!bindings.TryAdd(name,new(value.CompareLessOrEqual ? "sampler2DShadow" : "sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
     /// <summary>Expose a ColorPipelineBuilder.RasterOutput as a named sampler2D in CompilePost.</summary>
     public void BindRasterOutput(string name)
@@ -1509,7 +1509,7 @@ public sealed partial class ShaderGlslCompiler
         {
             if (!materialFragment)
                 throw Error("SHADER_GLSL_CUBE_STAGE", at, "samplerCube is supported in material fragments only.", operation);
-            if (operation is not ("texture" or "textureLod"))
+            if (operation is not ("texture" or "textureCube" or "textureLod"))
                 throw Error("SHADER_GLSL_CUBE_OPERATION", at, "Use texture(samplerCube, vec3) or textureLod(samplerCube, vec3, float).", operation);
             bool explicitLod = operation == "textureLod";
             if (call.Arguments.Length != (explicitLod ? 3 : 2))
@@ -1848,6 +1848,20 @@ public sealed partial class ShaderGlslCompiler
             {
                 if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
+                if (resource.CompareLessOrEqual)
+                {
+                    if (name != "texture")
+                        throw Error("SHADER_GLSL_DEPTH_COMPARE_SAMPLE", at, "Use texture(sampler2DShadow, vec3(uv, referenceDepth)).");
+                    var coordinate = math.As<ShaderFloat3>(Numeric(Evaluate(call.Arguments[1]), at), at);
+                    var depthUv = graph.Vector2(graph.Component(coordinate, 0), graph.Component(coordinate, 1), at);
+                    if (resource.ThreeTarget) depthUv = graph.ToThreeTargetUv(depthUv, at);
+                    var levelZero = graph.Constant(0f, at);
+                    var texel = ReferenceEquals(resource, postViewDepth)
+                        ? ShaderGlslPostView.Sample(graph, resource, depthUv, levelZero, at)
+                        : graph.Sample(resource, depthUv, levelZero, at);
+                    var pass = graph.Not(graph.Less(graph.Component(texel, 0), graph.Component(coordinate, 2), at), at);
+                    return new("float", ShaderGlslArithmetic.From(graph.Select(pass, graph.Constant(1f, at), levelZero, at)));
+                }
                 hoistedFootprints.TryGetValue(call, out var footprint);
                 var uv=math.As<ShaderFloat2>(Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]),at),at);
                 if (resource.ThreeImage is { } imageTexture)

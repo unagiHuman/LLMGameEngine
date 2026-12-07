@@ -142,7 +142,7 @@ public static partial class THREE
             {
                 var recipe = forwardRecipeOrder[i];
                 var standard = recipe.Standard!;
-                var value = new MaterialValue(standard.ReadValues(fog), standard.Raster(), standard.Material.Revision);
+                var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity), standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
                 if (ReferenceEquals(nextMaterials, acceptedForward.Materials))
                 {
@@ -299,7 +299,8 @@ public static partial class THREE
         private void SubmitForwardRaster(RenderSceneBuilder builder)
         {
             bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
-                ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster
+                ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
+                    submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity
                 : submittedMaterials[index] != acceptedForward.Materials[index];
             int first = 0;
             while (first < submittedMaterials.Length && !Changed(first)) first++;

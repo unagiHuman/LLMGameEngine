@@ -54,6 +54,9 @@ public readonly record struct ForwardRasterState
     /// (Three.js <c>material.colorWrite</c>). Null is true. The shadow pass ignores it, as in Three.js.</summary>
     public bool? ColorWrite { get; init; }
 
+    public ForwardColorBlend? ColorBlend { get; init; }
+    public bool SortBackToFront { get; init; }
+
     internal bool UsesStencil => StencilWrite || StencilFunc != default || StencilRef != 0 || StencilFuncMask is not null ||
         StencilWriteMask is not null || StencilFail != default || StencilZFail != default || StencilZPass != default;
 
@@ -73,6 +76,7 @@ public readonly record struct ForwardRasterState
 
     internal void Validate(string material)
     {
+        ColorBlend?.Validate(material);
         if (!Enum.IsDefined(Side) || (ShadowSide is { } shadow && !Enum.IsDefined(shadow)))
             throw new RenderContractException("MATERIAL_RASTER_SIDE", $"Material '{material}' has an unknown face side.");
         if (!Enum.IsDefined(DepthCompare))
