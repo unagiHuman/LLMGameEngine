@@ -467,7 +467,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             }
             shadowFragment = CompileEntry(("shadow-fragment", "maskedShadowFragmentMain", "fragment"), shadowFragmentPath);
             var inputs = SpirvAsset.Read(Path.Combine(output, "shadow-fragment.spv"), 4, maximum).RasterLocations(inputs: true);
-            string shadowVertex = MaterialShaderAuthoring.ShadowDepthVertexSource(source, inputs);
+            string shadowVertex = MaterialShaderAuthoring.ShadowDepthVertexSource(source, inputs, vertex);
             if (Encoding.UTF8.GetByteCount(shadowVertex) > maximum) throw new RenderContractException("MATERIAL_SOURCE_SIZE");
             shadowVertexPath = Path.Combine(output, "shadow-vertex.compile.slang");
             File.WriteAllText(shadowVertexPath, shadowVertex, new UTF8Encoding(false));
@@ -619,6 +619,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
         return (fixedBytes, hdrBytes);
     }
+    internal const int CompilerStackOverflowExitCode = unchecked((int)0xC00000FDu);
+
     private static void Compile(string compiler, string source, string binary, string entry, string stage, string logPath,
         CancellationToken cancellation, Func<string, int, ShaderDiagnostic> diagnostic, string? reflectionOutput = null, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson,int productMaximum=1048576,ShaderCookProfile profile=ShaderCookProfile.Standard
@@ -635,11 +637,13 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         try
         {
             string log; bool success;
+            int? compilerExit = null;
 #if SHADER_DEVELOPMENT_WORKER
             if (developmentCompiler is not null)
             {
                 var result = developmentCompiler.Compile(compiler, source, entry, stage, productMaximum, cancellation, compilerStarted);
                 log = result.Diagnostic; success = result.Success;
+                compilerExit = result.ProcessExitCode;
                 if (success)
                 {
                     if (result.Binary.Length is <= 0 || result.Binary.Length > productMaximum || result.Reflection.Length is <= 0 || result.Reflection.Length > productMaximum) throw new RenderContractException("SHADER_PRODUCT_BUDGET");
@@ -662,8 +666,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                     }
                 }
                 log = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult(); success = process.ExitCode == 0;
+                compilerExit = process.ExitCode;
                 if (!success && string.IsNullOrWhiteSpace(log)) log = $"Shader compiler exited with code {process.ExitCode} (0x{unchecked((uint)process.ExitCode):X8}) without stdout/stderr. Entry={entry}; stage={stage}; source={Path.GetFileName(source)}.";
-                else if(!success && unchecked((uint)process.ExitCode)==0xC00000FDu)log += "\nShader compiler exited with stack overflow (0xC00000FD).";
+                else if(!success && compilerExit == CompilerStackOverflowExitCode)log += "\nShader compiler exited with stack overflow (0xC00000FD).";
             }
             File.WriteAllText(logPath, log, new UTF8Encoding(false));
             cancellation.ThrowIfCancellationRequested(); if (success)
@@ -686,13 +691,39 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             var match = Regex.Match(log, Regex.Escape(Path.GetFileName(source)) + @"(?::(\d+):\d+|\((\d+)(?:,\d+)?\))", RegexOptions.IgnoreCase);
             string number = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
             int.TryParse(number, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int line);
-            throw new ShaderBuildException(diagnostic(log.Length > 4096 ? log[..4096] : log, line));
+            var failure = diagnostic(log.Length > 4096 ? log[..4096] : log, line);
+            if (compilerExit == CompilerStackOverflowExitCode && program is not null &&
+                AuthoredCompilerLocation(program) is { } authored)
+            {
+                failure = failure with
+                {
+                    Code = "SHADER_GLSL_COMPILER_STACK",
+                    Source = failure.Source is { Line: > 0, Column: > 0 } ? failure.Source : authored,
+                    Message = $"Slang exceeded its stack compiling '{program.EntryPoint}' ({stage}, {entry}, 0xC00000FD).",
+                    Hint = "Reduce repeated dependencies in unrolled expressions. Split the calculation into separate passes or use a lookup texture. The accepted shader remains active in a development session."
+                };
+            }
+            throw new ShaderBuildException(failure);
         }
         finally
         {
             if (spirvStart != 0) spirvPostprocessed!(Stopwatch.GetTimestamp() - spirvStart);
             compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source);
         }
+    }
+
+    private static ShaderSourceSpan? AuthoredCompilerLocation(ShaderProgram program)
+    {
+        // A native crash can end before Slang supplies any source line. Prefer the
+        // largest authored helper, then the first mapped expression of the entry.
+        foreach (var function in program.GraphFunctionData.OrderByDescending(function => function.NodeData.Length))
+            foreach (var node in function.NodeData)
+                if (HasLocation(node.Source)) return node.Source;
+        foreach (var node in program.NodeData)
+            if (HasLocation(node.Source)) return node.Source;
+        return null;
+
+        static bool HasLocation(ShaderSourceSpan span) => span.Line > 0 && span.Column > 0;
     }
     private static string HashFile(string path) {using var stream=File.OpenRead(path);return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));}
     public static string VerifyCompiler(string root)
