@@ -150,6 +150,8 @@ static void LoadAuthorShaders(GameShell game)
             root.GetProperty("materialSourceSha256").GetString() != AuthorShaderIdentity.Material || root.GetProperty("postSourceSha256").GetString() != AuthorShaderIdentity.Post ||
             root.GetProperty("sdkSha256").GetString() != AuthorShaderIdentity.Sdk) throw new InvalidOperationException("identity mismatch");
         string author = Path.GetDirectoryName(manifest)!;
+        if (root.TryGetProperty("threeAssetsSha256", out var threeAssetsHash))
+            game.SetThreeAssets(Engine.Three.ThreeAssetSnapshot.Load(author, threeAssetsHash.GetString()!));
         var post = PostShaderPackage.Load(Path.Combine(author, "post", "package.json"));
         if (post.Manifest.CacheKey != root.GetProperty("postKey").GetString()) throw new InvalidOperationException("package key mismatch");
         var paths = game.ShaderPaths() with { DefaultFxaaCompute = null };
@@ -354,6 +356,7 @@ void Bind(string action, params string[] keys) { foreach (string key in keys) bi
 Bind("left","a","left"); Bind("right","d","right"); Bind("forward","w","up"); Bind("back","s","down");
 Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","key-78"); Bind("exit","escape");
 bindings.Add(new("pointer",InputSource.Mouse,"left"));
+bindings.Add(new("orbit-wheel", InputSource.Mouse, "wheel", InputActionMode.Delta, -1_000_000, 1_000_000));
 var map = new InputActionMap(bindings);
 int productWidth = product?.Width ?? 1920, productHeight = product?.Height ?? 1080;
 bool matchWindow = product?.MatchWindow == true;
@@ -386,6 +389,10 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]);
+#if SKELETON_DEV
+Action<Engine.Gameplay.PointerSample[], double> presentPointerInput =
+    (pointers, wheel) => game.PresentationInput?.PresentPointerInput(pointers, wheel);
+#endif
 game.WindowOutput = (outputWidth, outputHeight);
 try
 {
@@ -477,6 +484,7 @@ if (developmentShaders is not null)
 {
     game.DevelopmentSetRendererForShaders(renderer!);
     game.SetAuthorComposition(developmentShaders.Composition);
+    game.SetThreeAssets(developmentShaders.ThreeAssets);
 }
 #endif
 DevelopmentTiming(devControl, "renderer", developmentStage);
@@ -1013,7 +1021,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 if (!devPaused) throw new InvalidOperationException("GAME_DEV_HANDOFF_UNAVAILABLE");
                 bool focused = DevelopmentWindowHandoff.FocusIfOwned(window.Handle, DevelopmentWindowHandoff.ReadHandle(Path.Combine(control,"handoff-window.txt")));
                 File.WriteAllText(Path.Combine(control,"handoff-focused.txt"), focused ? "true" : "false");
-                devInputs.DrainWindow(window, map);
+                devInputs.DrainWindow(window, map, presentPointerInput);
                 if (devInputs.Full) throw new InvalidOperationException("GAME_DEV_INPUT_QUEUE_FULL");
                 answer="OK"; break;
             case "collect":
@@ -1219,10 +1227,12 @@ while (window.IsOpen)
     // A hidden candidate retains its OS messages until the accepted old queue
     // is imported. That gives old messages priority over messages after focus.
     if (developmentInputTransferWaiting) devInputs.DispatchSentWindowMessages(window, developmentFocusRelay!);
-    else devInputs.DrainWindow(window, map);
+    else devInputs.DrainWindow(window, map, presentPointerInput);
     if (!window.IsOpen) break;
 #else
-    var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
+    var snapshot = window.PumpEvents(); var pointers = window.TakePointerEvents(); if (!window.IsOpen) break;
+    if (!devPaused && devFixedTick < 0)
+        game.PresentationInput?.PresentPointerInput(pointers, -snapshot["orbit-wheel"].Value / 120d);
     if (snapshot["exit"].Pressed) { window.Close(); break; }
 #endif
     FollowWindowExtent();

@@ -26,6 +26,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private string? pipelineCache;
     private DevelopmentUpdateTiming? timing;
     public AuthorShaderComposition Composition => composition;
+    public Engine.Three.ThreeAssetSnapshot? ThreeAssets => acceptedPost.ThreeAssets;
 
     private static readonly System.Text.Json.JsonSerializerOptions GlslControlJsonOptions = new()
     {
@@ -70,6 +71,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             ReportStartupTiming("MaterialModule", initialMaterial.Timing);
             if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null)
                 throw new ShaderDevelopmentRejectedException(Failure(initialMaterial));
+            if (!initialPost.MatchesThreeAddonInputs(initialMaterial))
+                throw new ShaderDevelopmentRejectedException(new("THREE_ASSET_SOURCE_CHANGED", "Error",
+                    "glTF or HDR input changed during Cook; retry with stable files.", threeSceneFile, 0, 0));
             acceptedMaterial = initialMaterial;
             acceptedPost = initialPost;
             try { composition = CreateComposition(initialMaterial, initialPost); }
@@ -327,6 +331,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 VerifyPreparedSource(postPrepared, postHash);
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
+                if (nextPost.ThreeAssets is not null || acceptedPost.ThreeAssets is not null)
+                    return Finish(false, true, "GAME_DEV_THREE_ASSET_TIER3: prepare a new owned glTF/HDR scene generation.");
                 if (nextPost.RequiresSkeletonScreenData && nextMaterial.Material is { HasScreenData: false })
                 {
                     if (materialHash is null)

@@ -877,6 +877,15 @@ try{
             $threeImages=@(if($script:active.shaderEnabled -and $next.ContainsKey($threeSceneFile)){
                 $changed | Where-Object {$_ -match '^assets/.+\.(png|jpe?g)$'}
             })
+            # A cooked model changes the retained hierarchy, not only its shader
+            # fields. Prepare and present a private generation before retiring it.
+            if($script:active.shaderEnabled -and ($accepted.ContainsKey($threeSceneFile) -or $next.ContainsKey($threeSceneFile))){
+                $threeModels=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr)$'})
+                if($threeModels.Count -and @($changed | Where-Object {$_ -like 'assets/*' -or $_ -ceq $threeSceneFile -or $shaderFiles -ccontains $_}).Count){
+                    $forceProcess=$true
+                    $fallbackReason='GAME_DEV_THREE_ASSET_TIER3: prepare a new owned glTF/HDR scene generation.'
+                }
+            }
             $assetChanges=@($changed | Where-Object {$_ -like 'assets/*' -and $threeImages -notcontains $_})
             if($hasAssets -and $assetChanges.Count -and $assetChanges.Count -eq $changed.Count -and $script:active.hot -and
                 -not $forceProcess -and $command.command -ceq 'update'){

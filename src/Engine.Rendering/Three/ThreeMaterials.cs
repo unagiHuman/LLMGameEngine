@@ -7,6 +7,7 @@ public static partial class THREE
 {
     public abstract class Material
     {
+        public string name { get; set; } = "";
         public Side side { get; set; } = FrontSide;
         public bool transparent { get; set; }
         public double opacity { get; set; } = 1;
@@ -110,7 +111,7 @@ public static partial class THREE
     public sealed class MeshLambertMaterial(MeshLambertMaterialParameters? parameters = null)
         : MeshLitMaterial(parameters ?? new());
 
-    public sealed class MeshStandardMaterial : MeshLitMaterial
+    public sealed partial class MeshStandardMaterial : MeshLitMaterial
     {
         public MeshStandardMaterial(MeshStandardMaterialParameters? parameters = null) : base(parameters ?? new())
             => (roughness, metalness) = (parameters?.roughness ?? 1, parameters?.metalness ?? 0);

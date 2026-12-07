@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">
+    <NuGetLockFilePath>packages.development-coreclr.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />

@@ -64,7 +64,7 @@ public static partial class THREE
             for (int i = 0; i < draws.Count; i++)
             {
                 var draw = draws[i];
-                if (draw.Scene?.background is null or Color) continue;
+                if (draw.Scene?.background is null or Color or HDRTexture) continue;
                 if (draw.Scene.background is not (ImageTexture or DataTexture) || draw.Target is not null || !CompensateScreen)
                     throw ThreeContract.Unsupported("Scene.background",
                         "Use Color on any view, or an ImageTexture or DataTexture on a scene drawn directly to the screen.");

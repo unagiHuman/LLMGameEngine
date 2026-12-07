@@ -127,6 +127,11 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
     public string? SourceBytesSha256 { get; init; }
     public IReadOnlyDictionary<string, string>? ThreeImageInputs { get; init; }
+    public Engine.Three.ThreeAssetSnapshot? ThreeAssets { get; init; }
+    public IReadOnlyDictionary<string, string>? ThreeAddonInputs { get; init; }
+    public bool MatchesThreeAddonInputs(ShaderDevelopmentResult other)
+        => ThreeAddonInputs?.Count == other.ThreeAddonInputs?.Count &&
+           ThreeAddonInputs?.All(pair => other.ThreeAddonInputs!.TryGetValue(pair.Key, out var hash) && hash == pair.Value) != false;
     public IReadOnlyDictionary<string, ShaderGlslControlInspection> GlslControl { get; init; } =
         new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
 #if SHADER_DEVELOPMENT_WORKER
@@ -564,6 +569,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             using var imageCook = threeSceneFile is null ? null : new ThreeImageCook(threeSceneFile);
+            using var addonCook = threeSceneFile is null ? null : new ThreeAssetCook(threeSceneFile);
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
             if (module is ISkeletonPostProcessing or ISkeletonSceneComposition)
             {
@@ -597,6 +603,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 var programs = new AuthorMaterialProgram[count];
                 var control = new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
                 var diagnostics = new List<RenderLiveDiagnostic>(compile.Diagnostics);
+                if (addonCook is not null) diagnostics.AddRange(addonCook.Notices);
                 for (int i = 0; i < programs.Length; i++)
                 {
                     var declaration = declarations![i];
@@ -628,7 +635,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 cookMs = stage.Elapsed.TotalMilliseconds;
                 return new(id, file, true, null, diagnostics.ToArray(), compile.SourceSha256, Timing(), null, null, retired)
                     { SkeletonMaterials = programs, GlslControl = control, SourceBytesSha256 = compile.SingleSourceBytesSha256,
-                        ThreeImageInputs = imageCook?.Hashes };
+                        ThreeImageInputs = imageCook?.Hashes, ThreeAddonInputs = addonCook?.Hashes };
             }
             ShaderProgram? vertex = null;
             if (module is ISkeletonVertexMaterial withVertex)
@@ -743,9 +750,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d => AuthoringWarning(d, file));
             if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
-            return new(id, file, true, null, [..compile.Diagnostics,..notices,..passNotices.Distinct()], compile.SourceSha256, Timing(), color, material, retired)
+            return new(id, file, true, null, [..compile.Diagnostics,..notices,..passNotices.Distinct(), ..(addonCook?.Notices ?? [])], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl, SourceBytesSha256 = compile.SingleSourceBytesSha256,
                     ThreeImageInputs = imageCook?.Hashes,
+                    ThreeAddonInputs = addonCook?.Hashes,
+                    ThreeAssets = addonCook?.Snapshot is { IsEmpty: false } snapshot ? snapshot : null,
 #if SHADER_DEVELOPMENT_WORKER
                     AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
                     MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0

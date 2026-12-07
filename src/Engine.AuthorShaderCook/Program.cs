@@ -23,7 +23,7 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
         foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
         throw new InvalidOperationException(module + ": " + result.Code);
     }
-    foreach(var d in result.Diagnostics.Where(d=>d.Code is "GLSL_POST_DOUBLE_SRGB" or "MATERIAL_SHADOW_DEPTH_LEGACY" or "SHADER_GLSL_CONTROL_EAGER"))
+    foreach(var d in result.Diagnostics.Where(d=>d.Code is "GLSL_POST_DOUBLE_SRGB" or "MATERIAL_SHADOW_DEPTH_LEGACY" or "SHADER_GLSL_CONTROL_EAGER" or "THREE_GLTF_IMPORT_NOTICE"))
         Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
     foreach (var (subject, control) in result.GlslControl)
     {
@@ -52,6 +52,8 @@ try
     if (post.ThreeImageInputs?.Count != material.ThreeImageInputs?.Count ||
         post.ThreeImageInputs?.Any(pair => !material.ThreeImageInputs!.TryGetValue(pair.Key, out var hash) || hash != pair.Value) == true)
         throw new InvalidOperationException("THREE_TEXTURE_SOURCE_CHANGED: retry with stable input images.");
+    if (!post.MatchesThreeAddonInputs(material))
+        throw new InvalidOperationException("THREE_ASSET_SOURCE_CHANGED: retry with stable glTF and HDR inputs.");
     if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)
         throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
     void Save(string folder, Dictionary<string, byte[]> files)
@@ -71,6 +73,7 @@ try
     if (post.SkeletonDeferredDefault is { } deferredDefault)
         Save(Path.Combine(output, "deferred-default"), deferredDefault.ExportFiles());
     string? targetsHash = post.SkeletonTargets is { } targets ? AuthorShaderTargetProduct.Save(output, targets, post.Color) : null;
+    string? threeAssetsHash = post.ThreeAssets?.Save(output);
     string sdkHash = Hash(Path.Combine(sdk, "binary-sdk.json"));
     File.WriteAllText(Path.Combine(work, "AuthorShaderIdentity.g.cs"),
         $"internal static class AuthorShaderIdentity {{ internal static readonly bool Compiled = true; internal const string Material = \"{materialHash}\", Post = \"{postHash}\", Sdk = \"{sdkHash}\"; }}");
@@ -83,6 +86,13 @@ try
     json.WriteString("postKey", post.Color.Manifest.CacheKey);
     json.WriteString("sdkSha256", sdkHash);
     if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
+    if (threeAssetsHash is not null)
+    {
+        json.WriteString("threeAssetsSha256", threeAssetsHash);
+        json.WriteStartArray("threeAddonInputs");
+        foreach (string path in post.ThreeAssets!.SourcePaths.Order(StringComparer.Ordinal)) json.WriteStringValue(path);
+        json.WriteEndArray();
+    }
     if (post.ThreeImageInputs is { Count: > 0 } images)
     {
         json.WriteStartArray("threeImageInputs");
