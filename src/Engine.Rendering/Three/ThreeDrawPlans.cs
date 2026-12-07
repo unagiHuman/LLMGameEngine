@@ -189,7 +189,7 @@ public static partial class THREE
             foreach (var entry in instances.Values)
                 if (!entry.Matches(entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
             foreach (var entry in batches.Values)
-                if (batchRecipes[entry.Mesh].Material != entry.Mesh.material) _ = ResolveRecipe(entry.Mesh);
+                if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
 
             if (commands.Count > 32 && commands.Any(draw => draw.Hidden is not null))
             {

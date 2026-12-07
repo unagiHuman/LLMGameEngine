@@ -2803,6 +2803,61 @@
       "refs": ["T:Engine.Three.THREE.InstancedMesh"],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Box3.setFromObject / expandByObject",
+      "engine": "Engine.Three.THREE.Box3",
+      "difference": "glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。",
+      "example": "var group = new Engine.Three.THREE.Group();\ngroup.add(new Engine.Three.THREE.Mesh(new Engine.Three.THREE.BoxGeometry(), new Engine.Three.THREE.ShaderMaterial()));\nvar box = new Engine.Three.THREE.Box3().setFromObject(group);\nvar size = box.getSize(new Engine.Three.THREE.Vector3());",
+      "refs": ["T:Engine.Three.THREE.Box3"],
+      "searchTerms": ["getSize", "getCenter", "expandByPoint", "makeEmpty", "isEmpty", "containsPoint", "intersectsBox", "Box3.min", "Box3.max", "Box3.copy", "Box3.clone"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Object3D.userData / isMesh / castShadow / receiveShadow",
+      "engine": "Engine.Three.THREE.Object3D",
+      "difference": "型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。",
+      "example": "var lamp = new Engine.Three.THREE.Object3D();\nlamp.userData[\"base\"] = lamp.position.y;\nlamp.position.y = lamp.userData[\"base\"] + 0.6;",
+      "refs": ["T:Engine.Three.THREE.Object3D", "T:Engine.Three.THREE.ObjectUserData"],
+      "searchTerms": ["isObject3D", "isGroup", "isScene", "isLight", "isCamera", "isPerspectiveCamera", "isOrthographicCamera", "isAmbientLight", "isHemisphereLight", "isDirectionalLight", "isPointLight", "isSpotLight", "isInstancedMesh", "Object3D.castShadow", "Object3D.receiveShadow"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "WebGLRenderer.capabilities.getMaxAnisotropy",
+      "engine": "Engine.Three.THREE.WebGLCapabilities",
+      "difference": "CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。",
+      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar anisotropy = renderer.capabilities.getMaxAnisotropy();",
+      "refs": ["P:Engine.Three.THREE.WebGLRenderer.capabilities", "T:Engine.Three.THREE.WebGLCapabilities"],
+      "searchTerms": ["renderer.capabilities", "maxTextureSize", "maxCubemapSize", "maxTextures", "maxVertexTextures", "maxAttributes", "vertexTextures", "isWebGL2", "precision"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Matrix4.decompose / Matrix4.compose / Object3D.quaternion",
+      "engine": "Engine.Three.THREE.Matrix4 / Quaternion",
+      "difference": "位置・回転・スケールを取り出し、再構成する。Object3D の Euler と Quaternion は連動する。",
+      "example": "var obj = new Engine.Three.THREE.Object3D();\nvar matrix = new Engine.Three.THREE.Matrix4().compose(obj.position, obj.quaternion, obj.scale);\nmatrix.decompose(obj.position, obj.quaternion, obj.scale);",
+      "refs": ["T:Engine.Three.THREE.Matrix4", "T:Engine.Three.THREE.Quaternion"],
+      "searchTerms": ["setFromEuler", "setFromAxisAngle", "Quaternion.multiply"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Uniform.value.set / ShaderPass.uniforms",
+      "engine": "Engine.Three.THREE.UniformValue",
+      "difference": "元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。",
+      "example": "double width = 1280, height = 720;\nvar material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { [\"resolution\"] = new(new Engine.Three.THREE.Vector2()) } });\nmaterial.uniforms[\"resolution\"].value.set(1.0 / width, 1.0 / height);",
+      "refs": ["P:Engine.Three.THREE.Uniform.value", "T:Engine.Three.THREE.UniformValue"],
+      "searchTerms": ["uniforms value set", "resolution", "rawValue"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
     }
   ]
 }

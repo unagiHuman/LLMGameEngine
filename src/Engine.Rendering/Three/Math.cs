@@ -153,6 +153,34 @@ public static partial class THREE
         public Matrix4 compose(Vector3 position, Quaternion quaternion, Vector3 scale)
             => set(Compose(position, quaternion, scale));
 
+        /// <summary>Extract translation, rotation and scale. A reflected transform puts the negative sign on X.</summary>
+        public Matrix4 decompose(Vector3 position, Quaternion quaternion, Vector3 scale)
+        {
+            var matrix = value;
+            var x = new N.Vector3(matrix.M11, matrix.M12, matrix.M13);
+            var y = new N.Vector3(matrix.M21, matrix.M22, matrix.M23);
+            var z = new N.Vector3(matrix.M31, matrix.M32, matrix.M33);
+            // Use double intermediates for the lengths so large or subnormal float32 scales remain representable.
+            static double Length(N.Vector3 row) => Math.Sqrt((double)row.X * row.X + (double)row.Y * row.Y + (double)row.Z * row.Z);
+            double sx = Length(x), sy = Length(y), sz = Length(z);
+            if (sx != 0 && sy != 0 && sz != 0)
+            {
+                x = new(ToFloat(x.X / sx), ToFloat(x.Y / sx), ToFloat(x.Z / sx));
+                y = new(ToFloat(y.X / sy), ToFloat(y.Y / sy), ToFloat(y.Z / sy));
+                z = new(ToFloat(z.X / sz), ToFloat(z.Y / sz), ToFloat(z.Z / sz));
+                if (N.Vector3.Dot(x, N.Vector3.Cross(y, z)) < 0)
+                {
+                    sx = -sx;
+                    x = -x;
+                }
+            }
+            position.set(matrix.Translation);
+            quaternion.set(sx == 0 || sy == 0 || sz == 0 ? N.Quaternion.Identity : N.Quaternion.CreateFromRotationMatrix(new(
+                x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)));
+            scale.set(sx, sy, sz);
+            return this;
+        }
+
         internal static N.Matrix4x4 Compose(Vector3 position, Quaternion quaternion, Vector3 scale)
         {
             var matrix = N.Matrix4x4.CreateScale(scale.value) * N.Matrix4x4.CreateFromQuaternion(quaternion.value);

@@ -54,7 +54,7 @@ public sealed class ShaderCookCacheSnapshot
     internal void ValidateBudget()
     {
         if (EntryCount > budget.MemoryEntries)
-            throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");
+            throw CapacityError(EntryCount, budget.MemoryEntries);
         if (StorageBytes > budget.MemoryBytes)
             throw new RenderContractException("AUTHORING_COOK_CACHE_BYTES");
         if (ValidatedPackageEntries > budget.MemoryEntries
@@ -64,6 +64,11 @@ public sealed class ShaderCookCacheSnapshot
             || DependencyPayloadBytes > ShaderDevelopmentCooker.MaximumDependencyPayloadBytes)
             throw new RenderContractException("AUTHORING_COOK_DEPENDENCY_CAPACITY");
     }
+
+    internal static RenderContractException CapacityError(int requested, int limit)
+        => new("AUTHORING_COOK_CACHE_CAPACITY",
+            $"The shader Cook cache needs {requested} distinct shader entries; its limit is {limit}. " +
+            "Reuse materials and shader layouts, and vary colors or other uniform values instead of creating shader variants.");
 
     internal bool TryLoad<T>(string family, string key, Func<IReadOnlyDictionary<string, byte[]>, T> load,
         out T? product) where T : class
