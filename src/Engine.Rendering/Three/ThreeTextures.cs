@@ -58,11 +58,14 @@ public static partial class THREE
         internal int Version { get; private set; }
         public bool needsUpdate { set { if (value) Version++; } }
 
-        public DataTexture(byte[] data, int width, int height, Format format = RGBAFormat, TextureType type = UnsignedByteType)
-            : this(data, null, width, height, format, type) { }
+        public DataTexture(byte[] data, double width, double height, Format format = RGBAFormat, TextureType type = UnsignedByteType)
+            : this(data, null, FloorToInt(width), FloorToInt(height), format, type) { }
 
-        public DataTexture(float[] data, int width, int height, Format format = RGBAFormat, TextureType type = FloatType)
-            : this(null, data, width, height, format, type) { }
+        public DataTexture(float[] data, double width, double height, Format format = RGBAFormat, TextureType type = FloatType)
+            : this(null, data, FloorToInt(width), FloorToInt(height), format, type) { }
+
+        public DataTexture(Float32Array data, double width, double height, Format format = RGBAFormat, TextureType type = FloatType)
+            : this((data ?? throw new ArgumentNullException(nameof(data))).Storage, width, height, format, type) { }
 
         private DataTexture(byte[]? bytes, float[]? floats, int width, int height, Format format, TextureType type)
         {
@@ -74,6 +77,7 @@ public static partial class THREE
             RenderDeclarationBudget.Check(checked((long)width * height * 16));
             (this.bytes, this.floats, this.width, this.height) = (bytes, floats, width, height);
             minFilter = magFilter = NearestFilter;
+            resourceRegistration?.Textures.Add(this);
         }
 
         public float[] CopyPixels()
@@ -102,9 +106,9 @@ public static partial class THREE
         public int height { get; private set; }
         internal WebGLRenderTarget? Owner { get; set; }
 
-        public DepthTexture(int width, int height)
+        public DepthTexture(double width, double height)
         {
-            Resize(width, height);
+            Resize(FloorToInt(width), FloorToInt(height));
             minFilter = magFilter = NearestFilter;
         }
 
@@ -158,7 +162,7 @@ public static partial class THREE
             }
         }
 
-        public WebGLRenderTarget(int width, int height, WebGLRenderTargetOptions? options = null)
+        public WebGLRenderTarget(double width, double height, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
             if (options.format != RGBAFormat || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
@@ -172,13 +176,15 @@ public static partial class THREE
                 wrapS = options.wrapS, wrapT = options.wrapT
             };
             setSize(width, height);
+            resourceRegistration?.Targets.Add(this);
         }
 
-        public void setSize(int width, int height)
+        public void setSize(double width, double height)
         {
-            RenderViewExtent.Fixed(width, height);
-            (this.width, this.height) = (width, height);
-            depth?.Resize(width, height);
+            int w = FloorToInt(width), h = FloorToInt(height);
+            RenderViewExtent.Fixed(w, h);
+            (this.width, this.height) = (w, h);
+            depth?.Resize(w, h);
         }
     }
 }

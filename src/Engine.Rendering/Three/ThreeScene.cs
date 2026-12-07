@@ -8,9 +8,9 @@ public static partial class THREE
         static abstract WebGLRenderer Create();
     }
 
-    public readonly record struct Window(int innerWidth, int innerHeight)
+    public readonly record struct Window(double innerWidth, double innerHeight)
     {
-        public float devicePixelRatio => 1;
+        public double devicePixelRatio => 1;
 
         public void addEventListener(string type, Action callback)
         {
@@ -23,6 +23,14 @@ public static partial class THREE
 
     [ThreadStatic] private static Window? currentWindow;
     [ThreadStatic] private static List<Action>? resizeRegistration;
+    [ThreadStatic] private static CreatedResources? resourceRegistration;
+
+    private sealed class CreatedResources
+    {
+        internal readonly List<ShaderMaterial> Materials = [];
+        internal readonly List<WebGLRenderTarget> Targets = [];
+        internal readonly List<DataTexture> Textures = [];
+    }
 
     /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>
     public static Window window => currentWindow ?? new(1280, 720);
@@ -36,6 +44,7 @@ public static partial class THREE
     {
         private IReadOnlyList<Action> resizeListeners = [];
         private Window lastViewport = new(1280, 720);
+        private CreatedResources? createdResources;
 
         public WebGLRenderer() { }
         public WebGLRenderer(WebGLRendererParameters parameters)
@@ -44,15 +53,15 @@ public static partial class THREE
         /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
         public bool? Antialias { get; }
 
-        public void setSize(int width, int height)
+        public void setSize(double width, double height)
         {
-            if (width != viewport.innerWidth || height != viewport.innerHeight)
+            if (Math.Floor(width) != viewport.innerWidth || Math.Floor(height) != viewport.innerHeight)
                 throw new Engine.Rendering.RenderContractException("THREE_WINDOW_SIZE",
                     "The Windows host owns the backbuffer size. Use window.innerWidth and window.innerHeight.");
         }
 
-        public float getPixelRatio() => 1;
-        public void setPixelRatio(float ratio)
+        public double getPixelRatio() => 1;
+        public void setPixelRatio(double ratio)
         {
             if (ratio != 1)
                 throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");
@@ -62,15 +71,23 @@ public static partial class THREE
         public static WebGLRenderer CreateScene<TScene>() where TScene : IScene
         {
             var previous = resizeRegistration;
+            var previousResources = resourceRegistration;
             var listeners = new List<Action>();
+            var resources = new CreatedResources();
             resizeRegistration = listeners;
+            resourceRegistration = resources;
             try
             {
                 var renderer = TScene.Create();
                 renderer.resizeListeners = listeners.ToArray();
+                renderer.createdResources = resources;
                 return renderer;
             }
-            finally { resizeRegistration = previous; }
+            finally
+            {
+                resizeRegistration = previous;
+                resourceRegistration = previousResources;
+            }
         }
     }
 }

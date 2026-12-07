@@ -93,7 +93,8 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 if (displayExtent) _displayExtentPasses.Add(pass.Id);
                 if(pass.Kind=="image"){CreateAuthoredImage(pass);continue;}
-                AddEffect(pass.Id,display ? DisplayHdrBuffer : pass.Input,pass.Output,pass.Kind switch{"premultiplied-layer" or "sorted-alpha-layer"=>15u,"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output));
+                AddEffect(pass.Id,display ? DisplayHdrBuffer : pass.Input,pass.Output,pass.Kind switch{"premultiplied-layer" or "sorted-alpha-layer"=>15u,"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output),
+                    allowCopyDestination: pass.Kind == "shader" && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear);
                 _effectSteps[^1]=_effectSteps[^1] with{Custom=pass};
                 if(pass.ComputePair is {} pair)foreach(string resource in pair.OtherResources())AllocateEffectBuffer(resource,6,4,plan.Buffers.Single(b=>b.Resource==resource));
                 if(pass.Shader is not null)
@@ -233,17 +234,19 @@ public sealed unsafe partial class ForwardRenderer
             Created();
         }
     }
-    private void AddEffect(string id,string input,string output,uint mode,int channels=4,FsrcnnLayer? layer=null,RenderStorageBufferDefinition? buffer=null)
+    private void AddEffect(string id,string input,string output,uint mode,int channels=4,FsrcnnLayer? layer=null,RenderStorageBufferDefinition? buffer=null,
+        bool allowCopyDestination=false)
     {
         var s=_pipelineSettings!;if(!_pipelineBuffers.ContainsKey(input)){if(input!="dummy"||mode!=0 && !(mode==6&&buffer is not null))throw new RenderContractException("COLOR_PLAN_INPUT");var placeholder=Buffer(16,BufferUsageFlags.StorageBufferBit);_pipelineBuffers.Add(input,placeholder);Write(placeholder,new byte[16]);}
-        AllocateEffectBuffer(output,mode,channels,buffer,_displayExtentPasses.Contains(id));_effectSteps.Add(new(id,input,output,mode,layer));
+        AllocateEffectBuffer(output,mode,channels,buffer,_displayExtentPasses.Contains(id),allowCopyDestination);_effectSteps.Add(new(id,input,output,mode,layer));
     }
-    private void AllocateEffectBuffer(string output,uint mode,int channels,RenderStorageBufferDefinition? buffer,bool displayExtent=false)
+    private void AllocateEffectBuffer(string output,uint mode,int channels,RenderStorageBufferDefinition? buffer,bool displayExtent=false,
+        bool allowCopyDestination=false)
     {
         var s=_pipelineSettings!;
         bool outputExtent=displayExtent || mode is 4 or 5 or 12;ulong bytes=outputExtent?(ulong)s.OutputWidth*(uint)s.OutputHeight*(uint)channels*4:(ulong)s.RenderWidth*(uint)s.RenderHeight*(uint)channels*4;
         var usage=BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit;
-        if(mode==15)usage|=BufferUsageFlags.TransferDstBit;
+        if(mode==15||allowCopyDestination)usage|=BufferUsageFlags.TransferDstBit;
         if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=mode==8?(ulong)extent.Width*(uint)extent.Height*(uint)channels*4:(ulong)buffer.Bytes(s.RenderWidth,s.RenderHeight);usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&buffer.Lifetime==RenderResourceLifetime.FrameTransient;
         var retained = buffer is { Extent.Width: > 0, Lifetime: RenderResourceLifetime.Retained }
@@ -627,6 +630,7 @@ public sealed unsafe partial class ForwardRenderer
         frameGraph = WithProductPacingOutputPack(frameGraph);
 #endif
         frameGraph = DescribeMultisampling(AddLocalShadowGraph(frameGraph, PipelineGraphCapacity));
+        frameGraph = SelectColorSchedule(frameGraph, input.Scene.Views?.ColorSchedule);
         ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
         var additionalViews = input.Scene.Views;
@@ -741,6 +745,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
             else if (pass.Id == "scale-pass" && ProductPacingOutputPackStep is not null) { }
 #endif
+            else if (RecordScheduledColorCopy(pass.Id)) { }
             else if (RecordFusedPostEffect(pass.Id)) { }
             else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")

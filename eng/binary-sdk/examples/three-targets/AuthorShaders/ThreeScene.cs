@@ -7,10 +7,10 @@ public sealed class ThreeScene : THREE.IScene
     {
         var renderer = new THREE.WebGLRenderer();
         var scene = new THREE.Scene();
-        var camera = new THREE.PerspectiveCamera(49, 1, .1f, 50);
-        var reflectionCamera = new THREE.PerspectiveCamera(54, 16f / 9, .1f, 50);
-        reflectionCamera.position.set(3.7f, 2.8f, 6.8f);
-        reflectionCamera.lookAt(0, .1f, -2.3f);
+        var camera = new THREE.PerspectiveCamera(49, 1, .1, 50);
+        var reflectionCamera = new THREE.PerspectiveCamera(54, 16.0 / 9, .1, 50);
+        reflectionCamera.position.set(3.7, 2.8, 6.8);
+        reflectionCamera.lookAt(0, .1, -2.3);
 
         var reflection = new THREE.WebGLRenderTarget(640, 360, new() { type = THREE.HalfFloatType });
         reflection.depthTexture = new THREE.DepthTexture(640, 360);
@@ -18,7 +18,7 @@ public sealed class ThreeScene : THREE.IScene
         var grade = new THREE.WebGLRenderTarget(1280, 720, new() { type = THREE.FloatType, depthBuffer = false });
 
         var random = new Random(185);
-        var pixels = new float[32 * 32 * 4];
+        var pixels = new THREE.Float32Array(32 * 32 * 4);
         for (int i = 0; i < pixels.Length; i += 4)
             (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (random.NextSingle(), random.NextSingle(), 0, 1);
         var noise = new THREE.DataTexture(pixels, 32, 32, THREE.RGBAFormat, THREE.FloatType)
@@ -34,11 +34,11 @@ public sealed class ThreeScene : THREE.IScene
             vertexShader = UvVertex,
             fragmentShader = GroundFragment
         }));
-        ground.rotation.x = -MathF.PI / 2;
+        ground.rotation.x = -Math.PI / 2;
         scene.add(ground);
 
-        var uTime = new THREE.Uniform(0f);
-        var water = new THREE.Mesh(new THREE.PlaneGeometry(3.2f, 13.8f), new THREE.ShaderMaterial(new()
+        var uTime = new THREE.Uniform(0);
+        var water = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 13.8), new THREE.ShaderMaterial(new()
         {
             uniforms = new()
             {
@@ -48,12 +48,12 @@ public sealed class ThreeScene : THREE.IScene
             vertexShader = UvVertex,
             fragmentShader = WaterFragment
         }));
-        water.rotation.x = -MathF.PI / 2;
-        water.position.set(0, .035f, -1.2f);
+        water.rotation.x = -Math.PI / 2;
+        water.position.set(0, .035, -1.2);
         scene.add(water);
 
         const int stoneCount = 5000;
-        var shapes = new THREE.BoxGeometry(1, .5f, .77f);
+        var shapes = new THREE.BoxGeometry(1, .5, .77);
         var grain = new float[stoneCount];
         var stones = new THREE.InstancedMesh(shapes, new THREE.ShaderMaterial(new()
         {
@@ -69,12 +69,12 @@ public sealed class ThreeScene : THREE.IScene
         var tint = new THREE.Color();
         for (int i = 0; i < stones.count; i++)
         {
-            float side = i % 2 == 0 ? -1 : 1;
-            float x = side * (1.67f + 6.1f * MathF.Pow(random.NextSingle(), 1.9f));
-            float z = -9 + 17 * random.NextSingle();
-            float size = .027f + .15f * MathF.Pow(random.NextSingle(), 3);
-            transform.compose(translation.set(x, size * .25f, z), rotation.setFromAxisAngle(up, 6.28f * random.NextSingle()),
-                scale.set(size, size * (.65f + random.NextSingle()), size * .85f));
+            var side = i % 2 == 0 ? -1 : 1;
+            var x = side * (1.67 + 6.1 * Math.Pow(random.NextSingle(), 1.9));
+            var z = -9 + 17 * random.NextSingle();
+            var size = .027 + .15 * Math.Pow(random.NextSingle(), 3);
+            transform.compose(translation.set(x, size * .25, z), rotation.setFromAxisAngle(up, 6.28 * random.NextSingle()),
+                scale.set(size, size * (.65 + random.NextSingle()), size * .85));
             stones.setMatrixAt(i, transform);
             stones.setColorAt(i, tint.set((i % 5) switch
             {
@@ -100,18 +100,19 @@ public sealed class ThreeScene : THREE.IScene
         renderer.autoClear = false;
         renderer.setAnimationLoop(time =>
         {
-            float t = (float)(time / 1000);
+            var t = time / 1000;
             uTime.value = t;
-            int width = THREE.window.innerWidth, height = THREE.window.innerHeight;
+            var width = THREE.window.innerWidth;
+            var height = THREE.window.innerHeight;
             main.setSize(width, height);
             grade.setSize(width, height);
-            camera.aspect = (float)width / height;
+            camera.aspect = width / height;
             camera.updateProjectionMatrix();
-            camera.position.set(6.1f + .21f * MathF.Sin(t), 4.2f, 6.4f);
-            camera.lookAt(.12f, 0, -1.9f);
+            camera.position.set(6.1 + .21 * Math.Sin(t), 4.2, 6.4);
+            camera.lookAt(.12, 0, -1.9);
 
             for (int i = 0; i < pixels.Length; i += 4)
-                pixels[i] = .5f + .42f * MathF.Sin(5.2f * pixels[i + 1] + t * 2.1f);
+                pixels[i] = .5 + .42 * Math.Sin(5.2 * pixels[i + 1] + t * 2.1);
             noise.needsUpdate = true;
 
             renderer.setRenderTarget(reflection);

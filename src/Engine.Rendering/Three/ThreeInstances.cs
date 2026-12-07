@@ -13,11 +13,22 @@ public static partial class THREE
 
         public InstancedBufferAttribute(float[] array, int itemSize, bool normalized = false, int meshPerAttribute = 1)
             : base(array, itemSize, normalized)
+            => this.meshPerAttribute = CheckLayout(itemSize, normalized, meshPerAttribute);
+
+        public InstancedBufferAttribute(Float32Array array, int itemSize, bool normalized = false, int meshPerAttribute = 1)
+            : base(array, itemSize, normalized)
+            => this.meshPerAttribute = CheckLayout(itemSize, normalized, meshPerAttribute);
+
+        public InstancedBufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false, int meshPerAttribute = 1)
+            : base(array, itemSize, normalized)
+            => this.meshPerAttribute = CheckLayout(itemSize, normalized, meshPerAttribute);
+
+        private static int CheckLayout(int itemSize, bool normalized, int meshPerAttribute)
         {
             if (itemSize > 4 || normalized || meshPerAttribute != 1)
                 throw ThreeContract.Unsupported("InstancedBufferAttribute layout",
                     "Use one float, vec2, vec3 or vec4 value per instance without normalization.");
-            this.meshPerAttribute = meshPerAttribute;
+            return meshPerAttribute;
         }
 
         internal ShaderValueType Type => itemSize switch
@@ -114,8 +125,8 @@ public static partial class THREE
                     "Declare each InstancedMesh in the first frame and change its count or rows afterward.");
             }
             if (recipes.TryGetValue(mesh.material, out var recipe)) return recipe;
-            throw ThreeContract.Unsupported("Mesh.material refers to a ShaderMaterial outside the initial Cook",
-                "Register the material in the first render. Additional Mesh objects can share a cooked material.");
+            throw new RenderContractException("THREE_MATERIAL_NOT_COOKED",
+                "Create ShaderMaterial inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
         }
 
         private static bool BatchChanged(Batch entry)

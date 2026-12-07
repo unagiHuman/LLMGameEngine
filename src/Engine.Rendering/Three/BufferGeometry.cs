@@ -20,30 +20,48 @@ public static partial class THREE
         public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false)
             : this((IReadOnlyList<float>)array, itemSize, normalized) { }
 
+        public Float32BufferAttribute(Float32Array array, int itemSize, bool normalized = false)
+            : this((array ?? throw new ArgumentNullException(nameof(array))).Storage, itemSize, normalized) { }
+
         public Float32BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false)
         {
             ArgumentNullException.ThrowIfNull(array);
-            if (itemSize <= 0 || array.Count % itemSize != 0)
-                throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute requires complete items.");
+            CheckItemSize(array.Count, itemSize);
             this.array = array.ToArray();
             this.itemSize = itemSize;
             this.normalized = normalized;
         }
 
-        public Float32BufferAttribute setXYZ(int index, float x, float y, float z)
+        public Float32BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            CheckItemSize(array.Count, itemSize);
+            this.array = new float[array.Count];
+            for (int i = 0; i < this.array.Length; i++) this.array[i] = ToFloat(array[i]);
+            this.itemSize = itemSize;
+            this.normalized = normalized;
+        }
+
+        private static void CheckItemSize(int count, int itemSize)
+        {
+            if (itemSize <= 0 || count % itemSize != 0)
+                throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute requires complete items.");
+        }
+
+        public Float32BufferAttribute setXYZ(int index, double x, double y, double z)
         {
             if (itemSize < 3) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute.setXYZ requires itemSize >= 3.");
             index = checked(index * itemSize);
-            (array[index], array[index + 1], array[index + 2]) = (x, y, z);
+            (array[index], array[index + 1], array[index + 2]) = (ToFloat(x), ToFloat(y), ToFloat(z));
             return this;
         }
 
-        public float getX(int index) => array[checked(index * itemSize)];
-        public float getY(int index) => array[checked(index * itemSize + 1)];
-        public float getZ(int index) => array[checked(index * itemSize + 2)];
-        public Float32BufferAttribute setY(int index, float y)
+        public double getX(int index) => array[checked(index * itemSize)];
+        public double getY(int index) => array[checked(index * itemSize + 1)];
+        public double getZ(int index) => array[checked(index * itemSize + 2)];
+        public Float32BufferAttribute setY(int index, double y)
         {
-            array[checked(index * itemSize + 1)] = y;
+            array[checked(index * itemSize + 1)] = ToFloat(y);
             return this;
         }
 
@@ -118,9 +136,9 @@ public static partial class THREE
             return this;
         }
 
-        public BufferGeometry rotateX(float radians)
+        public BufferGeometry rotateX(double radians)
         {
-            var rotation = N.Matrix4x4.CreateRotationX(radians);
+            var rotation = N.Matrix4x4.CreateRotationX(ToFloat(radians));
             foreach (string name in new[] { "position", "normal" })
             {
                 if (getAttribute(name) is not { } attribute) continue;
@@ -247,23 +265,24 @@ public static partial class THREE
 
     public sealed class PlaneGeometry : BufferGeometry
     {
-        public PlaneGeometry(float width = 1, float height = 1, int widthSegments = 1, int heightSegments = 1)
-            => BuildFaces((N.Vector3.UnitZ, N.Vector3.UnitX, N.Vector3.UnitY, 0, width, height,
-                Math.Max(1, widthSegments), Math.Max(1, heightSegments)));
+        public PlaneGeometry(double width = 1, double height = 1, double widthSegments = 1, double heightSegments = 1)
+            => BuildFaces((N.Vector3.UnitZ, N.Vector3.UnitX, N.Vector3.UnitY, 0, ToFloat(width), ToFloat(height),
+                Math.Max(1, FloorToInt(widthSegments)), Math.Max(1, FloorToInt(heightSegments))));
     }
 
     public sealed class BoxGeometry : BufferGeometry
     {
-        public BoxGeometry(float width = 1, float height = 1, float depth = 1,
-            int widthSegments = 1, int heightSegments = 1, int depthSegments = 1)
+        public BoxGeometry(double width = 1, double height = 1, double depth = 1,
+            double widthSegments = 1, double heightSegments = 1, double depthSegments = 1)
         {
             var x = N.Vector3.UnitX;
             var y = N.Vector3.UnitY;
             var z = N.Vector3.UnitZ;
-            int nx = Math.Max(1, widthSegments), ny = Math.Max(1, heightSegments), nz = Math.Max(1, depthSegments);
-            BuildFaces((x, -z, y, width, depth, height, nz, ny), (-x, z, y, width, depth, height, nz, ny),
-                (y, x, -z, height, width, depth, nx, nz), (-y, x, z, height, width, depth, nx, nz),
-                (z, x, y, depth, width, height, nx, ny), (-z, -x, y, depth, width, height, nx, ny));
+            int nx = Math.Max(1, FloorToInt(widthSegments)), ny = Math.Max(1, FloorToInt(heightSegments)), nz = Math.Max(1, FloorToInt(depthSegments));
+            var (w, h, d) = (ToFloat(width), ToFloat(height), ToFloat(depth));
+            BuildFaces((x, -z, y, w, d, h, nz, ny), (-x, z, y, w, d, h, nz, ny),
+                (y, x, -z, h, w, d, nx, nz), (-y, x, z, h, w, d, nx, nz),
+                (z, x, y, d, w, h, nx, ny), (-z, -x, y, d, w, h, nx, ny));
         }
     }
 }

@@ -71,6 +71,9 @@ public enum RenderViewPlane
     Depth
 }
 
+// Extent and format are part of the ownership proof. A resized view cannot read its old attachment.
+internal readonly record struct PreviousRenderView(RenderViewExtent Extent, RenderViewColorFormat Format);
+
 /// <summary>Connect a view image to a named shader sampler, or to standard base color when SampleName is null.</summary>
 public sealed record RenderViewMaterialInput(string MaterialId, string? SampleName, string ViewId,
     RenderViewPlane Plane = RenderViewPlane.Color)
@@ -78,6 +81,9 @@ public sealed record RenderViewMaterialInput(string MaterialId, string? SampleNa
     /// <summary>Optional filtering for a named sampler. Depth and unnamed slots use their existing sampling contracts.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TextureFilter? Filter { get; init; }
+    // A dormant cooked view uses the sampler's existing one-pixel layout texture until a producer is active.
+    internal bool UseFallback { get; init; }
+    internal PreviousRenderView? Previous { get; init; }
 }
 
 /// <summary>Connect one named post-process image input to a view produced by the same frame.</summary>
@@ -85,6 +91,8 @@ public sealed record RenderViewPostInput(string PassId, string SampleName, strin
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TextureFilter? Filter { get; init; }
+    internal bool UseFallback { get; init; }
+    internal PreviousRenderView? Previous { get; init; }
 }
 
 /// <summary>Associate an instance with a layer mask. Unlisted instances use the mask 1 (bit zero).</summary>
@@ -110,6 +118,8 @@ public sealed class RenderViews
     /// <summary>Layer mask for the main camera. Null preserves the legacy selection of every instance.
     /// Additional cameras and shadow maps use their own masks.</summary>
     public uint? MainLayers { get; }
+    internal bool RetainInactiveViews { get; }
+    internal RenderColorSchedule? ColorSchedule { get; }
     private readonly Dictionary<uint, uint> layers;
     private readonly Dictionary<string, int> viewOrder;
     private readonly ILookup<string, RenderViewMaterialInput> readsByMaterial;
@@ -128,8 +138,9 @@ public sealed class RenderViews
         : this(views, materialInputs, instanceLayers, postInputs, null, null, null) { }
 
     internal static RenderViews ForThree(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput> materials,
-        IEnumerable<RenderViewInstanceLayers> layers, IEnumerable<RenderViewPostInput> post, uint? mainLayers)
-        => new(views, materials, layers, post, null, null, null, mainLayers);
+        IEnumerable<RenderViewInstanceLayers> layers, IEnumerable<RenderViewPostInput> post, uint? mainLayers, bool retainInactive,
+        RenderColorSchedule? colorSchedule)
+        => new(views, materials, layers, post, null, null, null, mainLayers, retainInactive, colorSchedule);
 
     /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>
     public static RenderViews ForCube(RenderCubeCapture cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs = null,
@@ -152,12 +163,14 @@ public sealed class RenderViews
     public RenderViews WithOutputViews(IEnumerable<RenderOutputView> outputViews)
     {
         ArgumentNullException.ThrowIfNull(outputViews);
-        return new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, outputViews, MainLayers);
+        return new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, outputViews, MainLayers,
+            RetainInactiveViews, ColorSchedule);
     }
 
     /// <summary>Select main-camera layers using the same object IDs as the additional views.</summary>
     public RenderViews WithMainLayers(uint layers)
-        => new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, OutputViews, layers);
+        => new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, OutputViews, layers,
+            RetainInactiveViews, ColorSchedule);
 
     /// <summary>Select main-camera layers when no additional cameras are needed. Shadow casters are unaffected.</summary>
     public static RenderViews ForMainLayers(uint layers, IEnumerable<RenderViewInstanceLayers> instanceLayers)
@@ -169,7 +182,8 @@ public sealed class RenderViews
     internal RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers, IEnumerable<RenderViewPostInput>? postInputs,
         RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs,
-        IEnumerable<RenderOutputView>? outputViews, uint? mainLayers = null)
+        IEnumerable<RenderOutputView>? outputViews, uint? mainLayers = null, bool retainInactiveViews = false,
+        RenderColorSchedule? colorSchedule = null)
     {
         ArgumentNullException.ThrowIfNull(views);
         Views = new ReadOnlyCollection<RenderView2D>(views.ToArray());
@@ -183,7 +197,10 @@ public sealed class RenderViews
             throw new RenderContractException("RENDER_VIEW_MAIN_LAYERS",
                 "Use a nonzero main camera layer mask. Instances without a layer entry use bit 1.");
         MainLayers = mainLayers;
-        if (Views.Count == 0 && CubeCapture is null && OutputViews.Count == 0 && MainLayers is null)
+        RetainInactiveViews = retainInactiveViews;
+        ColorSchedule = colorSchedule;
+        if (Views.Count == 0 && CubeCapture is null && OutputViews.Count == 0 && MainLayers is null && !retainInactiveViews && colorSchedule is null &&
+            !MaterialInputs.Any(input => input?.UseFallback == true) && !PostInputs.Any(input => input?.UseFallback == true))
             throw new RenderContractException("RENDER_VIEW_COUNT");
         CubeCapture?.Validate();
 
@@ -243,9 +260,11 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_NAME", input.SampleName);
             if (!slots.Add((input.MaterialId, input.SampleName)))
                 throw new RenderContractException("RENDER_VIEW_MATERIAL_SLOT", input.MaterialId);
-            if (!viewOrder.TryGetValue(input.ViewId, out int producer))
+            bool hasProducer = viewOrder.TryGetValue(input.ViewId, out int producer);
+            if (input.UseFallback ? input.SampleName is null || hasProducer : !hasProducer)
                 throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
-            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !Views[producer].RetainDepth)
+            CheckPrevious(input.ViewId, input.UseFallback, input.Previous);
+            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !input.UseFallback && !Views[producer].RetainDepth)
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
             if (input.SampleName is null && input.Plane != RenderViewPlane.Color)
                 throw new RenderContractException("RENDER_VIEW_BASE_COLOR_PLANE", input.ViewId);
@@ -264,9 +283,10 @@ public sealed class RenderViews
             RenderLight.ValidateId(input.PassId);
             if (!ShaderTypes.Identifier(input.SampleName) || !postSlots.Add((input.PassId, input.SampleName)))
                 throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", input.SampleName);
-            if (!viewOrder.TryGetValue(input.ViewId, out int producer))
+            if (viewOrder.TryGetValue(input.ViewId, out int producer) == input.UseFallback)
                 throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
-            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !Views[producer].RetainDepth)
+            CheckPrevious(input.ViewId, input.UseFallback, input.Previous);
+            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !input.UseFallback && !Views[producer].RetainDepth)
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
             if (input.Filter is { } filter && !SupportsFilter(input.Plane, filter))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_FILTER", input.ViewId);
@@ -280,6 +300,14 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_INSTANCE_LAYERS",
                     $"Object ID {instance.ObjectId}. Give each instance a nonzero object ID and list it at most once in RenderViews.InstanceLayers.");
         DeclarationBytes = bytes;
+    }
+
+    private void CheckPrevious(string id, bool fallback, PreviousRenderView? previous)
+    {
+        if (previous is not { } source) return;
+        if (!RetainInactiveViews || !fallback || !Enum.IsDefined(source.Format) || source.Extent.OutputScale != 0)
+            throw new RenderContractException("RENDER_VIEW_HISTORY_SOURCE", id);
+        source.Extent.Resolve(1, 1);
     }
 
     internal void ValidateScene(ForwardScene scene)
@@ -318,7 +346,7 @@ public sealed class RenderViews
                 var view = Views[index];
                 if (view.Reflection is { } plane && !ContainsObject(plane.ObjectId))
                     throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
-                if (!MaterialInputs.Any(input => viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
+                if (!MaterialInputs.Any(input => !input.UseFallback && viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
                     continue;
                 foreach (var instance in scene.Instances)
                 {
@@ -326,7 +354,7 @@ public sealed class RenderViews
                     if (!readsByMaterial[materialId].Any()) continue;
                     if (!Includes(view, materialId, instance)) continue;
                     foreach (var input in readsByMaterial[materialId])
-                        if (viewOrder[input.ViewId] >= index)
+                        if (!input.UseFallback && viewOrder[input.ViewId] >= index)
                             throw new RenderContractException("RENDER_VIEW_READ_ORDER", $"{view.Id} samples {input.ViewId} via {materialId}");
                 }
             }
