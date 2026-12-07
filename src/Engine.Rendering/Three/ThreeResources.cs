@@ -7,6 +7,7 @@ public static partial class THREE
     public enum SourceKind { Data, NumericTarget, View, Main, ColorPass }
 
     public sealed record ThreeTextureSource(string Id, SourceKind Kind, Texture Texture, RenderViewPlane Plane);
+    public sealed record ThreeColorRecipe(string Id, ShaderMaterial Material, TextureType Type);
 
     public sealed partial class WebGLRenderer
     {
@@ -15,7 +16,49 @@ public static partial class THREE
         private RenderViewMaterialInput[] materialViewInputs = [];
         private RenderViewPostInput[] postViewInputs = [];
         private RenderViews? views;
+        private DrawPlan? viewPlan;
         private RenderView2D[] offscreenViews = [];
+        private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
+        private readonly HashSet<ShaderMaterial> cookedQuads = [];
+        private ThreeColorRecipe[] optionalColors = [];
+        private bool retainInactiveViews;
+
+        private void RegisterCookResources()
+        {
+            cookedTargets.Clear();
+            cookedQuads.Clear();
+            foreach (var draw in declaration)
+            {
+                if (draw.Material is { } material)
+                {
+                    CheckCookMaterial(material);
+                    cookedQuads.Add(material);
+                }
+                if (draw.Target is not { } target) continue;
+                if (createdResources is { } registration && !registration.Targets.Contains(target))
+                    throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create WebGLRenderTarget inside ThreeScene.Create().");
+                cookedTargets.TryAdd(target, (draw.Id, draw.Layout!.Value));
+            }
+            if (createdResources is not { } resources) return;
+            int index = 0;
+            foreach (var target in resources.Targets)
+                if (cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
+                    usesOffscreenCameras = retainInactiveViews = true;
+            var formats = resources.Targets.Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
+            var variants = new List<ThreeColorRecipe>();
+            foreach (var material in resources.Materials)
+            {
+                if (!material.UsedAsQuad || cookedQuads.Contains(material)) continue;
+                foreach (var format in formats) variants.Add(new(Name("threeColor", (uint)variants.Count), material, format));
+            }
+            optionalColors = variants.ToArray();
+        }
+
+        public IReadOnlyList<ThreeColorRecipe> CaptureOptionalColors()
+        {
+            CapturePrograms();
+            return Array.AsReadOnly(optionalColors);
+        }
 
         public IReadOnlyList<ThreeTextureSource> CaptureTextures()
         {
@@ -51,7 +94,11 @@ public static partial class THREE
                 {
                     var source = RequireSource(texture, name);
                     if (source.Kind == SourceKind.View)
-                        readers.Add(new(recipe.Id, name, source.Id, source.Plane) { Filter = texture.SamplingFilter });
+                        readers.Add(new(recipe.Id, name, source.Id, source.Plane)
+                        {
+                            Filter = texture.SamplingFilter, UseFallback = !declaration.Any(draw => draw.Id == source.Id),
+                            Previous = declaration.Any(draw => draw.Id == source.Id) ? null : PreviousView(texture)
+                        });
                     else if (source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{recipe.Id}/{name} reads {source.Id}, which is drawn after mesh materials.");
                 }
@@ -73,23 +120,48 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers)
                 {
                     var source = RequireSource(texture, name);
-                    if (source.Kind != SourceKind.Data && groupEnds[Array.FindIndex(declaration, pass => pass.Id == source.Id)] > i)
+                    int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
+                    if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i)
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{draw.Id}/{name} reads {source.Id} before it is produced.");
                     if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
                             "Render numerical targets before the scene and read only DataTexture or an earlier numerical target.");
                     if (source.Kind == SourceKind.View)
-                        postReaders.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane) { Filter = texture.SamplingFilter });
+                        postReaders.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
+                        {
+                            Filter = texture.SamplingFilter, UseFallback = producer < 0,
+                            Previous = producer < 0 ? PreviousView(texture) : null
+                        });
                 }
             }
             postViewInputs = postReaders.ToArray();
+            foreach (var material in optionalColors.Select(variant => variant.Material).Distinct())
+            {
+                if (!material.UsesFullscreenVertex() || material.transparent)
+                    throw ThreeContract.Unsupported("FullScreenQuad.material", "Use the fullscreen built-in vertex shader and an opaque fragmentShader.");
+                foreach (var (name, texture) in material.Samplers) _ = RequireSource(texture, name);
+            }
+            if (createdResources is { } resources)
+                foreach (var data in resources.Textures) _ = RequireSource(data, "DataTexture");
         }
 
         private ThreeTextureSource RequireSource(Texture texture, string name)
         {
             if (sources.TryGetValue(texture, out var source)) return source;
+            var target = texture is RenderTargetTexture color ? color.Target : (texture as DepthTexture)?.Owner;
+            if (target is not null && cookedTargets.TryGetValue(target, out var cooked))
+            {
+                target.texture.CheckSampler("WebGLRenderTarget");
+                if (texture is DepthTexture depth && (depth != cooked.Layout.Depth || depth.Layout != DepthSampler))
+                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use a cooked nearest-clamp depth attachment.");
+                source = new(cooked.Id, SourceKind.View, texture, texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color);
+                sources.Add(texture, source);
+                return source;
+            }
             if (texture is not DataTexture data)
                 throw new RenderContractException("THREE_SAMPLER_PRODUCER", $"Sampler '{name}' requires a target produced in the recorded frame.");
+            if (createdResources is { } resources && !resources.Textures.Contains(data))
+                throw new RenderContractException("THREE_DATA_NOT_COOKED", "Create DataTexture inside ThreeScene.Create().");
             data.CheckSampler("DataTexture");
             source = new(Name("threeData", (uint)dataLayouts.Count), SourceKind.Data, data, RenderViewPlane.Color);
             dataLayouts.Add(data, (data.Layout, 0));
@@ -122,6 +194,7 @@ public static partial class THREE
 
         public void UpdateTextures(Action<string, float[]> setData)
         {
+            if (frameRejected) return;
             foreach (var (data, cached) in dataLayouts)
             {
                 if (data.Version == cached.Version) continue;
@@ -132,6 +205,7 @@ public static partial class THREE
 
         public void UpdatePostValues(Action<string?, string, ThreeUniformValue> setValue)
         {
+            if (frameRejected) return;
             foreach (var draw in declaration)
                 if (draw.Material is { } material)
                     foreach (var (name, value) in material.ReadValues())
@@ -140,39 +214,58 @@ public static partial class THREE
 
         public RenderViews? SceneViews()
         {
+            if (frameRejected) return views;
             int count = 0;
-            bool dirty = layersChanged;
+            var previousViews = ReferenceEquals(viewPlan, activePlan) ? views : activePlan.ViewCache;
+            uint? mainLayers = useInstanceLayers ? drawLayers[mainDraw] : null;
+            bool dirty = previousViews is null || previousViews.MainLayers != mainLayers || previousViews.RetainInactiveViews != retainInactiveViews ||
+                layersChanged && !previousViews.InstanceLayers.SequenceEqual(instanceLayers);
             for (int i = 0; i < mainDraw; i++)
             {
                 var draw = commands[i];
                 if (draw.LoadsTarget || draw.Camera is null || draw.Target is not { } target) continue;
+                string id = declaration[i].Id;
                 var cameraValue = DrawCamera(i);
-                var format = target.type switch
-                {
-                    HalfFloatType => RenderViewColorFormat.Rgba16Float,
-                    UnsignedByteType => RenderViewColorFormat.Rgba8Unorm,
-                    _ => RenderViewColorFormat.Rgba32Float
-                };
-                var extent = RenderViewExtent.Fixed(target.width, target.height);
+                var format = ViewFormat(target);
+                var layout = draw.Layout!.Value;
+                var extent = RenderViewExtent.Fixed(layout.Width, layout.Height);
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
-                var previous = offscreenViews[count];
+                var previous = previousViews is not null && count < previousViews.Views.Count ? previousViews.Views[count] : null;
                 uint layers = useInstanceLayers ? drawLayers[i] : uint.MaxValue;
-                if (previous is null || previous.Camera != cameraValue || previous.Extent != extent || previous.Layers != layers)
+                if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent || previous.Layers != layers)
                 {
-                    offscreenViews[count] = new(draw.Id, cameraValue, extent, format,
-                        RetainDepth: target.depthTexture is not null, Layers: layers,
+                    offscreenViews[count] = new(id, cameraValue, extent, format,
+                        RetainDepth: layout.Depth is not null, Layers: layers,
                         ExcludeReaders: true);
                     dirty = true;
                 }
+                else offscreenViews[count] = previous;
                 count++;
             }
-            if (dirty)
-                views = count > 0 || useInstanceLayers
-                    ? RenderViews.ForThree(offscreenViews, materialViewInputs, instanceLayers, postViewInputs,
-                        useInstanceLayers ? drawLayers[mainDraw] : null)
+            if (dirty || (previousViews?.Views.Count ?? 0) != count)
+                views = count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null
+                    ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
+                        mainLayers, retainInactiveViews, activePlan.Color)
                     : null;
+            else views = previousViews;
+            viewPlan = activePlan;
+            activePlan.ViewCache = activePlan.LayerCache is not null ? views : null;
             layersChanged = false;
             return views;
         }
+
+        private static RenderViewColorFormat ViewFormat(WebGLRenderTarget target) => target.type switch
+        {
+            HalfFloatType => RenderViewColorFormat.Rgba16Float,
+            UnsignedByteType => RenderViewColorFormat.Rgba8Unorm,
+            _ => RenderViewColorFormat.Rgba32Float
+        };
+
+        private static WebGLRenderTarget? TextureTarget(Texture texture)
+            => texture is RenderTargetTexture color ? color.Target : (texture as DepthTexture)?.Owner;
+
+        private static PreviousRenderView? PreviousView(Texture texture)
+            => TextureTarget(texture) is { } target
+                ? new(RenderViewExtent.Fixed(target.width, target.height), ViewFormat(target)) : null;
     }
 }

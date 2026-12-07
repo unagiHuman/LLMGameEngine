@@ -123,8 +123,13 @@ public sealed unsafe partial class ForwardRenderer
             (previous?.CubeCapture?.Id, previous?.CubeCapture?.FaceSize) != (next?.CubeCapture?.Id, next?.CubeCapture?.FaceSize) ||
             !(previous?.MaterialInputs ?? []).SequenceEqual(next?.MaterialInputs ?? []) ||
             !(previous?.PostInputs ?? []).SequenceEqual(next?.PostInputs ?? []) ||
-            !(previous?.CubeMaterialInputs ?? []).SequenceEqual(next?.CubeMaterialInputs ?? []))
+            !(previous?.CubeMaterialInputs ?? []).SequenceEqual(next?.CubeMaterialInputs ?? []) ||
+            !SameColorSchedule(previous?.ColorSchedule, next?.ColorSchedule))
             return "taa-view-layout-change";
         return null;
     }
+
+    private static bool SameColorSchedule(RenderColorSchedule? previous, RenderColorSchedule? next)
+        => ReferenceEquals(previous, next) || previous is not null && next is not null &&
+            previous.BypassedPasses.SequenceEqual(next.BypassedPasses) && previous.Samples.SequenceEqual(next.Samples);
 }

@@ -88,6 +88,9 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules where TScene
     {
         fields.Add("threeDeclarationRebuilds", renderer.declarationRebuilds);
         fields.Add("threeTopologyEdits", renderer.topologyEdits);
+        fields.Add("threeReplans", renderer.threeReplans);
+        fields.Add("threePlanCacheHits", renderer.threePlanCacheHits);
+        fields.Add("threeLastReplanMilliseconds", renderer.threeLastReplanMilliseconds);
         if (renderer.lastDiagnostic is { } diagnostic) fields.Add("threeDiagnostic", diagnostic);
     }
 }

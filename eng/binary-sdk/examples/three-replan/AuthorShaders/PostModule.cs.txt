@@ -1,0 +1,1 @@
+public sealed class PostModule : Engine.Rendering.Live.ThreePostModule<ThreeScene> { public PostModule(string identity) { } }

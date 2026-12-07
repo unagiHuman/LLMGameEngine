@@ -52,6 +52,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private List<RenderViewTarget> _renderViewTargets = [];
+    private readonly LinkedList<RenderViewTarget> _inactiveRenderViews = new();
     private readonly PreparedRenderWorld _renderViewCulling = new(4096);
     private RenderViewTarget? _recordingRenderView;
     private Dictionary<string, DescriptorSet> _renderViewBaseSets = new(StringComparer.Ordinal);
@@ -334,13 +335,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (input.Scene.Views is not { } views)
         {
-            if (RecordingLocalFrame && _renderViewTargets.Count > 0) RestoreLocalRenderViewBindings();
-            if (_renderViewTargets.Count > 0) DestroyRenderViews();
+            if (RecordingLocalFrame && (_renderViewTargets.Count > 0 || _inactiveRenderViews.Count > 0)) RestoreLocalRenderViewBindings();
+            if (_renderViewTargets.Count > 0 || _inactiveRenderViews.Count > 0) DestroyRenderViews();
             return;
         }
         var settings = _pipelineSettings!;
         var old = _renderViewTargets.ToDictionary(target => target.Key);
         var created = new List<RenderViewTarget>();
+        var reused = new List<RenderViewTarget>();
         var next = new List<RenderViewTarget>();
         DescriptorPool basePool = default;
         Dictionary<string, DescriptorSet>? baseSets = null;
@@ -354,6 +356,14 @@ public sealed unsafe partial class ForwardRenderer
                 if (!old.Remove(key, out var target))
                 {
                     if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
+                    target = views.RetainInactiveViews ? _inactiveRenderViews.FirstOrDefault(cached => cached.Key == key) : null;
+                    if (target is not null)
+                    {
+                        reused.Add(target);
+                        next.Add(target);
+                        continue;
+                    }
+                    if (_inactiveRenderViews.Count != 0) MakeRenderViewRoom(key, views);
                     var retained = _resizeCandidate && view.Extent.OutputScale == 0
                         ? _developmentDonor?._renderViewTargets.FirstOrDefault(prior => prior.Key == key) : null;
                     target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true, retained: retained);
@@ -361,7 +371,7 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 next.Add(target);
             }
-            if (created.Count != 0 || old.Count != 0 || !_renderViewBaseInputs.SequenceEqual(views.MaterialInputs))
+            if (created.Count != 0 || reused.Count != 0 || old.Count != 0 || !_renderViewBaseInputs.SequenceEqual(views.MaterialInputs))
             {
                 if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
@@ -385,9 +395,73 @@ public sealed unsafe partial class ForwardRenderer
             _renderViewBaseSets = baseSets;
             _renderViewBaseInputs = views.MaterialInputs.ToArray();
         }
-        foreach (var target in old.Values) DestroyRenderViewTarget(target);
+        foreach (var target in reused) _inactiveRenderViews.Remove(target);
+        foreach (var target in old.Values)
+        {
+            if (!views.RetainInactiveViews) { DestroyRenderViewTarget(target); continue; }
+            target.Input = null;
+            target.Visible.Clear();
+            _inactiveRenderViews.AddFirst(target);
+        }
+        if (!views.RetainInactiveViews)
+            while (_inactiveRenderViews.Last is { } oldest)
+            {
+                _inactiveRenderViews.RemoveLast();
+                DestroyRenderViewTarget(oldest.Value);
+            }
         _renderViewTargets = next;
         if (!RecordingLocalFrame) BindRenderViewProgramImages(views, next);
+    }
+
+    private void MakeRenderViewRoom(RenderViewKey key, RenderViews views)
+    {
+        if (ActiveDeviceBudget is not { } policy) return;
+        int bytesPerPixel = key.Format switch
+        {
+            RenderViewColorFormat.Rgba16Float => 32,
+            RenderViewColorFormat.Rgba8Unorm => 12,
+            _ => 24
+        };
+        long required = checked((long)key.Width * key.Height * bytesPerPixel + (long)key.InstanceCapacity * 160 + (256 << 10));
+        long committed;
+        lock (RenderDeviceMemoryLedger.Sync)
+            committed = checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey) + RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)
+                + policy.ReservedInFlightBytes + Math.Max(0, policy.ReservedUploadBytes - _hostStagingBytes));
+        var node = _inactiveRenderViews.Last;
+        while (node is not null && required > policy.NativeBytes - committed)
+        {
+            var target = node.Value;
+            var previous = node.Previous;
+            if (!views.Views.Any(view => view.Id == target.Key.Id && view.ColorFormat == target.Key.Format &&
+                view.Extent.Resolve(_pipelineSettings!.OutputWidth, _pipelineSettings.OutputHeight) == (target.Key.Width, target.Key.Height)))
+            {
+                committed -= target.NativeBytes;
+                _inactiveRenderViews.Remove(node);
+                DestroyRenderViewTarget(target);
+            }
+            node = previous;
+        }
+    }
+
+    private RenderViewTarget? ViewSamplerTarget(string id, RenderViewPlane plane, bool fallback, PreviousRenderView? previous,
+        List<RenderViewTarget> active)
+    {
+        if (!fallback) return active.Single(target => target.Key.Id == id);
+        if (previous is not { } history) return null;
+        var node = _inactiveRenderViews.First;
+        while (node is not null)
+        {
+            var key = node.Value.Key;
+            if (key.Id == id && key.Format == history.Format && (key.Width, key.Height) == (history.Extent.Width, history.Extent.Height) &&
+                (plane != RenderViewPlane.Depth || key.RetainDepth))
+            {
+                _inactiveRenderViews.Remove(node);
+                _inactiveRenderViews.AddFirst(node);
+                return node.Value;
+            }
+            node = node.Next;
+        }
+        return null;
     }
 
     private void BindRenderViewProgramImages(RenderViews views, List<RenderViewTarget> targets)
@@ -396,8 +470,9 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var input in views.MaterialInputs)
         {
             if (input.SampleName is not { } name) continue;
+            var producer = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, targets);
+            if (producer is null) continue;
             var material = _materials[input.MaterialId];
-            var producer = targets.Single(target => target.Key.Id == input.ViewId);
             var program = material.Program!.Package.Fragment;
             int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == name);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
@@ -406,8 +481,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach (var input in views.PostInputs)
         {
+            var producer = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, targets);
+            if (producer is null) continue;
             var step = _effectSteps.Single(step => step.Id == "user-" + input.PassId).Custom!;
-            var producer = targets.Single(target => target.Key.Id == input.ViewId);
             int index = Array.FindIndex(step.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
             bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
@@ -444,7 +520,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (views is null) return;
         var active = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in views.PostInputs.GroupBy(input => "user-" + input.PassId, StringComparer.Ordinal))
+        foreach (var group in views.PostInputs.Where(input => !input.UseFallback || input.Previous is not null)
+            .GroupBy(input => "user-" + input.PassId, StringComparer.Ordinal))
         {
             active.Add(group.Key);
             var pass = _effectSteps.Single(step => step.Id == group.Key).Custom!;
@@ -461,10 +538,10 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var input in group)
             {
                 int index = Array.FindIndex(pass.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
-                var target = _renderViewTargets.Single(target => target.Key.Id == input.ViewId).Key;
+                var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets)?.Key;
                 int offset = pass.UniformValues.Length + index * 16;
-                values[offset] = target.Width;
-                values[offset + 1] = target.Height;
+                values[offset] = target?.Width ?? 1;
+                values[offset + 1] = target?.Height ?? 1;
             }
             Write(buffer, bytes);
             var set = _effectSets[pass.Id];
@@ -908,6 +985,8 @@ public sealed unsafe partial class ForwardRenderer
         _renderViewBaseInputs = [];
         foreach (var target in _renderViewTargets) DestroyRenderViewTarget(target);
         _renderViewTargets.Clear();
+        foreach (var target in _inactiveRenderViews) DestroyRenderViewTarget(target);
+        _inactiveRenderViews.Clear();
         foreach (var buffer in _renderViewPostBuffers.Values) Free(buffer);
         _renderViewPostBuffers.Clear();
         _renderViewInspection = [];

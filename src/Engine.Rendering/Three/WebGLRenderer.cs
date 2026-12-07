@@ -13,7 +13,7 @@ public static partial class THREE
         private readonly List<ThreeMaterialRecipe> recipeOrder = [];
         private Dictionary<BufferGeometry, GeometryRegistration> geometries = new();
         private Dictionary<Mesh, InstanceRegistration> instances = new();
-        private readonly List<(Object3D Object, int Parent)> nodes = [];
+        private List<(Object3D Object, int Parent)> nodes = [];
         private readonly List<(InstanceRegistration Entry, N.Matrix4x4 World, float Order)> poseUpdates = [];
         private bool[] changed = [];
         private Action<double>? animation;
@@ -95,34 +95,55 @@ public static partial class THREE
                 recipes.Clear();
                 recipeOrder.Clear();
                 batchRecipes.Clear();
-                targetLayouts.Clear();
                 sources.Clear();
                 dataLayouts.Clear();
                 Advance(0);
-                FreezeDraws();
+                declaration = commands.ToArray();
+                (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
+                RegisterCookResources();
+                FreezeSceneLayers();
                 Collect();
                 foreach (var (node, _) in nodes)
                 {
+                    if (node is Mesh registered) CheckCookMaterial(registered.material);
                     if (node is InstancedMesh batch)
                     {
                         CaptureBatch(batch);
                         continue;
                     }
                     if (node is not Mesh mesh || recipes.ContainsKey(mesh.material)) continue;
-                    var material = mesh.material;
-                    var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
-                    {
-                        PerViewCamera = usesOffscreenCameras,
-                        Sample = (name, graph) => MaterialSampler(graph, name, material)
-                    };
-                    recipes.Add(mesh.material, recipe);
-                    recipeOrder.Add(recipe);
+                    CaptureMaterial(mesh.material);
+                }
+                if (createdResources is { } resources)
+                {
+                    var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
+                    foreach (var material in resources.Materials)
+                        if (!material.UsedAsQuad && accounted.Add(material)) CaptureMaterial(material);
                 }
                 FreezeResources();
                 ShareMaterialPrograms();
+                InitializeDrawPlan();
                 frozen = true;
             }
             return recipeOrder.AsReadOnly();
+        }
+
+        private void CaptureMaterial(ShaderMaterial material)
+        {
+            if (recipes.ContainsKey(material)) return;
+            var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
+            {
+                PerViewCamera = usesOffscreenCameras,
+                Sample = (name, graph) => MaterialSampler(graph, name, material)
+            };
+            recipes.Add(material, recipe);
+            recipeOrder.Add(recipe);
+        }
+
+        private void CheckCookMaterial(ShaderMaterial material)
+        {
+            if (createdResources is { } resources && !resources.Materials.Contains(material))
+                throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", "Create ShaderMaterial inside ThreeScene.Create().");
         }
 
         private void ShareMaterialPrograms()
@@ -146,9 +167,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(builder);
             CapturePrograms();
-            if (initialized) Advance(0);
             var render = commands[mainDraw];
-            CheckDraws();
             var newBudget = renderBudget ?? RenderBudgetPolicy.Compatibility;
             budget = newBudget;
             Collect();
@@ -188,9 +207,7 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(setUniform);
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
 
-            Advance(milliseconds);
-            CheckDraws();
-            CheckResourceLayouts();
+            if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
             var render = commands[mainDraw];
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
             if (treeChanged) Collect();
