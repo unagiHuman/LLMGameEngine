@@ -257,6 +257,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-193) |
 | `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 位置・回転・スケールを取り出し、再構成する。Object3D の Euler と Quaternion は連動する。 | [C#](#example-194) |
 | `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-195) |
+| `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-196) |
+| `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-197) |
 
 ## Example 1
 
@@ -2758,5 +2760,30 @@ matrix.decompose(obj.position, obj.quaternion, obj.scale);
 double width = 1280, height = 720;
 var material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { ["resolution"] = new(new Engine.Three.THREE.Vector2()) } });
 material.uniforms["resolution"].value.set(1.0 / width, 1.0 / height);
+```
+
+## Example 196
+
+`window.location.search`
+
+[ゲーム側の作例](../examples/three-views/README.md)
+
+```csharp
+var window = Engine.Three.THREE.window;
+string search = window.location.search;
+```
+
+## Example 197
+
+`URLSearchParams`
+
+[ゲーム側の作例](../examples/three-views/README.md)
+
+```csharp
+using Engine.Three.Addons;
+var window = Engine.Three.THREE.window;
+var query = new URLSearchParams(window.location.search);
+string? view = query.get("view");
+bool hasView = query.has("view");
 ```
 
