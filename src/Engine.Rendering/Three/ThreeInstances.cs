@@ -109,6 +109,7 @@ public static partial class THREE
             {
                 Instanced = mesh,
                 PerViewCamera = usesOffscreenCameras,
+                ScreenOutput = CompensateScreen ? Display : null,
                 InstanceAttributes = mesh.geometry.InstanceAttributes.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal),
                 Sample = (name, graph) => MaterialSampler(graph, name, material)
             };

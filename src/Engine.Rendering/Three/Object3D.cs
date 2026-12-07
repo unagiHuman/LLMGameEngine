@@ -157,7 +157,7 @@ public static partial class THREE
 
     public sealed class Scene : Object3D
     {
-        public Color? background { get; set; }
+        public object? background { get; set; }
     }
     public sealed class Group : Object3D;
 

@@ -3,10 +3,10 @@ using System.Numerics;
 namespace Engine.Rendering;
 
 /// <summary>Display tonemap operator. Reinhard is the existing default; ACES is an explicit approximation.</summary>
-public enum ToneMapOperator { Reinhard = 0, AcesFilmic = 1, None = 2, AgX = 3, Neutral = 4 }
+public enum ToneMapOperator { Reinhard = 0, AcesFilmic = 1, None = 2, AgX = 3, Neutral = 4, Linear = 5, Cineon = 6, AcesDisplayFit = 7 }
 
 /// <summary>Reusable typed Color shader for ACES filmic tonemap from linear HDR to encoded sRGB.</summary>
-public static class RenderToneMapping
+public static partial class RenderToneMapping
 {
     /// <summary>Build an explicitly exposed profile tone shader. Exposure is finite and in [0.01,16].
     /// This replaces, rather than multiplies, the legacy tone pass exposure/contrast/saturation settings.</summary>
@@ -17,6 +17,16 @@ public static class RenderToneMapping
         var b = new ShaderGraphBuilder();
         var s = new ShaderSourceSpan("<standard-profile-tonemap-v1>", 1, 0, "WithExposure");
         var color = b.Rgb(b.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor, s), s);
+        if (toneOperator is ToneMapOperator.Linear or ToneMapOperator.Cineon or ToneMapOperator.AcesDisplayFit)
+        {
+            var display = MapDisplayLinear(b, color, toneOperator, exposure);
+            return b.Build(toneOperator switch
+            {
+                ToneMapOperator.Linear => "targetLinearV1",
+                ToneMapOperator.Cineon => "targetCineonV1",
+                _ => "targetAcesDisplayFitV1"
+            }, b.Compose(b.Saturate(b.LinearToSrgb(display), s), b.Constant(1f, s), s));
+        }
         var exposed = b.Scale(color, b.Constant(exposure, s), s);
         var x = toneOperator is ToneMapOperator.AgX or ToneMapOperator.Neutral
             ? exposed : b.Max(exposed, b.Constant(Vector3.Zero, source: s), s);
@@ -39,7 +49,7 @@ public static class RenderToneMapping
             b.Compose(b.Saturate(b.LinearToSrgb(mapped, s), s), b.Constant(1f, s), s));
     }
 
-    private static ShaderExpr<ShaderFloat3> AgX(ShaderGraphBuilder b, ShaderExpr<ShaderFloat3> color, ShaderSourceSpan source)
+    private static ShaderExpr<ShaderFloat3> AgX(ShaderGraphBuilder b, ShaderExpr<ShaderFloat3> color, ShaderSourceSpan source, bool labelLinear = true)
     {
         ShaderExpr<ShaderFloat3> Matrix(ShaderExpr<ShaderFloat3> value, Vector3 row0, Vector3 row1, Vector3 row2)
             => b.Vector3(b.Dot(value, b.Constant(row0, source: source), source),
@@ -56,18 +66,25 @@ public static class RenderToneMapping
         const float minEv = -12.47393f, maxEv = 4.026069f;
         var log2 = Scale(b.Log(b.Max(inset, V(1e-10f), source), source), 1f / MathF.Log(2f));
         var x = b.Saturate(Scale(b.Subtract(log2, V(minEv), source), 1f / (maxEv - minEv)), source);
+        var contrast = AgXContrast(b, x, source);
+        var outset = Matrix(contrast, new(1.127100582f, -.1106066431f, -.01649393872f),
+            new(-.1413297635f, 1.157823702f, -.01649393872f), new(-.1413297635f, -.1106066431f, 1.251936407f));
+        var linear = b.Pow(b.Max(outset, V(0f), source), b.Constant(2.2f, source), source);
+        var srgb = Matrix(linear, new(1.6605f, -.5876f, -.0728f), new(-.1246f, 1.1329f, -.0083f), new(-.0182f, -.1006f, 1.1187f));
+        return b.Saturate(labelLinear ? b.Add(srgb, b.Constant(Vector3.Zero, ShaderSemantic.LinearColor, source), source) : srgb, source);
+    }
+
+    private static ShaderExpr<ShaderFloat3> AgXContrast(ShaderGraphBuilder b, ShaderExpr<ShaderFloat3> x, ShaderSourceSpan source)
+    {
+        ShaderExpr<ShaderFloat3> Scale(ShaderExpr<ShaderFloat3> value, float factor)
+            => b.Scale(value, b.Constant(factor, source), source);
         var x2 = b.Multiply(x, x, source);
         var x4 = b.Multiply(x2, x2, source);
         var contrast = b.Subtract(Scale(b.Multiply(x4, x2, source), 15.5f), Scale(b.Multiply(x4, x, source), 40.14f), source);
         contrast = b.Add(contrast, Scale(x4, 31.96f), source);
         contrast = b.Subtract(contrast, Scale(b.Multiply(x2, x, source), 6.868f), source);
         contrast = b.Add(contrast, Scale(x2, .4298f), source);
-        contrast = b.Subtract(b.Add(contrast, Scale(x, .1191f), source), V(.00232f), source);
-        var outset = Matrix(contrast, new(1.127100582f, -.1106066431f, -.01649393872f),
-            new(-.1413297635f, 1.157823702f, -.01649393872f), new(-.1413297635f, -.1106066431f, 1.251936407f));
-        var linear = b.Pow(b.Max(outset, V(0f), source), b.Constant(2.2f, source), source);
-        var srgb = Matrix(linear, new(1.6605f, -.5876f, -.0728f), new(-.1246f, 1.1329f, -.0083f), new(-.0182f, -.1006f, 1.1187f));
-        return b.Saturate(b.Add(srgb, b.Constant(Vector3.Zero, ShaderSemantic.LinearColor, source), source), source);
+        return b.Subtract(b.Add(contrast, Scale(x, .1191f), source), b.Constant(new Vector3(.00232f), source: source), source);
     }
 
     private static ShaderExpr<ShaderFloat3> Neutral(ShaderGraphBuilder b, ShaderExpr<ShaderFloat3> color, ShaderSourceSpan source)
@@ -118,7 +135,8 @@ public sealed partial class RenderAuthoringBuilder
         {
             ToneMapOperator.Reinhard => ToneMap(id, input),
             ToneMapOperator.AcesFilmic => Shader(id, input, RenderToneMapping.AcesFilmic()),
-            ToneMapOperator.None or ToneMapOperator.AgX or ToneMapOperator.Neutral => Shader(id, input, RenderToneMapping.WithExposure(toneOperator, 1f)),
+            ToneMapOperator.None or ToneMapOperator.AgX or ToneMapOperator.Neutral or ToneMapOperator.Linear or
+                ToneMapOperator.Cineon or ToneMapOperator.AcesDisplayFit => Shader(id, input, RenderToneMapping.WithExposure(toneOperator, 1f)),
             _ => throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")
         };
 }

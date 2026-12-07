@@ -126,6 +126,7 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     public bool RequiresSkeletonScreenData => SkeletonTargets?.Inspect().Any(pass => pass.ReadsSurface) == true;
     public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
     public string? SourceBytesSha256 { get; init; }
+    public IReadOnlyDictionary<string, string>? ThreeImageInputs { get; init; }
     public IReadOnlyDictionary<string, ShaderGlslControlInspection> GlslControl { get; init; } =
         new Dictionary<string, ShaderGlslControlInspection>(StringComparer.Ordinal);
 #if SHADER_DEVELOPMENT_WORKER
@@ -562,6 +563,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         Stopwatch? cookClock = null;
         try
         {
+            using var imageCook = threeSceneFile is null ? null : new ThreeImageCook(threeSceneFile);
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
             if (module is ISkeletonPostProcessing or ISkeletonSceneComposition)
             {
@@ -625,7 +627,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 RememberCook();
                 cookMs = stage.Elapsed.TotalMilliseconds;
                 return new(id, file, true, null, diagnostics.ToArray(), compile.SourceSha256, Timing(), null, null, retired)
-                    { SkeletonMaterials = programs, GlslControl = control, SourceBytesSha256 = compile.SingleSourceBytesSha256 };
+                    { SkeletonMaterials = programs, GlslControl = control, SourceBytesSha256 = compile.SingleSourceBytesSha256,
+                        ThreeImageInputs = imageCook?.Hashes };
             }
             ShaderProgram? vertex = null;
             if (module is ISkeletonVertexMaterial withVertex)
@@ -742,6 +745,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
             return new(id, file, true, null, [..compile.Diagnostics,..notices,..passNotices.Distinct()], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl, SourceBytesSha256 = compile.SingleSourceBytesSha256,
+                    ThreeImageInputs = imageCook?.Hashes,
 #if SHADER_DEVELOPMENT_WORKER
                     AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
                     MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0

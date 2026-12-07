@@ -35,6 +35,7 @@ public static partial class THREE
         public bool depthTest { get; init; } = true;
         public bool forceSinglePass { get; init; } = true;
         public bool lights { get; init; }
+        public bool toneMapped { get; init; } = true;
         public Dictionary<string, bool> extensions { get; init; } = new(StringComparer.Ordinal);
 
         /// <summary>Optional engine bound in local mesh units for culling displaced vertices. Omit to use the original geometry bounds.</summary>
@@ -52,6 +53,7 @@ public static partial class THREE
         public bool depthWrite { get; }
         public bool depthTest { get; }
         public bool forceSinglePass { get; }
+        public bool toneMapped { get; }
         public float? displacementBound { get; }
         internal (string Name, ShaderValueType Type)[] UniformLayout { get; }
         private readonly string[] matrixLayout;
@@ -75,6 +77,7 @@ public static partial class THREE
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
             depthTest = parameters.depthTest;
+            toneMapped = parameters.toneMapped;
             foreach (string name in uniforms.Keys)
             {
                 if (!ShaderTypes.Identifier(name) || name.StartsWith("engineThree", StringComparison.Ordinal) ||
@@ -139,14 +142,22 @@ public static partial class THREE
             UniformLayout.Select(input => input.Name + ":" + input.Type).Concat(matrixLayout));
 
         /// <summary>Expand the supported Three chunks for a linear target or the final display pass.</summary>
-        public string FragmentSource(bool encodeForDisplay = false)
+        public string FragmentSource(bool encodeForDisplay = false) => ExpandFragmentChunks(encodeForDisplay, useDisplaySettings: false);
+
+        internal string ThreeFragmentSource(bool screen) => ExpandFragmentChunks(screen, useDisplaySettings: true);
+
+        private string ExpandFragmentChunks(bool screen, bool useDisplaySettings)
         {
             const string colorChunk = @"^[ \t]*#[ \t]*include[ \t]+<colorspace_fragment>[ \t]*\r?$";
+            const string toneChunk = @"^[ \t]*#[ \t]*include[ \t]+<tonemapping_fragment>[ \t]*\r?$";
             const string packingChunk = @"^[ \t]*#[ \t]*include[ \t]+<packing>[ \t]*\r?$";
             const string encode = "gl_FragColor = vec4(mix(12.92 * gl_FragColor.rgb, " +
                 "1.055 * pow(max(gl_FragColor.rgb, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, " +
                 "step(vec3(0.0031308), gl_FragColor.rgb)), gl_FragColor.a);";
-            var source = Regex.Replace(fragmentShader, colorChunk, encodeForDisplay ? encode : "", RegexOptions.Multiline);
+            const string encodeChunk = "gl_FragColor.rgb = engineThreeColorChunk(gl_FragColor.rgb);";
+            const string mapChunk = "gl_FragColor.rgb = engineThreeToneChunk(gl_FragColor.rgb);";
+            var source = Regex.Replace(fragmentShader, colorChunk, screen ? useDisplaySettings ? encodeChunk : encode : "", RegexOptions.Multiline);
+            source = Regex.Replace(source, toneChunk, screen && useDisplaySettings ? mapChunk : "", RegexOptions.Multiline);
             return Regex.Replace(source, packingChunk,
                 "float perspectiveDepthToViewZ(float depth, float nearPlane, float farPlane) { return nearPlane*farPlane / ((farPlane-nearPlane)*depth-farPlane); }",
                 RegexOptions.Multiline);
@@ -220,6 +231,7 @@ public static partial class THREE
         internal Func<string, ShaderGraphBuilder, ShaderSampled2D>? Sample { get; init; }
         internal InstancedMesh? Instanced { get; init; }
         internal bool PerViewCamera { get; init; }
+        internal ThreeDisplay? ScreenOutput { get; init; }
         internal IReadOnlyDictionary<string, ShaderValueType> InstanceAttributes { get; init; } = new Dictionary<string, ShaderValueType>();
         internal ThreeMaterialRecipe? SharedProgram { get; set; }
         private (ShaderProgram Fragment, ShaderProgram Vertex)? shaders;
@@ -269,7 +281,9 @@ public static partial class THREE
                     vertexSource = "#define USE_INSTANCING 1\n" +
                         (mesh.instanceColor is null ? "" : "#define USE_INSTANCING_COLOR 1\n") + vertexSource;
                 var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, Id + ".vert"));
-                var fragmentSource = Material.FragmentSource();
+                if (ScreenOutput is { } display)
+                    display.BindMaterialOutput(fragmentGraph, fragment, Material.toneMapped, PerViewCamera);
+                var fragmentSource = Material.ThreeFragmentSource(ScreenOutput.HasValue);
                 var rgba = Material.transparent
                     ? fragment.CompileTranslucentMaterial(fragmentSource, Id + ".frag", cookedVertex)
                     : fragment.CompileMaterial(fragmentSource, Id + ".frag", cookedVertex);

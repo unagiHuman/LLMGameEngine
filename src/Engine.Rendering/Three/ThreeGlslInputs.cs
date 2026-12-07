@@ -24,6 +24,8 @@ public sealed partial class ShaderGlslCompiler
     internal bool EnableThreeVertexBuiltins { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
     internal bool QuantizeThreeColorTarget { get; set; }
+    internal Func<string, ShaderExpr<ShaderFloat3>, ShaderExpr<ShaderFloat3>>? ThreeColorChunk { get; set; }
+    internal Func<ShaderExpr<ShaderFloat4>, ShaderExpr<ShaderFloat4>>? ThreeMaterialOutput { get; set; }
 
     private ShaderExpr<ShaderFloat4> StoreThreeUnorm(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
     {
@@ -130,6 +132,7 @@ internal static class ThreeVertexInputs
         return (p.Name, p.Type) switch
         {
             ("engineThreeFrameEye", ShaderValueType.Float3) => "frame.eyeExposure.xyz",
+            ("engineThreeDisplayView", ShaderValueType.Float) => "frame.viewDirectionOrtho.w",
             ("engineThreeFrameView0", ShaderValueType.Float4) => "frame.lightRows[0]",
             ("engineThreeFrameView1", ShaderValueType.Float4) => "frame.lightRows[1]",
             ("engineThreeFrameView2", ShaderValueType.Float4) => "frame.lightRows[2]",

@@ -49,6 +49,9 @@ try
     string postHash = ThreeShaderSources.Hash(postSource, sceneSource).ToLowerInvariant();
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
     var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post);
+    if (post.ThreeImageInputs?.Count != material.ThreeImageInputs?.Count ||
+        post.ThreeImageInputs?.Any(pair => !material.ThreeImageInputs!.TryGetValue(pair.Key, out var hash) || hash != pair.Value) == true)
+        throw new InvalidOperationException("THREE_TEXTURE_SOURCE_CHANGED: retry with stable input images.");
     if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)
         throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
     void Save(string folder, Dictionary<string, byte[]> files)
@@ -80,6 +83,12 @@ try
     json.WriteString("postKey", post.Color.Manifest.CacheKey);
     json.WriteString("sdkSha256", sdkHash);
     if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
+    if (post.ThreeImageInputs is { Count: > 0 } images)
+    {
+        json.WriteStartArray("threeImageInputs");
+        foreach (var image in images.Keys.Order(StringComparer.Ordinal)) json.WriteStringValue(image);
+        json.WriteEndArray();
+    }
     if (post.SkeletonDeferredDefault is { } defaultPackage)
         json.WriteString("deferredDefaultKey", defaultPackage.Manifest.CacheKey);
     json.WriteEndObject();

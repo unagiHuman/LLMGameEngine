@@ -28,6 +28,7 @@ public sealed class ThreeScene : THREE.IScene
                 void main() {
                     float light = max(dot(normalize(vNormal), normalize(vec3(1.0, 2.0, 0.6))), 0.0);
                     gl_FragColor = vec4(uColor * (0.35 + 0.65 * light), 1.0);
+                    #include <colorspace_fragment>
                 }
                 """
         });

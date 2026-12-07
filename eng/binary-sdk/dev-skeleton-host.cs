@@ -631,6 +631,14 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 setupReason = (string)setup.GetType().GetProperty("Reason")!.GetValue(setup)!;
                 staticStateReason = (string?)setup.GetType().GetProperty("StaticStateReason")?.GetValue(setup);
                 declarationsChanged = (bool?)setup.GetType().GetProperty("DeclarationShapeChanged")?.GetValue(setup) == true;
+                // The closed ThreeScene.Create() is invoked by the engine's
+                // generic scene factory. Its source is also a Cook input.
+                const string threeScene = "AuthorShaders/ThreeScene.cs";
+                if (decision == "unaffected" && next.TryGetValue(threeScene, out string? scene) && scene != previous[threeScene])
+                {
+                    decision = "affected";
+                    setupReason = threeScene;
+                }
             }
             if (staticStateReason is not null) pathReason = staticStateReason;
             else if (declarationsChanged) pathReason = "C# declarations or static initializers require an assembly replacement";

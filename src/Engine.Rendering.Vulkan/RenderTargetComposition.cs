@@ -199,7 +199,18 @@ public sealed class RenderCompositionDeclaration
         else if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
         else if(targetTone.Kind=="shader"&&targetTone.Shader is {} toneShader)
         {
-            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,"targetAgxV1"=>ToneMapOperator.AgX,"targetNeutralV1"=>ToneMapOperator.Neutral,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
+            ToneMapOperator = toneShader.Program.EntryPoint switch
+            {
+                "targetReinhardV1" => ToneMapOperator.Reinhard,
+                "targetAcesFilmicV1" => ToneMapOperator.AcesFilmic,
+                "targetNoneV1" => ToneMapOperator.None,
+                "targetAgxV1" => ToneMapOperator.AgX,
+                "targetNeutralV1" => ToneMapOperator.Neutral,
+                "targetLinearV1" => ToneMapOperator.Linear,
+                "targetCineonV1" => ToneMapOperator.Cineon,
+                "targetAcesDisplayFitV1" => ToneMapOperator.AcesDisplayFit,
+                _ => throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")
+            };
             var nodes=toneShader.Program.Nodes;
             if(nodes.Length<3||nodes[2].Operation!="Constant"||nodes[2].Values.Length!=1||targetTone.Uniforms.Count!=0||targetTone.Samples.Count!=0||targetTone.AuxiliaryInput is not null)
                 throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");

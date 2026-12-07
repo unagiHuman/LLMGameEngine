@@ -30,6 +30,7 @@ public static partial class THREE
         internal readonly List<ShaderMaterial> Materials = [];
         internal readonly List<WebGLRenderTarget> Targets = [];
         internal readonly List<DataTexture> Textures = [];
+        internal readonly List<ImageTexture> Images = [];
     }
 
     /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>

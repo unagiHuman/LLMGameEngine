@@ -145,6 +145,9 @@ public static partial class THREE
         {
             var draw = commands[index];
             var camera = usesOffscreenCameras ? PerViewCamera(draw) : draw.RenderCamera!;
+            if (draw.Target is null && CompensateScreen)
+                camera = camera with { ThreeDisplay = usesOffscreenCameras,
+                    ClearColor = camera.ClearColor is { } color ? ScreenClear(color) : null };
             return sequences[index] is { } sequence ? camera with { ThreeSequence = sequence } : camera;
         }
 
