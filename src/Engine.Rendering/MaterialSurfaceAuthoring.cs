@@ -312,6 +312,7 @@ public static partial class MaterialShaderAuthoring
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         var classic = ClassicLightingModel(fragment);
         string? classicHelpers = classic is { } model ? ClassicLightingSource(fragment, model) : null;
+        var displayFog = HasOutputFog(fragment) ? ThreeForwardFog.Read(fragment.EntryPoint) : null;
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
             : "_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal))";
         string face = orientFaces ? "float _engineFaceSign=_engineFrontFacing?1:-1;geometricNormal*=_engineFaceSign;" : "";
@@ -368,7 +369,7 @@ public static partial class MaterialShaderAuthoring
                 if (result < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
                 source = source.Insert(result, writes);
             }
-            return Once(source,tail,OutputFogExpression(fragment, vertex)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+cutout+output);
+            return Once(source,tail,OutputFogExpression(fragment, vertex, hdr && displayFog is not null)+" if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+cutout+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
@@ -398,6 +399,7 @@ public static partial class MaterialShaderAuthoring
         string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
             ? MaterialViewHelpers + "\n" : "";
         if (HasOutputFog(fragment)) view += (HasSrgbOutputFog(fragment) ? OutputSrgbFogSource : OutputFogSource) + "\n";
+        if (displayFog is { } fog) view += fog.BuildSource() + "\n";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
         if(vertex.UsesGlslVertexFields||vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
         {

@@ -157,7 +157,12 @@ public static partial class THREE
 
     public sealed partial class Scene : Object3D
     {
-        public object? background { get; set; }
+        public object? background
+        {
+            get;
+            // Keep the hex assignment supported when background accepted Color directly.
+            set => field = value is int hex ? new Color(hex) : value;
+        }
         public SceneFog? fog { get; set; }
     }
     public sealed class Group : Object3D;

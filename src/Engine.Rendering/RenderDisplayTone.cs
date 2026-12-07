@@ -11,8 +11,20 @@ public static partial class RenderToneMapping
         new(.59719f, .35458f, .04823f), new(.076f, .90834f, .01566f), new(.0284f, .13383f, .83777f));
     private static readonly Matrix4x4 AcesOutset = Rows(
         new(1.60475f, -.53108f, -.07367f), new(-.10208f, 1.10813f, -.00605f), new(-.00327f, -.07276f, 1.07602f));
-    private static readonly Matrix4x4 InverseAcesInset = Inverse(AcesInset);
-    private static readonly Matrix4x4 InverseAcesOutset = Inverse(AcesOutset);
+    // Use the existing CoreCLR coefficients as float32 constants. Matrix4x4.Invert can
+    // round differently across runtimes, but Cook and product must regenerate identical Slang.
+    private static readonly Matrix4x4 InverseAcesInset = Rows(
+        new(1.7647407f, -.67577755f, -.088963285f), new(-.14702782f, 1.1602514f, -.013223657f), new(-.036336828f, -.16243643f, 1.198773f));
+    private static readonly Matrix4x4 InverseAcesOutset = Rows(
+        new(.64303815f, .31118676f, .045775454f), new(.059268687f, .9314364f, .009294915f), new(.0059619006f, .063929014f, .9301183f));
+    private static readonly Matrix4x4 InverseAgXToSrgb = Rows(
+        new(.62740934f, .3292602f, .043271888f), new(.069124825f, .91954845f, .011320766f), new(.016423356f, .08804783f, .8956166f));
+    private static readonly Matrix4x4 InverseAgXOutset = Rows(
+        new(.89979696f, .08719961f, .013003426f), new(.11142099f, .8755756f, .013003426f), new(.11142099f, .08719961f, .8013794f));
+    private static readonly Matrix4x4 InverseAgXInset = Rows(
+        new(1.197441f, -.14426151f, -.05317956f), new(-.19647461f, 1.3540951f, -.1576205f), new(-.14655742f, -.10828405f, 1.2548414f));
+    private static readonly Matrix4x4 InverseAgXSrgbTo2020 = Rows(
+        new(1.6605122f, -.5877046f, -.07286636f), new(-.12456346f, 1.132949f, -.008272362f), new(-.018167503f, -.10055958f, 1.118717f));
 
     /// <summary>Map unexposed linear RGB to display-linear RGB. The None operator leaves exposure unused.</summary>
     internal static Rgb MapDisplayLinear(ShaderGraphBuilder graph, Rgb color, ToneMapOperator op, float exposure)
@@ -69,9 +81,6 @@ public static partial class RenderToneMapping
     private static Matrix4x4 Rows(Vector3 r, Vector3 g, Vector3 b) => new(
         r.X, r.Y, r.Z, 0, g.X, g.Y, g.Z, 0, b.X, b.Y, b.Z, 0, 0, 0, 0, 1);
 
-    private static Matrix4x4 Inverse(Matrix4x4 matrix)
-        => Matrix4x4.Invert(matrix, out var inverse) ? inverse : throw new InvalidOperationException("Display color matrix is singular.");
-
     private sealed class DisplayMath(ShaderGraphBuilder graph)
     {
         internal Rgb V(float value) => graph.Constant(new Vector3(value));
@@ -122,14 +131,8 @@ public static partial class RenderToneMapping
 
         internal Rgb UndoAgX(Rgb y)
         {
-            var srgbTo2020 = Rows(new(.6274f, .3293f, .0433f), new(.0691f, .9195f, .0113f), new(.0164f, .0880f, .8956f));
-            var inset = Rows(new(.8566271533f, .09512124054f, .04825160615f),
-                new(.1373189729f, .7612419906f, .1014390365f), new(.1118982130f, .07679941860f, .8113023684f));
-            var outset = Rows(new(1.127100582f, -.1106066431f, -.01649393872f),
-                new(-.1413297635f, 1.157823702f, -.01649393872f), new(-.1413297635f, -.1106066431f, 1.251936407f));
-            var toSrgb = Rows(new(1.6605f, -.5876f, -.0728f), new(-.1246f, 1.1329f, -.0083f), new(-.0182f, -.1006f, 1.1187f));
-            var rec = graph.Pow(graph.Max(Transform(y, Inverse(toSrgb)), V(0)), graph.Constant(1 / 2.2f));
-            var contrast = Transform(rec, Inverse(outset));
+            var rec = graph.Pow(graph.Max(Transform(y, InverseAgXToSrgb), V(0)), graph.Constant(1 / 2.2f));
+            var contrast = Transform(rec, InverseAgXOutset);
             var low = V(0);
             var high = V(1);
             var source = new ShaderSourceSpan("<display-tone>", 1, 0, "AgX inverse");
@@ -146,8 +149,9 @@ public static partial class RenderToneMapping
                     graph.Component(under, lane), graph.Component(above, lane));
             }
             var x = Scale(graph.Add(low, high), .5f);
-            var logarithm = graph.Add(Scale(x, (4.026069f + 12.47393f) * MathF.Log(2)), V(-12.47393f * MathF.Log(2)));
-            return Transform(Transform(graph.Exp(logarithm), Inverse(inset)), Inverse(srgbTo2020));
+            const float ln2 = .6931472f;
+            var logarithm = graph.Add(Scale(x, (4.026069f + 12.47393f) * ln2), V(-12.47393f * ln2));
+            return Transform(Transform(graph.Exp(logarithm), InverseAgXInset), InverseAgXSrgbTo2020);
         }
     }
 }

@@ -75,9 +75,7 @@ public static partial class THREE
             if (forwardRecipes.ContainsKey(material)) return;
             CheckCookMaterial(material);
             material.CheckAlive();
-            // A direct display uses the sRGB mix. Texture and authored post routes retain linear intermediates.
-            bool displayFog = !usesOffscreenCameras && declaration[mainDraw].Target is null && declaration[^1].Material is null;
-            var values = new ThreeForwardMaterial(material, displayFog);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras);
             Uniforms uniforms = new();
             if (material.map is { } map) uniforms.Add("map", new(map));
             var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
