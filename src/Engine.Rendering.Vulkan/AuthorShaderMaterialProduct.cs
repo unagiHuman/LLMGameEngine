@@ -48,8 +48,10 @@ public static class AuthorShaderMaterialProduct
         input.ReadExactly(bytes);
         if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != expectedHash)
             throw new RenderContractException("MATERIAL_LIBRARY_HASH");
+        var programs = new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal);
         MaterialShaderPackage LoadProgram(string reference)
         {
+            if (programs.TryGetValue(reference, out var existing)) return existing;
             const string prefix = "materials/";
             const string suffix = "/package.json";
             const int keyLength = 64;
@@ -61,6 +63,7 @@ public static class AuthorShaderMaterialProduct
                 throw new RenderContractException("MATERIAL_LIBRARY_REFERENCE");
             var package = MaterialShaderPackage.Load(Path.Combine(directory, reference));
             if (package.Manifest.CacheKey != key) throw new RenderContractException("MATERIAL_LIBRARY_REFERENCE");
+            programs.Add(reference, package);
             return package;
         }
         var library = MaterialProgramLibraryJson.Read(bytes, directory, LoadProgram,

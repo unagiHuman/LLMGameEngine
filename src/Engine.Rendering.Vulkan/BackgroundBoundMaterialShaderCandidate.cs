@@ -100,7 +100,9 @@ public sealed unsafe partial class ForwardRenderer
             Wait();var previous=target.Forward;target.Forward=staged;staged=default;target.Package=candidate.Package;_materialProgramLibrary=candidate.CandidateLibrary;
             foreach(var pair in candidate.Targets)_materials[pair.Key].Hash=pair.Value.NextNativeHash;
             _materialValidationProofs.Clear();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;
-            _lastFiniteValidation=null;_pipelineTensorReadbackObservation=null;FreePipeline(previous);return candidate.CandidateLibrary;
+            _lastFiniteValidation=null;_pipelineTensorReadbackObservation=null;
+            if (!_materialProgramPipelines.Values.Any(other => other.Forward.Handle == previous.Handle)) FreePipeline(previous);
+            return candidate.CandidateLibrary;
         }
         finally{if(staged.Handle!=0){if(_poisoned)_reloadPipelineQuarantine.Add(staged);else FreePipeline(staged);}}
     }

@@ -54,6 +54,7 @@ public static partial class THREE
         public ForwardSceneLighting? SceneLighting => acceptedForward.Lighting;
 
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardRecipes = new();
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedForwardRecipes = new();
         private readonly List<ThreeMaterialRecipe> forwardRecipeOrder = [];
         private readonly List<LightValue> lightValues = [];
         private ForwardFrame acceptedForward = new(null, [], []);
@@ -71,12 +72,13 @@ public static partial class THREE
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
             N.Vector3 Up, ShadowLens Lens);
 
-        private void CaptureForwardMaterial(MeshColorMaterial material)
+        private ThreeMaterialRecipe CaptureForwardMaterial(MeshColorMaterial material, bool instanced = false)
         {
-            if (forwardRecipes.ContainsKey(material)) return;
+            var captured = instanced ? instancedForwardRecipes : forwardRecipes;
+            if (captured.TryGetValue(material, out var existing)) return existing;
             CheckCookMaterial(material);
             material.CheckAlive();
-            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
             var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
@@ -88,8 +90,9 @@ public static partial class THREE
                 Sample = (name, graph) => MaterialSampler(graph, name, samplers)
             };
             forwardRecipeOrder.Add(recipe);
-            forwardRecipes.Add(material, recipe);
+            captured.Add(material, recipe);
             recipeOrder.Add(recipe);
+            return recipe;
         }
 
         private void SyncForwardSamplers()
@@ -318,7 +321,7 @@ public static partial class THREE
         private bool CastShadow(Mesh mesh) => mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
 
         private bool ReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial
-            ? batchRecipes.Count != 0 || usesOffscreenCameras : mesh.receiveShadow;
+            ? hasShaderBatches || usesOffscreenCameras : mesh.receiveShadow;
 
         private void SetPoseFlags(InstanceRegistration entry)
             => (entry.FrustumCulled, entry.CastShadow, entry.ReceiveShadow) =
