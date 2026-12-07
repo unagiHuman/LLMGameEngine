@@ -155,18 +155,32 @@ public static partial class THREE
         }
     }
 
-    public sealed class Scene : Object3D
+    public sealed partial class Scene : Object3D
     {
         public Color? background { get; set; }
+        public SceneFog? fog { get; set; }
     }
     public sealed class Group : Object3D;
 
     /// <summary>A drawable reference to shared geometry and a shared material.</summary>
-    public class Mesh(BufferGeometry geometry, ShaderMaterial material) : Object3D
+    public class Mesh(BufferGeometry geometry, Material material) : Object3D
     {
         public bool frustumCulled { get; set; } = true;
         public BufferGeometry geometry { get; set; } = geometry ?? throw new ArgumentNullException(nameof(geometry));
-        public ShaderMaterial material { get; set; } = material ?? throw new ArgumentNullException(nameof(material));
+        private Material assignedMaterial = material ?? throw new ArgumentNullException(nameof(material));
+        public Material material
+        {
+            get => assignedMaterial;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (assignedMaterial == value) return;
+                if (!assignedMaterial.visible || !value.visible) Interlocked.Increment(ref materialSelectionRevision);
+                assignedMaterial = value;
+            }
+        }
+        public bool castShadow { get; set; }
+        public bool receiveShadow { get; set; }
     }
 
     /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>

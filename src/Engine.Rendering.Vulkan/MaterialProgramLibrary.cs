@@ -68,7 +68,8 @@ public sealed class MaterialProgramLibrary
                 RenderGrassPopulation.IsMaterial(fragment);
             if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) && !supportedCutout ||
                 MaterialShaderAuthoring.IsStraightAlpha(fragment) ||
-                MaterialShaderAuthoring.IsPremultiplied(fragment) && !fragment.HasGlslTranslucentMaterial)
+                MaterialShaderAuthoring.IsPremultiplied(fragment) && !fragment.HasGlslTranslucentMaterial &&
+                !MaterialShaderAuthoring.IsForwardPremultipliedEntry(fragment.EntryPoint))
                 throw new RenderContractException("AUTHOR_MATERIAL_FRAGMENT",
                     $"Use an opaque or translucent GLSL material fragment for program '{id}'. For a named cutout, use discard with CompileLitMaterial or CompileLitPhysicalMaterial and keep its scene material opaque.");
             if (!package.Vertex.HasGlslVertex && package.Vertex.IrSha256 != MaterialShaderAuthoring.Vertex().IrSha256)

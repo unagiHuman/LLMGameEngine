@@ -29,10 +29,12 @@ public static partial class MaterialShaderAuthoring
 {
     internal const string OutputFogColor = "surfaceFogColor";
     internal const string OutputFogSettings = "surfaceFogSettings";
+    internal const string OutputSrgbFogSuffix = "Srgb" + OutputFogSuffix;
     internal const string OutputFogSuffix = "_engineForwardFog";
 
     private static bool HasOutputFog(ShaderProgram program) => program.EntryPoint.EndsWith(OutputFogSuffix, StringComparison.Ordinal)
         && program.Parameters.Any(p => p.Name == OutputFogColor || p.Name == OutputFogSettings);
+    private static bool HasSrgbOutputFog(ShaderProgram program) => program.EntryPoint.EndsWith(OutputSrgbFogSuffix, StringComparison.Ordinal);
 
     private static void ValidateOutputFogValues(ShaderProgram program, IReadOnlyDictionary<string, float[]> values)
     {
@@ -55,7 +57,8 @@ public static partial class MaterialShaderAuthoring
             return parameter is { } value ? BoundArgument(fragment, value, vertex)
                 : throw new RenderContractException("MATERIAL_FORWARD_FOG_PARAMETER", $"Material fog is missing {name}.");
         }
-        return $"linear=_engineApplyOutputFog(linear,i.world,{Uniform(OutputFogColor, ShaderValueType.Float3)},"
+        string apply = HasSrgbOutputFog(fragment) ? "_engineApplyOutputFogSrgb" : "_engineApplyOutputFog";
+        return $"linear={apply}(linear,i.world,{Uniform(OutputFogColor, ShaderValueType.Float3)},"
             + Uniform(OutputFogSettings, ShaderValueType.Float4) + ");\n";
     }
 
@@ -66,6 +69,17 @@ public static partial class MaterialShaderAuthoring
             float scaled = min(depth * settings.w, 16);
             float amount = settings.x == 0 ? smoothstep(settings.y, settings.z, depth) : 1 - exp(-scaled * scaled);
             return lerp(color, fog * frame.eyeExposure.w, amount);
+        }
+        """;
+
+    private const string OutputSrgbFogSource = """
+        float3 _engineApplyOutputFogSrgb(float3 color, float3 world, float3 fog, float4 settings)
+        {
+            float depth = max(dot(frame.eyeExposure.xyz - world, normalize(frame.viewDirectionOrtho.xyz)),0);
+            float scaled = min(depth * settings.w, 16);
+            float amount = settings.x == 0 ? smoothstep(settings.y, settings.z, depth) : 1 - exp(-scaled * scaled);
+            if (amount == 0) return color;
+            return decodeSrgb(lerp(encodeSrgb(max(color,0)), encodeSrgb(fog * frame.eyeExposure.w), amount));
         }
         """;
 }

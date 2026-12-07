@@ -397,7 +397,7 @@ public static partial class MaterialShaderAuthoring
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
             ? MaterialViewHelpers + "\n" : "";
-        if (HasOutputFog(fragment)) view += OutputFogSource + "\n";
+        if (HasOutputFog(fragment)) view += (HasSrgbOutputFog(fragment) ? OutputSrgbFogSource : OutputFogSource) + "\n";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
         if(vertex.UsesGlslVertexFields||vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
         {

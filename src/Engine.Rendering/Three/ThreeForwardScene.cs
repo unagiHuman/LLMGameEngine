@@ -1,0 +1,321 @@
+using Engine.Rendering;
+using N = System.Numerics;
+
+namespace Engine.Three;
+
+public static partial class THREE
+{
+    private static int materialSelectionRevision;
+    private static int materialLifetimeRevision;
+
+    public sealed partial class Scene
+    {
+        private int forwardTreeRevision = -1, selectionRevision = -1;
+        private Light[] lights = [];
+        private Mesh[] meshes = [];
+        private Mesh[] invisibleMaterials = [];
+
+        internal (Light[] Lights, Mesh[] Meshes) ForwardNodes()
+        {
+            if (forwardTreeRevision == TreeRevision) return (lights, meshes);
+            List<Light> newLights = [];
+            List<Mesh> newMeshes = [];
+            var pending = new Stack<Object3D>();
+            pending.Push(this);
+            while (pending.TryPop(out var node))
+            {
+                if (node is Light light) newLights.Add(light);
+                if (node is Mesh mesh) newMeshes.Add(mesh);
+                for (int i = node.children.Count - 1; i >= 0; i--) pending.Push(node.children[i]);
+            }
+            (lights, meshes) = (newLights.ToArray(), newMeshes.ToArray());
+            forwardTreeRevision = TreeRevision;
+            selectionRevision = -1;
+            return (lights, meshes);
+        }
+
+        internal Mesh[] InvisibleMaterials()
+        {
+            int revision = Volatile.Read(ref materialSelectionRevision);
+            if (revision == 0) return [];
+            _ = ForwardNodes();
+            if (selectionRevision != revision)
+            {
+                invisibleMaterials = meshes.Where(mesh => !mesh.material.visible).ToArray();
+                selectionRevision = revision;
+            }
+            return invisibleMaterials;
+        }
+    }
+
+    public sealed partial class WebGLRenderer
+    {
+        public WebGLShadowMap shadowMap { get; } = new();
+        public ForwardSceneLighting? SceneLighting => acceptedForward.Lighting;
+
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardRecipes = new();
+        private readonly List<ThreeMaterialRecipe> forwardRecipeOrder = [];
+        private readonly List<LightValue> lightValues = [];
+        private ForwardFrame acceptedForward = new(null, [], []);
+        private ThreeForwardMaterial.Values?[] submittedValues = [];
+        private ForwardRasterState[] submittedRaster = [];
+        private int observedLifetimeRevision;
+
+        private readonly record struct MaterialValue(ThreeForwardMaterial.Values Uniforms, ForwardRasterState Raster, int Revision);
+        private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials);
+        private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot }
+        private readonly record struct LightValue(LightModel Model, N.Vector3 Color, float Intensity, N.Vector3 Position,
+            N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
+            ShadowValue? Shadow = null);
+        private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
+            N.Vector3 Up, ShadowLens Lens);
+
+        private void CaptureForwardMaterial(MeshColorMaterial material)
+        {
+            if (forwardRecipes.ContainsKey(material)) return;
+            CheckCookMaterial(material);
+            material.CheckAlive();
+            // A direct display uses the sRGB mix. Texture and authored post routes retain linear intermediates.
+            bool displayFog = !usesOffscreenCameras && declaration[mainDraw].Target is null && declaration[^1].Material is null;
+            var values = new ThreeForwardMaterial(material, displayFog);
+            Uniforms uniforms = new();
+            if (material.map is { } map) uniforms.Add("map", new(map));
+            var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
+            values.SyncSampler(samplers);
+            var recipe = new ThreeMaterialRecipe(Name("threeSurface", (uint)forwardRecipeOrder.Count), samplers)
+            {
+                Standard = values,
+                PerViewCamera = true,
+                Sample = (name, graph) => MaterialSampler(graph, name, samplers)
+            };
+            forwardRecipeOrder.Add(recipe);
+            forwardRecipes.Add(material, recipe);
+            recipeOrder.Add(recipe);
+        }
+
+        private void SyncForwardSamplers()
+        {
+            foreach (var recipe in forwardRecipeOrder) recipe.Standard!.SyncSampler(recipe.Material);
+        }
+
+        private ForwardFrame PrepareForwardFrame()
+        {
+            var scene = commands[mainDraw].Scene!;
+            var (lights, _) = scene.ForwardNodes();
+            int lifetime = Volatile.Read(ref materialLifetimeRevision);
+            if (lifetime != observedLifetimeRevision)
+            {
+                foreach (var root in sceneLayers.Keys)
+                    foreach (var mesh in root.ForwardNodes().Meshes) mesh.material.CheckAlive();
+                observedLifetimeRevision = lifetime;
+            }
+            if (forwardRecipeOrder.Count == 0 && lights.Length == 0 && scene.fog is null && sceneLayers.Count == 1)
+                return acceptedForward.Lights.Length == 0 ? acceptedForward : new(null, [], []);
+
+            var fog = scene.fog?.Forward();
+            if (fog is not null) fog.Validate();
+            foreach (var root in sceneLayers.Keys)
+            {
+                if (root == scene) continue;
+                var (otherLights, otherMeshes) = root.ForwardNodes();
+                if (otherLights.Length != 0 || otherMeshes.Any(mesh => mesh.material is MeshLitMaterial) && lights.Length != 0 ||
+                    otherMeshes.Any(mesh => mesh.material is MeshColorMaterial { fog: true }) && root.fog?.Forward() != fog)
+                    throw UnsupportedProperty("Distinct lighting or fog in WebGLRenderer.render scenes", "Share one lit Scene across its views. Independent unlit target scenes are supported.");
+            }
+
+            lightValues.Clear();
+            foreach (var light in lights)
+            {
+                if (HiddenLight(light, scene)) continue;
+                if (lightValues.Count == RenderLighting.MaximumLights)
+                    throw new RenderContractException("THREE_LIGHT_CAPACITY", $"Scene supports at most {RenderLighting.MaximumLights} visible lights.");
+                lightValues.Add(ReadLight(light));
+            }
+            bool sameLights = lightValues.Count == acceptedForward.Lights.Length &&
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lightValues).SequenceEqual(acceptedForward.Lights);
+            var nextMaterials = acceptedForward.Materials;
+            for (int i = 0; i < forwardRecipeOrder.Count; i++)
+            {
+                var recipe = forwardRecipeOrder[i];
+                var standard = recipe.Standard!;
+                var value = new MaterialValue(standard.ReadValues(fog), standard.Raster(), standard.Material.Revision);
+                if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
+                if (ReferenceEquals(nextMaterials, acceptedForward.Materials))
+                {
+                    nextMaterials = new MaterialValue[forwardRecipeOrder.Count];
+                    acceptedForward.Materials.CopyTo(nextMaterials, 0);
+                }
+                standard.Forward(recipe.Id, value.Raster).Validate();
+                nextMaterials[i] = value;
+            }
+            if (sameLights && ReferenceEquals(nextMaterials, acceptedForward.Materials)) return acceptedForward;
+            return new(sameLights ? acceptedForward.Lighting : BuildLights(),
+                sameLights ? acceptedForward.Lights : lightValues.ToArray(), nextMaterials);
+        }
+
+        private static bool HiddenLight(Light light, Scene scene)
+        {
+            if (scene.HiddenSubtreeCount == 0) return false;
+            for (Object3D? node = light; node is not null; node = node.parent)
+            {
+                if (!node.visible) return true;
+                if (node == scene) break;
+            }
+            return false;
+        }
+
+        private LightValue ReadLight(Light light)
+        {
+            var color = light.color?.value ?? new N.Vector3(float.NaN);
+            float strength = ToFloat(light.intensity);
+            if (!RenderMath.Finite(color) || N.Vector3.Min(color, N.Vector3.Zero) != N.Vector3.Zero ||
+                !float.IsFinite(strength) || strength < 0 || !RenderMath.Finite(color * strength))
+                throw new RenderContractException("THREE_LIGHT_VALUE", $"{light.GetType().Name} requires finite nonnegative color and intensity.");
+            bool casts = shadowMap.enabled && light.castShadow;
+            if (casts && light is not DirectionalLight)
+                throw UnsupportedProperty(light.GetType().Name + ".castShadow", "Use DirectionalLight.castShadow, or disable castShadow on this light.");
+
+            light.RefreshAncestors();
+            var position = light.World.Translation;
+            return light switch
+            {
+                AmbientLight => new(LightModel.Ambient, color, strength, default, default),
+                HemisphereLight h => new(LightModel.Hemisphere, color, strength, default, position, h.groundColor?.value ?? new(float.NaN)),
+                DirectionalLight d => new(LightModel.Directional, color, strength, casts ? position : default,
+                    position - TargetPosition(d.target), Shadow: casts ? ReadShadow(d.shadow) : null),
+                PointLight p => new(LightModel.Point, color, strength, position, default, Falloff: new(ToFloat(p.distance), ToFloat(p.decay))),
+                SpotLight s => new(LightModel.Spot, color, strength, position, TargetPosition(s.target) - position,
+                    Falloff: new(ToFloat(s.distance), ToFloat(s.decay), ToFloat(s.penumbra)), Angle: ToFloat(s.angle)),
+                _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight or SpotLight.")
+            };
+        }
+
+        private static N.Vector3 TargetPosition(Object3D target)
+        {
+            if (target is null) throw new RenderContractException("THREE_LIGHT_TARGET", "Supply a light target Object3D.");
+            target.RefreshAncestors();
+            return target.World.Translation;
+        }
+
+        private ShadowValue ReadShadow(DirectionalLightShadow shadow)
+            => new(shadowMap.type, shadow.mapSize.value, ToFloat(shadow.bias), ToFloat(shadow.normalBias), ToFloat(shadow.radius),
+                shadow.camera.up.value, shadow.camera.Lens());
+
+        private static ForwardLightShadow MakeShadow(ShadowValue shadow, N.Vector3 eye, N.Vector3 directionToLight)
+        {
+            var filter = shadow.Filter switch
+            {
+                BasicShadowMap or PCFShadowMap => ForwardLocalShadowFilter.Pcf,
+                PCFSoftShadowMap => ForwardLocalShadowFilter.PcfSoft,
+                _ => throw UnsupportedProperty("renderer.shadowMap.type", "Use BasicShadowMap, PCFShadowMap or PCFSoftShadowMap.")
+            };
+            float width = shadow.Size.X;
+            if (width != shadow.Size.Y || width is < 16 or > 4096 || width != MathF.Truncate(width) ||
+                !System.Numerics.BitOperations.IsPow2((int)width))
+                throw UnsupportedProperty("DirectionalLight.shadow.mapSize", "Use a square power-of-two map from 16 to 4096.");
+            var cross = N.Vector3.Cross(directionToLight, shadow.Up);
+            if (!RenderMath.Finite(shadow.Up) || shadow.Up.LengthSquared() == 0)
+                throw new RenderContractException("THREE_SHADOW_CAMERA", "DirectionalLight.shadow.camera.up must be finite and nonzero.");
+            var up = cross.LengthSquared() > 1e-8f ? shadow.Up
+                : MathF.Abs(directionToLight.Y) > .999f ? N.Vector3.UnitZ : N.Vector3.UnitY;
+            var projection = N.Matrix4x4.CreateLookTo(eye, -directionToLight, up) * shadow.Lens.Projection();
+            return new((int)width, shadow.Bias, shadow.NormalBias, shadow.Filter == BasicShadowMap ? 0 : shadow.Radius, shadow.Lens.Near, shadow.Lens.Far)
+            { DirectionalProjection = projection, Filter = filter };
+        }
+
+        private ForwardSceneLighting? BuildLights()
+        {
+            if (lightValues.Count == 0) return null;
+            List<RenderLight> direct = [];
+            Dictionary<string, ForwardLightFalloff> falloff = new(StringComparer.Ordinal);
+            Dictionary<string, ForwardLightShadow> shadows = new(StringComparer.Ordinal);
+            N.Vector3 ambient = default;
+            LightValue? hemisphere = null;
+            for (int i = 0; i < lightValues.Count; i++)
+            {
+                var value = lightValues[i];
+                string id = Name("threeLight", (uint)i);
+                switch (value.Model)
+                {
+                    case LightModel.Ambient:
+                        ambient += value.Color * value.Intensity;
+                        break;
+                    case LightModel.Hemisphere:
+                        if (hemisphere is not null)
+                            throw UnsupportedProperty("Scene with multiple HemisphereLight objects", "Use one HemisphereLight plus AmbientLight and directional or local lights.");
+                        hemisphere = value;
+                        break;
+                    case LightModel.Directional:
+                        var directional = RenderLight.Directional(id, value.Direction, value.Color, value.Intensity, value.Shadow is not null);
+                        direct.Add(directional);
+                        if (value.Shadow is { } shadow) shadows.Add(id, MakeShadow(shadow, value.Position, directional.DirectionToLight));
+                        break;
+                    case LightModel.Point:
+                        direct.Add(RenderLight.Point(id, value.Position, value.Color, value.Intensity, value.Falloff.Distance > 0 ? value.Falloff.Distance : 1));
+                        falloff.Add(id, value.Falloff);
+                        break;
+                    case LightModel.Spot:
+                        direct.Add(RenderLight.Spot(id, value.Position, value.Direction, value.Color, value.Intensity,
+                            value.Falloff.Distance > 0 ? value.Falloff.Distance : 1, 0, value.Angle));
+                        falloff.Add(id, value.Falloff);
+                        break;
+                }
+            }
+            if (shadows.Count > ForwardSceneLighting.MaximumLocalShadows)
+                throw new RenderContractException("THREE_SHADOW_CAPACITY", $"At most {ForwardSceneLighting.MaximumLocalShadows} directional lights may cast shadows.");
+            if (shadows.Count > 0)
+            {
+                long size = shadows.Values.Max(s => s.MapSize);
+                long needed = size * size * shadows.Count * 4;
+                if (needed > budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes)
+                    throw new RenderContractException("THREE_SHADOW_BUDGET", $"DirectionalLight.shadow.mapSize requires {needed} depth bytes. Reduce the map size or shadow count.");
+            }
+            var skyGround = hemisphere is { } h
+                ? new RenderHemisphereLight(h.Color * h.Intensity + ambient, h.Ground * h.Intensity + ambient, direction: h.Direction)
+                : ambient == N.Vector3.Zero ? null : new RenderHemisphereLight(ambient, ambient);
+            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows);
+            result.ValidateBudget(budget);
+            return result;
+        }
+
+        private void SubmitForwardValues(Action<string, string, ThreeUniformValue> setUniform)
+        {
+            for (int i = 0; i < forwardRecipeOrder.Count; i++)
+            {
+                var values = acceptedForward.Materials[i].Uniforms;
+                if (submittedValues[i] == values) continue;
+                var recipe = forwardRecipeOrder[i];
+                foreach (var (name, value) in recipe.Standard!.UniformValues(values)) setUniform(recipe.Id, name, value);
+                submittedValues[i] = values;
+            }
+        }
+
+        private void SubmitForwardRaster(RenderSceneBuilder builder)
+        {
+            int first = 0;
+            while (first < submittedRaster.Length && submittedRaster[first] == acceptedForward.Materials[first].Raster) first++;
+            if (first == submittedRaster.Length) return;
+
+            ApplyEdit(builder, candidate =>
+            {
+                for (int index = first; index < submittedRaster.Length; index++)
+                {
+                    var raster = acceptedForward.Materials[index].Raster;
+                    if (submittedRaster[index] == raster) continue;
+                    var recipe = forwardRecipeOrder[index];
+                    candidate.SetMaterial(recipe.Id, recipe.Standard!.Forward(recipe.Id, raster));
+                }
+            });
+            for (int index = first; index < submittedRaster.Length; index++) submittedRaster[index] = acceptedForward.Materials[index].Raster;
+        }
+
+        private bool CastShadow(Mesh mesh) => mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
+
+        private bool ReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial
+            ? batchRecipes.Count != 0 || usesOffscreenCameras : mesh.receiveShadow;
+
+        private void SetPoseFlags(InstanceRegistration entry)
+            => (entry.FrustumCulled, entry.CastShadow, entry.ReceiveShadow) =
+                (entry.Mesh.frustumCulled, CastShadow(entry.Mesh), ReceiveShadow(entry.Mesh));
+    }
+}

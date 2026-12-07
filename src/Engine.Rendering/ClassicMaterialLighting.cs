@@ -11,7 +11,8 @@ public static partial class MaterialShaderAuthoring
     internal static string ClassicLightingEntryPoint(string entry, ForwardClassicLighting model) =>
         $"engineGlslClassic{model}_{entry}";
 
-    internal static ForwardClassicLighting? ClassicLightingModel(ShaderProgram program) => ClassicLightingModel(program.EntryPoint);
+    internal static ForwardClassicLighting? ClassicLightingModel(ShaderProgram program) =>
+        ClassicLightingModel(program.EntryPoint) ?? ClassicPremultipliedModel(program.EntryPoint);
     private static ForwardClassicLighting? ClassicLightingModel(string entry) =>
         entry.StartsWith("engineGlslClassicLambert_", StringComparison.Ordinal) ? ForwardClassicLighting.Lambert :
         entry.StartsWith("engineGlslClassicPhong_", StringComparison.Ordinal) ? ForwardClassicLighting.Phong :

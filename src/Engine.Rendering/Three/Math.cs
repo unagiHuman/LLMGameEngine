@@ -21,6 +21,8 @@ public static partial class THREE
         private N.Vector2 current = new(ToFloat(x), ToFloat(y));
         public double x { get => current.X; set => current.X = ToFloat(value); }
         public double y { get => current.Y; set => current.Y = ToFloat(value); }
+        public double width { get => x; set => x = value; }
+        public double height { get => y; set => y = value; }
         internal N.Vector2 value => current;
         public Vector2 set(double x, double y)
         {
@@ -279,6 +281,7 @@ public static partial class THREE
 
         public Color() { }
         public Color(int hex) => set(hex);
+        public static implicit operator Color(int hex) => new(hex);
         public Color(double r, double g, double b) => setRGB(r, g, b);
 
         public Color set(int hex) => setRGB(Linear(hex >> 16), Linear(hex >> 8), Linear(hex));

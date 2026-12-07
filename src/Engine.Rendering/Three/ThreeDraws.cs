@@ -111,7 +111,11 @@ public static partial class THREE
             clearRequested = false;
         }
 
-        internal void RenderQuad(FullScreenQuad quad) => AddDraw(null, null, quad.material);
+        internal void RenderQuad(FullScreenQuad quad)
+        {
+            quad.material.CheckAlive();
+            AddDraw(null, null, quad.material);
+        }
 
         public IReadOnlyList<ThreeDraw> CaptureDraws()
         {

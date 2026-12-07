@@ -28,6 +28,7 @@ public static partial class THREE
     private sealed class CreatedResources
     {
         internal readonly List<ShaderMaterial> Materials = [];
+        internal readonly List<MeshColorMaterial> ForwardMaterials = [];
         internal readonly List<WebGLRenderTarget> Targets = [];
         internal readonly List<DataTexture> Textures = [];
     }

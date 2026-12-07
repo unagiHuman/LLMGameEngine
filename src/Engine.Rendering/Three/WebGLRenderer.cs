@@ -39,11 +39,13 @@ public static partial class THREE
                 => Revision != g.Revision || Position != g.PositionVersion || Normal != g.NormalVersion || Uv != g.UvVersion;
         }
 
-        private sealed record InstanceRegistration(string Id, uint ObjectId, Mesh Mesh, BufferGeometry Geometry, ShaderMaterial Material)
+        private sealed record InstanceRegistration(string Id, uint ObjectId, Mesh Mesh, BufferGeometry Geometry, Material Material)
         {
             internal N.Matrix4x4 World { get; set; }
             internal float Order { get; set; }
             internal bool FrustumCulled { get; set; }
+            internal bool CastShadow { get; set; }
+            internal bool ReceiveShadow { get; set; }
             internal bool Matches(Mesh mesh) => ReferenceEquals(Geometry, mesh.geometry) && ReferenceEquals(Material, mesh.material);
         }
 
@@ -94,6 +96,8 @@ public static partial class THREE
             {
                 recipes.Clear();
                 recipeOrder.Clear();
+                forwardRecipes.Clear();
+                forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
                 sources.Clear();
                 dataLayouts.Clear();
@@ -105,20 +109,26 @@ public static partial class THREE
                 Collect();
                 foreach (var (node, _) in nodes)
                 {
-                    if (node is Mesh registered) CheckCookMaterial(registered.material);
+                    if (node is Mesh registered)
+                    {
+                        registered.material.CheckAlive();
+                        CheckCookMaterial(registered.material);
+                    }
                     if (node is InstancedMesh batch)
                     {
                         CaptureBatch(batch);
                         continue;
                     }
-                    if (node is not Mesh mesh || recipes.ContainsKey(mesh.material)) continue;
-                    CaptureMaterial(mesh.material);
+                    if (node is Mesh { material: ShaderMaterial shader }) CaptureMaterial(shader);
+                    if (node is Mesh { material: MeshColorMaterial standard }) CaptureForwardMaterial(standard);
                 }
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
                     foreach (var material in resources.Materials)
                         if (!material.UsedAsQuad && accounted.Add(material)) CaptureMaterial(material);
+                    foreach (var material in resources.ForwardMaterials)
+                        if (!material.Disposed) CaptureForwardMaterial(material);
                 }
                 FreezeResources();
                 ShareMaterialPrograms();
@@ -140,10 +150,17 @@ public static partial class THREE
             recipeOrder.Add(recipe);
         }
 
-        private void CheckCookMaterial(ShaderMaterial material)
+        private void CheckCookMaterial(Material material)
         {
-            if (createdResources is { } resources && !resources.Materials.Contains(material))
-                throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", "Create ShaderMaterial inside ThreeScene.Create().");
+            if (createdResources is not { } resources) return;
+            bool registered = material switch
+            {
+                ShaderMaterial shader => resources.Materials.Contains(shader),
+                MeshColorMaterial standard => resources.ForwardMaterials.Contains(standard),
+                _ => false
+            };
+            if (!registered) throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", material is ShaderMaterial
+                ? "Create ShaderMaterial inside ThreeScene.Create()." : "Create the material inside ThreeScene.Create().");
         }
 
         private void ShareMaterialPrograms()
@@ -155,7 +172,7 @@ public static partial class THREE
             foreach (var recipe in recipeOrder)
             {
                 var material = recipe.Material;
-                if (recipe.Instanced is not null || material.Samplers.Count != 0) continue;
+                if (recipe.Standard is not null || recipe.Instanced is not null || material.Samplers.Count != 0) continue;
                 var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
@@ -170,6 +187,7 @@ public static partial class THREE
             var render = commands[mainDraw];
             var newBudget = renderBudget ?? RenderBudgetPolicy.Compatibility;
             budget = newBudget;
+            acceptedForward.Lighting?.ValidateBudget(budget);
             Collect();
             RefreshWorld(force: true);
 
@@ -183,7 +201,8 @@ public static partial class THREE
             {
                 ApplyEdit(builder, candidate =>
                 {
-                    foreach (var recipe in recipeOrder) candidate.AddMaterial(recipe.Material.Forward(recipe.Id));
+                    foreach (var recipe in recipeOrder)
+                        candidate.AddMaterial(recipe.Standard is { } standard ? standard.Forward(recipe.Id, standard.Raster()) : recipe.Material.Forward(recipe.Id));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }
@@ -195,6 +214,8 @@ public static partial class THREE
                 throw;
             }
             RefreshLayers();
+            submittedValues = new ThreeForwardMaterial.Values?[forwardRecipeOrder.Count];
+            submittedRaster = acceptedForward.Materials.Select(value => value.Raster).ToArray();
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
             return DrawCamera(mainDraw);
@@ -222,7 +243,8 @@ public static partial class THREE
                 if (!entry.Matches(mesh)) { topologyChanged = true; continue; }
                 var world = mesh.World;
                 float order = Order(mesh, view);
-                if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled)
+                if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled ||
+                    entry.CastShadow != CastShadow(mesh) || entry.ReceiveShadow != ReceiveShadow(mesh))
                     poseUpdates.Add((entry, world, order));
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
@@ -271,10 +293,17 @@ public static partial class THREE
                     batches = nextBatches;
                     if (membershipChanged) RefreshLayers();
                 }
-                foreach (var (entry, world, order) in poseUpdates) (entry.World, entry.Order, entry.FrustumCulled) = (world, order, entry.Mesh.frustumCulled);
+                foreach (var (entry, world, order) in poseUpdates)
+                {
+                    (entry.World, entry.Order) = (world, order);
+                    SetPoseFlags(entry);
+                }
             }
+            SubmitForwardRaster(builder);
+            SubmitForwardValues(setUniform);
             foreach (var recipe in recipeOrder)
             {
+                if (recipe.Standard is not null) continue;
                 foreach (var (name, value) in recipe.Material.ReadValues())
                     setUniform(recipe.Id, name, value);
                 if (!recipe.PerViewCamera)
@@ -363,10 +392,11 @@ public static partial class THREE
                 float order = Order(mesh, view);
                 if (instances.TryGetValue(mesh, out var previous))
                 {
-                    var entry = previous with { Geometry = mesh.geometry, Material = mesh.material, World = mesh.World, Order = order, FrustumCulled = mesh.frustumCulled };
+                    var entry = previous with { Geometry = mesh.geometry, Material = mesh.material, World = mesh.World, Order = order };
                     if (!ReferenceEquals(previous.Geometry, mesh.geometry)) candidate.SetInstanceGeometry(entry.Id, geometry.Id);
                     if (!ReferenceEquals(previous.Material, mesh.material)) candidate.SetInstanceMaterial(entry.Id, recipe.Id);
                     ApplyPose(candidate, previous, entry.World, entry.Order);
+                    SetPoseFlags(entry);
                     nextInstances.Add(mesh, entry);
                 }
                 else
@@ -375,9 +405,11 @@ public static partial class THREE
                     string id = Name("threeMesh", objectId);
                     // The shared explicit-stream pipeline requires the standard frame bindings.
                     // Three materials are unlit, so selecting those bindings adds no shadow response.
-                    bool receiveShadow = batchRecipes.Count != 0 || usesOffscreenCameras;
-                    candidate.AddInstance(id, geometry.Id, recipe.Id, mesh.World, objectId, castShadow: false, renderOrder: order, receiveShadow: receiveShadow, frustumCulled: mesh.frustumCulled);
-                    nextInstances.Add(mesh, new(id, objectId, mesh, mesh.geometry, mesh.material) { World = mesh.World, Order = order, FrustumCulled = mesh.frustumCulled });
+                    var entry = new InstanceRegistration(id, objectId, mesh, mesh.geometry, mesh.material) { World = mesh.World, Order = order };
+                    SetPoseFlags(entry);
+                    candidate.AddInstance(id, geometry.Id, recipe.Id, mesh.World, objectId, castShadow: entry.CastShadow,
+                        renderOrder: order, receiveShadow: entry.ReceiveShadow, frustumCulled: entry.FrustumCulled);
+                    nextInstances.Add(mesh, entry);
                 }
             }
             foreach (var (mesh, prior) in instances)
@@ -391,11 +423,13 @@ public static partial class THREE
         private static float Order(Mesh mesh, N.Matrix4x4 view)
             => mesh.material.transparent ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
 
-        private static void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
+        private void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
         {
             if (world != entry.World) candidate.SetTransform(entry.Id, world);
             if (order != entry.Order) candidate.SetThreeRenderOrder(entry.Id, order);
             if (entry.FrustumCulled != entry.Mesh.frustumCulled) candidate.SetThreeFrustumCulling(entry.Id, entry.Mesh.frustumCulled);
+            if (entry.CastShadow != CastShadow(entry.Mesh)) candidate.SetCastShadow(entry.Id, CastShadow(entry.Mesh));
+            if (entry.ReceiveShadow != ReceiveShadow(entry.Mesh)) candidate.SetThreeReceiveShadow(entry.Id, ReceiveShadow(entry.Mesh));
         }
 
         private static void ApplyEdit(RenderSceneBuilder builder, Action<RenderSceneBuilder> edit)

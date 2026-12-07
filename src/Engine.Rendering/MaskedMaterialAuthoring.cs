@@ -34,7 +34,7 @@ public static partial class MaterialShaderAuthoring
         GlslDiscardPrefix + (lit ? "lit_" : "emissive_") + entry;
     public static bool IsGlslLit(ShaderProgram program) => program.SurfaceOutputs is not null &&
         (program.EntryPoint.StartsWith(GlslLitPrefix, StringComparison.Ordinal) ||
-         ClassicLightingModel(program) is not null ||
+         ClassicLightingModel(program) is not null || IsLitForwardPremultipliedEntry(program.EntryPoint) ||
          program.EntryPoint.StartsWith(AlphaToCoveragePrefix + "lit_", StringComparison.Ordinal) ||
          program.EntryPoint.StartsWith(GlslDiscardPrefix + "lit_", StringComparison.Ordinal));
     internal static bool IsGlslDiscard(ShaderProgram program) =>
