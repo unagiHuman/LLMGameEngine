@@ -7,6 +7,10 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
+    public enum BufferUsage { Static = 35044, Dynamic = 35048 }
+    public const BufferUsage StaticDrawUsage = BufferUsage.Static;
+    public const BufferUsage DynamicDrawUsage = BufferUsage.Dynamic;
+
     /// <summary>Mutable float storage. Set needsUpdate after writing directly to the array.</summary>
     public class Float32BufferAttribute
     {
@@ -14,6 +18,15 @@ public static partial class THREE
         public int itemSize { get; }
         public int count => array.Length / itemSize;
         public bool normalized { get; }
+        public BufferUsage usage { get; private set; } = StaticDrawUsage;
+        public Float32BufferAttribute setUsage(BufferUsage value)
+        {
+            if (value is not (StaticDrawUsage or DynamicDrawUsage))
+                throw new RenderContractException("THREE_ATTRIBUTE_USAGE", "Use StaticDrawUsage or DynamicDrawUsage.");
+            usage = value;
+            return this;
+        }
+
         internal int Version { get; private set; }
         public bool needsUpdate { set { if (value) Version++; } }
 
@@ -75,6 +88,20 @@ public static partial class THREE
         }
     }
 
+    /// <summary>A BufferAttribute over the float storage supported by BufferGeometry.</summary>
+    public class BufferAttribute : Float32BufferAttribute
+    {
+        public BufferAttribute(float[] array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public BufferAttribute(Float32Array array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+
+        public new BufferAttribute setUsage(BufferUsage value)
+        {
+            base.setUsage(value);
+            return this;
+        }
+    }
+
     /// <summary>Indexed or nonindexed triangle geometry with position, normal and uv attributes.</summary>
     public class BufferGeometry
     {
@@ -110,15 +137,36 @@ public static partial class THREE
         {
             private readonly BufferGeometry geometry;
             internal BufferAttributes(BufferGeometry geometry) => this.geometry = geometry;
-            public Float32BufferAttribute position => geometry.Positions();
-            public Float32BufferAttribute? normal => geometry.getAttribute("normal");
-            public Float32BufferAttribute? uv => geometry.getAttribute("uv");
-            public Float32BufferAttribute this[string name] => geometry.inputs[name];
+            public Float32BufferAttribute position { get => geometry.Positions(); set => geometry.setAttribute("position", value); }
+            public Float32BufferAttribute? normal { get => geometry.getAttribute("normal"); set => geometry.AssignOptional("normal", value); }
+            public Float32BufferAttribute? uv { get => geometry.getAttribute("uv"); set => geometry.AssignOptional("uv", value); }
+            public Float32BufferAttribute this[string name]
+            {
+                get => geometry.inputs[name];
+                set => geometry.setAttribute(name, value);
+            }
         }
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
         private uint[]? indices;
+        private IReadOnlyList<int>? indexView;
+        public IReadOnlyList<int>? index
+        {
+            get => indices is null ? null : indexView ??= Array.AsReadOnly(Array.ConvertAll(indices, i => checked((int)i)));
+            set => setIndex(value);
+        }
+
+        public Sphere? boundingSphere { get; private set; }
+        internal IReadOnlyDictionary<string, Float32BufferAttribute> AttributeInputs => inputs;
+        internal bool HasImportedMesh => importedMesh is not null;
+        public IReadOnlyList<GeometryGroup> groups { get; internal set; } = Array.Empty<GeometryGroup>();
+
+        private void AssignOptional(string name, Float32BufferAttribute? value)
+        {
+            if (value is not null) setAttribute(name, value);
+            else if (inputs.Remove(name)) Revision++;
+        }
         internal int Revision { get; private set; }
         internal int PositionVersion => getAttribute("position")?.Version ?? 0;
         internal int NormalVersion => getAttribute("normal")?.Version ?? 0;
@@ -130,7 +178,18 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(attribute);
             if (attribute is InstancedBufferAttribute)
             {
-                ForwardAttribute.ValidateName(name);
+                if (this is InstancedBufferGeometry)
+                {
+                    if (!inputs.ContainsKey(name) && InstanceAttributes.Count() >= ForwardInstance.MaximumInstanceAttributes)
+                        throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_CAPACITY",
+                            $"InstancedBufferGeometry supports {ForwardInstance.MaximumInstanceAttributes} instance attributes.");
+                    try { ForwardAttribute.ValidateName(name); }
+                    catch (RenderContractException error)
+                    {
+                        throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_NAME", error.Message);
+                    }
+                }
+                else ForwardAttribute.ValidateName(name);
                 if (name is "position" or "normal" or "uv" or "instanceMatrix" or "instanceColor")
                     throw ThreeContract.Unsupported($"BufferGeometry.setAttribute('{name}') with an InstancedBufferAttribute");
                 inputs[name] = attribute;
@@ -155,6 +214,7 @@ public static partial class THREE
         public BufferGeometry setIndex(IReadOnlyList<int>? index)
         {
             indices = index?.Select(i => i >= 0 ? (uint)i : throw BadIndex()).ToArray();
+            indexView = null;
             Revision++;
             return this;
         }
@@ -187,6 +247,32 @@ public static partial class THREE
             var triangles = indices ?? Enumerable.Range(0, vertexCount).Select(i => (uint)i).ToArray();
             if (triangles.Length % 3 != 0 || triangles.Any(i => i >= vertexCount)) throw BadIndex();
             return triangles;
+        }
+
+        public void computeBoundingSphere()
+        {
+            if (getAttribute("position") is not { count: > 0 } positions)
+            {
+                boundingSphere = new(new(), 0);
+                return;
+            }
+            var lower = positions.XYZ(0);
+            var upper = lower;
+            for (int i = 1; i < positions.count; i++)
+            {
+                lower = N.Vector3.Min(lower, positions.XYZ(i));
+                upper = N.Vector3.Max(upper, positions.XYZ(i));
+            }
+            var center = lower * .5f + upper * .5f;
+            double radius = 0;
+            for (int i = 0; i < positions.count; i++)
+            {
+                double x = positions.getX(i) - center.X, y = positions.getY(i) - center.Y, z = positions.getZ(i) - center.Z;
+                radius = Math.Max(radius, x * x + y * y + z * z);
+            }
+            if (!double.IsFinite(radius))
+                throw new RenderContractException("THREE_GEOMETRY_POSITION", "computeBoundingSphere requires finite positions.");
+            boundingSphere = new(new(center.X, center.Y, center.Z), Math.Sqrt(radius));
         }
 
         public void computeVertexNormals()
@@ -292,6 +378,9 @@ public static partial class THREE
             setIndex(topology);
         }
     }
+
+    public sealed record GeometryGroup(int start, int count, int materialIndex);
+    public sealed record Sphere(Vector3 center, double radius);
 
     public sealed class PlaneGeometry : BufferGeometry
     {

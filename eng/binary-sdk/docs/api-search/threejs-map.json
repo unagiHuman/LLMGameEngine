@@ -268,6 +268,57 @@
     },
     {
       "category": "Geometry and mesh",
+      "name": "InstancedBufferGeometry / instanceCount",
+      "engine": "Engine.Three.THREE.InstancedBufferGeometry",
+      "difference": "Mesh と不透明 ShaderMaterial に接続。index と頂点属性を移し、名前付き float 行を GLSL の attribute から読む。既定の描画数は最短ストリーム長。",
+      "example": "var plane = new Engine.Three.THREE.PlaneGeometry();\nvar geometry = new Engine.Three.THREE.InstancedBufferGeometry { index = plane.index, instanceCount = 1 };\ngeometry.attributes.position = plane.attributes.position;\ngeometry.setAttribute(\"aBlade\", new Engine.Three.THREE.InstancedBufferAttribute(new float[] { 1, 0, 0, 1 }, 4));",
+      "refs": [
+        "T:Engine.Three.THREE.InstancedBufferGeometry"
+      ],
+      "searchTerms": [
+        "instanceCount",
+        "instanced attribute vec4"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BufferAttribute.setUsage / DynamicDrawUsage / StaticDrawUsage",
+      "engine": "Engine.Three.THREE.Float32BufferAttribute.setUsage",
+      "difference": "静的・動的のヒントを保存する。通常の頂点属性、InstancedBufferAttribute、instanceMatrix で使用できる。",
+      "example": "var row = new Engine.Three.THREE.BufferAttribute(new float[] { 0, 0, 0 }, 3);\nrow.setUsage(Engine.Three.THREE.DynamicDrawUsage);\nvar mesh = new Engine.Three.THREE.InstancedMesh(new Engine.Three.THREE.PlaneGeometry(), new Engine.Three.THREE.ShaderMaterial(), 1);\nmesh.instanceMatrix.setUsage(Engine.Three.THREE.StaticDrawUsage);",
+      "refs": [
+        "T:Engine.Three.THREE.Float32BufferAttribute",
+        "T:Engine.Three.THREE.BufferAttribute"
+      ],
+      "searchTerms": [
+        "setUsage",
+        "instanceMatrix.setUsage"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BufferGeometryUtils.mergeGeometries / mergeVertices / computeBoundingSphere",
+      "engine": "Engine.Three.Addons.BufferGeometryUtils",
+      "difference": "同じ頂点属性と index 有無の三角形を結合する。法線や UV の境界を保って頂点をまとめる。単一材質の Mesh で描画し、useGroups の範囲は groups に記録する。",
+      "example": "var a = new Engine.Three.THREE.PlaneGeometry();\nvar b = new Engine.Three.THREE.PlaneGeometry(2, 1);\nvar merged = Engine.Three.Addons.BufferGeometryUtils.mergeGeometries([a, b], useGroups: true);\nvar welded = Engine.Three.Addons.BufferGeometryUtils.mergeVertices(merged);\nwelded.computeVertexNormals();\nwelded.computeBoundingSphere();",
+      "refs": [
+        "T:Engine.Three.Addons.BufferGeometryUtils",
+        "T:Engine.Three.THREE.BufferGeometry"
+      ],
+      "searchTerms": [
+        "mergeGeometries",
+        "mergeVertices",
+        "computeBoundingSphere"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Geometry and mesh",
       "name": "SphereGeometry",
       "engine": "PrimitiveFactory.Sphere",
       "difference": "半径は固定小数点、segments=32 / rings=16 が既定。",
@@ -659,6 +710,61 @@
         "M:Engine.Rendering.Vulkan.ForwardRenderer.ReplaceDataTexture(System.String,System.ReadOnlySpan{System.Single},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{Engine.Rendering.Vulkan.RenderBufferFormat},System.Nullable{Engine.Rendering.TextureFilter},System.Nullable{Engine.Rendering.TextureAddress})"
       ],
       "noEquivalent": false
+    },
+    {
+      "category": "Texture",
+      "name": "RedFormat / DataTexture / WebGLRenderTarget",
+      "engine": "Engine.Three.THREE.DataTexture / Engine.Three.THREE.WebGLRenderTarget",
+      "difference": "入力は 1 成分。byte、float、IEEE binary16 の ushort を受ける。数値ターゲットは固定の fullscreen prepass に限る。shader で .r を読む。",
+      "example": "var heights = new Engine.Three.THREE.DataTexture(new byte[] { 128 }, 1, 1, Engine.Three.THREE.RedFormat);\nvar target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { format = Engine.Three.THREE.RedFormat, depthBuffer = false });",
+      "refs": [
+        "T:Engine.Three.THREE.DataTexture",
+        "T:Engine.Three.THREE.WebGLRenderTarget"
+      ],
+      "searchTerms": [
+        "RedFormat",
+        "DataTexture HalfFloatType"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Texture",
+      "name": "WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping",
+      "engine": "Engine.Three.THREE.WebGLRenderTargetOptions",
+      "difference": "先行する固定サイズの数値ターゲットで mip 連鎖を生成する。両軸 RepeatWrapping と textureLod が使える。シーンターゲットは clamp・mipmap なし。",
+      "example": "var target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, generateMipmaps = true, minFilter = Engine.Three.THREE.LinearMipmapLinearFilter, wrapS = Engine.Three.THREE.RepeatWrapping, wrapT = Engine.Three.THREE.RepeatWrapping });",
+      "refs": [
+        "T:Engine.Three.THREE.WebGLRenderTargetOptions",
+        "T:Engine.Three.THREE.WebGLRenderTarget"
+      ],
+      "searchTerms": [
+        "render target mipmaps",
+        "generateMipmaps",
+        "LinearMipmapLinearFilter",
+        "RepeatWrapping"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
+    },
+    {
+      "category": "Texture",
+      "name": "CanvasTexture / document.createElement / getContext",
+      "engine": "Engine.Three.THREE.CanvasTexture / Engine.Three.THREE.CanvasRenderingContext2D",
+      "difference": "CPU の 2D canvas を sRGB の Cooked 画像として使う。パス、塗り、線、変換、クリップ、勾配と RGBA imageData に対応。",
+      "example": "var canvas = Engine.Three.THREE.document.createElement(\"canvas\");\ncanvas.width = canvas.height = 32;\nvar ctx = canvas.getContext(\"2d\");\nctx.fillStyle = \"#8b4\";\nctx.fillRect(0, 0, 32, 32);\nvar texture = new Engine.Three.THREE.CanvasTexture(canvas);",
+      "refs": [
+        "T:Engine.Three.THREE.CanvasTexture",
+        "T:Engine.Three.THREE.CanvasRenderingContext2D"
+      ],
+      "searchTerms": [
+        "CanvasTexture",
+        "canvas",
+        "document.createElement",
+        "getImageData"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-instanced-attributes/README.md"
     },
     {
       "category": "Renderer",

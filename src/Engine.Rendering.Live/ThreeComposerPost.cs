@@ -63,7 +63,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         foreach (var (name, texture) in material.Samplers)
         {
             if (name == shader.textureID) continue;
-            var sampler = graph.StorageBuffer(name, texture.SamplingMip);
+            var sampler = graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true });
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }

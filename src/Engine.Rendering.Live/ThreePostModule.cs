@@ -30,7 +30,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         {
             var display = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var compiler = GlslInputs.Post(display);
-            var sampler = display.StorageBuffer("backgroundMap", background.SamplingMip);
+            var sampler = display.StorageBuffer("backgroundMap", background.SamplingMip, background is THREE.DataTexture { IsHalf: true });
             if (background is THREE.ImageTexture image) image.BindSampler(sampler);
             compiler.BindResource("backgroundMap", sampler);
             compiler.BindResource("backgroundDepth", display.Depth2D("backgroundDepth"));
@@ -83,7 +83,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         foreach (var source in renderer.CaptureTextures())
             if (source.Texture is THREE.DataTexture data)
                 buffers.Add(source.Id, colors.DataTexture(source.Id, data.width, data.height, data.CopyPixels(),
-                    data.SamplingMip, data.SamplingFilter, data.SamplingAddress));
+                    data.SamplingMip, data.SamplingFilter, data.SamplingAddress,
+                    data.IsHalf ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float));
             else if (source.Texture is THREE.ImageTexture image)
             {
                 var (width, height, pixels) = image.CookPixels();
@@ -185,7 +186,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var source = renderer.TextureSource(texture);
             var sampler = source.Kind switch
             {
-                THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip),
+                THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
                 THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
                     ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
                 THREE.SourceKind.View => graph.PostTexture2D(name,
@@ -197,6 +198,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }
+        glsl.RedThreeColorTarget = draw.Target?.format == THREE.RedFormat;
         glsl.QuantizeThreeColorTarget = (targetType ?? draw.Target?.type) == THREE.UnsignedByteType;
         if (encodeForDisplay && renderer.Display == THREE.ThreeDisplay.Default)
             return glsl.CompilePass(material.FragmentSource(encodeForDisplay: true), draw.Id + ".frag");

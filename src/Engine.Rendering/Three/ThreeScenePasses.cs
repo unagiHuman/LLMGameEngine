@@ -108,7 +108,7 @@ public static partial class THREE
                     uint mask = hasHidden ? 0 : sceneLayers[root];
                     for (int i = 0; i < selections.Count; i++)
                         if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true) mask |= 1u << i;
-                    if (node is InstancedMesh batch)
+                    if (node is Mesh batch && IsBatch(batch))
                     {
                         var entry = batches[batch];
                         for (uint i = 0; i < entry.Worlds.Length; i++) layers.Add(entry.FirstObject + i, mask);

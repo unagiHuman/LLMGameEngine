@@ -34,7 +34,8 @@ public static partial class THREE
         internal ProgramShape Shape(ThreeTextureSource? map)
             => new(Material.GetType(), transparent, flat, instanceColor, map?.Kind, map?.Plane ?? default,
                 map?.Texture.SamplingMip ?? default,
-                map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
+                map?.Texture is DataTexture { IsHalf: true } ||
+                    map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
                 (map?.Texture as ImageTexture)?.ImageLayout());
 
         internal void SyncSampler(ShaderMaterial sampler)
