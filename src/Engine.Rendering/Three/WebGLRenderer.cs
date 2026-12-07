@@ -76,7 +76,9 @@ public static partial class THREE
                 double? oldTime = Clock.FrameMilliseconds;
                 Clock.FrameMilliseconds = milliseconds;
                 var previousWindow = currentWindow;
+                var previousLocation = currentLocation;
                 currentWindow = viewport;
+                currentLocation = sceneLocation;
                 try
                 {
                     if (lastViewport != viewport)
@@ -86,7 +88,12 @@ public static partial class THREE
                     }
                     animation(milliseconds);
                 }
-                finally { currentWindow = previousWindow; Clock.FrameMilliseconds = oldTime; }
+                finally
+                {
+                    currentWindow = previousWindow;
+                    currentLocation = previousLocation;
+                    Clock.FrameMilliseconds = oldTime;
+                }
             }
             if (clearRequested)
                 throw ThreeContract.Unsupported("WebGLRenderer.clear() without a following draw");

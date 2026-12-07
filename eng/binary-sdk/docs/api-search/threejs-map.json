@@ -2858,6 +2858,28 @@
       "searchTerms": ["uniforms value set", "resolution", "rawValue"],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "window.location.search",
+      "engine": "Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search",
+      "difference": "ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。",
+      "example": "var window = Engine.Three.THREE.window;\nstring search = window.location.search;",
+      "refs": ["P:Engine.Three.THREE.window", "P:Engine.Three.THREE.Window.location", "P:Engine.Three.THREE.Location.search"],
+      "searchTerms": ["location.search", "--view", "capture view"],
+      "noEquivalent": false,
+      "examplePath": "examples/three-views/README.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "URLSearchParams",
+      "engine": "Engine.Three.Addons.URLSearchParams",
+      "difference": "get は最初の値を返し、キーがなければ null。has はキーの有無を返す。",
+      "example": "using Engine.Three.Addons;\nvar window = Engine.Three.THREE.window;\nvar query = new URLSearchParams(window.location.search);\nstring? view = query.get(\"view\");\nbool hasView = query.has(\"view\");",
+      "refs": ["T:Engine.Three.Addons.URLSearchParams", "M:Engine.Three.Addons.URLSearchParams.get(System.String)", "M:Engine.Three.Addons.URLSearchParams.has(System.String)"],
+      "searchTerms": ["URLSearchParams.get", "URLSearchParams.has"],
+      "noEquivalent": false,
+      "examplePath": "examples/three-views/README.md"
     }
   ]
 }

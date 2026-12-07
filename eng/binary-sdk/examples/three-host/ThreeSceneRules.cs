@@ -64,6 +64,8 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
 
     public void SetupScene(SceneDraw draw)
     {
+        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, draw.CaptureView);
+        renderer.SetCaptureView(draw.CaptureView);
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);
         draw.SceneLighting = renderer.SceneLighting;
@@ -75,6 +77,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     {
         // Values go through SceneDraw's public setters: a development session compiles this file apart from SceneDraw.
         this.draw = draw;
+        renderer.SetCaptureView(draw.CaptureView);
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Update(draw.Builder, State.Tick * (1000.0 / 64), SetUniform);
         draw.SceneLighting = renderer.SceneLighting;
