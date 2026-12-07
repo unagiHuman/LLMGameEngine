@@ -32,7 +32,7 @@ public static partial class MaterialShaderAuthoring
     internal const string OutputSrgbFogSuffix = "Srgb" + OutputFogSuffix;
     internal const string OutputFogSuffix = "_engineForwardFog";
 
-    private static bool HasOutputFog(ShaderProgram program) => program.EntryPoint.EndsWith(OutputFogSuffix, StringComparison.Ordinal)
+    private static bool HasOutputFog(ShaderProgram program) => (program.EntryPoint.EndsWith(OutputFogSuffix, StringComparison.Ordinal) || ThreeForwardFog.HasEntry(program.EntryPoint))
         && program.Parameters.Any(p => p.Name == OutputFogColor || p.Name == OutputFogSettings);
     private static bool HasSrgbOutputFog(ShaderProgram program) => program.EntryPoint.EndsWith(OutputSrgbFogSuffix, StringComparison.Ordinal);
 
@@ -48,7 +48,7 @@ public static partial class MaterialShaderAuthoring
             throw new RenderContractException("FORWARD_DEPTH_FOG_DENSITY");
     }
 
-    private static string OutputFogExpression(ShaderProgram fragment, ShaderProgram vertex)
+    private static string OutputFogExpression(ShaderProgram fragment, ShaderProgram vertex, bool displayFog)
     {
         if (!HasOutputFog(fragment)) return "";
         string Uniform(string name, ShaderValueType type)
@@ -57,7 +57,7 @@ public static partial class MaterialShaderAuthoring
             return parameter is { } value ? BoundArgument(fragment, value, vertex)
                 : throw new RenderContractException("MATERIAL_FORWARD_FOG_PARAMETER", $"Material fog is missing {name}.");
         }
-        string apply = HasSrgbOutputFog(fragment) ? "_engineApplyOutputFogSrgb" : "_engineApplyOutputFog";
+        string apply = displayFog ? ThreeForwardFog.ApplyFunction : HasSrgbOutputFog(fragment) ? "_engineApplyOutputFogSrgb" : "_engineApplyOutputFog";
         return $"linear={apply}(linear,i.world,{Uniform(OutputFogColor, ShaderValueType.Float3)},"
             + Uniform(OutputFogSettings, ShaderValueType.Float4) + ");\n";
     }

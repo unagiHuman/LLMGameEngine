@@ -11,16 +11,18 @@ public static partial class THREE
         private readonly bool transparent;
         private readonly bool flat;
         private readonly bool mapped;
-        private readonly bool displayFog;
+        private readonly ThreeDisplay? display;
+        private readonly bool perView;
         internal MeshColorMaterial Material { get; }
 
-        internal ThreeForwardMaterial(MeshColorMaterial material, bool displayFog)
+        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView)
         {
             Material = material;
             transparent = material.transparent;
             flat = material is MeshLitMaterial { flatShading: true };
             mapped = material.map is not null;
-            this.displayFog = displayFog;
+            this.display = display;
+            this.perView = perView;
         }
 
         internal void SyncSampler(ShaderMaterial sampler)
@@ -33,8 +35,8 @@ public static partial class THREE
                     "Create each material variant in ThreeScene.Create() and assign it to mesh.material.");
             if (material.map is { } map)
             {
-                if (map is not (DataTexture or RenderTargetTexture))
-                    throw UnsupportedProperty(material.GetType().Name + ".map", "Use a DataTexture or a color target texture.");
+                if (map is not (ImageTexture or DataTexture or RenderTargetTexture))
+                    throw UnsupportedProperty(material.GetType().Name + ".map", "Use a TextureLoader image, DataTexture or color target texture.");
                 sampler.uniforms["map"].value = map;
             }
         }
@@ -122,7 +124,9 @@ public static partial class THREE
                 var sampler = recipe.Sample!("map", g);
                 var uv = g.Input<ShaderFloat2>("uv");
                 if (sampler.ThreeTarget) uv = g.ToThreeTargetUv(uv);
-                var texel = sampler.Binding.Kind == "texture2D" ? g.SampleImage(sampler, uv) : g.Sample(sampler, uv, g.Constant(0f));
+                var texel = sampler.ThreeImage is { } image
+                    ? SampleImage(g, sampler, image, uv)
+                    : sampler.Binding.Kind == "texture2D" ? g.SampleImage(sampler, uv) : g.Sample(sampler, uv, g.Constant(0f));
                 if (texel.Semantic != ShaderSemantic.LinearColor)
                 {
                     g.EnsureNative(new("threeMapLinear", ShaderValueType.Float4, ShaderSemantic.LinearColor,
@@ -154,12 +158,21 @@ public static partial class THREE
             }
             _ = g.Uniform<ShaderFloat3>(MaterialShaderAuthoring.OutputFogColor);
             _ = g.Uniform<ShaderFloat4>(MaterialShaderAuthoring.OutputFogSettings);
-            string entry = (transparent ? "shade" : recipe.Id) +
-                (displayFog ? MaterialShaderAuthoring.OutputSrgbFogSuffix : MaterialShaderAuthoring.OutputFogSuffix);
+            string entry = (transparent ? "shade" : recipe.Id) + (display is { } output
+                ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transparent) entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(entry, lit, classic);
             var fragment = g.BuildSurface(entry, surface, deviceMaterialAbi: true);
             return new(fragment, MaterialShaderAuthoring.Vertex(), UniformValues(recipe.InitialForwardValues)
                 .ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal));
+        }
+
+        private static ShaderExpr<ShaderFloat4> SampleImage(ShaderGraphBuilder graph, ShaderSampled2D sampler,
+            ThreeImageLayout image, ShaderExpr<ShaderFloat2> uv)
+        {
+            // TextureLoader Cook already linearizes sRGB texels before filtering and mip generation.
+            var source = new ShaderSourceSpan("<three-map>", 1, 0, "map");
+            var sampling = new ThreeImageSampling(graph, sampler, image, source);
+            return sampling.SampleWithGradients(sampling.Transform(uv), graph.FragmentDerivativeX(uv, source), graph.FragmentDerivativeY(uv, source));
         }
     }
 }
