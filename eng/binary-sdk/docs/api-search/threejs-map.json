@@ -3,6 +3,26 @@
   "rows": [
     {
       "category": "Material",
+      "name": "Material.blending / CustomBlending",
+      "engine": "ForwardColorBlend",
+      "difference": "色と α の係数・式を Windows Forward に渡す。透過物はビューごとに奥から描く。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshBasicMaterial(new() { transparent = true, depthWrite = false, blending = THREE.CustomBlending,\n    blendSrc = THREE.OneFactor, blendDst = THREE.OneMinusSrcAlphaFactor, blendEquationAlpha = THREE.AddEquation });",
+      "refs": [
+        "T:Engine.Rendering.ForwardColorBlend"
+      ],
+      "searchTerms": [
+        "blending",
+        "AdditiveBlending",
+        "MultiplyBlending",
+        "NoBlending",
+        "blendSrcAlpha",
+        "premultipliedAlpha"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
+    },
+    {
+      "category": "Material",
       "name": "MeshStandardMaterial.color / roughness / metalness",
       "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
       "difference": "linear RGBA。metallic/roughness 既定 0/.5。",
@@ -1266,6 +1286,25 @@
     },
     {
       "category": "Environment and post",
+      "name": "CubeCamera.update / WebGLCubeRenderTarget.texture",
+      "engine": "RenderCubeCapture",
+      "difference": "6面を先に GPU で取得。取得をスキップするフレームは直前のキューブを保持する。",
+      "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar target = new THREE.WebGLCubeRenderTarget(32, new() { type = THREE.HalfFloatType,\n    generateMipmaps = true, minFilter = THREE.LinearMipmapLinearFilter });\nvar cube = new THREE.CubeCamera(.1, 30, target);\ncube.position.set(0, 1, 0);\ncube.update(renderer, scene);\nscene.environment = target.texture;\nrenderer.render(scene, new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
+      "refs": [
+        "T:Engine.Rendering.RenderCubeCapture"
+      ],
+      "searchTerms": [
+        "CubeCamera",
+        "WebGLCubeRenderTarget",
+        "samplerCube",
+        "envMap",
+        "scene.environment"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
+    },
+    {
+      "category": "Environment and post",
       "name": "CubeCamera / WebGLCubeRenderTarget",
       "engine": "RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube",
       "difference": "6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
@@ -2444,6 +2483,24 @@
       "refs": ["M:Engine.Rendering.ShaderGlslCompiler.BindMaterialCameraProjection"],
       "searchTerms": ["camera view projection matrix fragment ShaderMaterial", "cameraViewProjection", "world to clip", "projectionMatrix", "viewMatrix"],
       "noEquivalent": false
+    },
+    {
+      "category": "GLSL inputs",
+      "name": "OrthographicCamera / DepthTexture.compareFunction",
+      "engine": "RenderView2D",
+      "difference": "別カメラから nearest clamp の深度を出力する。LessEqualCompare は sampler2DShadow で比較する。",
+      "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar depth = new THREE.DepthTexture(64, 64, THREE.FloatType) { compareFunction = THREE.LessEqualCompare };\nvar target = new THREE.WebGLRenderTarget(64, 64, new() { depthTexture = depth, depthBuffer = true });\nvar camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0, 8);\ncamera.position.set(0, 4, 3);\ncamera.lookAt(0, 0, 0);\nrenderer.setRenderTarget(target);\nrenderer.render(new THREE.Scene(), camera);\nrenderer.setRenderTarget(null);\nrenderer.render(new THREE.Scene(), new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
+      "refs": [
+        "T:Engine.Rendering.RenderView2D"
+      ],
+      "searchTerms": [
+        "DepthTexture",
+        "LessEqualCompare",
+        "sampler2DShadow",
+        "OrthographicCamera"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/three-blend-cube/README.md"
     },
     {
       "category": "GLSL inputs",

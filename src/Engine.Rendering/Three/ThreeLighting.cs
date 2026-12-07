@@ -76,18 +76,58 @@ public static partial class THREE
         public double radius { get; set; } = 1;
     }
 
-    /// <summary>An orthographic lens for a directional shadow. The light supplies its pose.</summary>
-    public sealed class OrthographicCamera(double left = -1, double right = 1, double top = 1, double bottom = -1,
-        double near = .1, double far = 2000) : Object3D
+    /// <summary>An orthographic camera in Three.js clip space. Directional shadows may also use its lens.</summary>
+    public sealed class OrthographicCamera : Object3D
     {
-        public double left { get; set; } = left;
-        public double right { get; set; } = right;
-        public double top { get; set; } = top;
-        public double bottom { get; set; } = bottom;
-        public double near { get; set; } = near;
-        public double far { get; set; } = far;
+        public double left { get; set; }
+        public double right { get; set; }
+        public double top { get; set; }
+        public double bottom { get; set; }
+        public double near { get; set; }
+        public double far { get; set; }
 
-        public void updateProjectionMatrix() => _ = Lens().Projection();
+        public OrthographicCamera(double left = -1, double right = 1, double top = 1, double bottom = -1,
+            double near = .1, double far = 2000)
+        {
+            (this.left, this.right, this.top, this.bottom, this.near, this.far) = (left, right, top, bottom, near, far);
+            updateProjectionMatrix();
+        }
+
+        public Matrix4 projectionMatrix { get; } = new();
+        public Matrix4 matrixWorldInverse { get; } = new();
+        public void updateProjectionMatrix()
+        {
+            var lens = Lens();
+            if (!(lens.Right > lens.Left && lens.Top > lens.Bottom && lens.Near >= 0 && lens.Far > lens.Near) ||
+                !float.IsFinite(lens.Right - lens.Left) || !float.IsFinite(lens.Top - lens.Bottom) || !float.IsFinite(lens.Far - lens.Near))
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_PROJECTION", "OrthographicCamera requires finite left < right, bottom < top and 0 ≤ near < far.");
+            var matrix = N.Matrix4x4.CreateOrthographicOffCenter(lens.Left, lens.Right, lens.Bottom, lens.Top, lens.Near, lens.Far);
+            matrix.M33 *= 2;
+            matrix.M43 = matrix.M43 * 2 - 1;
+            projectionMatrix.set(matrix);
+        }
+
+        public override void updateMatrixWorld() => _ = View();
+
+        internal N.Matrix4x4 View()
+        {
+            RefreshAncestors();
+            if (!N.Matrix4x4.Invert(World, out var view))
+                throw new RenderContractException("THREE_CAMERA_TRANSFORM", "OrthographicCamera matrixWorld is singular.");
+            matrixWorldInverse.set(view);
+            return view;
+        }
+
+        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection)
+        {
+            var clip = N.Matrix4x4.Identity;
+            clip.M22 = -1;
+            clip.M33 = clip.M43 = .5f;
+            return new(view * projection * clip, World.Translation,
+                N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, World)),
+                true, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1);
+        }
+
         internal ShadowLens Lens() => new(ToFloat(left), ToFloat(right), ToFloat(bottom), ToFloat(top), ToFloat(near), ToFloat(far));
     }
 

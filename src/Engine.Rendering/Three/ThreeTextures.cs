@@ -130,21 +130,49 @@ public static partial class THREE
 
     public sealed class DepthTexture : Texture
     {
+        private TextureType depthType;
+        private DepthCompareFunction? comparison;
+        private bool frozen;
         public TextureType type
         {
-            get => UnsignedIntType;
+            get => depthType;
             set
             {
-                if (value != UnsignedIntType)
-                    throw ThreeContract.Unsupported("DepthTexture.type", "Use UnsignedIntType for the host-managed depth attachment.");
+                if (value is not (UnsignedIntType or FloatType))
+                    throw new RenderContractException("THREE_DEPTH_TYPE", "DepthTexture.type requires UnsignedIntType or FloatType.");
+                if (frozen && value != depthType)
+                    throw new RenderContractException("THREE_DEPTH_LAYOUT_CHANGED", "Choose DepthTexture.type before the first render.");
+                depthType = value;
             }
+        }
+
+        public DepthCompareFunction? compareFunction
+        {
+            get => comparison;
+            set
+            {
+                if (value is not (null or LessEqualCompare))
+                    throw new RenderContractException("THREE_DEPTH_COMPARE", "DepthTexture.compareFunction requires null or LessEqualCompare.");
+                if (frozen && value != comparison)
+                    throw new RenderContractException("THREE_DEPTH_LAYOUT_CHANGED", "Choose DepthTexture.compareFunction before the first render.");
+                comparison = value;
+            }
+        }
+
+        internal TextureLayout CookSampler()
+        {
+            frozen = true;
+            return Layout;
         }
         public int width { get; private set; }
         public int height { get; private set; }
         internal WebGLRenderTarget? Owner { get; set; }
 
-        public DepthTexture(double width, double height)
+        public DepthTexture(double width, double height) : this(width, height, UnsignedIntType) { }
+
+        public DepthTexture(double width, double height, TextureType type)
         {
+            this.type = type;
             Resize(FloorToInt(width), FloorToInt(height));
             minFilter = magFilter = NearestFilter;
         }
@@ -158,6 +186,7 @@ public static partial class THREE
 
     public sealed class WebGLRenderTargetOptions
     {
+        public DepthTexture? depthTexture { get; init; }
         public TextureType type { get; init; } = UnsignedByteType;
         public Format format { get; init; } = RGBAFormat;
         public bool depthBuffer { get; init; } = true;
@@ -214,6 +243,7 @@ public static partial class THREE
                 wrapS = options.wrapS, wrapT = options.wrapT
             };
             setSize(width, height);
+            depthTexture = options.depthTexture;
             resourceRegistration?.Targets.Add(this);
         }
 

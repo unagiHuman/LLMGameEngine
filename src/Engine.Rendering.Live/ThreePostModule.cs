@@ -195,6 +195,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 _ => graph.ColorBuffer(name)
             };
             sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
+            sampler.CompareLessOrEqual = texture is THREE.DepthTexture { compareFunction: THREE.LessEqualCompare };
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }

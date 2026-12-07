@@ -141,14 +141,14 @@ internal static class ThreeVertexInputs
         {
             ("engineThreeFrameEye", ShaderValueType.Float3) => "frame.eyeExposure.xyz",
             ("engineThreeDisplayView", ShaderValueType.Float) => "frame.viewDirectionOrtho.w",
-            ("engineThreeFrameView0", ShaderValueType.Float4) => "frame.lightRows[0]",
-            ("engineThreeFrameView1", ShaderValueType.Float4) => "frame.lightRows[1]",
-            ("engineThreeFrameView2", ShaderValueType.Float4) => "frame.lightRows[2]",
+            ("engineThreeFrameView0", ShaderValueType.Float4) => "float4(frame.lightRows[0].xyz,0)",
+            ("engineThreeFrameView1", ShaderValueType.Float4) => "float4(frame.lightRows[1].xyz,0)",
+            ("engineThreeFrameView2", ShaderValueType.Float4) => "float4(frame.lightRows[2].xyz,0)",
             ("engineThreeFrameView3", ShaderValueType.Float4) => "frame.lightRows[3]",
             ("engineThreeFrameProjection0", ShaderValueType.Float4) => "float4(frame.viewParameters.x,0,0,0)",
             ("engineThreeFrameProjection1", ShaderValueType.Float4) => "float4(0,frame.viewParameters.y,0,0)",
-            ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,-1)",
-            ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.w,0)",
+            ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,frame.lightRows[2].w-1)",
+            ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(frame.lightRows[0].w,frame.lightRows[1].w,frame.viewParameters.w,frame.lightRows[2].w)",
             _ => null
         };
     }

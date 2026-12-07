@@ -155,6 +155,20 @@ public sealed unsafe partial class ForwardRenderer
                 blendAttachments[0]=new(){BlendEnable=true,SrcColorBlendFactor=alpha?BlendFactor.SrcAlpha:BlendFactor.One,DstColorBlendFactor=premultiplied||materialBlend==ForwardMaterialBlend.AlphaBlend?BlendFactor.OneMinusSrcAlpha:BlendFactor.One,ColorBlendOp=BlendOp.Add,SrcAlphaBlendFactor=BlendFactor.Zero,DstAlphaBlendFactor=BlendFactor.One,AlphaBlendOp=BlendOp.Add,ColorWriteMask=ColorComponentFlags.RBit|ColorComponentFlags.GBit|ColorComponentFlags.BBit};
                 blendAttachments[1]=new(){ColorWriteMask=0};blendAttachments[2]=new(){ColorWriteMask=0};
             }
+            if (rasterState.ColorBlend is { } colorBlend && !shadow)
+            {
+                blendAttachments[0] = new()
+                {
+                    BlendEnable = colorBlend.Enabled,
+                    SrcColorBlendFactor = AttachmentBlendFactor(colorBlend.Source),
+                    DstColorBlendFactor = AttachmentBlendFactor(colorBlend.Destination),
+                    ColorBlendOp = (BlendOp)colorBlend.Operation,
+                    SrcAlphaBlendFactor = AttachmentBlendFactor(colorBlend.SourceAlpha),
+                    DstAlphaBlendFactor = AttachmentBlendFactor(colorBlend.DestinationAlpha),
+                    AlphaBlendOp = (BlendOp)colorBlend.AlphaOperation,
+                    ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit | ColorComponentFlags.ABit
+                };
+            }
             if (pass.Handle != 0 && pass.Handle == _transparentPass.Handle && _transmissionDepth is not null)
             {
                 blendAttachments[0].ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit;

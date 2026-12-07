@@ -12,7 +12,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
         bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, Format ViewColorFormat = Format.Undefined,
-        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled);
+        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null);
 
     private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
         ForwardStencilOp Fail, ForwardStencilOp DepthFail, ForwardStencilOp Pass)
@@ -74,6 +74,22 @@ public sealed unsafe partial class ForwardRenderer
         _ => CullModeFlags.None
     };
 
+    private static BlendFactor AttachmentBlendFactor(ForwardBlendFactor value) => value switch
+    {
+        ForwardBlendFactor.Zero => BlendFactor.Zero,
+        ForwardBlendFactor.One => BlendFactor.One,
+        ForwardBlendFactor.SourceColor => BlendFactor.SrcColor,
+        ForwardBlendFactor.OneMinusSourceColor => BlendFactor.OneMinusSrcColor,
+        ForwardBlendFactor.SourceAlpha => BlendFactor.SrcAlpha,
+        ForwardBlendFactor.OneMinusSourceAlpha => BlendFactor.OneMinusSrcAlpha,
+        ForwardBlendFactor.DestinationAlpha => BlendFactor.DstAlpha,
+        ForwardBlendFactor.OneMinusDestinationAlpha => BlendFactor.OneMinusDstAlpha,
+        ForwardBlendFactor.DestinationColor => BlendFactor.DstColor,
+        ForwardBlendFactor.OneMinusDestinationColor => BlendFactor.OneMinusDstColor,
+        ForwardBlendFactor.SourceAlphaSaturate => BlendFactor.SrcAlphaSaturate,
+        _ => throw new RenderContractException("MATERIAL_COLOR_BLEND_STATE")
+    };
+
     private static CompareOp RasterCompare(ForwardDepthCompare compare) => compare switch
     {
         ForwardDepthCompare.Less => CompareOp.Less,
@@ -120,7 +136,7 @@ public sealed unsafe partial class ForwardRenderer
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
                 singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
-                RecordingViewColorFormat, depthPhase);
+                RecordingViewColorFormat, depthPhase, material.ColorBlend);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
