@@ -43,6 +43,7 @@ public sealed class ShaderSampled2D
     internal ShaderResourceBinding Binding { get; }
     internal bool NativePostImage { get; init; }
     internal bool ThreeTarget { get; set; }
+    internal Engine.Three.THREE.ThreeImageLayout? ThreeImage { get; set; }
     public string Name => Binding.Name;
     public string Kind => Binding.Kind;
     public ShaderValueType Type => Binding.Type;

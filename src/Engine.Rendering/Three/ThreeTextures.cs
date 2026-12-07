@@ -5,7 +5,8 @@ namespace Engine.Three;
 public static partial class THREE
 {
     public enum TextureType { UnsignedByte = 1009, UnsignedInt = 1014, Float = 1015, HalfFloat = 1016 }
-    public enum Filter { Nearest = 1003, Linear = 1006, LinearMipmapLinear = 1008 }
+    public enum Filter { Nearest = 1003, NearestMipmapNearest = 1004, NearestMipmapLinear = 1005,
+        Linear = 1006, LinearMipmapNearest = 1007, LinearMipmapLinear = 1008 }
     public enum Wrapping { Repeat = 1000, ClampToEdge = 1001, MirroredRepeat = 1002 }
     public enum Format { Rgba = 1023, Depth = 1026 }
 
@@ -15,6 +16,9 @@ public static partial class THREE
     public const TextureType HalfFloatType = TextureType.HalfFloat;
     public const Filter LinearFilter = Filter.Linear;
     public const Filter NearestFilter = Filter.Nearest;
+    public const Filter NearestMipmapNearestFilter = Filter.NearestMipmapNearest;
+    public const Filter NearestMipmapLinearFilter = Filter.NearestMipmapLinear;
+    public const Filter LinearMipmapNearestFilter = Filter.LinearMipmapNearest;
     public const Filter LinearMipmapLinearFilter = Filter.LinearMipmapLinear;
     public const Wrapping RepeatWrapping = Wrapping.Repeat;
     public const Wrapping ClampToEdgeWrapping = Wrapping.ClampToEdge;
@@ -30,6 +34,15 @@ public static partial class THREE
         public Wrapping wrapS { get; set; } = ClampToEdgeWrapping;
         public Wrapping wrapT { get; set; } = ClampToEdgeWrapping;
         public bool generateMipmaps { get; set; }
+        public string colorSpace { get; set; } = NoColorSpace;
+        public Vector2 repeat { get; } = new(1, 1);
+        public Vector2 offset { get; } = new();
+        public Vector2 center { get; } = new();
+        public double rotation { get; set; }
+        public double anisotropy { get; set; } = 1;
+        public bool flipY { get; set; }
+        public bool needsUpdate { set { if (value) version++; } }
+        public int version { get; private set; }
 
         public TextureFilter SamplingFilter => magFilter == NearestFilter ? TextureFilter.Nearest : TextureFilter.Linear;
         public TextureAddress SamplingAddress => wrapS == RepeatWrapping ? TextureAddress.Repeat : TextureAddress.Clamp;
@@ -55,8 +68,7 @@ public static partial class THREE
         public int width { get; }
         public int height { get; }
         public Array data => (Array?)bytes ?? floats!;
-        internal int Version { get; private set; }
-        public bool needsUpdate { set { if (value) Version++; } }
+        internal int Version => version;
 
         public DataTexture(byte[] data, double width, double height, Format format = RGBAFormat, TextureType type = UnsignedByteType)
             : this(data, null, FloorToInt(width), FloorToInt(height), format, type) { }

@@ -239,7 +239,9 @@ public sealed unsafe partial class ForwardRenderer
         // Three materials are unlit and never cast shadows. Their per-view camera uses
         // the otherwise unused light matrix and the four colour-pass extension values.
         Matrix(data,0,c.ViewProjection);Matrix(data,16,c.ThreeCamera?.View ?? c.LightViewProjection);
-        Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
+        // Perspective Three screen passes use the negative flag. Existing shaders
+        // only test for a positive orthographic flag, and the frame layout stays fixed.
+        Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:c.ThreeDisplay?-1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
     private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false)
     {

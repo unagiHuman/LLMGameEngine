@@ -101,8 +101,11 @@ public static partial class THREE
                 batchRecipes.Clear();
                 sources.Clear();
                 dataLayouts.Clear();
+                imageLayouts.Clear();
                 Advance(0);
+                Display = DisplaySettings();
                 declaration = commands.ToArray();
+                ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
                 RegisterCookResources();
                 FreezeSceneLayers();
@@ -144,6 +147,7 @@ public static partial class THREE
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
                 PerViewCamera = usesOffscreenCameras,
+                ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, material)
             };
             recipes.Add(material, recipe);
@@ -167,13 +171,13 @@ public static partial class THREE
         {
             // Separate material IDs own independent uniform values. Only identical
             // shader declarations without per-instance streams or sampler bindings share Cook.
-            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement),
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, float? Displacement, bool ToneMapped),
                 ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
                 var material = recipe.Material;
                 if (recipe.Standard is not null || recipe.Instanced is not null || material.Samplers.Count != 0) continue;
-                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound);
+                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.transparent, material.displacementBound, material.toneMapped);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
             }

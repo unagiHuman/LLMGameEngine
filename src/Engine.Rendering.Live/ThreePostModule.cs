@@ -8,7 +8,8 @@ namespace Engine.Rendering.Live;
 public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing
     where TScene : THREE.IScene
 {
-    private readonly THREE.WebGLRenderer renderer = THREE.WebGLRenderer.CreateScene<TScene>();
+    private THREE.WebGLRenderer? capturedRenderer;
+    private THREE.WebGLRenderer renderer => capturedRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>();
     private IReadOnlyList<THREE.ThreeDraw> Draws => renderer.CaptureDraws();
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
@@ -23,6 +24,42 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
     public ShaderProgram BuildShader()
     {
         if (Final.Material is not null) return ColorProgram(Final, ColorOutputEncoding.DisplaySrgb);
+        if (renderer.ScreenBackground is { } background)
+        {
+            var display = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+            var compiler = GlslInputs.Post(display);
+            var sampler = display.StorageBuffer("backgroundMap", background.SamplingMip);
+            if (background is THREE.ImageTexture image) image.BindSampler(sampler);
+            compiler.BindResource("backgroundMap", sampler);
+            compiler.BindResource("backgroundDepth", display.Depth2D("backgroundDepth"));
+            renderer.Display.BindChunks(display, compiler, toneMapped: true);
+            var output = compiler.CompilePost("""
+                uniform sampler2D iChannel0;
+                uniform sampler2D backgroundMap;
+                uniform sampler2D backgroundDepth;
+                void mainImage(out vec4 color, in vec2 xy) {
+                    vec4 scene = texture(iChannel0, vUv);
+                    vec3 back = texture(backgroundMap, vec2(vUv.x, 1.0 - vUv.y)).rgb;
+                    vec3 sceneDisplay = engineThreeColorChunk(engineThreeToneChunk(scene.rgb));
+                    float depth = texture(backgroundDepth, vUv).r;
+                    color = depth >= 1.0 ? vec4(engineThreeColorChunk(back), 1.0) : vec4(sceneDisplay, scene.a);
+                }
+                """);
+            return display.Build("threeScreenBackground", GlslOutputs.Color(display, output, ColorOutputEncoding.DisplaySrgb));
+        }
+        if (renderer.Display != THREE.ThreeDisplay.Default)
+        {
+            var display = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+            var scene = GlslInputs.Post(display).CompilePost("""
+                uniform sampler2D iChannel0;
+                void mainImage(out vec4 color, in vec2 xy) {
+                    color = texture(iChannel0, vUv).rgba;
+                }
+                """);
+            var output = renderer.Display.FinishScreen(display, scene);
+            display.NoteGlslOutput(output);
+            return display.Build("threeScreenOutput", GlslOutputs.Color(display, output, ColorOutputEncoding.DisplaySrgb));
+        }
         // Without a final quad, match the WebGLRenderer defaults: NoToneMapping and SRGBColorSpace output.
         var graph = new ShaderGraphBuilder();
         var rgba = GlslInputs.Post(graph).CompilePost("""
@@ -45,6 +82,12 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
             if (source.Texture is THREE.DataTexture data)
                 buffers.Add(source.Id, colors.DataTexture(source.Id, data.width, data.height, data.CopyPixels(),
                     data.SamplingMip, data.SamplingFilter, data.SamplingAddress));
+            else if (source.Texture is THREE.ImageTexture image)
+            {
+                var (width, height, pixels) = image.CookPixels();
+                buffers.Add(source.Id, colors.DataTexture(source.Id, width, height, pixels,
+                    image.SamplingMip, image.FieldFilter, image.FieldAddress));
+            }
 
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {
@@ -64,7 +107,9 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
             {
                 var source = renderer.TextureSource(texture);
                 if (buffers.TryGetValue(source.Id, out var field))
-                    colors.MaterialField(recipe.Id, name, field, texture.SamplingFilter, texture.SamplingAddress);
+                    colors.MaterialField(recipe.Id, name, field,
+                        texture is THREE.ImageTexture image ? image.FieldFilter : texture.SamplingFilter,
+                        texture is THREE.ImageTexture wrapped ? wrapped.FieldAddress : texture.SamplingAddress);
             }
 
         var main = Draws[renderer.MainDrawIndex];
@@ -87,7 +132,14 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                 pass.Material.InitialValues(program), samples: Samples(pass.Material, program));
         }
 
-        if (Final.Material is not { } final) return new(input);
+        if (Final.Material is not { } final)
+            return renderer.ScreenBackground is { } background
+                ? new(input, Samples: new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal)
+                {
+                    ["backgroundMap"] = ColorSampleBinding.DataTexture(buffers[renderer.TextureSource(background).Id]),
+                    ["backgroundDepth"] = ColorSampleBinding.Depth(colors.SceneDepth)
+                })
+                : new(input);
         var finalProgram = BuildShader();
         return new(input, final.InitialValues(finalProgram), Samples(final, finalProgram));
 
@@ -138,9 +190,14 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                 _ => graph.ColorBuffer(name)
             };
             sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
+            if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }
         glsl.QuantizeThreeColorTarget = (targetType ?? draw.Target?.type) == THREE.UnsignedByteType;
-        return glsl.CompilePass(material.FragmentSource(encodeForDisplay), draw.Id + ".frag");
+        if (encodeForDisplay && renderer.Display == THREE.ThreeDisplay.Default)
+            return glsl.CompilePass(material.FragmentSource(encodeForDisplay: true), draw.Id + ".frag");
+        if (encodeForDisplay)
+            renderer.Display.BindChunks(graph, glsl, material.toneMapped);
+        return glsl.CompilePass(material.ThreeFragmentSource(encodeForDisplay), draw.Id + ".frag");
     }
 }

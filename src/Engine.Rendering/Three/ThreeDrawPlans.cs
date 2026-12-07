@@ -92,6 +92,9 @@ public static partial class THREE
             {
                 Advance(milliseconds);
                 SyncForwardSamplers();
+                CheckDisplaySettings();
+                if (ReadScreenBackground(commands) != ScreenBackground)
+                    throw new RenderContractException("THREE_BACKGROUND_CHANGED", "Set Scene.background's Texture in Create() and Cook the scene.");
                 CheckResourceLayouts();
                 if (Matches(activePlan))
                 {
