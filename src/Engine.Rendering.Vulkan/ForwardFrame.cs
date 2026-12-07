@@ -236,8 +236,8 @@ public sealed unsafe partial class ForwardRenderer
         var c = input.Scene.Camera;
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);
         if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(data, 52, c.ThreeCamera?.Projection ?? c.ViewMaterialValues);
-        // Three materials are unlit and never cast shadows. Their per-view camera uses
-        // the otherwise unused light matrix and the four colour-pass extension values.
+        // Three's per-view color camera uses the light matrix slots and the four
+        // colour-pass extension values. Local shadow slices pack their own frame.
         Matrix(data,0,c.ViewProjection);Matrix(data,16,c.ThreeCamera?.View ?? c.LightViewProjection);
         if (c.ThreeCamera?.OrthographicOffset is { } offset)
         {

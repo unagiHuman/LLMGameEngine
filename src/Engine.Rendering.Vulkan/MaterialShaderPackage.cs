@@ -259,20 +259,22 @@ public sealed class MaterialShaderPackage
         string raw = MaterialShaderAuthoring.Wrap(fragment, vertex, forward, hdr);
         bool masked = manifest.MaskedShadowVersion == 1;
         if (manifest.ShadowDepth != ShadowDepthMode.Legacy)
-            return actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth);
-        string legacy = masked ? MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment) : raw;
+            return actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth) ||
+                ThreeVertexInputs.IsThreeProgram(fragment) &&
+                actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth, threeCamera: false);
+        string legacy = masked ? MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment, vertex, threeCamera: false) : raw;
         return actual == MaterialSource(manifest, legacy) || masked && manifest.TextureSamplingVersion == IndependentTextureSampling.Version &&
             actual == CookedMaterialSource(fragment, vertex, raw, masked);
     }
 
     internal static string CookedMaterialSource(ShaderProgram fragment, ShaderProgram vertex, string raw, bool masked,
-        ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy)
+        ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy, bool threeCamera = true)
     {
         if (!masked) return IndependentTextureSampling.UpgradeMaterialSource(raw);
         if (shadowDepth != ShadowDepthMode.Legacy)
-            return IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapShadowDepth(raw, fragment))
+            return IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapShadowDepth(raw, fragment, threeCamera))
                 + "\n// ShadowDepth " + shadowDepth + "\n";
-        string legacy = MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment);
+        string legacy = MaterialShaderAuthoring.WrapMaskedShadow(raw, fragment, vertex, threeCamera);
         if (MaterialShaderAuthoring.MaskedShadowAlpha(fragment) is { } alpha)
         {
             string projected = IndependentTextureSampling.UpgradeMaterialSource(

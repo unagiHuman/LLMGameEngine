@@ -293,7 +293,8 @@ public sealed unsafe partial class ForwardRenderer
     private void WriteLocalShadowUniforms(ForwardFrameInput input, ShadowTarget cameraShadow)
     {
         if (_activeLocalShadows is null && !_needsShadowlessFrame) return;
-        Span<byte> uniform = stackalloc byte[208];
+        Span<byte> uniform = stackalloc byte[ForwardLayout.FrameBytes];
+        Span<float> threeUniform = stackalloc float[ForwardLayout.FrameBytes / sizeof(float)];
         _uniformBytes.AsSpan(0, ForwardLayout.FrameBytes).CopyTo(uniform);
         var frame = MemoryMarshal.Cast<byte, float>(uniform);
         if (_needsShadowlessFrame)
@@ -374,7 +375,19 @@ public sealed unsafe partial class ForwardRenderer
                 Matrix(values, offset + 8, Matrix4x4.Transpose(directional));
                 var layerTarget = target.Layers[layer++];
                 layerTarget.Depth.CullingProjection = directional;
-                Write(layerTarget.Uniform!, uniform);
+                if (shadow.ThreeCamera is { OrthographicOffset: { } lensOffset } camera)
+                {
+                    // Three's shadow wrappers use these color-only slots for their
+                    // light camera. lightRows still contains the exact raster transform
+                    // and eyeExposure still carries the explicit surfaceObserver.
+                    frame.CopyTo(threeUniform);
+                    Matrix(threeUniform, 0, camera.View);
+                    threeUniform[3] = lensOffset.X;
+                    threeUniform[7] = lensOffset.Y;
+                    Vector(threeUniform, 44, camera.Projection);
+                    Write(layerTarget.Uniform!, MemoryMarshal.AsBytes(threeUniform));
+                }
+                else Write(layerTarget.Uniform!, uniform);
             }
             else
             {

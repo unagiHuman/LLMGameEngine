@@ -8,7 +8,7 @@ public static partial class MaterialShaderAuthoring
     // Both entry points use the color program's computation and interpolation rules. The
     // shadow fragment observes only coverage, so Slang can eliminate unrelated work even
     // across functions, derivatives and structured control flow.
-    internal static string WrapShadowDepth(string source, ShaderProgram fragment)
+    internal static string WrapShadowDepth(string source, ShaderProgram fragment, bool threeCamera = true)
     {
         ValidateMaskedShadowInputs(fragment);
         int entry = source.IndexOf("FragmentOutput fragmentMain(", StringComparison.Ordinal);
@@ -18,6 +18,11 @@ public static partial class MaterialShaderAuthoring
         if (end < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
         string facing = ReadsFrontFacing(fragment) ? ",bool _engineFrontFacing:SV_IsFrontFace" : "";
         string evaluation = ShadowViewEvaluation(source[start..(end + 1)], fragment, out string helpers);
+        if (threeCamera)
+        {
+            evaluation = ThreeShadowEvaluation(evaluation, fragment, out string cameraHelper);
+            helpers += cameraHelper;
+        }
         return source + helpers + "\n[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i" + facing + "){"
             + evaluation
             + "float coverage=_engineAuthoredSurface.baseColor.w;"
@@ -86,29 +91,83 @@ public static partial class MaterialShaderAuthoring
         }
         """;
 
+    private static string ThreeShadowEvaluation(string body, ShaderProgram program, out string helpers)
+    {
+        helpers = "";
+        if (!ThreeVertexInputs.IsThreeProgram(program)) return body;
+        var replacements = program.Parameters.Select(p => ThreeVertexInputs.IsDisplayInput(p)
+            ? "0.0" : ThreeVertexInputs.ShadowCameraArgument(p)).ToArray();
+        if (replacements.All(argument => argument is null)) return body;
+        if (replacements.Contains("_engineThreeShadowEye()", StringComparer.Ordinal)) helpers = ThreeShadowEye;
+
+        // Rewrite only the wrapper arguments, including the camera uniforms used by
+        // single-view recipes. The color wrapper and the saved program stay intact.
+        string call = program.Stage == ShaderStage.Vertex ? "_engineVertex=engineVertex("
+            : "_engineAuthoredSurface=" + program.EntryPoint + "(";
+        int start = body.IndexOf(call, StringComparison.Ordinal);
+        if (start < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
+        start += call.Length;
+        var text = new StringBuilder(body[..start]);
+        foreach (var argument in replacements)
+        {
+            int end = start;
+            int nesting = 0;
+            for (; end < body.Length; end++)
+            {
+                char c = body[end];
+                if (nesting == 0 && c is ',' or ')') break;
+                if (c == '(') nesting++;
+                if (c == ')') nesting--;
+            }
+            if (end == body.Length) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
+            text.Append(argument ?? body[start..end]).Append(body[end]);
+            start = end + 1;
+        }
+        return text.Append(body.AsSpan(start)).ToString();
+    }
+
+    private const string ThreeShadowEye = """
+
+        float3 _engineThreeShadowEye()
+        {
+            float3 translation = frame.viewRows[3].xyz;
+            return -float3(dot(frame.viewRows[0].xyz,translation), dot(frame.viewRows[1].xyz,translation),
+                dot(frame.viewRows[2].xyz,translation));
+        }
+
+        """;
+
+    private static string ShadowVertexBody(string source)
+    {
+        const string vertex = "VertexOutput vertexMain(VertexInput i)";
+        int vertexStart = source.IndexOf(vertex, StringComparison.Ordinal);
+        int bodyStart = vertexStart < 0 ? -1 : source.IndexOf('{', vertexStart);
+        int bodyEnd = bodyStart < 0 ? -1 : source.IndexOf("return o;\n}", bodyStart, StringComparison.Ordinal);
+        if (bodyEnd < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
+        return source[bodyStart..bodyEnd];
+    }
+
     // The vertex output is derived from the compiled fragment interface. Retain exact
     // locations and interpolation qualifiers, including author-linked vertex varyings.
-    internal static string ShadowDepthVertexSource(string source, IReadOnlySet<uint> locations)
+    internal static string ShadowDepthVertexSource(string source, IReadOnlySet<uint> locations, ShaderProgram vertex)
     {
         const string structure = "struct VertexOutput {";
-        const string vertex = "VertexOutput vertexMain(VertexInput i)";
         int fieldsStart = source.IndexOf(structure, StringComparison.Ordinal);
         if (fieldsStart < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
         fieldsStart += structure.Length;
         int fieldsEnd = source.IndexOf('}', fieldsStart);
-        int vertexStart = source.IndexOf(vertex, StringComparison.Ordinal);
-        int bodyStart = vertexStart < 0 ? -1 : source.IndexOf('{', vertexStart);
-        int bodyEnd = bodyStart < 0 ? -1 : source.IndexOf("return o;\n}", bodyStart, StringComparison.Ordinal);
-        if (fieldsEnd < 0 || bodyEnd < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
+        if (fieldsEnd < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
 
-        string body = source[bodyStart..bodyEnd]
+        string body = ShadowVertexBody(source)
             .Replace("if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}", "", StringComparison.Ordinal);
+        body = ThreeShadowEvaluation(body, vertex, out string cameraHelper);
         body = Regex.Replace(body, @"(_engineVarying\d+=)_engineVertex\.fault==0u\?(_engineVertex\.varying\d+):\w+\(0\)", "$1$2");
         // Keep the original positional root for the clip-space validity check.
         // The color vertex still uses its complete numeric fault reporting.
         string vertexOnly = Regex.Replace(source,
             @"(_engineVertexOutput\.position=)_engineVertexChecked\((_engineN\d+),\d+u\)", "$1$2");
         var text = new StringBuilder(vertexOnly);
+        if (!source.Contains(ThreeShadowEye, StringComparison.Ordinal)) text.Append(cameraHelper);
         text.Append("\nVertexOutput _engineShadowVertexValues(VertexInput i)").Append(body).AppendLine("return o;}");
         text.AppendLine("struct _engineShadowVertexOutput { float4 position:SV_Position;");
         var copies = new StringBuilder();

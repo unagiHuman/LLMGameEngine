@@ -237,11 +237,18 @@ Color and shadow evaluate the same authored cutout in their respective projectio
 
 Fix: Use the material's existing named samplers, including `DataTexture` with or without mips and `Texture2DAsset`. For identical UV and LOD, `textureLod(leafAtlas, vUv, 1.0)` reads the same value in both passes. Implicit `texture()` uses the current pass's footprint. The existing opt-in `CoverageProjectedMip` mode can also promote eligible ordinary image reads at literal LOD zero to the shadow footprint. It leaves explicit DataTexture LODs as authored.
 - `vViewDirection` is a world-space direction toward the raster eye. `vMaterialViewDirection` and `vMaterialViewNormal` use the raster view basis. `vMaterialViewDepth` is linear depth and `vMaterialDeviceDepth` is Vulkan raster depth. In color passes these use the active camera, including an additional color view. In shadows they use that shadow map's light projection. Perspective shadow depth starts at the light eye. Orthographic shadow depth starts at the near plane and its view direction is parallel. `BindMaterialCameraProjection()` exposes the corresponding matrix as `cameraViewProjection`.
+- An opaque Three `ShaderMaterial` on a shadow-casting mesh reads the directional light's camera matrices and eye when evaluating the shadow. The same rule applies when the vertex shader passes a camera-dependent varying to the fragment.
 - Use UVs or a linked varying in place of `vScreenUv` or `gl_FragCoord`. Use `textureLod(leafAtlas, vUv, 0.0)` in place of authored screen derivatives for a fixed filter level. For instanced leaf shadows, read the phase with `BindInstanceAttribute` in `CompileVertex` and assign a varying that `CompileLitMaterial` can read. Supply a named material uniform when a value must stay identical in both projections. Keep opaque scene inputs in a separate translucent surface.
 
 API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [mipmapped leaf atlas](../examples/skeleton-leaf-atlas/README.md), [skeleton sunlight](../examples/skeleton-scene-lights/README.md)
+
+## SHADER_GLSL_COMPILER_STACK
+
+The Slang compiler process ran out of stack while compiling the named shader entry. The diagnostic reports the stage and the GLSL file, line and column when available. If Slang exits before mapping a line, the location points to an authored expression in a helper or the entry. A rejected development update retains the accepted shader.
+
+Fix: Reduce repeated dependencies in manually unrolled expressions. Move independent work into another pass or use a lookup texture for the repeated calculation.
 
 ## NATIVEAOT_VSWHERE_MISSING
 

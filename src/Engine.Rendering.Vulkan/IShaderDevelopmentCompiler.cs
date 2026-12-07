@@ -8,7 +8,10 @@ public interface IShaderDevelopmentCompiler
         int productMaximum, CancellationToken cancellation, Action? processStarted);
 }
 
-public sealed record ShaderDevelopmentCompilerOutput(bool Success, string Diagnostic, byte[] Binary, byte[] Reflection);
+public sealed record ShaderDevelopmentCompilerOutput(bool Success, string Diagnostic, byte[] Binary, byte[] Reflection)
+{
+    internal int? ProcessExitCode { get; init; }
+}
 
 /// <summary>Explicit opt-in for independent concurrent Compile calls.</summary>
 public interface IParallelShaderDevelopmentCompiler : IShaderDevelopmentCompiler { }

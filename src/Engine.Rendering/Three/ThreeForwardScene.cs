@@ -223,9 +223,14 @@ public static partial class THREE
                 throw new RenderContractException("THREE_SHADOW_CAMERA", "DirectionalLight.shadow.camera.up must be finite and nonzero.");
             var up = cross.LengthSquared() > 1e-8f ? shadow.Up
                 : MathF.Abs(directionToLight.Y) > .999f ? N.Vector3.UnitZ : N.Vector3.UnitY;
-            var projection = N.Matrix4x4.CreateLookTo(eye, -directionToLight, up) * shadow.Lens.Projection();
+            var view = N.Matrix4x4.CreateLookTo(eye, -directionToLight, up);
+            var lens = shadow.Lens.Projection();
+            // Match the GLSL OrthographicCamera convention. Rasterization still
+            // uses the original Vulkan Y direction and [0,1] depth range.
+            var camera = new ThreeCameraFrame(view, new(lens.M11, -lens.M22, lens.M33 * 2, lens.M43 * 2 - 1),
+                new(lens.M41, -lens.M42));
             return new((int)width, shadow.Bias, shadow.NormalBias, shadow.Filter == BasicShadowMap ? 0 : shadow.Radius, shadow.Lens.Near, shadow.Lens.Far)
-            { DirectionalProjection = projection, Filter = filter };
+            { DirectionalProjection = view * lens, Filter = filter, ThreeCamera = camera };
         }
 
         private ForwardSceneLighting? BuildLights()

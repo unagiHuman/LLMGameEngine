@@ -111,11 +111,17 @@ public sealed partial class ShaderGlslCompiler
 
 internal static class ThreeVertexInputs
 {
+    private const string FramePrefix = "engineThreeFrame";
+    private const string MaterialPrefix = "engineThree";
+
     internal static bool IsThreeProgram(ShaderProgram program)
         => program.Parameters.Any(p => p.Name == "engineThreeView0" && p.Kind == "uniform" && p.Type == ShaderValueType.Float4
             || CameraArgument(p) is not null || Argument(p) is not null);
 
     internal static bool OrdinaryVarying(string name) => name is "vUv" or "vNormal" or "vWorldPosition" or "vViewDirection";
+
+    internal static bool IsDisplayInput(ShaderParameter p) =>
+        p is { Name: "engineThreeDisplayView", Kind: "input", Type: ShaderValueType.Float, Semantic: ShaderSemantic.None };
 
     internal static string? Argument(ShaderParameter p)
     {
@@ -149,6 +155,26 @@ internal static class ThreeVertexInputs
             ("engineThreeFrameProjection1", ShaderValueType.Float4) => "float4(0,frame.viewParameters.y,0,0)",
             ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,frame.lightRows[2].w-1)",
             ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(frame.lightRows[0].w,frame.lightRows[1].w,frame.viewParameters.w,frame.lightRows[2].w)",
+            _ => null
+        };
+    }
+
+    internal static string? ShadowCameraArgument(ShaderParameter p)
+    {
+        if (p.Semantic != ShaderSemantic.None) return null;
+        string prefix = p.Kind switch { "input" => FramePrefix, "uniform" => MaterialPrefix, _ => "" };
+        if (prefix.Length == 0 || !p.Name.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        return (p.Name[prefix.Length..], p.Type) switch
+        {
+            ("Eye", ShaderValueType.Float3) => "_engineThreeShadowEye()",
+            ("View0", ShaderValueType.Float4) => "float4(frame.viewRows[0].xyz,0)",
+            ("View1", ShaderValueType.Float4) => "float4(frame.viewRows[1].xyz,0)",
+            ("View2", ShaderValueType.Float4) => "float4(frame.viewRows[2].xyz,0)",
+            ("View3", ShaderValueType.Float4) => "frame.viewRows[3]",
+            ("Projection0", ShaderValueType.Float4) => "float4(frame.lightColorAmbient.x,0,0,0)",
+            ("Projection1", ShaderValueType.Float4) => "float4(0,frame.lightColorAmbient.y,0,0)",
+            ("Projection2", ShaderValueType.Float4) => "float4(0,0,frame.lightColorAmbient.z,0)",
+            ("Projection3", ShaderValueType.Float4) => "float4(frame.viewRows[0].w,frame.viewRows[1].w,frame.lightColorAmbient.w,1)",
             _ => null
         };
     }
