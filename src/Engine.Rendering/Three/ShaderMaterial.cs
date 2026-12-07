@@ -56,6 +56,7 @@ public static partial class THREE
         internal (string Name, ShaderValueType Type)[] UniformLayout { get; }
         private readonly string[] matrixLayout;
         public IReadOnlyDictionary<string, Texture> Samplers { get; }
+        internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
 
         public ShaderMaterial(ShaderMaterialParameters? parameters = null)
@@ -88,15 +89,17 @@ public static partial class THREE
             matrixLayout = uniforms.Where(pair => pair.Value?.value is Matrix4).Select(pair => pair.Key).ToArray();
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.value is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
+            resourceRegistration?.Materials.Add(this);
         }
+
+        internal Texture SamplerValue(string name)
+            => uniforms.TryGetValue(name, out var uniform) && uniform?.value is Texture texture ? texture
+                : throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires a Texture.");
 
         internal void CheckLayout()
         {
             if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + Samplers.Count)
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
-            foreach (var (name, texture) in Samplers)
-                if (!uniforms.TryGetValue(name, out var uniform) || !ReferenceEquals(uniform?.value, texture))
-                    throw new RenderContractException("THREE_SAMPLER_CHANGED", $"ShaderMaterial.uniforms['{name}'] changed its texture. Cook the new binding.");
         }
 
         public IReadOnlyDictionary<string, float[]> InitialValues(ShaderProgram program)

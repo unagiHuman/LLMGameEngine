@@ -114,8 +114,8 @@ public static partial class THREE
                     "Declare each InstancedMesh in the first frame and change its count or rows afterward.");
             }
             if (recipes.TryGetValue(mesh.material, out var recipe)) return recipe;
-            throw ThreeContract.Unsupported("Mesh.material refers to a ShaderMaterial outside the initial Cook",
-                "Register the material in the first render. Additional Mesh objects can share a cooked material.");
+            throw new RenderContractException("THREE_MATERIAL_NOT_COOKED",
+                "Create ShaderMaterial inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
         }
 
         private static bool BatchChanged(Batch entry)

@@ -23,6 +23,14 @@ public static partial class THREE
 
     [ThreadStatic] private static Window? currentWindow;
     [ThreadStatic] private static List<Action>? resizeRegistration;
+    [ThreadStatic] private static CreatedResources? resourceRegistration;
+
+    private sealed class CreatedResources
+    {
+        internal readonly List<ShaderMaterial> Materials = [];
+        internal readonly List<WebGLRenderTarget> Targets = [];
+        internal readonly List<DataTexture> Textures = [];
+    }
 
     /// <summary>Output pixels for the active animation callback. Cook uses 1280 × 720.</summary>
     public static Window window => currentWindow ?? new(1280, 720);
@@ -36,6 +44,7 @@ public static partial class THREE
     {
         private IReadOnlyList<Action> resizeListeners = [];
         private Window lastViewport = new(1280, 720);
+        private CreatedResources? createdResources;
 
         public WebGLRenderer() { }
         public WebGLRenderer(WebGLRendererParameters parameters)
@@ -62,15 +71,23 @@ public static partial class THREE
         public static WebGLRenderer CreateScene<TScene>() where TScene : IScene
         {
             var previous = resizeRegistration;
+            var previousResources = resourceRegistration;
             var listeners = new List<Action>();
+            var resources = new CreatedResources();
             resizeRegistration = listeners;
+            resourceRegistration = resources;
             try
             {
                 var renderer = TScene.Create();
                 renderer.resizeListeners = listeners.ToArray();
+                renderer.createdResources = resources;
                 return renderer;
             }
-            finally { resizeRegistration = previous; }
+            finally
+            {
+                resizeRegistration = previous;
+                resourceRegistration = previousResources;
+            }
         }
     }
 }

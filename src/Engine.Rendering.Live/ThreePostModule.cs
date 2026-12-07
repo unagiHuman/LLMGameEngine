@@ -79,6 +79,14 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
             images.Add(draw.Id, input);
         }
 
+        foreach (var pass in renderer.CaptureOptionalColors())
+        {
+            var draw = new THREE.ThreeDraw(pass.Id, null, null, null, pass.Material, null);
+            var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear, pass.Type);
+            colors.Shader(pass.Id, colors.SceneColor, cooker.Cook(program, RenderShaderKind.Color).Package,
+                pass.Material.InitialValues(program), samples: Samples(pass.Material, program));
+        }
+
         if (Final.Material is not { } final) return new(input);
         var finalProgram = BuildShader();
         return new(input, final.InitialValues(finalProgram), Samples(final, finalProgram));
@@ -103,16 +111,16 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
         }
     }
 
-    private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding)
+    private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding, THREE.TextureType? targetType = null)
     {
         var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
         var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false), draw,
-            encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb);
+            encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 
     private ShaderExpr<ShaderFloat4> Compile(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw,
-        bool encodeForDisplay = false)
+        bool encodeForDisplay = false, THREE.TextureType? targetType = null)
     {
         var material = draw.Material!;
         material.BindValues(graph, glsl);
@@ -132,7 +140,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
             sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
             glsl.BindResource(name, sampler);
         }
-        glsl.QuantizeThreeColorTarget = draw.Target?.type == THREE.UnsignedByteType;
+        glsl.QuantizeThreeColorTarget = (targetType ?? draw.Target?.type) == THREE.UnsignedByteType;
         return glsl.CompilePass(material.FragmentSource(encodeForDisplay), draw.Id + ".frag");
     }
 }

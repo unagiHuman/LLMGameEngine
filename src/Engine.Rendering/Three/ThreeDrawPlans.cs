@@ -1,0 +1,366 @@
+using System.Diagnostics;
+using Engine.Rendering;
+
+namespace Engine.Three;
+
+public static partial class THREE
+{
+    public sealed partial class WebGLRenderer
+    {
+        private sealed record DrawPlan(ThreeDraw[] Draws, int Main, int[] Ends, Dictionary<Scene, uint> Layers,
+            SamplerState[] Samplers, RenderViewMaterialInput[] Materials, RenderViewPostInput[] Post, RenderColorSchedule? Color, long Bytes)
+        {
+            internal LayerBindings? LayerCache;
+            internal RenderViews? ViewCache;
+        }
+
+        private readonly record struct SamplerState(Texture Texture, TextureLayout Layout, TargetLayout? Target)
+        {
+            internal static SamplerState Capture(Texture texture) => new(texture, texture.Layout,
+                TextureTarget(texture) is { } target ? TargetLayout.Capture(target) : null);
+        }
+
+        private readonly LinkedList<DrawPlan> drawPlans = new();
+        private DrawPlan activePlan = null!;
+        private ThreeDraw[] cookDraws = [];
+        private int cookMain;
+        private string[] intermediatePasses = [];
+        private (ShaderMaterial Material, string Name, Texture Texture)[] samplerSlots = [];
+        private List<ThreeDraw> previousCommands = [];
+        private bool frameRejected;
+        private long drawPlanBytes;
+        public long threeReplans { get; private set; }
+        public long threePlanCacheHits { get; private set; }
+        public double threeLastReplanMilliseconds { get; private set; }
+
+        private void InitializeDrawPlan()
+        {
+            cookDraws = declaration;
+            cookMain = mainDraw;
+            intermediatePasses = cookDraws.Skip(cookMain + 1).SkipLast(1).Select(draw => draw.Id)
+                .Concat(optionalColors.Select(variant => variant.Id)).ToArray();
+            var materials = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads)
+                .Concat(optionalColors.Select(variant => variant.Material)).Distinct();
+            samplerSlots = materials.SelectMany(material => material.Samplers.Select(pair => (material, pair.Key, pair.Value))).ToArray();
+            var color = optionalColors.Length == 0 ? null : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
+            activePlan = MakeDrawPlan(declaration, mainDraw, groupEnds, sceneLayers,
+                samplerSlots.Select(slot => SamplerState.Capture(slot.Texture)).ToArray(), materialViewInputs, postViewInputs, color);
+            drawPlans.AddFirst(activePlan);
+            drawPlanBytes = activePlan.Bytes;
+            CheckFrameValues();
+            if (usesOffscreenCameras)
+                foreach (var draw in declaration)
+                    if (draw.Scene is not null && !draw.LoadsTarget) _ = PerViewCamera(draw);
+        }
+
+        private static DrawPlan MakeDrawPlan(ThreeDraw[] draws, int main, int[] ends, Dictionary<Scene, uint> layers,
+            SamplerState[] samplers, RenderViewMaterialInput[] materials, RenderViewPostInput[] post, RenderColorSchedule? color)
+            => new(draws, main, ends, layers, samplers, materials, post, color,
+                512L + 1280L * draws.Length + 48L * layers.Count + 96L * samplers.Length + 112L * (materials.Length + post.Length) +
+                (color is null ? 0L : 48L * color.BypassedPasses.Length + 128L * color.Samples.Length));
+
+        private bool Matches(DrawPlan plan)
+        {
+            if (commands.Count != plan.Draws.Length) return false;
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var draw = commands[i];
+                var expected = plan.Draws[i];
+                if (draw.Target != expected.Target || draw.Scene != expected.Scene || draw.Camera != expected.Camera ||
+                    draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Layout != expected.Layout)
+                    return false;
+            }
+            for (int i = 0; i < samplerSlots.Length; i++)
+            {
+                var (material, name, _) = samplerSlots[i];
+                if (SamplerState.Capture(material.SamplerValue(name)) != plan.Samplers[i]) return false;
+            }
+            return true;
+        }
+
+        private bool TryAcceptDrawPlan(RenderSceneBuilder builder, double milliseconds)
+        {
+            frameRejected = false;
+            // The previous commands are the last accepted camera, clear, target extent and visibility snapshot.
+            (commands, previousCommands) = (previousCommands, commands);
+            commands.Clear();
+            if (animation is null) commands.AddRange(previousCommands);
+            try
+            {
+                Advance(milliseconds);
+                CheckResourceLayouts();
+                if (Matches(activePlan))
+                {
+                    CheckFrameValues();
+                    CheckSceneChanges();
+                    return true;
+                }
+
+                long began = Stopwatch.GetTimestamp();
+                var hit = drawPlans.First;
+                while (hit is not null && !Matches(hit.Value)) hit = hit.Next;
+                var next = hit?.Value ?? PrepareDrawPlan();
+                var prior = activePlan;
+                var priorNodes = nodes;
+                bool newRoots = !prior.Layers.Keys.SequenceEqual(next.Layers.Keys);
+                if (newRoots) nodes = [];
+                ApplyDrawPlan(next);
+                try
+                {
+                    CheckFrameValues();
+                    CheckSceneChanges(force: newRoots);
+                    if (newRoots)
+                    {
+                        RefreshWorld(force: true);
+                        Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
+                        Dictionary<Mesh, InstanceRegistration>? objects = null;
+                        Dictionary<InstancedMesh, Batch>? groups = null;
+                        ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
+                            out geometry, out objects, out groups));
+                        (geometries, instances, batches) = (geometry!, objects!, groups!);
+                        topologyEdits++;
+                    }
+                }
+                catch (RenderContractException)
+                {
+                    ApplyDrawPlan(prior);
+                    nodes = priorNodes;
+                    throw;
+                }
+
+                if (hit is not null)
+                {
+                    drawPlans.Remove(hit);
+                    drawPlans.AddFirst(hit);
+                    threePlanCacheHits++;
+                }
+                else
+                {
+                    drawPlans.AddFirst(next);
+                    drawPlanBytes += next.Bytes;
+                    while (drawPlanBytes > budget.InputBytes && drawPlans.Last != drawPlans.First)
+                    {
+                        drawPlanBytes -= drawPlans.Last!.Value.Bytes;
+                        drawPlans.RemoveLast();
+                    }
+                    threeReplans++;
+                    threeLastReplanMilliseconds = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                }
+                RefreshLayers(membershipChanged: newRoots, switchedPlan: true);
+                return true;
+            }
+            catch (RenderContractException error)
+            {
+                (commands, previousCommands) = (previousCommands, commands);
+                lastDiagnostic = error.Message;
+                frameRejected = true;
+                return false;
+            }
+        }
+
+        private void CheckSceneChanges(bool force = false)
+        {
+            // Check new geometry/material ownership before the retained scene owner can be edited.
+            if (force || sceneLayers.Keys.Any(scene => !sceneRevisions.TryGetValue(scene, out int revision) || scene.TreeRevision != revision))
+            {
+                Collect();
+                foreach (var (node, _) in nodes)
+                    if (node is Mesh mesh) _ = ResolveRecipe(mesh);
+            }
+            foreach (var entry in instances.Values)
+                if (!entry.Matches(entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
+            foreach (var entry in batches.Values)
+                if (batchRecipes[entry.Mesh].Material != entry.Mesh.material) _ = ResolveRecipe(entry.Mesh);
+
+            if (commands.Count > 32 && commands.Any(draw => draw.Hidden is not null))
+            {
+                var selections = new List<ThreeDraw>();
+                foreach (var draw in commands)
+                {
+                    if (draw.Scene is null || selections.Any(other => SameSelection(draw, other))) continue;
+                    if (selections.Count == 32)
+                        throw new RenderContractException("THREE_SCENE_LAYERS", "One renderer supports at most 32 distinct scene visibility selections per frame.");
+                    selections.Add(draw);
+                }
+            }
+        }
+
+        private DrawPlan PrepareDrawPlan()
+        {
+            var draws = commands.ToArray();
+            foreach (var draw in draws)
+            {
+                if (draw.Material is { } material && !cookedQuads.Contains(material) && !optionalColors.Any(pass => pass.Material == material))
+                    throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", "Create the ShaderMaterial and associate it with a FullScreenQuad inside ThreeScene.Create().");
+                if (draw.Target is not { } target) continue;
+                if (!cookedTargets.TryGetValue(target, out var cooked))
+                    throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create WebGLRenderTarget inside ThreeScene.Create().");
+                if (draw.Layout is not { } layout || layout.Sampler != cooked.Layout.Sampler ||
+                    layout.Depth != cooked.Layout.Depth || layout.DepthSampler != cooked.Layout.DepthSampler)
+                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "The target's sampler and depth attachment must match Cook. setSize may change its extent.");
+            }
+
+            var (main, ends, additionalCameras) = DescribeDraws(draws);
+            var colorSchedule = PrepareColorSchedule(draws, main);
+            if (additionalCameras && !usesOffscreenCameras)
+                throw new RenderContractException("THREE_VIEW_NOT_COOKED", "Create the offscreen WebGLRenderTarget inside ThreeScene.Create().");
+            var viewTargets = new HashSet<string>(StringComparer.Ordinal);
+            long bytes = 0;
+            long limit = budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes;
+            for (int i = 0; i < main; i++)
+            {
+                var draw = draws[i];
+                if (draw.Scene is null || draw.LoadsTarget) continue;
+                var target = draw.Target!;
+                var layout = draw.Layout!.Value;
+                int pixelBytes = target.type switch { HalfFloatType => 32, UnsignedByteType => 12, _ => 24 };
+                if ((long)layout.Width * layout.Height > (limit - bytes) / pixelBytes)
+                    throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET",
+                        $"{draw.Label} exceeds the remaining device budget ({limit - bytes} bytes).");
+                bytes += (long)layout.Width * layout.Height * pixelBytes;
+                if (layout.Width > 16384 || layout.Height > 16384)
+                    throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{draw.Label} exceeds the Three view extent limit.");
+                string id = cookedTargets[target].Id;
+                if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View)
+                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
+                draws[i] = draw with { Id = id };
+                viewTargets.Add(id);
+                _ = PerViewCamera(draw);
+            }
+            if (usesOffscreenCameras) _ = PerViewCamera(draws[main]);
+
+            var samplers = new SamplerState[samplerSlots.Length];
+            for (int i = 0; i < samplers.Length; i++)
+            {
+                var (material, name, original) = samplerSlots[i];
+                var texture = material.SamplerValue(name);
+                samplers[i] = SamplerState.Capture(texture);
+                var source = sources[original];
+                if (source.Kind == SourceKind.View)
+                    _ = RequireCompatibleView(original, texture, name);
+                else if (texture != original && (source.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
+                    source.Plane != RenderViewPlane.Color || texture is not RenderTargetTexture || texture.Layout != original.Layout))
+                    throw IncompatibleSampler(name);
+            }
+            var materialInputs = new List<RenderViewMaterialInput>();
+            foreach (var recipe in recipeOrder)
+                foreach (var (name, original) in recipe.Material.Samplers)
+                    if (sources[original].Kind == SourceKind.View)
+                    {
+                        var texture = recipe.Material.SamplerValue(name);
+                        var source = RequireCompatibleView(original, texture, name);
+                        bool fallback = !viewTargets.Contains(source.Id);
+                        materialInputs.Add(new(recipe.Id, name, source.Id, source.Plane)
+                        { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
+                    }
+            var postInputs = new List<RenderViewPostInput>();
+            foreach (var draw in draws)
+                if (draw.Material is { } material)
+                    foreach (var (name, original) in material.Samplers)
+                        if (sources[original].Kind == SourceKind.View)
+                        {
+                            var texture = material.SamplerValue(name);
+                            var source = RequireCompatibleView(original, texture, name);
+                            bool fallback = !viewTargets.Contains(source.Id);
+                            postInputs.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
+                            { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
+                        }
+
+            var plan = MakeDrawPlan(draws, main, ends, SceneLayers(draws), samplers, materialInputs.ToArray(), postInputs.ToArray(), colorSchedule);
+            budget.ValidateInput(plan.Bytes);
+            return plan;
+        }
+
+        private ThreeTextureSource RequireCompatibleView(Texture original, Texture texture, string name)
+        {
+            var expected = sources[original];
+            var target = TextureTarget(texture);
+            var plane = texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color;
+            if (expected.Kind != SourceKind.View || plane != expected.Plane || texture.Layout != original.Layout ||
+                target is null || !cookedTargets.TryGetValue(target, out var cooked) ||
+                target.texture.Layout != cooked.Layout.Sampler || target.depthTexture != cooked.Layout.Depth ||
+                (plane == RenderViewPlane.Depth && (texture != cooked.Layout.Depth || texture.Layout != cooked.Layout.DepthSampler)) ||
+                (sources.TryGetValue(texture, out var known) && known.Kind != SourceKind.View))
+                throw IncompatibleSampler(name);
+            return new(cooked.Id, SourceKind.View, texture, plane);
+        }
+
+        private static RenderContractException IncompatibleSampler(string name) => new("THREE_SAMPLER_CHANGED",
+            $"ShaderMaterial.uniforms['{name}'] requires a cooked texture with a compatible sampler and producer.");
+
+        private RenderColorSchedule? PrepareColorSchedule(ThreeDraw[] draws, int main)
+        {
+            if (draws[main].Target != cookDraws[cookMain].Target)
+                throw new RenderContractException("THREE_MAIN_TARGET_CHANGED", "Keep the cooked main color attachment and resize it with the window.");
+            if (draws[^1].Material != cookDraws[^1].Material)
+                throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Keep the cooked final screen shader. Toggle intermediate fullscreen passes before it.");
+            int expected = 0;
+            for (int i = 0; i < main; i++)
+            {
+                var draw = draws[i];
+                if (draw.Material is null) continue;
+                while (expected < cookMain && cookDraws[expected].Material is null) expected++;
+                if (expected == cookMain || draw.Material != cookDraws[expected].Material || draw.Target != cookDraws[expected].Target)
+                    throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
+                if (draw.Layout != cookDraws[expected].Layout)
+                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
+                draws[i] = draw with { Id = cookDraws[expected++].Id };
+            }
+            while (expected < cookMain && cookDraws[expected].Material is null) expected++;
+            if (expected < cookMain) throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "A cooked numerical fullscreen pass is missing.");
+
+            int lastSlot = -1;
+            var produced = new Dictionary<WebGLRenderTarget, string?>();
+            if (draws[main].Target is { } mainTarget) produced.Add(mainTarget, null);
+            var routes = new List<RenderColorSampleRoute>();
+            var active = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = main + 1; i < draws.Length; i++)
+            {
+                var draw = draws[i];
+                if (draw.Material is not { } material) continue;
+                string pass = "post";
+                if (draw.Target is { } target)
+                {
+                    // One cooked output per intermediate slot. The logical WebGL target may change without rebinding the shader.
+                    var cooked = cookDraws.Skip(cookMain + 1).SkipLast(1)
+                        .FirstOrDefault(item => item.Material == material && item.Target == target);
+                    var variant = cooked is null ? optionalColors.FirstOrDefault(item => item.Material == material && item.Type == target.type) : null;
+                    pass = cooked?.Id ?? variant?.Id ?? throw new RenderContractException("THREE_COLOR_PLAN_CHANGED",
+                        "Create a fullscreen quad for this intermediate shader in Create(), and use a window-sized byte or float target.");
+                    int slot = Array.IndexOf(intermediatePasses, pass);
+                    if (slot <= lastSlot || target.texture.generateMipmaps)
+                        throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Use the cooked intermediate pass order, with each slot once and no mipmaps.");
+                    lastSlot = slot;
+                    active.Add(pass);
+                    draws[i] = draw with { Id = pass };
+                }
+                foreach (var (name, original) in material.Samplers)
+                {
+                    var source = sources[original];
+                    if (source.Kind is not (SourceKind.Main or SourceKind.ColorPass) || source.Plane != RenderViewPlane.Color) continue;
+                    if (material.SamplerValue(name) is not RenderTargetTexture texture ||
+                        !produced.TryGetValue(texture.Target, out string? producer))
+                        throw new RenderContractException("THREE_SAMPLER_ORDER", $"Draw the color target for sampler '{name}' before reading it.");
+                    if (texture.Layout != original.Layout) throw IncompatibleSampler(name);
+                    if (producer != (source.Kind == SourceKind.Main ? null : source.Id)) routes.Add(new(pass, name, producer));
+                }
+                if (draw.Target is { } producedTarget) produced.Add(producedTarget, pass);
+            }
+
+            string[] bypass = intermediatePasses.Where(pass => !active.Contains(pass)).ToArray();
+            return bypass.Length == 0 && routes.Count == 0 ? null : new(bypass, routes.ToArray());
+        }
+
+        private void ApplyDrawPlan(DrawPlan plan)
+        {
+            activePlan = plan;
+            retainInactiveViews |= plan.Materials.Any(input => input.Previous is not null) || plan.Post.Any(input => input.Previous is not null);
+            declaration = plan.Draws;
+            mainDraw = plan.Main;
+            groupEnds = plan.Ends;
+            sceneLayers = plan.Layers;
+            materialViewInputs = plan.Materials;
+            postViewInputs = plan.Post;
+        }
+    }
+}

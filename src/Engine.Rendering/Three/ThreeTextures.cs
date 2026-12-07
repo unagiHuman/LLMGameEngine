@@ -74,6 +74,7 @@ public static partial class THREE
             RenderDeclarationBudget.Check(checked((long)width * height * 16));
             (this.bytes, this.floats, this.width, this.height) = (bytes, floats, width, height);
             minFilter = magFilter = NearestFilter;
+            resourceRegistration?.Textures.Add(this);
         }
 
         public float[] CopyPixels()
@@ -172,6 +173,7 @@ public static partial class THREE
                 wrapS = options.wrapS, wrapT = options.wrapT
             };
             setSize(width, height);
+            resourceRegistration?.Targets.Add(this);
         }
 
         public void setSize(int width, int height)
