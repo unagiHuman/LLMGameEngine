@@ -1,6 +1,7 @@
 using Engine.Gameplay;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 using Engine.Three;
 using THREE = Engine.Three.THREE;
 
@@ -15,6 +16,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     public void Hud(HudLines hud) { }
 
     private ThreeAssetSnapshot? assets;
+    private RenderDeviceCapabilities? device;
     private THREE.WebGLRenderer? createdRenderer;
     private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
     private SceneDraw draw = null!;
@@ -24,6 +26,15 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         if (createdRenderer is not null)
             throw new RenderContractException("THREE_ASSET_HOST", "Supply the owned assets before creating the Three scene.");
         assets = snapshot;
+    }
+
+    public void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities)
+    {
+        if (ReferenceEquals(device, capabilities) || capabilities.Limits is not { } limits) return;
+        renderer.capabilities.SetDeviceLimits(capabilities.MaxTextureAnisotropy,
+            limits.MaxImageDimension2D, limits.MaxImageDimensionCube,
+            Math.Min(limits.MaxPerStageDescriptorSamplers, limits.MaxPerStageDescriptorSampledImages), limits.MaxVertexInputAttributes);
+        device = capabilities;
     }
 
     public void PresentPointerInput(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps)

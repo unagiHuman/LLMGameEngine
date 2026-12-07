@@ -39,7 +39,8 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
     if([IO.File]::Exists($threeAdapter) -and [IO.File]::Exists($threeRules)){
         $adapterHash=(Get-FileHash -LiteralPath $threeRules).Hash
         $threeGame=$adapterHash -ceq (Get-FileHash -LiteralPath $threeAdapter).Hash -or
-            $adapterHash -ceq '915D61DB25EC7C5A4AF72B6D350031AB9E41CEC5C28D8C0D4781FF2A2C9646C9'
+            $adapterHash -cin @('915D61DB25EC7C5A4AF72B6D350031AB9E41CEC5C28D8C0D4781FF2A2C9646C9',
+                'BE573D844AA111BA5A0FA6D27F2B10F29F9F34D2D083440F027E65C7EBC324DE')
     }
     foreach($file in $InputFiles){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
@@ -135,6 +136,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $privateCombined=$true
     $beforeThreeAssets=$true
     $beforeThreeAssetsHashes=@{'Program.cs'='918c16b21bddf1f657c520a95f01e16007b10fb0a4514a6b910c71f51b571f1a';'GameShell.cs'='4bf669e5254de43a3eff24b1a0bc1a0474667c82450527339693b635509d7f86'}
+    $beforeThreeDevice=$true
+    $beforeThreeDeviceHashes=@{'Program.cs'='75d0f26b1bf5f7de31a2fe95846a2f843e94052b3d04f10ea6e353ea672df045';'GameShell.cs'='81e3657cb6e82cbb32a207336691a0b33dc8134f8acb6f0b73e632c340c3db36'}
     $privateCombinedHashes=@{'Program.cs'='837eebe6c911466c570af52f1139b2ecfc813c8cee3ee4ae6624ec3a78d28aff';'GameShell.cs'='4612f62cc9da42750128ce8f52809f8da6dd31a8d719fdd04d699c7309839300'}
     $beforeCombinedUpdate=$true
     $beforeUpdateTiming=$true
@@ -187,6 +190,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonicalHash -cne $beforePrivateCombinedHashes[$name]){$beforePrivateCombined=$false}
         if($canonicalHash -cne $privateCombinedHashes[$name]){$privateCombined=$false}
         if($canonicalHash -cne $beforeThreeAssetsHashes[$name]){$beforeThreeAssets=$false}
+        if($canonicalHash -cne $beforeThreeDeviceHashes[$name]){$beforeThreeDevice=$false}
         $previousPrograms=@('049c9f4a5b0a795f997669bbe72a9b933bff140021125e894c2c949d46a54043',
             'a9fa018c9f6fde041d359b6deef51dc9720d06fee9bf3c1c63c4be7ec08df1be',
             'e4e1e71707eb8331ecca6739c959b75021686851f41fe1ee8563708401b00d95')
@@ -208,7 +212,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    $useCurrentDevelopmentHost=$beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
     if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

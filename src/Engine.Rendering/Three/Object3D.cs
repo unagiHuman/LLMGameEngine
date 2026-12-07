@@ -21,6 +21,24 @@ public static partial class THREE
         public Vector3 scale { get; } = new(1, 1, 1);
         public Matrix4 matrix { get; } = new();
         public Vector3 up { get; } = new(0, 1, 0);
+        public bool isObject3D => true;
+        public bool isMesh => this is Mesh;
+        public bool isInstancedMesh => this is InstancedMesh;
+        public bool isGroup => this is Group;
+        public bool isScene => this is Scene;
+        public bool isCamera => isPerspectiveCamera || isOrthographicCamera;
+        public bool isPerspectiveCamera => this is PerspectiveCamera;
+        public bool isOrthographicCamera => this is OrthographicCamera;
+        public bool isLight => this is Light;
+        public bool isAmbientLight => this is AmbientLight;
+        public bool isHemisphereLight => this is HemisphereLight;
+        public bool isDirectionalLight => this is DirectionalLight;
+        public bool isPointLight => this is PointLight;
+        public bool isSpotLight => this is SpotLight;
+        public bool castShadow { get; set; }
+        public bool receiveShadow { get; set; }
+        public ObjectUserData userData => field ??= new();
+
         /// <summary>Include this object and its descendants in subsequent render calls.</summary>
         public bool visible
         {
@@ -119,11 +137,11 @@ public static partial class THREE
             return true;
         }
 
-        internal void RefreshAncestors()
+        internal void RefreshAncestors(bool forceWorld = false)
         {
-            parent?.RefreshAncestors();
+            parent?.RefreshAncestors(forceWorld);
             // A detached camera can be refreshed independently of scene traversal.
-            RefreshWorld(parent is not null);
+            RefreshWorld(forceWorld || parent is not null);
         }
 
         public void lookAt(double x, double y, double z) => lookAt(new Vector3(x, y, z));
@@ -184,8 +202,6 @@ public static partial class THREE
                 assignedMaterial = value;
             }
         }
-        public bool castShadow { get; set; }
-        public bool receiveShadow { get; set; }
     }
 
     /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
