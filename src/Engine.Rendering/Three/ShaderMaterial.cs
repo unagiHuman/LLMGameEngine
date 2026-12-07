@@ -35,6 +35,9 @@ public static partial class THREE
         public bool depthTest { get; init; } = true;
         public bool forceSinglePass { get; init; } = true;
         public bool lights { get; init; }
+        public bool fog { get; init; }
+        public bool visible { get; init; } = true;
+        public double opacity { get; init; } = 1;
         public Dictionary<string, bool> extensions { get; init; } = new(StringComparer.Ordinal);
 
         /// <summary>Optional engine bound in local mesh units for culling displaced vertices. Omit to use the original geometry bounds.</summary>
@@ -42,16 +45,15 @@ public static partial class THREE
     }
 
     /// <summary>A named Forward shader recipe. Source and pipeline state are selected at Cook time.</summary>
-    public sealed class ShaderMaterial
+    public sealed class ShaderMaterial : Material
     {
         public Uniforms uniforms { get; }
         public string vertexShader { get; }
         public string fragmentShader { get; }
-        public Side side { get; }
-        public bool transparent { get; }
         public bool depthWrite { get; }
         public bool depthTest { get; }
         public bool forceSinglePass { get; }
+        public bool fog { get; set; }
         public float? displacementBound { get; }
         internal (string Name, ShaderValueType Type)[] UniformLayout { get; }
         private readonly string[] matrixLayout;
@@ -59,13 +61,20 @@ public static partial class THREE
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
 
-        public ShaderMaterial(ShaderMaterialParameters? parameters = null)
+        private readonly Side cookedSide;
+        private readonly bool cookedTransparent;
+
+        public ShaderMaterial(ShaderMaterialParameters? parameters = null) : this(parameters, register: true) { }
+
+        internal ShaderMaterial(ShaderMaterialParameters? parameters, bool register)
         {
             parameters ??= new();
             if (parameters.extensions.Count != 0)
                 throw ThreeContract.Unsupported("ShaderMaterial.extensions." + parameters.extensions.Keys.First());
             if (parameters.lights)
                 throw ThreeContract.Unsupported("ShaderMaterial.lights = true", "Supply lighting through uniforms and your fragmentShader in P0.");
+            if (parameters.fog)
+                throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
             if (!Enum.IsDefined(parameters.side)) throw ThreeContract.Unsupported("ShaderMaterial.side");
             if (parameters.displacementBound is { } bound) ShaderGlslCompiler.ValidateDisplacementBound(bound, null);
             uniforms = parameters.uniforms;
@@ -75,6 +84,7 @@ public static partial class THREE
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
             depthTest = parameters.depthTest;
+            (cookedSide, cookedTransparent, visible, opacity) = (side, transparent, parameters.visible, parameters.opacity);
             foreach (string name in uniforms.Keys)
             {
                 if (!ShaderTypes.Identifier(name) || name.StartsWith("engineThree", StringComparison.Ordinal) ||
@@ -89,7 +99,7 @@ public static partial class THREE
             matrixLayout = uniforms.Where(pair => pair.Value?.value is Matrix4).Select(pair => pair.Key).ToArray();
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.value is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
-            resourceRegistration?.Materials.Add(this);
+            if (register) resourceRegistration?.Materials.Add(this);
         }
 
         internal Texture SamplerValue(string name)
@@ -98,6 +108,9 @@ public static partial class THREE
 
         internal void CheckLayout()
         {
+            if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
+            if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
+                throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
             if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + Samplers.Count)
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
         }
@@ -222,10 +235,14 @@ public static partial class THREE
         internal bool PerViewCamera { get; init; }
         internal IReadOnlyDictionary<string, ShaderValueType> InstanceAttributes { get; init; } = new Dictionary<string, ShaderValueType>();
         internal ThreeMaterialRecipe? SharedProgram { get; set; }
+        internal ThreeForwardMaterial? Standard { get; init; }
+        internal ThreeForwardMaterial.Values InitialForwardValues { get; set; }
+        public bool CookFacingNormals => Standard?.Material is MeshLitMaterial;
         private (ShaderProgram Fragment, ShaderProgram Vertex)? shaders;
 
         public ThreeMaterialProgram Cook()
         {
+            if (Standard is { } standard) return standard.Cook(this);
             var values = Material.ReadValues().ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal);
             var identity = N.Matrix4x4.Identity;
             if (!PerViewCamera)

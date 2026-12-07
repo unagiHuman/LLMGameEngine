@@ -539,7 +539,8 @@ public sealed partial class ShaderGraphBuilder
         if (surface.ClassicLighting is not null && (!surface.GlslLit || surface.GlslCoverage is not null || surface.GlslFragmentDepth is not null))
             throw new RenderContractException("MATERIAL_CLASSIC_OPAQUE_REQUIRED", "Classic lighting requires an opaque GLSL Forward surface without authored fragment depth.");
         if (surface.GlslLit && (surface.LightingRadiance is not null || surface.Temporal is not null ||
-            MaterialShaderAuthoring.IsPremultipliedEntry(entry) || MaterialShaderAuthoring.IsStraightAlphaEntry(entry)))
+            MaterialShaderAuthoring.IsPremultipliedEntry(entry) && !MaterialShaderAuthoring.IsLitForwardPremultipliedEntry(entry) ||
+            MaterialShaderAuthoring.IsStraightAlphaEntry(entry)))
             throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use standard lighting on an opaque Forward surface.");
         if (surface.GlslCoverage is { } coverage)
         {
@@ -554,7 +555,7 @@ public sealed partial class ShaderGraphBuilder
         {
             if (MaterialShaderAuthoring.IsMaskedEntry(entry) && !MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry))
                 throw new RenderContractException("MATERIAL_GLSL_LIT_MASK_REQUIRED", "Use a discard statement in the GLSL entry to declare coverage.");
-            if (!MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry))
+            if (!MaterialShaderAuthoring.IsAlphaToCoverageEntry(entry) && !MaterialShaderAuthoring.IsLitForwardPremultipliedEntry(entry))
                 entry = surface.ClassicLighting is { } model
                     ? MaterialShaderAuthoring.ClassicLightingEntryPoint(entry, model)
                     : MaterialShaderAuthoring.GlslLitEntryPoint(entry);

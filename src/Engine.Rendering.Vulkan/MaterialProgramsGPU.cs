@@ -203,7 +203,8 @@ public sealed unsafe partial class ForwardRenderer
                 !HasNoImplicitHemisphereContribution(authored))
                 throw new RenderContractException("MATERIAL_FORWARD_SURFACE_LIGHTING_UNSUPPORTED",
                     $"For '{material.Id}', remove world-normal and roughness reads from PostModule, or use the built-in opaque surface, zero base RGB or explicitly authored lighting radiance with Forward surface guides and hemisphere lighting.");
-            if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
+            if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque &&
+                !(MaterialShaderAuthoring.IsLitForwardPremultipliedEntry(authored.EntryPoint) && material.Blend == ForwardMaterialBlend.Premultiplied))
                 throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
             if (scene.Lighting is { Count: > 0 } && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && !packageForMaterial!.HasSceneLights)
                 throw new RenderContractException("MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED",
