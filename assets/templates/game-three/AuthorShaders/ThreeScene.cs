@@ -1,4 +1,6 @@
 using THREE = Engine.Three.THREE;
+using Engine.Three.Addons;
+using static Engine.Three.Addons.PostShaders;
 
 public sealed class ThreeScene : THREE.IScene
 {

@@ -100,7 +100,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, _finiteValidationPipeline);
         for (int i = 0; i < ids.Length; i++)
         {
-            if(_inlineTransientValidationIds.Contains(ids[i]))continue;
+            if(_inlineTransientValidationIds.Contains(ids[i])||_activeColorSchedule?.OmittedOutputs.Contains(ids[i])==true)continue;
             var source = _pipelineBuffers[ids[i]];
             FiniteValidationBarrier(source, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.ComputeShaderBit,
                 AccessFlags.MemoryWriteBit | AccessFlags.MemoryReadBit, AccessFlags.ShaderReadBit);

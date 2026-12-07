@@ -9,7 +9,7 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record ScheduledColorCopy(NativeBuffer Source, NativeBuffer Destination);
     private sealed record ScheduledColorSample(DescriptorSet Set, uint Slot, NativeBuffer Original, NativeBuffer Selected);
     private sealed record PreparedColorSchedule(CompiledRenderGraph Graph, Dictionary<string, ScheduledColorCopy> Copies,
-        ScheduledColorSample[] Samples);
+        ScheduledColorSample[] Samples, HashSet<string> OmittedOutputs);
 
     private readonly ConditionalWeakTable<RenderColorSchedule, ConditionalWeakTable<CompiledRenderGraph, PreparedColorSchedule>>
         _preparedColorSchedules = new();
@@ -39,6 +39,22 @@ public sealed unsafe partial class ForwardRenderer
         var reads = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var samples = new List<ScheduledColorSample>();
         var slots = new HashSet<(string Pass, string Sampler)>();
+        var omitted = new HashSet<string>(StringComparer.Ordinal);
+        var omittedOutputs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string pass in schedule.OmittedComputes)
+        {
+            string id = "user-" + pass;
+            var step = _effectSteps.SingleOrDefault(step => step.Id == id);
+            if (step?.Custom is not { Kind: "compute", UpdateMode: RenderComputeUpdateMode.EveryFrame } compute ||
+                !basis.Passes.Any(graphPass => graphPass.Id == id) || !omitted.Add(id))
+                throw new RenderContractException("RENDER_COLOR_SCHEDULE_PASS", pass);
+            foreach (string output in compute.OutputResources)
+            {
+                if (!_pipelinePaths!.ColorPipeline!.Buffers.Any(buffer => buffer.Resource == output &&
+                    buffer.Lifetime == RenderResourceLifetime.FrameTransient) || !omittedOutputs.Add(output))
+                    throw new RenderContractException("RENDER_COLOR_SCHEDULE_PASS", pass);
+            }
+        }
         foreach (string pass in schedule.BypassedPasses)
         {
             var step = ScheduledColorStep(pass);
@@ -71,7 +87,7 @@ public sealed unsafe partial class ForwardRenderer
 
         // Reuse the graph's known ownership and ordering. Only the affected passes acquire new accesses.
         var changed = new HashSet<string>(StringComparer.Ordinal);
-        var passes = basis.Passes.Select(pass =>
+        var passes = basis.Passes.Where(pass => !omitted.Contains(pass.Id)).Select(pass =>
         {
             if (copyAccess.TryGetValue(pass.Id, out var access))
             {
@@ -89,7 +105,7 @@ public sealed unsafe partial class ForwardRenderer
         if (changed.Count != copyAccess.Count + reads.Count) throw new RenderContractException("RENDER_COLOR_SCHEDULE_PASS");
         var graph = RenderGraphCompiler.Compile(new(basis.Resources, passes), PipelineGraphCapacity,
             ActiveDeviceBudget?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes);
-        return new(graph with { Scope = basis.Scope }, copies, samples.ToArray());
+        return new(graph with { Scope = basis.Scope }, copies, samples.ToArray(), omittedOutputs);
     }
 
     private EffectStep ScheduledColorStep(string pass)

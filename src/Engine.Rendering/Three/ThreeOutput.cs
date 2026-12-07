@@ -26,7 +26,7 @@ public static partial class THREE
         public string outputColorSpace { get; set; } = SRGBColorSpace;
         internal ThreeDisplay Display { get; private set; } = ThreeDisplay.Default;
         internal Texture? ScreenBackground { get; private set; }
-        private bool CompensateScreen => declaration[^1].Scene is not null;
+        private bool CompensateScreen => composer is null && declaration[^1].Scene is not null;
         private ShaderProgram? compensateClear;
         private readonly Dictionary<Vector4, Vector4> screenClears = new();
 

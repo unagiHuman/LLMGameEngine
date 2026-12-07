@@ -70,6 +70,7 @@ public static partial class THREE
                 commands.Clear();
                 activeTarget = null;
                 clearRequested = false;
+                composerSelection = null;
                 double? oldTime = Clock.FrameMilliseconds;
                 Clock.FrameMilliseconds = milliseconds;
                 var previousWindow = currentWindow;
@@ -87,6 +88,7 @@ public static partial class THREE
             }
             if (clearRequested)
                 throw ThreeContract.Unsupported("WebGLRenderer.clear() without a following draw");
+            CheckComposerDraws();
         }
 
         /// <summary>Record the initial main pass at time zero and enumerate its shader recipes on the CPU.</summary>
@@ -134,6 +136,7 @@ public static partial class THREE
                         if (!material.Disposed) CaptureForwardMaterial(material);
                 }
                 FreezeResources();
+                FreezeComposer();
                 ShareMaterialPrograms();
                 InitializeDrawPlan();
                 frozen = true;

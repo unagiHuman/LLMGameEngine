@@ -5,7 +5,7 @@ using THREE = Engine.Three.THREE;
 namespace Engine.Rendering.Live;
 
 /// <summary>Compile recorded fullscreen draws and data sources through the skeleton color pipeline.</summary>
-public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing
+public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing
     where TScene : THREE.IScene
 {
     private THREE.WebGLRenderer? capturedRenderer;
@@ -13,8 +13,9 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
     private IReadOnlyList<THREE.ThreeDraw> Draws => renderer.CaptureDraws();
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
-    public bool EnableFxaa => renderer.Antialias ?? true;
-    public RenderHdrColorFormat HdrColor => Draws[renderer.MainDrawIndex].Target?.type switch
+    public bool EnableFxaa => !renderer.HasComposer && (renderer.Antialias ?? true);
+    public RenderHdrColorFormat HdrColor => renderer.HasComposer ? RenderHdrColorFormat.Rgba16Float :
+        Draws[renderer.MainDrawIndex].Target?.type switch
     {
         THREE.HalfFloatType => RenderHdrColorFormat.Rgba16Float,
         THREE.UnsignedByteType => RenderHdrColorFormat.Rgba8Unorm,
@@ -23,6 +24,7 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
 
     public ShaderProgram BuildShader()
     {
+        if (renderer.HasComposer) return ComposerOutput();
         if (Final.Material is not null) return ColorProgram(Final, ColorOutputEncoding.DisplaySrgb);
         if (renderer.ScreenBackground is { } background)
         {
@@ -88,6 +90,8 @@ public abstract class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkelet
                 buffers.Add(source.Id, colors.DataTexture(source.Id, width, height, pixels,
                     image.SamplingMip, image.FieldFilter, image.FieldAddress));
             }
+
+        if (renderer.CookedComposer is { } composer) return ConfigureComposer(composer, colors, cooker, buffers);
 
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {

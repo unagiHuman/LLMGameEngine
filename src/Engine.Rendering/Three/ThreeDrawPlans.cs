@@ -12,6 +12,8 @@ public static partial class THREE
         {
             internal LayerBindings? LayerCache;
             internal RenderViews? ViewCache;
+            internal bool[]? ComposerPasses;
+            internal Window ComposerViewport;
         }
 
         private readonly record struct SamplerState(Texture Texture, TextureLayout Layout, TargetLayout? Target)
@@ -42,7 +44,8 @@ public static partial class THREE
             var materials = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads)
                 .Concat(optionalColors.Select(variant => variant.Material)).Distinct();
             samplerSlots = materials.SelectMany(material => material.Samplers.Select(pair => (material, pair.Key, pair.Value))).ToArray();
-            var color = optionalColors.Length == 0 ? null : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
+            var color = composer is not null ? ComposerSchedule() : optionalColors.Length == 0 ? null
+                : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
             activePlan = MakeDrawPlan(declaration, mainDraw, groupEnds, sceneLayers,
                 samplerSlots.Select(slot => SamplerState.Capture(slot.Texture)).ToArray(), materialViewInputs, postViewInputs, color);
             drawPlans.AddFirst(activePlan);
@@ -56,15 +59,19 @@ public static partial class THREE
                     if (draw.Scene is not null && !draw.LoadsTarget) _ = PerViewCamera(draw);
         }
 
-        private static DrawPlan MakeDrawPlan(ThreeDraw[] draws, int main, int[] ends, Dictionary<Scene, uint> layers,
+        private DrawPlan MakeDrawPlan(ThreeDraw[] draws, int main, int[] ends, Dictionary<Scene, uint> layers,
             SamplerState[] samplers, RenderViewMaterialInput[] materials, RenderViewPostInput[] post, RenderColorSchedule? color)
             => new(draws, main, ends, layers, samplers, materials, post, color,
                 512L + 1280L * draws.Length + 48L * layers.Count + 96L * samplers.Length + 112L * (materials.Length + post.Length) +
-                (color is null ? 0L : 48L * color.BypassedPasses.Length + 128L * color.Samples.Length));
+                (color is null ? 0L : 48L * (color.BypassedPasses.Length + color.OmittedComputes.Length) + 128L * color.Samples.Length) +
+                (composerSelection?.Length ?? 0))
+            { ComposerPasses = composerSelection, ComposerViewport = viewport };
 
         private bool Matches(DrawPlan plan)
         {
             if (commands.Count != plan.Draws.Length) return false;
+            if (composer is not null && (viewport != plan.ComposerViewport ||
+                !composerSelection!.AsSpan().SequenceEqual(plan.ComposerPasses))) return false;
             for (int i = 0; i < commands.Count; i++)
             {
                 var draw = commands[i];
@@ -163,6 +170,7 @@ public static partial class THREE
             catch (RenderContractException error)
             {
                 (commands, previousCommands) = (previousCommands, commands);
+                composerSelection = activePlan.ComposerPasses;
                 lastDiagnostic = error.Message;
                 frameRejected = true;
                 return false;
@@ -212,7 +220,7 @@ public static partial class THREE
             }
 
             var (main, ends, additionalCameras) = DescribeDraws(draws);
-            var colorSchedule = PrepareColorSchedule(draws, main);
+            var colorSchedule = composer is null ? PrepareColorSchedule(draws, main) : ComposerSchedule();
             if (additionalCameras && !usesOffscreenCameras)
                 throw new RenderContractException("THREE_VIEW_NOT_COOKED", "Create the offscreen WebGLRenderTarget inside ThreeScene.Create().");
             var viewTargets = new HashSet<string>(StringComparer.Ordinal);
