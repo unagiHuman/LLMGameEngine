@@ -49,7 +49,7 @@ public static partial class MaterialShaderAuthoring
     internal static string? ShadowInputKind(string name, ShaderValueType type, ShaderSemantic semantic)
     {
         if (name is "uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver" or FrontFacingInput or MaterialAttributeInputs.FragmentColor ||
-            IsShadowViewInput(name))
+            IsShadowViewInput(name) || ThreeVertexInputs.ShadowCameraArgument(new(name, type, semantic, "input")) is not null)
             return null;
         if (MaterialAttributeInputs.TryAttribute(new(name, type, semantic, "input"), out var attribute))
             return attribute.PerInstance ? "instance attribute" : "vertex attribute";
@@ -113,6 +113,7 @@ public static partial class MaterialShaderAuthoring
         var resource = fragment.Resources.FirstOrDefault(r => !IsShadowMaterialTexture(r.Kind));
         var input = fragment.Parameters.FirstOrDefault(p => p.Kind == "input"
             && !(glsl && IsGlslVaryingInput(fragment, p))
+            && !(glsl && ThreeVertexInputs.IsDisplayInput(p) && ThreeVertexInputs.IsThreeProgram(fragment))
             && (glsl ? ShadowInputKind(p.Name, p.Type, p.Semantic) is not null
                 : p.Name is not ("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver") &&
                   !IsShadowViewInput(p.Name)));
@@ -130,6 +131,10 @@ public static partial class MaterialShaderAuthoring
     /// <summary>Evaluate cutout coverage in the light projection using the material's existing textures.
     /// Built-in view inputs follow the light. The explicit surfaceObserver keeps its color-camera value.</summary>
     public static string WrapMaskedShadow(string source,ShaderProgram fragment)
+        => WrapMaskedShadow(source, fragment, null);
+
+    internal static string WrapMaskedShadow(string source, ShaderProgram fragment, ShaderProgram? vertex,
+        bool threeCamera = true)
     {
         ValidateMaskedShadowInputs(fragment);
         int entry=source.IndexOf("FragmentOutput fragmentMain(",StringComparison.Ordinal);
@@ -137,7 +142,22 @@ public static partial class MaterialShaderAuthoring
         int end=start<0?-1:source.IndexOf("if(!_engineSurfaceValid(_engineAuthoredSurface))",start,StringComparison.Ordinal);
         if(start<0||end<0)throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
         string evaluation = ShadowViewEvaluation(source[start..end], fragment, out string helpers);
-        return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o=vertexMain(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
+        string shadowVertex = "vertexMain";
+        if (threeCamera)
+        {
+            evaluation = ThreeShadowEvaluation(evaluation, fragment, out string cameraHelper);
+            helpers += cameraHelper;
+            if (vertex is not null && ThreeVertexInputs.IsThreeProgram(vertex)
+                && vertex.Parameters.Any(p => ThreeVertexInputs.ShadowCameraArgument(p) is not null))
+            {
+                shadowVertex = "_engineThreeMaskedVertex";
+                string body = ShadowVertexBody(source);
+                body = ThreeShadowEvaluation(body, vertex, out cameraHelper);
+                if (!helpers.Contains(ThreeShadowEye, StringComparison.Ordinal)) helpers += cameraHelper;
+                helpers += "\nVertexOutput " + shadowVertex + "(VertexInput i)" + body + "return o;}\n";
+            }
+        }
+        return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o="+shadowVertex+"(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
             +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+evaluation
             +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
     }

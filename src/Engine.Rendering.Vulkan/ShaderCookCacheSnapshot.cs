@@ -18,7 +18,7 @@ public sealed class ShaderCookCacheSnapshot
     public int EntryCount { get; }
     public long StorageBytes { get; }
     /// <summary>Validated decoded packages shared by exact-key reuse. Their accounted payload
-    /// has an independent 32-entry/64-MiB bound; this excludes managed object/node overhead.</summary>
+    /// has a separate bound using the job's cache entry and byte limits. This excludes managed object/node overhead.</summary>
     public int ValidatedPackageEntries { get; }
     public long ValidatedPackagePayloadBytes { get; }
     /// <summary>Successful static generation descriptors. Separate 32-entry/4-MiB logical
@@ -102,8 +102,8 @@ public sealed partial class ShaderDevelopmentCooker
     }
 
     /// <summary>Use a previous bounded job as an exact-key source, independently of disk-cache
-    /// capacity. Only requested products enter the current 32-entry/64-MiB job cache. The immutable
-    /// source has the same limits. Validated decoded receipt payload is separately bounded and
+    /// capacity. Only requested products enter the current job cache, within its entry and byte limits.
+    /// The immutable source retains its own limits. Validated decoded receipt payload is separately bounded and
     /// reported; object/node overhead is not a measured heap cap. BeginJob (including
     /// an explicit ReleaseCookCache phase) drops this source; restore after beginning the next job.</summary>
     public void RestoreCache(ShaderCookCacheSnapshot snapshot)
@@ -119,7 +119,7 @@ public sealed partial class ShaderDevelopmentCooker
     private bool TryRestoredCookCache<T>(string family, string key,
         Dictionary<string, Dictionary<string, byte[]>> current,
         Func<IReadOnlyDictionary<string, byte[]>, T> load, Func<T, bool> matchesRequest,
-        Func<T, Dictionary<string, byte[]>> export, out T? product) where T : class
+        Func<T, Dictionary<string, byte[]>> export, out T? product, string? subject = null) where T : class
     {
         product = null;
         if (restoredCookCache is null) return false;
@@ -134,9 +134,9 @@ public sealed partial class ShaderDevelopmentCooker
             if (!restoredCookCache.TryLoad(family, key, files => LoadCookPackage(files, load, restored: true), out restored)) return false;
             if (!matchesRequest(restored!)) throw new RenderContractException("AUTHORING_COOK_CACHE_DEPENDENCY");
         }
-        // A previous job may use all 32 slots. Only this job's requested subset counts against
+        // A previous job may use every slot. Only this job's requested subset counts against
         // Capacity, so one replacement can displace an unused previous key without eviction.
-        Capacity(); var files = ExportCookProduct(restored!, export);
-        Store(current, key, files); RetainCookPackage(family, key, restored!, files); CacheHits++; product = restored; return true;
+        Capacity(subject); var files = ExportCookProduct(restored!, export);
+        Store(current, key, files, subject); RetainCookPackage(family, key, restored!, files); CacheHits++; product = restored; return true;
     }
 }

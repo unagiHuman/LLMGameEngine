@@ -13,6 +13,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
     /// <summary>Optional world-to-device shadow matrix for a directional light. Use an orthographic projection and Pcf or PcfSoft.</summary>
     public Matrix4x4? DirectionalProjection { get; init; }
 
+    internal ThreeCameraFrame? ThreeCamera { get; init; }
     internal ForwardShadowCascades? Cascades { get; init; }
     internal RenderDirectionalShadow? ExplicitCascades { get; init; }
     internal int CascadeCount => ExplicitCascades?.CascadeCount ?? Cascades?.FarDepths.Length ?? 0;

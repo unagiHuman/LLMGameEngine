@@ -131,6 +131,14 @@ internal sealed class ResidentShaderCompiler : IShaderDevelopmentCompiler, IDisp
             if (status == 1 && (binary.Length != 0 || reflection.Length != 0)) throw new RenderContractException("SHADER_DEV_WORKER_PROTOCOL");
             return new(status == 0, log, binary, reflection);
         }
+        catch (IOException) when (!cancellation.IsCancellationRequested && process is { } worker &&
+            worker.WaitForExit(500) && worker.ExitCode == ShaderDevelopmentCooker.CompilerStackOverflowExitCode)
+        {
+            int exit = worker.ExitCode;
+            Stop();
+            return new(false, "Slang development worker exited with stack overflow (0xC00000FD).", [], [])
+                { ProcessExitCode = exit };
+        }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { throw new RenderContractException("AUTHORING_COOK_TIMEOUT"); }
     }
     private static async Task WriteUInt32(Stream stream, uint value, CancellationToken token)

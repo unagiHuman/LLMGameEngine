@@ -13,7 +13,7 @@ public static partial class THREE
             internal LayerBindings? LayerCache;
             internal RenderViews? ViewCache;
             internal bool[]? ComposerPasses;
-            internal Window ComposerViewport;
+            internal (int innerWidth, int innerHeight) ComposerViewport;
         }
 
         private readonly record struct SamplerState(Texture Texture, TextureLayout Layout, TargetLayout? Target)
