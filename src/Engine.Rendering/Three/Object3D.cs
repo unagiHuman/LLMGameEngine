@@ -6,7 +6,7 @@ namespace Engine.Three;
 public static partial class THREE
 {
     /// <summary>A transform node in a right-handed, Y-up hierarchy.</summary>
-    public class Object3D
+    public partial class Object3D
     {
         private readonly List<Object3D> nodes = [];
         private readonly IReadOnlyList<Object3D> childView;

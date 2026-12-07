@@ -22,6 +22,16 @@ public interface IRetainedSceneRules
     void UpdateScene(SceneDraw draw);
 }
 
+public interface ISkeletonPresentationInput
+{
+    void PresentPointerInput(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps);
+}
+
+public interface ISkeletonThreeAssets
+{
+    void SetThreeAssets(Engine.Three.ThreeAssetSnapshot assets);
+}
+
 /// <summary>Opt in to named product views and, if needed, a separate scene clock for captures.</summary>
 public interface ISkeletonProductOptions
 {
@@ -214,6 +224,7 @@ public sealed class GameShell : IDisposable
         // must leave the currently running rules and checkpoint untouched.
         var nextRules = rulesFactory();
         nextRules.LoadState(candidate.Rules);
+        if (threeAssets is { } cookedAssets) SupplyThreeAssets(nextRules.RetainedScene, cookedAssets);
         PrimitiveScene? physics = null;
         if (PhysicsEnabled)
         {
@@ -295,6 +306,7 @@ public sealed class GameShell : IDisposable
     internal void InheritDevelopmentSceneInputs(GameShell source)
     {
         assetCollection = source.Assets;
+        SetThreeAssets(source.threeAssets);
         DevelopmentCaptureView = source.DevelopmentCaptureView;
         IsFixedCapture = source.IsFixedCapture;
         HideCaptureOverlay = source.HideCaptureOverlay;
@@ -324,6 +336,32 @@ public sealed class GameShell : IDisposable
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     private AuthorShaderComposition? authorComposition;
+    private Engine.Three.ThreeAssetSnapshot? threeAssets;
+
+    internal ISkeletonPresentationInput? PresentationInput =>
+#if SKELETON_DEV
+        Rules.RetainedScene as ISkeletonPresentationInput;
+#else
+        (object)Rules as ISkeletonPresentationInput;
+#endif
+
+    internal void SetThreeAssets(Engine.Three.ThreeAssetSnapshot? assets)
+    {
+        if (assets is null || ReferenceEquals(threeAssets, assets)) return;
+#if SKELETON_DEV
+        SupplyThreeAssets(Rules.RetainedScene, assets);
+#else
+        SupplyThreeAssets(Rules, assets);
+#endif
+        threeAssets = assets;
+    }
+
+    private static void SupplyThreeAssets(object? rules, Engine.Three.ThreeAssetSnapshot assets)
+    {
+        if (rules is not ISkeletonThreeAssets destination)
+            throw new RenderContractException("THREE_ASSET_HOST", "Use ThreeSceneRules with the Three game template.");
+        destination.SetThreeAssets(assets);
+    }
     private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
     public bool UsesHdrForward => hdrForward || HasAuthorShaders || Msaa != RenderMsaaSamples.Disabled || HdrColor != RenderHdrColorFormat.Rgba32Float;

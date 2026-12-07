@@ -212,6 +212,10 @@ try {
             -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('targetPlanSha256'))){
             throw 'SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declarations.'
         }
+        if((Test-Path -LiteralPath (Join-Path $authorCooked 'three-assets.bin')) -and
+            -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('threeAssetsSha256'))){
+            throw 'THREE_ASSET_HOST: regenerate the skeleton host for cooked Three assets.'
+        }
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $authorCooked;if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: author shader scan failed.'}}
     }
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
@@ -254,8 +258,9 @@ try {
         if($authorCooked){$destination=Join-Path $output 'shaders/author';[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $authorCooked -Destination $destination -Recurse}
         if($authorCooked -and -not $Development){
             $authorManifest=Get-Content -LiteralPath (Join-Path $authorCooked 'author-shaders.json') -Raw | ConvertFrom-Json
-            foreach($image in $authorManifest.threeImageInputs){
-                if($image -cnotmatch '\Aassets/(?!.*(?:^|/)\.\.?(?:/|$))[^:\\?*]+\.(?i:png|jpe?g)\z'){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
+            foreach($image in @($authorManifest.threeImageInputs)+@($authorManifest.threeAddonInputs)){
+                if($null -eq $image){continue}
+                if($image -cnotmatch '\Aassets/(?!.*(?:^|/)\.\.?(?:/|$))[^:\\?*]+\.(?i:png|jpe?g|glb|gltf|hdr)\z'){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
                 $imagePath=[IO.Path]::GetFullPath((Join-Path $output $image))
                 if(-not $imagePath.StartsWith((Join-Path $output 'assets')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
                 [IO.File]::Delete($imagePath)

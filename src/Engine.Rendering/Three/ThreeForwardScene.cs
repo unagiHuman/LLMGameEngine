@@ -58,11 +58,12 @@ public static partial class THREE
         private readonly List<LightValue> lightValues = [];
         private ForwardFrame acceptedForward = new(null, [], []);
         private ThreeForwardMaterial.Values?[] submittedValues = [];
-        private ForwardRasterState[] submittedRaster = [];
+        private MaterialValue[] submittedMaterials = [];
         private int observedLifetimeRevision;
 
         private readonly record struct MaterialValue(ThreeForwardMaterial.Values Uniforms, ForwardRasterState Raster, int Revision);
-        private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials);
+        private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials,
+            ThreeEnvironment Environment = default);
         private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot }
         private readonly record struct LightValue(LightModel Model, N.Vector3 Color, float Intensity, N.Vector3 Position,
             N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
@@ -77,7 +78,7 @@ public static partial class THREE
             material.CheckAlive();
             var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras);
             Uniforms uniforms = new();
-            if (material.map is { } map) uniforms.Add("map", new(map));
+            if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
             var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
             values.SyncSampler(samplers);
             var recipe = new ThreeMaterialRecipe(Name("threeSurface", (uint)forwardRecipeOrder.Count), samplers)
@@ -100,6 +101,7 @@ public static partial class THREE
         {
             var scene = commands[mainDraw].Scene!;
             var (lights, _) = scene.ForwardNodes();
+            var environment = ReadEnvironment(scene);
             int lifetime = Volatile.Read(ref materialLifetimeRevision);
             if (lifetime != observedLifetimeRevision)
             {
@@ -108,7 +110,8 @@ public static partial class THREE
                 observedLifetimeRevision = lifetime;
             }
             if (forwardRecipeOrder.Count == 0 && lights.Length == 0 && scene.fog is null && sceneLayers.Count == 1)
-                return acceptedForward.Lights.Length == 0 ? acceptedForward : new(null, [], []);
+                return acceptedForward.Lights.Length == 0 && environment == acceptedForward.Environment
+                    ? acceptedForward : new(null, [], [], environment);
 
             var fog = scene.fog?.Forward();
             if (fog is not null) fog.Validate();
@@ -143,12 +146,13 @@ public static partial class THREE
                     nextMaterials = new MaterialValue[forwardRecipeOrder.Count];
                     acceptedForward.Materials.CopyTo(nextMaterials, 0);
                 }
-                standard.Forward(recipe.Id, value.Raster).Validate();
+                standard.Forward(recipe.Id, value.Raster, value.Uniforms).Validate();
                 nextMaterials[i] = value;
             }
-            if (sameLights && ReferenceEquals(nextMaterials, acceptedForward.Materials)) return acceptedForward;
+            if (sameLights && ReferenceEquals(nextMaterials, acceptedForward.Materials) && environment == acceptedForward.Environment)
+                return acceptedForward;
             return new(sameLights ? acceptedForward.Lighting : BuildLights(),
-                sameLights ? acceptedForward.Lights : lightValues.ToArray(), nextMaterials);
+                sameLights ? acceptedForward.Lights : lightValues.ToArray(), nextMaterials, environment);
         }
 
         private static bool HiddenLight(Light light, Scene scene)
@@ -283,6 +287,7 @@ public static partial class THREE
                 var values = acceptedForward.Materials[i].Uniforms;
                 if (submittedValues[i] == values) continue;
                 var recipe = forwardRecipeOrder[i];
+                if (recipe.Standard!.Imported is not null) continue;
                 foreach (var (name, value) in recipe.Standard!.UniformValues(values)) setUniform(recipe.Id, name, value);
                 submittedValues[i] = values;
             }
@@ -290,21 +295,24 @@ public static partial class THREE
 
         private void SubmitForwardRaster(RenderSceneBuilder builder)
         {
+            bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
+                ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster
+                : submittedMaterials[index] != acceptedForward.Materials[index];
             int first = 0;
-            while (first < submittedRaster.Length && submittedRaster[first] == acceptedForward.Materials[first].Raster) first++;
-            if (first == submittedRaster.Length) return;
+            while (first < submittedMaterials.Length && !Changed(first)) first++;
+            if (first == submittedMaterials.Length) return;
 
             ApplyEdit(builder, candidate =>
             {
-                for (int index = first; index < submittedRaster.Length; index++)
+                for (int index = first; index < submittedMaterials.Length; index++)
                 {
-                    var raster = acceptedForward.Materials[index].Raster;
-                    if (submittedRaster[index] == raster) continue;
+                    if (!Changed(index)) continue;
+                    var value = acceptedForward.Materials[index];
                     var recipe = forwardRecipeOrder[index];
-                    candidate.SetMaterial(recipe.Id, recipe.Standard!.Forward(recipe.Id, raster));
+                    candidate.SetMaterial(recipe.Id, recipe.Standard!.Forward(recipe.Id, value.Raster, value.Uniforms));
                 }
             });
-            for (int index = first; index < submittedRaster.Length; index++) submittedRaster[index] = acceptedForward.Materials[index].Raster;
+            acceptedForward.Materials.AsSpan(first).CopyTo(submittedMaterials.AsSpan(first));
         }
 
         private bool CastShadow(Mesh mesh) => mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;

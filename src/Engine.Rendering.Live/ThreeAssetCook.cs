@@ -1,0 +1,172 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using Engine.Assets;
+using Engine.Rendering;
+using Engine.Three;
+using Engine.Three.Addons;
+
+namespace Engine.Rendering.Live;
+
+internal sealed class ThreeAssetCook : IDisposable
+{
+    private readonly string root;
+    private readonly Func<string, object>? previous;
+    private readonly Dictionary<string, object> cooked = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> hashes = new(StringComparer.OrdinalIgnoreCase);
+    private long inputBytes;
+    private long outputBytes;
+    private readonly List<RenderLiveDiagnostic> notices = [];
+
+    internal ThreeAssetSnapshot Snapshot { get; } = new();
+    internal IReadOnlyDictionary<string, string> Hashes => hashes;
+    internal IReadOnlyList<RenderLiveDiagnostic> Notices => notices;
+
+    internal ThreeAssetCook(string sceneFile)
+    {
+        root = Path.GetDirectoryName(Path.GetDirectoryName(sceneFile)!)!;
+        previous = THREE.AddonAssetCooker;
+        THREE.AddonAssetCooker = Decode;
+    }
+
+    private object Decode(string relative)
+    {
+        if (cooked.TryGetValue(relative, out var previousValue)) return previousValue;
+        bool hdr = Path.GetExtension(relative).Equals(".hdr", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            if (cooked.Count == 256) throw new RenderContractException("THREE_ASSET_COUNT", "Use at most 256 addon loads in one factory.");
+            var bytes = Read(relative);
+            object value;
+            if (hdr)
+            {
+                var image = EnvironmentImageCooker.ReadRadiance(bytes, new RenderBudgetPolicy(inputBytes: 16L << 20));
+                var light = EnvironmentLighting.Cook(image, new EnvironmentCookOptions(SpecularSize: 64, DiffuseSize: 16, Samples: 64)).Lighting;
+                outputBytes += light.DiffuseCube.LogicalBytes + light.SpecularCube.LogicalBytes;
+                value = light;
+            }
+            else
+            {
+                var model = GltfSceneImporter.Import(bytes, uri => ReadDependency(relative, uri), new(IncludeSkinsAndAnimations: true));
+                var result = Model(model, relative);
+                outputBytes += result.Document?.OwnedBytes ?? 0;
+                foreach (string message in result.Diagnostics)
+                    notices.Add(new RenderLiveDiagnostic("THREE_GLTF_IMPORT_NOTICE", "warning", message, relative, 1, 1));
+                value = result;
+            }
+            if (outputBytes > 32L << 20) throw new RenderContractException("THREE_ASSET_BUDGET", "Use at most 32 MiB of cooked scene assets.");
+            Snapshot.Add(relative, value);
+            cooked.Add(relative, value);
+            return value;
+        }
+        catch (Exception error) when (error is AssetImportException or RenderContractException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            string code = error switch
+            {
+                AssetImportException import => import.Code,
+                RenderContractException contract => contract.Code,
+                _ => "THREE_ASSET_READ"
+            };
+            throw new RenderContractException(code, $"{(hdr ? "HDRLoader" : "GLTFLoader")} '{relative}': {error.Message}");
+        }
+    }
+
+    private byte[] ReadDependency(string model, string uri)
+    {
+        // The glTF URI is relative to its model folder. Reject file/remote URIs,
+        // traversal, and links before giving any bytes to the importer.
+        string relative = Uri.UnescapeDataString(uri).Replace('\\', '/');
+        if (relative.IndexOfAny([':', '?', '#', '\0', '*', '%', '"', '<', '>', '|']) >= 0 ||
+            relative.Split('/').Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')))
+            throw new AssetImportException("ASSET_PATH_ESCAPE", uri);
+        return Read(model[..(model.LastIndexOf('/') + 1)] + relative);
+    }
+
+    private byte[] Read(string relative)
+    {
+        string path = Path.GetFullPath(Path.Combine(root, relative));
+        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new RenderContractException("THREE_ASSET_PATH", $"'{relative}' escaped the game folder.");
+        for (string? entry = path; entry is not null; entry = Path.GetDirectoryName(entry))
+            if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                throw new RenderContractException("THREE_ASSET_PATH", $"'{relative}' includes a redirected directory or file.");
+        using var source = File.OpenRead(path);
+        const long maximumBytes = 64L << 20;
+        if (source.Length > maximumBytes - inputBytes)
+            throw new RenderContractException("THREE_ASSET_BUDGET", "Use at most 64 MiB of encoded input for addon assets.");
+        var bytes = new byte[(int)source.Length];
+        source.ReadExactly(bytes);
+        inputBytes += bytes.Length;
+        string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (hashes.TryGetValue(relative, out var hashBefore) && hashBefore != hash)
+            throw new RenderContractException("THREE_ASSET_SOURCE_CHANGED", $"'{relative}' changed during Cook.");
+        hashes[relative] = hash;
+        return bytes;
+    }
+
+    private static ThreeGltfData Model(GltfSceneAsset model, string path)
+    {
+        var hierarchy = model.CreateHierarchy();
+        var nodeIds = hierarchy.Subtree("root");
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal) { ["root"] = -1 };
+        var nodes = new List<ThreeGltfNode>();
+        foreach (string id in nodeIds)
+        {
+            if (id == "root") continue;
+            var node = hierarchy.Get(id);
+            GLTFLoader.ValidateTransform(node.LocalTransform, path);
+            indices.Add(id, nodes.Count);
+            nodes.Add(new(node.Name, indices[node.ParentId!], node.LocalTransform));
+        }
+
+        var meshes = new List<ForwardMesh>();
+        var materials = new List<ForwardMaterial>();
+        var geometryIndices = new Dictionary<int, int>();
+        var materialIndices = new Dictionary<int, int>();
+        var instances = new List<ForwardInstance>();
+        var parents = new List<int>();
+        foreach (var at in model.Placements)
+        {
+            var primitive = model.Primitives[at.PrimitiveIndex];
+            if (primitive.MorphTargets is not null)
+                throw new AssetImportException("THREE_GLTF_MORPH_UNSUPPORTED", at.NodeId, "This loader cannot play morph targets.");
+            int meshIndex;
+            var local = Matrix4x4.Identity;
+            if (at.SkinIndex is { } skinIndex)
+            {
+                // SkinMesh bakes into model space. The child offset cancels the
+                // bind-pose node world so its authored parent remains editable.
+                if (!Matrix4x4.Invert(hierarchy.Get(at.NodeId).WorldTransform, out local))
+                    throw new AssetImportException("THREE_GLTF_SKIN_TRANSFORM", at.NodeId);
+                GLTFLoader.ValidateTransform(local, path);
+                meshIndex = meshes.Count;
+                meshes.Add(model.SkinMesh(primitive, model.Skins[skinIndex], hierarchy) with { Id = "mesh" + meshIndex });
+            }
+            else if (!geometryIndices.TryGetValue(at.PrimitiveIndex, out meshIndex))
+            {
+                meshIndex = meshes.Count;
+                geometryIndices.Add(at.PrimitiveIndex, meshIndex);
+                meshes.Add(primitive.Mesh with { Id = "mesh" + meshIndex });
+            }
+            if (!materialIndices.TryGetValue(primitive.MaterialIndex, out int materialIndex))
+            {
+                materialIndex = materials.Count;
+                materialIndices.Add(primitive.MaterialIndex, materialIndex);
+                materials.Add(GltfRenderBinding.DefaultMaterial(model, primitive.MaterialIndex, "material" + materialIndex));
+            }
+            instances.Add(new((uint)instances.Count + 1, meshIndex, materialIndex, local, false, at.NodeId));
+            parents.Add(indices[at.NodeId]);
+        }
+
+        var diagnostics = model.Diagnostics.Select(diagnostic => $"{diagnostic.Code} at {diagnostic.Path}: {diagnostic.Message}").ToList();
+        if (model.Skins.Count > 0 || model.Animations.Count > 0)
+            diagnostics.Add("THREE_GLTF_ANIMATION_UNSUPPORTED: bind pose and clip metadata are available; AnimationMixer is not implemented.");
+        if (nodeIds.Skip(1).Any(id => hierarchy.Get(id).Components.Any(component => component.TypeId is "gltf.camera" or "gltf.extensions")))
+            diagnostics.Add("THREE_GLTF_NODE_EXTRAS: glTF cameras and node extensions are not instantiated.");
+        var document = instances.Count == 0 ? null : RenderSceneDocument.FromScene(
+            new(meshes.ToArray(), materials.ToArray(), instances.ToArray(), ForwardCamera.Patch));
+        return new(document, nodes.ToArray(), parents.ToArray(),
+            model.Animations.Select(clip => new GLTFAnimationClip(clip.Name, clip.Duration)).ToArray(), diagnostics.ToArray());
+    }
+
+    public void Dispose() => THREE.AddonAssetCooker = previous;
+}

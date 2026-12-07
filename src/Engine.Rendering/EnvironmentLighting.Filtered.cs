@@ -40,6 +40,18 @@ public sealed partial class EnvironmentLighting
             throw new RenderContractException("ENVIRONMENT_CUBE_SIZE", $"Expected a power-of-two face size in 1..{maximum}, got {size}.");
     }
 
+    private static int FilteredMipCount(int size) => size == 1 ? 1
+        : 1 + Math.Max(1, BitOperations.Log2((uint)size) - BitOperations.Log2((uint)RoughestFaceSize));
+
+    internal static EnvironmentLighting RestoreFiltered(TextureCubeAsset diffuse, TextureCubeAsset specular, string sourceHash, int samples)
+    {
+        ValidateFilteredSize(specular.Size, null);
+        if (diffuse.Size is < 1 or > 16 || !BitOperations.IsPow2(diffuse.Size) || diffuse.MipCount != 1 ||
+            specular.MipCount != FilteredMipCount(specular.Size) || samples is < 1 or > MaximumSamples || !RenderMath.Hash(sourceHash))
+            throw new RenderContractException("ENVIRONMENT_BAKED_BOUNDS", "Invalid filtered environment cube receipt.");
+        return new(diffuse, specular, sourceHash, samples, usesPerceptualSpecularLod: true);
+    }
+
     internal static TextureCubeAsset MakeFilteredCube(int size, int mipCount, Func<int, Vector3, Vector4> sample, RenderBudgetPolicy? budget)
     {
         var levels = new float[mipCount][][];
@@ -59,8 +71,7 @@ public sealed partial class EnvironmentLighting
             || settings.Samples is < 1 or > MaximumSamples)
             throw new RenderContractException("ENVIRONMENT_BAKE_BOUNDS", "Diffuse size must be a power of two up to 16; sample count must be 1..256.");
         var policy = budget ?? RenderBudgetPolicy.Compatibility;
-        int specularMips = settings.SpecularSize == 1 ? 1
-            : 1 + Math.Max(1, BitOperations.Log2((uint)settings.SpecularSize) - BitOperations.Log2((uint)RoughestFaceSize));
+        int specularMips = FilteredMipCount(settings.SpecularSize);
         long diffuseBytes = RenderSceneBudget.TextureBytes(settings.DiffuseSize, settings.DiffuseSize, 6, 16, false, policy, 16);
         long fullSpecularBytes = RenderSceneBudget.TextureBytes(settings.SpecularSize, settings.SpecularSize, 6, 16, true, policy, MaximumFilteredSize);
         policy.ValidateInput(diffuseBytes + fullSpecularBytes);
