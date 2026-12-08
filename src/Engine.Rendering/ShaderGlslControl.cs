@@ -18,6 +18,46 @@ public sealed partial class ShaderGraphBuilder
         int id = AppendNode(ShaderOperation.GlslControl, type, ShaderSemantic.None, arguments, values, operation, source);
         return new(new ShaderValue(this, id), type);
     }
+
+    // A ternary's result type is known after lowering its first arm. Reserve the two
+    // zero initializers and local before opening the branch so neither arm can escape.
+    internal int ReserveGlslResult(ShaderSourceSpan source)
+    {
+        int scalar = AppendNode(ShaderOperation.Constant, ShaderValueType.Float, ShaderSemantic.None, [], [0], null, source);
+        int vector = AppendNode(ShaderOperation.Constant, ShaderValueType.Float4, ShaderSemantic.None, [], [0, 0, 0, 0], null, source);
+        return AppendNode(ShaderOperation.GlslControl, ShaderValueType.Float4, ShaderSemantic.None, [vector], [], "local", source);
+    }
+
+    internal ShaderGlslArithmetic.Value TypeGlslResult(int id, ShaderValueType type)
+    {
+        Mutable();
+        var local = Node(id);
+        var initial = Node(local.Arguments[0]);
+        int width = ShaderTypes.Components(type);
+        var zero = initial with { Type = type, Values = new float[width] };
+        if (ShaderGlslTypedNumeric.Integer(type) && width == 1)
+        {
+            ChargeDeclaration(RenderDeclarationBudget.TextBytes("literal"));
+            zero = zero with { Operation = ShaderOperation.GlslTypedNumeric, Name = "literal", Values = [0, 0] };
+        }
+        else if (ShaderGlslTypedNumeric.Extended(type) && width > 1)
+        {
+            ChargeDeclaration(RenderDeclarationBudget.TextBytes("construct"));
+            zero = zero with { Operation = ShaderOperation.GlslTypedNumeric, Name = "construct", Values = [],
+                Arguments = Enumerable.Repeat(initial.Id - 1, width).ToArray() };
+            var scalar = Node(initial.Id - 1);
+            if (ShaderGlslTypedNumeric.Integer(type))
+            {
+                ChargeDeclaration(4 + RenderDeclarationBudget.TextBytes("literal"));
+                nodes[scalar.Id] = scalar with { Operation = ShaderOperation.GlslTypedNumeric,
+                    Type = ShaderGlslTypedNumeric.Scalar(type), Name = "literal", Values = [0, 0] };
+            }
+            else nodes[scalar.Id] = scalar with { Type = ShaderValueType.Bool };
+        }
+        nodes[initial.Id] = zero;
+        nodes[id] = local with { Type = type };
+        return new(new ShaderValue(this, id), type);
+    }
 }
 
 internal static class ShaderGlslControl
@@ -97,7 +137,14 @@ internal static class ShaderGlslControl
                 {
                     var visible = scope;
                     while (visible is not null && visible.Node.Id != owner.Node.Id) visible = visible.Parent;
-                    if (visible is null) throw Error(node, "A GLSL control operand escapes its lexical scope.");
+                    if (visible is null)
+                    {
+                        var at = operand.Source;
+                        string value = at.Symbol.Length != 0 ? at.Symbol : operand.Name ?? $"node {operand.Id}";
+                        throw ShaderErrors.Fail("SHADER_GLSL_CONTROL_IR",
+                            $"Value '{value}' at {at.File}:{at.Line}:{at.Column} escapes its GLSL control region.",
+                            node, actual: value, hint: "Declare an accumulator in the enclosing scope and assign it inside the branch or loop.");
+                    }
                 }
                 if (!IsValue(operand) && !(IsOperation(node) && index == 0 &&
                     (Is(operand, "local") && node.Name is "get" or "set" ||
@@ -139,21 +186,32 @@ internal static class ShaderGlslControl
             }
         }
         if (scope is not null) throw Error(scope.Node, "Unclosed GLSL control region.");
-        void Root(int id)
+        void Root(int id, string output)
         {
-            if (scopes[id] is not null || !IsValue(nodes[id])) throw Error(nodes[id], "A shader output cannot reference an internal control value.");
+            // Input and uniform nodes are declared before the regions in generated shader code.
+            var node = nodes[id];
+            if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) return;
+            if (scopes[id] is not null || !IsValue(node))
+            {
+                var at = scopes[id]?.Node.Source ?? node.Source;
+                throw ShaderErrors.Fail("SHADER_GLSL_CONTROL_IR",
+                    $"Output '{output}' references an internal control value (node {id}, region at {at.File}:{at.Line}:{at.Column}).",
+                    node, actual: output, hint: "Declare the output's accumulator before the branch or loop and assign it inside the region.");
+            }
         }
-        Root(program.OutputNodeId);
-        if (program.VertexNormalNodeId is { } normal) Root(normal);
-        foreach (var varying in program.GlslVaryingData) if (varying.NodeId is { } id) Root(id);
-        if (program.ComputePairOutputs is { } pair) foreach (var output in pair.Ordered()) Root(output.NodeId);
+        Root(program.OutputNodeId, program.Stage == ShaderStage.Vertex ? "transformed" : "gl_FragColor");
+        if (program.VertexNormalNodeId is { } normal) Root(normal, "objectNormal");
+        foreach (var varying in program.GlslVaryingData) if (varying.NodeId is { } id) Root(id, varying.Name);
+        if (program.ComputePairOutputs is { } pair) foreach (var output in pair.Ordered()) Root(output.NodeId, output.Name);
         if (program.SurfaceOutputs is { } surface)
         {
-            Root(surface.BaseColor); Root(surface.Metallic); Root(surface.Roughness); Root(surface.Emission); Root(surface.Normal);
-            if (surface.LightingRadiance is { } light) Root(light);
-            if (surface.FragmentDepth is { } depth) Root(depth);
+            Root(surface.BaseColor, "baseColor"); Root(surface.Metallic, "metallic"); Root(surface.Roughness, "roughness");
+            Root(surface.Emission, "emission"); Root(surface.Normal, "surfaceNormal");
+            if (surface.LightingRadiance is { } light) Root(light, "lightingRadiance");
+            if (surface.FragmentDepth is { } depth) Root(depth, "gl_FragDepth");
             if (surface.Temporal is { } temporal)
-            { Root(temporal.PreviousWorldPosition); Root(temporal.Valid); Root(temporal.Identity); Root(temporal.Reactive); }
+            { Root(temporal.PreviousWorldPosition, "previousWorldPosition"); Root(temporal.Valid, "temporalValid");
+                Root(temporal.Identity, "temporalIdentity"); Root(temporal.Reactive, "temporalReactive"); }
         }
     }
 

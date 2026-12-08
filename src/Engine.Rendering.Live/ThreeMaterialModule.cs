@@ -13,7 +13,7 @@ public abstract class ThreeMaterialModule<TScene> : ISkeletonMaterialPrograms wh
                 InitialUniforms: material.InitialUniforms)
             {
                 CookFacingNormals = recipe.CookFacingNormals,
-                AuthorMaterialName = recipe.Material.name
+                AuthorMaterialLabel = recipe.Material.DiagnosticLabel(recipe.Id)
             };
         }).ToArray();
 }

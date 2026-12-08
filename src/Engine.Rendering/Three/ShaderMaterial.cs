@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Engine.Rendering;
 using N = System.Numerics;
@@ -71,11 +72,18 @@ public static partial class THREE
 
         private readonly Side cookedSide;
         private readonly bool cookedTransparent;
+        private readonly string sourceFile;
+        private readonly int sourceLine;
 
-        public ShaderMaterial(ShaderMaterialParameters? parameters = null) : this(parameters, register: true) { }
+        public ShaderMaterial(ShaderMaterialParameters? parameters) : this(parameters, register: true) { }
 
-        internal ShaderMaterial(ShaderMaterialParameters? parameters, bool register)
+        [OverloadResolutionPriority(1)]
+        public ShaderMaterial(ShaderMaterialParameters? parameters = null,
+            [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) : this(parameters, true, file, line) { }
+
+        internal ShaderMaterial(ShaderMaterialParameters? parameters, bool register, string file = "", int line = 0)
         {
+            (sourceFile, sourceLine) = (file, line);
             parameters ??= new();
             if (parameters.extensions.Count != 0)
                 throw ThreeContract.Unsupported("ShaderMaterial.extensions." + parameters.extensions.Keys.First());
@@ -111,6 +119,31 @@ public static partial class THREE
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not Matrix4)
                 .Select(pair => (pair.Key, ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             if (register) resourceRegistration?.Materials.Add(this);
+        }
+
+        internal string DiagnosticLabel(string id) => !string.IsNullOrWhiteSpace(name)
+            ? $"material '{name}' ({id})"
+            : sourceFile.Length != 0 ? $"ShaderMaterial at {sourceFile}:{sourceLine} ({id})" : $"ShaderMaterial '{id}'";
+
+        internal RenderContractException GlslDiagnostic(string id, string stage, ShaderBuildException error, int prefixLines = 0)
+        {
+            var diagnostic = error.Diagnostic;
+            var at = diagnostic.Source is { Line: > 0 } origin ? origin : new ShaderSourceSpan(stage, 1, 1);
+            if (at.File == id + ".vert" && prefixLines != 0)
+                at = at with { Line = Math.Max(1, at.Line - prefixLines) };
+            string symbol = diagnostic.Actual ?? at.Symbol;
+            string detail = symbol.Length == 0 ? "" : $" [{symbol}]";
+            return new RenderContractException("THREE_SHADER_GLSL",
+                $"{DiagnosticLabel(id)}, GLSL {at.File}:{at.Line}:{at.Column}{detail}: {error.Message}", at, diagnostic.NodeId)
+            { Hint = diagnostic.Hint ?? "Check the named GLSL expression and its declaration at the reported location." };
+        }
+
+        internal ShaderExpr<ShaderFloat4> CompileThreePass(ShaderGlslCompiler compiler, string source, string id)
+        {
+            compiler.ThreeControlFlow = true;
+            string stage = id + ".frag";
+            try { return compiler.CompilePass(source, stage); }
+            catch (ShaderBuildException error) { throw GlslDiagnostic(id, stage, error); }
         }
 
         private static readonly Texture UnboundSampler = new();
@@ -299,9 +332,10 @@ public static partial class THREE
             }
             var fragmentGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var vertexGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-            var fragment = new ShaderGlslCompiler(fragmentGraph);
+            var fragment = new ShaderGlslCompiler(fragmentGraph) { ThreeControlFlow = true };
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
+            vertex.ThreeControlFlow = true;
             Material.BindValues(fragmentGraph, fragment);
             foreach (var (name, texture) in Material.Samplers)
             {
@@ -322,20 +356,26 @@ public static partial class THREE
             foreach (var (name, type) in InstanceAttributes) vertex.BindThreeInstanceAttribute(name, type);
             Material.BindValues(vertexGraph, vertex);
 
+            int vertexPrefixLines = 0;
+            string stage = Id + ".vert";
             try
             {
                 string vertexSource = Material.vertexShader;
                 if (Instanced is { } mesh && vertexSource.Contains("USE_INSTANCING", StringComparison.Ordinal))
+                {
+                    vertexPrefixLines = mesh.HasInstanceColor ? 2 : 1;
                     vertexSource = "#define USE_INSTANCING 1\n" +
                         (mesh.HasInstanceColor ? "#define USE_INSTANCING_COLOR 1\n" : "") + vertexSource;
-                var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, Id + ".vert"));
+                }
+                var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, stage));
+                stage = Id + ".frag";
                 if (ScreenOutput is { } display)
                     display.BindMaterialOutput(fragmentGraph, fragment, Material.toneMapped, PerViewCamera);
                 var fragmentSource = Material.ThreeFragmentSource(ScreenOutput.HasValue);
                 bool translucent = Material.UsesTranslucentProgram;
                 var rgba = translucent
-                    ? fragment.CompileTranslucentMaterial(fragmentSource, Id + ".frag", cookedVertex)
-                    : fragment.CompileMaterial(fragmentSource, Id + ".frag", cookedVertex);
+                    ? fragment.CompileTranslucentMaterial(fragmentSource, stage, cookedVertex)
+                    : fragment.CompileMaterial(fragmentSource, stage, cookedVertex);
                 var surface = translucent ? GlslOutputs.TranslucentMaterial(fragmentGraph, rgba) : GlslOutputs.Material(fragmentGraph, rgba);
                 var entry = Material.CaptureBlend() is null ? Id : MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(Id);
                 var cookedFragment = fragmentGraph.BuildSurface(entry, surface, deviceMaterialAbi: true);
@@ -344,9 +384,7 @@ public static partial class THREE
             }
             catch (ShaderBuildException error)
             {
-                var diagnostic = error.Diagnostic;
-                throw new RenderContractException("THREE_SHADER_GLSL",
-                    $"ShaderMaterial '{Id}' {diagnostic.Source}: {error.Message}") { Hint = diagnostic.Hint };
+                throw Material.GlslDiagnostic(Id, stage, error, vertexPrefixLines);
             }
         }
 

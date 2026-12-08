@@ -63,6 +63,8 @@ public sealed partial class ShaderGlslCompiler
         // Recover the affine inverse for world-space vertex displacement, including instances.
         ShaderExpr<ShaderFloat4>[]? fromWorld = null;
         BindCameraColumns("engineThreeWorldToLocal", i => (fromWorld ??= WorldToLocal())[i]);
+        ShaderExpr<ShaderFloat4>[]? fromView = null;
+        BindCameraColumns("engineThreeViewToWorld", i => (fromView ??= ViewToWorld())[i]);
 
         // Bind lazily so the usual gl_Position shorthand does not evaluate unused matrix products.
         BindCameraColumns("modelViewMatrix", i => Transform(view, model[i]));
@@ -87,6 +89,19 @@ public sealed partial class ShaderGlslCompiler
                     graph.Component(normal[1], i), graph.Component(normal[2], i)), graph.Constant(0f));
             var offset = Transform([result[0], result[1], result[2], graph.Constant(System.Numerics.Vector4.Zero)],
                 graph.Scale(world[3], graph.Constant(-1f)));
+            result[3] = graph.Compose(graph.Rgb(offset), graph.Constant(1f));
+            return result;
+        }
+
+        ShaderExpr<ShaderFloat4>[] ViewToWorld()
+        {
+            var result = new ShaderExpr<ShaderFloat4>[4];
+            var zero = graph.Constant(0f);
+            for (int i = 0; i < 3; i++)
+                result[i] = graph.Vector4(graph.Component(view[0], i), graph.Component(view[1], i),
+                    graph.Component(view[2], i), zero);
+            var offset = Transform([result[0], result[1], result[2], graph.Constant(System.Numerics.Vector4.Zero)],
+                graph.Scale(view[3], graph.Constant(-1f)));
             result[3] = graph.Compose(graph.Rgb(offset), graph.Constant(1f));
             return result;
         }

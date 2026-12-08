@@ -67,7 +67,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }
-        var rgba = glsl.CompilePass(material.ThreeFragmentSource(screen: false), id + ".frag");
+        var rgba = material.CompileThreePass(glsl, material.ThreeFragmentSource(screen: false), id);
         var program = graph.Build("threeComposerShader", GlslOutputs.Color(graph, rgba));
         var samples = program.Resources.ToDictionary(resource => resource.Name, resource =>
         {
