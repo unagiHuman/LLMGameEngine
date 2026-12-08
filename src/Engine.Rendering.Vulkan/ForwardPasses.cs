@@ -68,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
     {ValidateModuleWorkgroup(asset);fixed(uint* words=asset.Words){var create=new ShaderModuleCreateInfo{SType=StructureType.ShaderModuleCreateInfo,CodeSize=(nuint)(asset.Words.Length*4),PCode=words};long timing=InitializationStart();Result result=_vk.CreateShaderModule(_device,in create,null,out var module);InitializationEnd("shader-module",timing,asset.Sha256);if(candidate)CandidateCheck(result,"CreateModule");else Check(result,"CreateModule");Created();return module;}}
     private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false,bool sceneBackground=false,bool tangentInput=false,bool attributeOffsets=false,
         RasterPipelineState rasterState=default, string? facingFragment=null, SpirvAsset? facingAsset=null, MaterialShaderPackage? sceneLightShader=null,
-        bool resolveGuides=false
+        bool resolveGuides=false, bool threeTransparent=false
 #if SHADER_DEVELOPMENT_WORKER
         ,bool background=false
 #endif
@@ -86,6 +86,9 @@ public sealed unsafe partial class ForwardRenderer
             !UsesForwardSurfaceData && (pass.Handle == _forwardPass.Handle || pass.Handle == _offscreenViewPass.Handle ||
                 pass.Handle == _offscreenViewDepthPass.Handle || pass.Handle == _fullColorCubePass.Handle);
         if (colorExperiment) fragment = ColorExperimentFragment(fragment!);
+        if (threeTransparent && _profileColorExperiment == "three-transparent-constant" && pass.Handle == _forwardPass.Handle &&
+            rasterState.ColorBlend is { Enabled: true } && !rasterState.AlphaToCoverage)
+            fragment = ConstantTransparentFragment.Value;
         try
         {
 #if SHADER_DEVELOPMENT_WORKER
@@ -180,7 +183,7 @@ public sealed unsafe partial class ForwardRenderer
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
             if((rasterState.NoColor||rasterState.DepthPhase==ColorDepthPhase.Prepass)&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
             bool multisampledTransparent = UsesMultisampledTransparentPass && pass.Handle == _transparentPass.Handle;
-            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi||multisampledTransparent?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
+            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=shadow||rasterState.DepthOnlyView?0u:imageUi||multisampledTransparent?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             if (_rasterOutputs.Length != 0 && pass.Handle == _forwardPass.Handle)
             {
                 var written = fragment?.RasterLocations(inputs: false);
@@ -199,7 +202,7 @@ public sealed unsafe partial class ForwardRenderer
             if (rasterState == default && !ui && !sceneBackground &&
                 (pass.Handle == _forwardPass.Handle || pass.Handle == _shadowPass.Handle || pass.Handle == _transparentPass.Handle))
                 _rasterRecipes.Add(pipeline.Handle, new(vertex, sourceFragment, pass, layout, shadow, surfaceAttachmentCount,
-                    materialBlend, transparentTemporal, deformationMotion, tangentInput, attributeOffsets, facingFragment, facingAsset, sceneLightShader));
+                    materialBlend, transparentTemporal, deformationMotion, tangentInput, attributeOffsets, facingFragment, facingAsset, sceneLightShader, threeTransparent));
             return pipeline;
         }
         catch{if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}throw;}

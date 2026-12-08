@@ -523,14 +523,16 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var program=target.Program;
                 target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:MainTransparentPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend,
-                    facingFragment: program is null ? StandardFacingShader(RenderSceneTransparency.IsSorted(material.Blend)) : null);
+                    facingFragment: program is null ? StandardFacingShader(RenderSceneTransparency.IsSorted(material.Blend)) : null,
+                    threeTransparent: ProfileThreeTransparent(program));
             }
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
                 var program=target.Program??throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
                 target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:MainTransparentPass,program.Layout,false,false,true,materialBlend:material.Blend,
                     transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment),
-                    attributeOffsets: material.UsePremultipliedAttributeOffsets && UsesForwardVertexAttributes(program.Package));
+                    attributeOffsets: material.UsePremultipliedAttributeOffsets && UsesForwardVertexAttributes(program.Package),
+                    threeTransparent: ProfileThreeTransparent(program));
             }
             return target;
         }

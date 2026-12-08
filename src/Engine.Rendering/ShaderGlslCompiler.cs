@@ -41,6 +41,7 @@ public sealed partial class ShaderGlslCompiler
     /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
     public bool PreferRuntimeBranches { get; set; }
     internal bool ThreeControlFlow { get; set; }
+    internal bool ThreeCutoutColor { get; set; }
     internal bool UseLitVertexColors { get; set; }
     internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
@@ -238,7 +239,8 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         {
             LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
-            PreferRuntimeBranches = PreferRuntimeBranches, ThreeControlFlow = ThreeControlFlow, ThreeColorChunk = ThreeColorChunk
+            PreferRuntimeBranches = PreferRuntimeBranches, ThreeControlFlow = ThreeControlFlow, ThreeColorChunk = ThreeColorChunk,
+            ThreeCutoutColor = ThreeCutoutColor
         };
         try
         {
@@ -725,7 +727,8 @@ public sealed partial class ShaderGlslCompiler
             {
                 LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl,
                 PreferRuntimeBranches = PreferRuntimeBranches && !function.Library,
-                ThreeControlFlow = ThreeControlFlow && !function.Library
+                ThreeControlFlow = ThreeControlFlow && !function.Library,
+                cutoutColorTail = cutoutColorTail && !function.Library
             };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
@@ -951,7 +954,11 @@ public sealed partial class ShaderGlslCompiler
                     }
                     if(outputs.Length==0&&!lit)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
                 }
-                frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();
+                frames.Push(new("void",null));
+                if (ThreeCutoutColor && unit.HasDiscard && raster is null)
+                    ExecuteCutoutColor(function.Body);
+                else _ = Execute(function.Body, True);
+                frames.Pop();
                 ShaderExpr<ShaderFloat4> ReadOutput(Token name) =>
                     math.As<ShaderFloat4>(Numeric(Lookup(name).Value, name.Span), name.Span);
                 if (raster is not null)
@@ -1199,12 +1206,14 @@ public sealed partial class ShaderGlslCompiler
                 var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
         }
-        private Flow ExecuteSequence(Statement[] statements,Mask mask)
+        private Flow ExecuteSequence(Statement[] statements,Mask mask, int cutoutBoundary = -1)
         {
             var result=new Flow(mask,False,False,False);
             for (int i = 0; i < statements.Length; i++)
             {
                 var statement = statements[i];
+                if (i == cutoutBoundary)
+                    BeginCutoutColorTail(new Sequence(new Token("", statement.Span), statements[i..]));
                 if (!KeepLegacyControl && !forceUnrollForTest && statement is If && i + 1 < statements.Length && ContainsReturn(statement) &&
                     loopDepth == 0 && eagerControlDepth == 0 &&
                     (ThreeControlFlow || PreferRuntimeBranches || ControlCost(statement) >= BranchOperationThreshold ||
@@ -1700,6 +1709,7 @@ public sealed partial class ShaderGlslCompiler
 
         private Data Invoke(Call call)
         {
+            if (preCutoutValues.TryGetValue(call, out var prepared)) return prepared;
             string name=call.Identifier.Text;var at=call.Span;
             if (ThreeColorChunk is { } chunk && name is "engineThreeToneChunk" or "engineThreeColorChunk")
             {

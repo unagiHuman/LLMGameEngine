@@ -87,7 +87,7 @@ internal static class ShaderGlslControl
             "local" => count == 1 && IsValue(At(0)) && node.Type == At(0).Type,
             "get" => count == 1 && Is(At(0), "local") && node.Type == At(0).Type,
             "set" => count == 2 && boolean && Is(At(0), "local") && IsValue(At(1)) && At(0).Type == At(1).Type,
-            "if" => count == 1 && boolean && Flag(0),
+            "if" or "discard-coverage" => count == 1 && boolean && Flag(0),
             "test" => count == 2 && boolean && Is(At(0), "loop") && Flag(1),
             "break" or "continue" or "body" or "end-body" or "end-loop" => count == 1 && boolean && Is(At(0), "loop"),
             "else" or "end-if" or "exhausted" or "loop" => count == 0 && boolean,
@@ -154,6 +154,11 @@ internal static class ShaderGlslControl
             if (!IsOperation(node)) continue;
             switch (node.Name)
             {
+                case "discard-coverage":
+                    if (scope is not null || program.Stage != ShaderStage.Fragment ||
+                        !MaterialShaderAuthoring.IsGlslDiscard(program) || !ThreeVertexInputs.IsThreeProgram(program))
+                        throw Error(node, "Early cutout requires the outer scope of a Three masked fragment.");
+                    break;
                 case "if": Open(node, "if"); break;
                 case "else": Close(node, "if"); Open(node, "else"); break;
                 case "end-if":

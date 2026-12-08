@@ -7,10 +7,17 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private static readonly Lazy<SpirvAsset> ConstantColorFragment = new(() =>
+    private static readonly Lazy<SpirvAsset> ConstantColorFragment = new(() => BuildConstantColorFragment(transparent: false));
+    private static readonly Lazy<SpirvAsset> ConstantTransparentFragment = new(() => BuildConstantColorFragment(transparent: true));
+
+    private bool ProfileThreeTransparent(ProgramTarget? program) => _profileColorExperiment == "three-transparent-constant" &&
+        program is not null && program.Package.Fragment.HasGlslTranslucentMaterial && ThreeVertexInputs.IsThreeProgram(program.Package.Vertex);
+
+    private static SpirvAsset BuildConstantColorFragment(bool transparent)
     {
-        // Fragment main writes (0.5, 0.5, 0.5, 1) and object ID zero. It has no inputs.
-        var shader = new SpirvAsset("profile-constant-color", "", [
+        // Fragment main writes constant color and object ID zero. Alpha 0.5 keeps destination blending active.
+        uint alpha = transparent ? 0x0000000bu : 0x0000000cu;
+        var shader = new SpirvAsset(transparent ? "profile-constant-transparent" : "profile-constant-color", "", [
             0x07230203, 0x00010300, 0x00000000, 0x00000010, 0x00000000, 0x00020011, 0x00000001, 0x0003000e,
             0x00000000, 0x00000001, 0x0007000f, 0x00000004, 0x00000001, 0x6e69616d, 0x00000000, 0x00000002,
             0x00000003, 0x00030010, 0x00000001, 0x00000007, 0x00040047, 0x00000002, 0x0000001e, 0x00000000,
@@ -19,13 +26,13 @@ public sealed unsafe partial class ForwardRenderer
             0x00040015, 0x00000008, 0x00000020, 0x00000000, 0x00040020, 0x00000009, 0x00000003, 0x00000007,
             0x00040020, 0x0000000a, 0x00000003, 0x00000008, 0x0004002b, 0x00000006, 0x0000000b, 0x3f000000,
             0x0004002b, 0x00000006, 0x0000000c, 0x3f800000, 0x0007002c, 0x00000007, 0x0000000d, 0x0000000b,
-            0x0000000b, 0x0000000b, 0x0000000c, 0x0004002b, 0x00000008, 0x0000000e, 0x00000000, 0x0004003b,
+            0x0000000b, 0x0000000b, alpha, 0x0004002b, 0x00000008, 0x0000000e, 0x00000000, 0x0004003b,
             0x00000009, 0x00000002, 0x00000003, 0x0004003b, 0x0000000a, 0x00000003, 0x00000003, 0x00050036,
             0x00000004, 0x00000001, 0x00000000, 0x00000005, 0x000200f8, 0x0000000f, 0x0003003e, 0x00000002,
             0x0000000d, 0x0003003e, 0x00000003, 0x0000000e, 0x000100fd, 0x00010038,
         ]);
         return shader with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(shader.Encode())) };
-    });
+    }
 
     private SpirvAsset ColorExperimentFragment(SpirvAsset fragment)
     {

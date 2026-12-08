@@ -50,7 +50,7 @@ public static partial class THREE
                 if (target != composer?.Target &&
                     cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
                     usesOffscreenCameras = retainInactiveViews = true;
-            var formats = resources.Targets.Where(target => target.format != RedFormat).Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
+            var formats = resources.Targets.Where(target => !target.DepthOnly && target.format != RedFormat).Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
             var variants = new List<ThreeColorRecipe>();
             foreach (var material in resources.Materials)
             {
@@ -91,7 +91,7 @@ public static partial class THREE
                 if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
                     (draw.Layout!.Value.Width, draw.Layout.Value.Height) != viewport))
                     postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
-                sources.Add(target.texture, new(draw.Id, kind, target.texture, RenderViewPlane.Color));
+                if (!target.DepthOnly) sources.Add(target.texture, new(draw.Id, kind, target.texture, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
@@ -168,6 +168,8 @@ public static partial class THREE
 
         private ThreeTextureSource RequireSource(Texture texture, string name)
         {
+            if (texture is RenderTargetTexture { Target.DepthOnly: true })
+                throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", $"Sampler '{name}' needs depthTexture for a depth-only target.");
             if (sources.TryGetValue(texture, out var source)) return source;
             if (texture is CubeRenderTargetTexture cube)
             {
@@ -297,7 +299,7 @@ public static partial class THREE
                 {
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
-                        ExcludeReaders: true);
+                        ExcludeReaders: true) { DepthOnly = target.DepthOnly };
                     dirty = true;
                 }
                 else offscreenViews[count] = previous;

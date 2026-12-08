@@ -24,6 +24,18 @@ internal static class ShaderJson
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
+        => program.ThreeShadowCoverage is { } coverage ? Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", ShaderProgram.ThreeCutoutSchema);
+            writer.WritePropertyName("color");
+            writer.WriteRawValue(WriteUnpaired(program));
+            writer.WritePropertyName("shadow");
+            writer.WriteRawValue(coverage.CanonicalJson);
+            writer.WriteEndObject();
+        }) : WriteUnpaired(program);
+
+    private static string WriteUnpaired(ShaderProgram program)
         => program.SurfaceOutputs?.Raster is { } raster ? Json(writer =>
         {
             writer.WriteStartObject();
@@ -351,6 +363,20 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == ShaderProgram.ThreeCutoutSchema)
+            {
+                if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Three cutout variants require their outer schema.");
+                Keys(root, "schemaVersion", "color", "shadow");
+                ShaderProgram ReadVariant(string name)
+                {
+                    var payload = root.GetProperty(name);
+                    if (payload.GetProperty("schemaVersion").GetInt32() == ShaderProgram.ThreeCutoutSchema)
+                        throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Nested Three cutout variants are invalid.");
+                    return Read(payload.GetRawText(), previouslyValidated);
+                }
+                var color = ReadVariant("color");
+                return color.WithThreeShadowCoverage(ReadVariant("shadow"));
+            }
             if (schema == ShaderRasterOutputs.Schema)
             {
                 if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Raster outputs require their outer schema.");

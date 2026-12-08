@@ -296,6 +296,7 @@ public static partial class THREE
             var plane = texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color;
             if (expected.Kind != SourceKind.View || plane != expected.Plane || texture.Layout != original.Layout ||
                 target is null || !cookedTargets.TryGetValue(target, out var cooked) ||
+                (target.DepthOnly && plane == RenderViewPlane.Color) ||
                 target.texture.Layout != cooked.Layout.Sampler || target.depthTexture != cooked.Layout.Depth ||
                 (plane == RenderViewPlane.Depth && (texture != cooked.Layout.Depth || texture.Layout != cooked.Layout.DepthSampler ||
                     texture is DepthTexture depth && original is DepthTexture prior &&

@@ -182,7 +182,9 @@ public sealed partial class ShaderDevelopmentCooker
             }
 
             string depthHash = colorDepth
-                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderAuthoring.WrapColorDepthCoverage(source, fragment))) : "";
+                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderAuthoring.WrapColorDepthCoverage(
+                    MaterialShaderPackage.EagerCoverageSource(fragment, vertex, fixedSource, hdrSource, shadowDepth, source),
+                    fragment.ThreeShadowCoverage ?? fragment))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
                 vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash + depthHash,
                 fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);

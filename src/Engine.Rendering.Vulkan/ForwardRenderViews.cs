@@ -15,7 +15,7 @@ public sealed record ForwardRenderViewInspection(string Id, int Width, int Heigh
 public sealed unsafe partial class ForwardRenderer
 {
     private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
-        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false);
+        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false);
     private sealed record OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
 
     private sealed class RenderViewTarget(RenderViewKey key)
@@ -120,12 +120,12 @@ public sealed unsafe partial class ForwardRenderer
         if (views.Views.Any(view => (byteMain || view.ColorFormat == RenderViewColorFormat.Rgba8Unorm) && view.Camera.ThreeCamera is null))
             throw new RenderContractException("RENDER_VIEW_FORMAT", "RGBA8 additional scene targets require the Three renderer.");
         if (_color.Format != Format.R16G16B16A16Sfloat &&
-            views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
+            views.Views.Any(view => !view.DepthOnly && view.ColorFormat == RenderViewColorFormat.Rgba16Float))
         {
             RequireViewFormat(byteMain ? Format.R32G32B32A32Sfloat : _color.Format, FormatFeatureFlags.BlitSrcBit);
             RequireViewFormat(Format.R16G16B16A16Sfloat, FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageBit);
         }
-        if (views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba8Unorm))
+        if (views.Views.Any(view => !view.DepthOnly && view.ColorFormat == RenderViewColorFormat.Rgba8Unorm))
         {
             RequireViewFormat(Format.R8G8B8A8Unorm, FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.ColorAttachmentBlendBit |
                 FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.SampledImageFilterLinearBit);
@@ -240,7 +240,19 @@ public sealed unsafe partial class ForwardRenderer
         uint width = (uint)key.Width, height = (uint)key.Height;
         try
         {
-            if (!key.OutputOnly)
+            if (key.DepthOnly)
+            {
+                const ImageUsageFlags usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
+                RequireSingleSampleViewImage(key, _depthFormat, usage);
+                target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat, usage, ImageAspectFlags.DepthBit);
+                target.Pass = _shadowPass;
+                ImageView attachment = target.Depth.View;
+                var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = target.Pass,
+                    AttachmentCount = 1, PAttachments = &attachment, Width = width, Height = height, Layers = 1 };
+                Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
+                Created();
+            }
+            else if (!key.OutputOnly)
             {
                 var rasterFormat = key.Format == RenderViewColorFormat.Rgba8Unorm ? Format.R8G8B8A8Unorm
                     : fullColorCube || _pipelineSettings?.HdrColor == RenderHdrColorFormat.Rgba8Unorm
@@ -270,7 +282,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             target.Uniform = Buffer(ForwardLayout.ViewFrameBytes, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
-            if (!key.OutputOnly)
+            if (!key.OutputOnly && !key.DepthOnly)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
                 var rasterFormat = target.Raster!.Format;
@@ -357,7 +369,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
                 var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
-                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame);
+                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly);
                 if (!old.Remove(key, out var target))
                 {
                     if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
@@ -460,7 +472,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var key = node.Value.Key;
             if (key.Id == id && key.Format == history.Format && (key.Width, key.Height) == (history.Extent.Width, history.Extent.Height) &&
-                (plane != RenderViewPlane.Depth || key.RetainDepth))
+                (plane == RenderViewPlane.Depth ? key.RetainDepth : !key.DepthOnly))
             {
                 _inactiveRenderViews.Remove(node);
                 _inactiveRenderViews.AddFirst(node);
@@ -923,7 +935,7 @@ public sealed unsafe partial class ForwardRenderer
             int viewTiming = _gpuProfileDetailQueries.Handle != 0
                 ? BeginGpuProfileDetail(profileId!)
                 : -1;
-            var raster = target.Raster!;
+            var raster = target.Raster;
             var depth = target.Depth!;
             int firstDraw = draws;
             string? workId = RecordingGpuWork ? "view-offscreen-" + target.Key.Id : null;
@@ -940,7 +952,7 @@ public sealed unsafe partial class ForwardRenderer
                 : -1;
             string? publicationId = RecordingGpuWork ? "view-publication/" + target.Key.Id : null;
             int publicationWork = publicationId is null ? -1 : BeginGpuWork(publicationId);
-            if (target.Conversion is { } converted)
+            if (raster is not null && target.Conversion is { } converted)
             {
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
                     PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit);
@@ -955,7 +967,7 @@ public sealed unsafe partial class ForwardRenderer
                 Transition(converted, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
                     PipelineStageFlags.TransferBit, readers, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
             }
-            else
+            else if (raster is not null)
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
                     PipelineStageFlags.ColorAttachmentOutputBit, readers, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
             if (target.Key.RetainDepth)
@@ -970,9 +982,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordRenderViewRaster(RenderViewTarget target, ref int draws, ref int instanceDraws)
     {
-        foreach (var image in new[] { target.Raster!, target.ObjectIds! })
-            Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
-                PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+        if (!target.Key.DepthOnly)
+            foreach (var image in new[] { target.Raster!, target.ObjectIds! })
+                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
         Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
             PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
         _recordingRenderView = target;
@@ -1045,7 +1058,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
             target.Key.Id, target.Key.Width, target.Key.Height,
-            target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? RenderViewColorFormat.Rgba8Unorm :
+            target.Key.DepthOnly || target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? target.Key.Format :
                 target.Color.Format == Format.R16G16B16A16Sfloat ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float, target.Key.RetainDepth,
             target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason }).ToArray();
     }
