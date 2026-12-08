@@ -1,4 +1,5 @@
 using Engine.Rendering;
+using ThreeRenderer = Engine.Three.THREE.WebGLRenderer;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
@@ -56,6 +57,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private List<RenderViewTarget> _renderViewTargets = [];
     private readonly LinkedList<RenderViewTarget> _inactiveRenderViews = new();
+    private readonly Dictionary<ThreeRenderer.ViewColorAttachment, RenderViewTarget> _threeViewColorStages = new();
     private readonly PreparedRenderWorld _renderViewCulling = new(4096);
     private RenderViewTarget? _recordingRenderView;
     private Dictionary<string, DescriptorSet> _renderViewBaseSets = new(StringComparer.Ordinal);
@@ -254,31 +256,11 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (!key.OutputOnly)
             {
-                var rasterFormat = key.Format == RenderViewColorFormat.Rgba8Unorm ? Format.R8G8B8A8Unorm
-                    : fullColorCube || _pipelineSettings?.HdrColor == RenderHdrColorFormat.Rgba8Unorm
-                        ? Format.R32G32B32A32Sfloat : _color.Format;
-                bool separatePass = fullColorCube || rasterFormat != _color.Format;
-                bool convertToHalf = key.Format == RenderViewColorFormat.Rgba16Float && rasterFormat != Format.R16G16B16A16Sfloat;
-                const ImageUsageFlags colorUsage = ImageUsageFlags.ColorAttachmentBit |
-                    ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
-                var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
-                if (Msaa != RenderMsaaSamples.Disabled || separatePass)
-                {
-                    RequireSingleSampleViewImage(key, rasterFormat, colorUsage);
-                    RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
-                    RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
-                    if (convertToHalf)
-                        RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit);
-                }
-                target.Raster = BorrowResizeImage(retained?.Raster) ?? Image(width, height, rasterFormat,
-                    colorUsage, ImageAspectFlags.ColorBit);
-                // The color attachment already has the requested storage and sampling format.
-                // Publishing it directly avoids a nearest blit with no conversion.
-                if (convertToHalf)
-                    target.Conversion = BorrowResizeImage(retained?.Conversion) ?? Image(width, height, Format.R16G16B16A16Sfloat,
-                        ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
-                target.ObjectIds = BorrowResizeImage(retained?.ObjectIds) ?? Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
-                target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat, depthUsage, ImageAspectFlags.DepthBit);
+                if (discardUnusedAttachments && _threeViewColorStages.Remove(ViewColorStageKey(key), out var staged))
+                    (target.Raster, target.Conversion, target.ObjectIds, target.Depth) =
+                        (staged.Raster, staged.Conversion, staged.ObjectIds, staged.Depth);
+                else
+                    CreateRenderViewAttachments(target, fullColorCube, retained);
             }
             target.Uniform = Buffer(ForwardLayout.ViewFrameBytes, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
@@ -335,6 +317,38 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+    private void CreateRenderViewAttachments(RenderViewTarget target, bool fullColorCube, RenderViewTarget? retained, bool recoverable = false)
+    {
+        var key = target.Key;
+        uint width = (uint)key.Width, height = (uint)key.Height;
+        var rasterFormat = key.Format == RenderViewColorFormat.Rgba8Unorm ? Format.R8G8B8A8Unorm
+            : fullColorCube || _pipelineSettings?.HdrColor == RenderHdrColorFormat.Rgba8Unorm
+                ? Format.R32G32B32A32Sfloat : _color.Format;
+        bool separatePass = fullColorCube || rasterFormat != _color.Format;
+        bool convertToHalf = key.Format == RenderViewColorFormat.Rgba16Float && rasterFormat != Format.R16G16B16A16Sfloat;
+        const ImageUsageFlags colorUsage = ImageUsageFlags.ColorAttachmentBit |
+            ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit;
+        const ImageUsageFlags conversionUsage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit;
+        var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
+        if (Msaa != RenderMsaaSamples.Disabled || separatePass || recoverable)
+        {
+            RequireSingleSampleViewImage(key, rasterFormat, colorUsage);
+            RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
+            RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
+            if (convertToHalf) RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, conversionUsage);
+        }
+        target.Raster = BorrowResizeImage(retained?.Raster) ?? Image(width, height, rasterFormat,
+            colorUsage, ImageAspectFlags.ColorBit, recoverable: recoverable);
+        // Publish the raster image directly when it already has the requested sampling format.
+        if (convertToHalf)
+            target.Conversion = BorrowResizeImage(retained?.Conversion) ?? Image(width, height, Format.R16G16B16A16Sfloat,
+                conversionUsage, ImageAspectFlags.ColorBit, recoverable: recoverable);
+        target.ObjectIds = BorrowResizeImage(retained?.ObjectIds) ?? Image(width, height, Format.R32Uint,
+            ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit, recoverable: recoverable);
+        target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat,
+            depthUsage, ImageAspectFlags.DepthBit, recoverable: recoverable);
+    }
+
     private void RequireSingleSampleViewImage(RenderViewKey key, Format format, ImageUsageFlags usage)
     {
         var result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
@@ -347,11 +361,56 @@ public sealed unsafe partial class ForwardRenderer
         CandidateCheck(result, "GetPhysicalDeviceImageFormatProperties");
     }
 
+    private static ThreeRenderer.ViewColorAttachment ViewColorStageKey(RenderViewKey key)
+        => new(key.Id, key.Width, key.Height, key.Format, key.RetainDepth);
+
+    private Action? StageThreeViewColors(IReadOnlyList<ThreeRenderer.ViewColorAttachment> requests)
+    {
+        Own();
+        if (_pipelineSettings is null || IsDeferred)
+            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Three light targets require Windows Forward.");
+        var stagedByRequest = new List<ThreeRenderer.ViewColorAttachment>(requests.Count);
+        try
+        {
+            foreach (var request in requests)
+            {
+                // Existing color history stays owned by the active or inactive view
+                // until normal view preparation decides whether to reuse it.
+                if (_threeViewColorStages.ContainsKey(request) || _renderViewTargets.Concat(_inactiveRenderViews).Any(target =>
+                    !target.Key.DepthOnly && ViewColorStageKey(target.Key) == request)) continue;
+                var staged = new RenderViewTarget(new(request.Id, request.Width, request.Height, request.Format,
+                    request.RetainDepth, 0, 0, false));
+                _threeViewColorStages.Add(request, staged);
+                stagedByRequest.Add(request);
+                CreateRenderViewAttachments(staged, fullColorCube: false, retained: null, recoverable: true);
+            }
+        }
+        catch
+        {
+            DiscardRequest();
+            throw;
+        }
+        return stagedByRequest.Count == 0 ? null : DiscardRequest;
+
+        void DiscardRequest()
+        {
+            foreach (var request in stagedByRequest)
+                if (_threeViewColorStages.Remove(request, out var staged)) DestroyRenderViewTarget(staged);
+        }
+    }
+
+    private void DiscardThreeViewColors()
+    {
+        foreach (var staged in _threeViewColorStages.Values) DestroyRenderViewTarget(staged);
+        _threeViewColorStages.Clear();
+    }
+
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
         PreparedOffscreenView[]? prepared = null, InstancePackingSnapshot? packed = null, bool ownedRows = false)
     {
         if (input.Scene.Views is not { } views)
         {
+            DiscardThreeViewColors();
             if (RecordingLocalFrame && (_renderViewTargets.Count > 0 || _inactiveRenderViews.Count > 0)) RestoreLocalRenderViewBindings();
             if (_renderViewTargets.Count > 0 || _inactiveRenderViews.Count > 0) DestroyRenderViews();
             return;
@@ -406,6 +465,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var target in created) DestroyRenderViewTarget(target);
             throw;
         }
+        finally { DiscardThreeViewColors(); }
         if (baseSets is not null)
         {
             DestroyViewPool(_renderViewBasePool, _renderViewBaseSets.Count);
@@ -416,11 +476,32 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var target in reused) _inactiveRenderViews.Remove(target);
         foreach (var target in old.Values)
         {
-            if (!views.RetainInactiveViews) { DestroyRenderViewTarget(target); continue; }
+            if (!views.RetainInactiveViews || target.Key.DepthOnly &&
+                next.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)))
+            {
+                DestroyRenderViewTarget(target);
+                continue;
+            }
             target.Input = null;
             target.Selection = null;
             target.Visible.Clear();
             _inactiveRenderViews.AddFirst(target);
+        }
+        if (views.RetainInactiveViews && created.Count != 0)
+        {
+            var node = _inactiveRenderViews.First;
+            while (node is not null)
+            {
+                var following = node.Next;
+                var target = node.Value;
+                if (target.Key.DepthOnly &&
+                    created.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)))
+                {
+                    _inactiveRenderViews.Remove(node);
+                    DestroyRenderViewTarget(target);
+                }
+                node = following;
+            }
         }
         if (!views.RetainInactiveViews)
             while (_inactiveRenderViews.Last is { } oldest)
@@ -1090,6 +1171,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyRenderViews()
     {
+        DiscardThreeViewColors();
         DestroyViewPool(_renderViewBasePool, _renderViewBaseSets.Count);
         _renderViewBasePool = default;
         _renderViewBaseSets.Clear();

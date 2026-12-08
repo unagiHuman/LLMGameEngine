@@ -24,7 +24,13 @@ public static partial class THREE
         private readonly HashSet<ShaderMaterial> cookedQuads = [];
         private readonly Dictionary<WebGLRenderTarget, PostTargetExtent> postTargets = new();
         private readonly HashSet<WebGLRenderTarget> depthOnlyViews = [];
+        private readonly Dictionary<string, WebGLRenderTarget> deferredColorViews = new(StringComparer.Ordinal);
+        private readonly HashSet<WebGLRenderTarget> promotedColorViews = [];
+        private readonly HashSet<string> pendingViewColors = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> targetColorReasons = new(StringComparer.Ordinal);
         private string? targetColorDiagnostic;
+        internal readonly record struct ViewColorAttachment(string Id, int Width, int Height, RenderViewColorFormat Format, bool RetainDepth);
+        internal Func<IReadOnlyList<ViewColorAttachment>, Action?>? StageColorAttachments { get; set; }
         private ThreeColorRecipe[] optionalColors = [];
         private bool retainInactiveViews;
         internal PostTargetExtent? ColorTargetExtent(WebGLRenderTarget? target)
@@ -171,6 +177,10 @@ public static partial class THREE
         private void FreezeTargetColorUsage()
         {
             depthOnlyViews.Clear();
+            deferredColorViews.Clear();
+            promotedColorViews.Clear();
+            pendingViewColors.Clear();
+            targetColorReasons.Clear();
             targetColorDiagnostic = null;
             var candidates = declaration.Take(mainDraw)
                 .Where(draw => !draw.LoadsTarget && draw.OrthographicCamera is not null && draw.Layout?.Depth is not null)
@@ -192,7 +202,6 @@ public static partial class THREE
                 switchable ??= name;
             }
 
-            var diagnostics = new List<string>(candidates.Length);
             foreach (var draw in candidates)
             {
                 var target = draw.Target!;
@@ -201,19 +210,27 @@ public static partial class THREE
                     reason = "omitted (explicit depthOnly)";
                 else if (direct.TryGetValue(target, out string? reader))
                     reason = $"kept (color sampler '{reader}')";
-                else if (switchable is not null)
-                    reason = $"kept (possible color sampler switch from '{switchable}', including feedback)";
                 else if (createdResources is null)
                     reason = "kept (no closed ThreeScene.Create() resource set)";
+                else if (switchable is not null)
+                {
+                    depthOnlyViews.Add(target);
+                    deferredColorViews.Add(draw.Id, target);
+                    reason = $"omitted until a color sampler switches to this target (for example '{switchable}')";
+                }
                 else
                 {
                     depthOnlyViews.Add(target);
                     reason = "omitted (Cook found no possible color reader)";
                 }
-                diagnostics.Add($"THREE_TARGET_COLOR {draw.Id}: color and object IDs {reason}.");
+                targetColorReasons.Add(draw.Id, reason);
             }
-            targetColorDiagnostic = string.Join('\n', diagnostics);
+            UpdateTargetColorDiagnostic();
         }
+
+        private void UpdateTargetColorDiagnostic()
+            => targetColorDiagnostic = string.Join('\n', targetColorReasons.Select(pair =>
+                $"THREE_TARGET_COLOR {pair.Key}: color and object IDs {pair.Value}."));
 
         private ThreeTextureSource RequireSource(Texture texture, string name)
         {
@@ -344,7 +361,8 @@ public static partial class THREE
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
                 var previous = previousViews is not null && count < previousViews.Views.Count ? previousViews.Views[count] : null;
                 uint layers = useInstanceLayers ? drawLayers[i] : uint.MaxValue;
-                bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null && depthOnlyViews.Contains(target);
+                bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null &&
+                    depthOnlyViews.Contains(target) && !promotedColorViews.Contains(target);
                 if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
                     previous.Layers != layers || previous.DepthOnly != depthOnly)
                 {

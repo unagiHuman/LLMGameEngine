@@ -22,6 +22,8 @@ public static partial class THREE
                 TextureTarget(texture) is { } target ? TargetLayout.Capture(target) : null);
         }
 
+        private readonly record struct ViewColorPromotion(string Id, WebGLRenderTarget Target, PreviousRenderView? Previous);
+
         private readonly LinkedList<DrawPlan> drawPlans = new();
         private DrawPlan activePlan = null!;
         private ThreeDraw[] cookDraws = [];
@@ -119,18 +121,22 @@ public static partial class THREE
                 var hit = drawPlans.First;
                 while (hit is not null && !Matches(hit.Value)) hit = hit.Next;
                 var next = hit?.Value ?? PrepareDrawPlan();
+                var promotions = PrepareViewColorPromotions(next);
                 var prior = activePlan;
                 var priorNodes = nodes;
                 var priorOrders = renderOrders;
+                bool priorRetention = retainInactiveViews;
                 bool newRoots = !prior.Layers.Keys.SequenceEqual(next.Layers.Keys);
                 if (newRoots) nodes = [];
                 ApplyDrawPlan(next);
                 ForwardFrame candidateForward;
+                Action? discardStagedColor = null;
                 try
                 {
                     CheckFrameValues();
                     CheckSceneChanges(force: newRoots);
                     candidateForward = PrepareForwardFrame();
+                    discardStagedColor = StageViewColorPromotions(next, promotions);
                     if (newRoots)
                     {
                         RefreshWorld(force: true);
@@ -144,9 +150,11 @@ public static partial class THREE
                         topologyEdits++;
                     }
                 }
-                catch (RenderContractException)
+                catch
                 {
+                    discardStagedColor?.Invoke();
                     ApplyDrawPlan(prior);
+                    retainInactiveViews = priorRetention;
                     nodes = priorNodes;
                     renderOrders = priorOrders;
                     throw;
@@ -172,6 +180,7 @@ public static partial class THREE
                 }
                 RefreshLayers(membershipChanged: newRoots, switchedPlan: true);
                 acceptedForward = candidateForward;
+                AcceptViewColorPromotions(next, promotions);
                 return true;
             }
             catch (RenderContractException error)
@@ -183,6 +192,65 @@ public static partial class THREE
                 frameRejected = true;
                 return false;
             }
+        }
+
+        private Action? StageViewColorPromotions(DrawPlan plan, ViewColorPromotion[] promotions)
+        {
+            if (StageColorAttachments is null || (promotions.Length == 0 && pendingViewColors.Count == 0)) return null;
+            var requests = new List<ViewColorAttachment>();
+            foreach (var draw in plan.Draws.AsSpan(0, plan.Main))
+            {
+                if (draw.LoadsTarget || draw.Scene is null || draw.Target is not { } target || draw.Layout is not { } layout) continue;
+                if (pendingViewColors.Contains(draw.Id) || promotions.Any(promotion => promotion.Target == target))
+                    requests.Add(new(draw.Id, layout.Width, layout.Height, ViewFormat(target), layout.Depth is not null));
+            }
+            return requests.Count == 0 ? null : StageColorAttachments(requests);
+        }
+
+        private ViewColorPromotion[] PrepareViewColorPromotions(DrawPlan plan)
+        {
+            if (promotedColorViews.Count == deferredColorViews.Count) return [];
+            var promotions = new List<ViewColorPromotion>();
+            foreach (var input in plan.Materials)
+                if (input.Plane == RenderViewPlane.Color) Add(input.ViewId, input.Previous);
+            foreach (var input in plan.Post)
+                if (input.Plane == RenderViewPlane.Color) Add(input.ViewId, input.Previous);
+            return promotions.ToArray();
+
+            void Add(string id, PreviousRenderView? previous)
+            {
+                if (!deferredColorViews.TryGetValue(id, out var target) || promotedColorViews.Contains(target) ||
+                    promotions.Any(promotion => promotion.Target == target)) return;
+                // An inactive target has no entry in the current draw attachment budget.
+                // Validate the requested format and extent before accepting the feedback route.
+                if (previous is { Extent: var extent, Format: var format })
+                {
+                    long limit = budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes;
+                    CheckViewAttachmentBudget(id, extent.Width, extent.Height, format, limit);
+                }
+                promotions.Add(new(id, target, previous));
+            }
+        }
+
+        private void AcceptViewColorPromotions(DrawPlan plan, ViewColorPromotion[] promotions)
+        {
+            if (promotions.Length == 0 && pendingViewColors.Count == 0) return;
+            foreach (var promotion in promotions)
+            {
+                promotedColorViews.Add(promotion.Target);
+                if (promotion.Previous is null)
+                    targetColorReasons[promotion.Id] = "created by a color sampler switch (same-frame producer)";
+                else
+                {
+                    pendingViewColors.Add(promotion.Id);
+                    targetColorReasons[promotion.Id] =
+                        "requested by a feedback sampler switch (one-pixel default until a color draw completes)";
+                }
+            }
+            foreach (var draw in plan.Draws.AsSpan(0, plan.Main))
+                if (draw.Scene is not null && !draw.LoadsTarget && pendingViewColors.Remove(draw.Id))
+                    targetColorReasons[draw.Id] = "created by a feedback sampler switch (first color draw)";
+            UpdateTargetColorDiagnostic();
         }
 
         private void CheckSceneChanges(bool force = false)
@@ -232,13 +300,7 @@ public static partial class THREE
                 if (draw.Scene is null || draw.LoadsTarget) continue;
                 var target = draw.Target!;
                 var layout = draw.Layout!.Value;
-                int pixelBytes = target.type switch { HalfFloatType => 32, UnsignedByteType => 12, _ => 24 };
-                if ((long)layout.Width * layout.Height > (limit - bytes) / pixelBytes)
-                    throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET",
-                        $"{draw.Label} exceeds the remaining device budget ({limit - bytes} bytes).");
-                bytes += (long)layout.Width * layout.Height * pixelBytes;
-                if (layout.Width > 16384 || layout.Height > 16384)
-                    throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{draw.Label} exceeds the Three view extent limit.");
+                bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), limit - bytes);
                 string id = cookedTargets[target].Id;
                 if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
@@ -288,6 +350,23 @@ public static partial class THREE
             var plan = MakeDrawPlan(draws, main, ends, SceneLayers(draws), samplers, materialInputs.ToArray(), postInputs.ToArray(), colorSchedule);
             budget.ValidateInput(plan.Bytes);
             return plan;
+        }
+
+        private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, long remaining)
+        {
+            int pixelBytes = format switch
+            {
+                RenderViewColorFormat.Rgba16Float => 32,
+                RenderViewColorFormat.Rgba8Unorm => 12,
+                _ => 24
+            };
+            long pixels = (long)width * height;
+            if (pixels > remaining / pixelBytes)
+                throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET",
+                    $"{label} exceeds the remaining device budget ({remaining} bytes).");
+            if (width > 16384 || height > 16384)
+                throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{label} exceeds the Three view extent limit.");
+            return pixels * pixelBytes;
         }
 
         private ThreeTextureSource RequireCompatibleView(Texture original, Texture texture, string name)
