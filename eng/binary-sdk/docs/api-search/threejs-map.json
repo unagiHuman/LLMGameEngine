@@ -1628,7 +1628,7 @@
     {
       "category": "Geometry",
       "name": "vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute",
-      "engine": "THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes",
+      "engine": "Engine.Three.THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes",
       "difference": "Windows Forward。Float32Array の itemSize 1〜4、名前付き頂点属性は最大4本。normalized の float 値はそのまま使う。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。配列編集後は needsUpdate。",
       "example": "using Engine.Three;\nvar plane = new THREE.PlaneGeometry();\nvar samples = new THREE.Float32Array(4);\nsamples[0] = 0.2;\nvar tint = new THREE.Float32BufferAttribute(samples, 1, normalized: true);\nplane.setAttribute(\"aTint\", tint);\ntint.array[1] = .8f;\ntint.needsUpdate = true;\nif (plane.getAttribute(\"aTint\")?.getX(1) < .79) throw new System.InvalidOperationException();",
       "refs": ["T:Engine.Three.THREE.BufferGeometry","T:Engine.Three.THREE.Float32BufferAttribute","P:Engine.Rendering.ForwardMesh.VertexAttributes"],
@@ -1800,7 +1800,7 @@
     {
       "category": "Draw state",
       "name": "renderOrder",
-      "engine": "THREE.Object3D.renderOrder / ForwardInstance.RenderOrder",
+      "engine": "Engine.Three.THREE.Object3D.renderOrder / ForwardInstance.RenderOrder",
       "difference": "Windows Forward。不透明と半透明それぞれで小さい値から描く。既定値は0で、同値では従来の順序を使う。Group の優先度が先に効く。",
       "example": "using Engine.Three;\nvar mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());\nvar scene = new THREE.Scene();\nscene.add(mesh);\nmesh.renderOrder = -2;\nif (mesh.renderOrder != -2) throw new System.InvalidOperationException();",
       "refs": ["P:Engine.Three.THREE.Object3D.renderOrder","P:Engine.Rendering.ForwardInstance.RenderOrder"],
@@ -2922,7 +2922,7 @@
     {
       "category": "Post-processing",
       "name": "EffectComposer / half-size render target",
-      "engine": "THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer",
+      "engine": "Engine.Three.THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer",
       "difference": "Windows Forward。主カメラの後に RGBA の HalfFloat・Float・UnsignedByte を使用できる。幅・高さを窓の1/2や1/4として記録し、リサイズ時も同じ比で setSize。端数は切り捨て、最小1。EffectComposer の第2引数は ShaderPass の作業用 target。",
       "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar window = THREE.window;\nvar target = new THREE.WebGLRenderTarget(window.innerWidth / 2, window.innerHeight / 2,\n    new() { type = THREE.HalfFloatType, depthBuffer = false, minFilter = THREE.LinearFilter });\nvar composer = new EffectComposer(renderer, target);\ncomposer.addPass(new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()));\ncomposer.addPass(new ShaderPass(new ShaderPassParameters\n{\n    fragmentShader = \"uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }\"\n}));\ncomposer.addPass(new OutputPass());\nrenderer.setAnimationLoop(() =>\n{\n    target.setSize(System.Math.Max(1, window.innerWidth / 2), System.Math.Max(1, window.innerHeight / 2));\n    composer.render();\n});\n_ = renderer.CaptureDraws();\nif (target.width != (int)window.innerWidth / 2) throw new System.InvalidOperationException();",
       "refs": ["T:Engine.Three.THREE.FullScreenQuad","T:Engine.Three.THREE.WebGLRenderTarget","T:Engine.Three.Addons.EffectComposer"],
@@ -2998,7 +2998,7 @@
     {
       "category": "Three.js-style authoring",
       "name": "Matrix4.decompose / Matrix4.compose / Object3D.quaternion",
-      "engine": "THREE.Matrix4 / Quaternion",
+      "engine": "Engine.Three.THREE.Matrix4 / Quaternion",
       "difference": "列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。",
       "example": "using Engine.Three;\nvar translation = new THREE.Matrix4().makeTranslation(2, 3, 4);\nvar rotation = new THREE.Matrix4().makeRotationZ(System.Math.PI / 2);\nvar matrix = new THREE.Matrix4().multiplyMatrices(translation, rotation);\nvar point = new THREE.Vector3(1, 0, 0).applyMatrix4(matrix);\npoint.applyMatrix4(matrix.clone().invert());\nif (System.Math.Abs(point.x - 1) > 1e-5 || System.Math.Abs(point.y) > 1e-5)\n    throw new System.InvalidOperationException();",
       "refs": ["T:Engine.Three.THREE.Matrix4","T:Engine.Three.THREE.Quaternion"],
