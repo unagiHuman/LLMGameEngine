@@ -65,12 +65,15 @@ internal static class ShaderGlslControl
     internal const int SchemaVersion = 54;
     internal const int MaximumIterations = 2048;
     internal const int InvocationIterationLimit = 8192;
+    internal const int FixedIterationLimit = 256;
     internal const int DefaultIterations = 256;
     internal const string WebGpuDiagnostic = "TARGET_WEBGPU_GLSL_RUNTIME_LOOP_UNVERIFIED";
     internal const string LimitReached = "_engineGlslLoopLimitReached";
     internal const string InvocationIterations = "_engineGlslInvocationIterations";
 
     internal static bool IsOperation(ShaderNode node) => node.Operation == ShaderOperation.GlslControl;
+    internal static bool IsFixedLoop(ShaderNode node) => Is(node, "fixed-loop");
+    private static bool IsLoop(ShaderNode node) => Is(node, "loop") || IsFixedLoop(node);
     private static bool IsValue(ShaderNode node) => !IsOperation(node) || node.Name is "get" or "exhausted";
     private static bool Is(ShaderNode node, string name) => IsOperation(node) && node.Name == name;
     private static ShaderBuildException Error(ShaderNode node, string message)
@@ -89,12 +92,12 @@ internal static class ShaderGlslControl
             "set" => count == 2 && boolean && Is(At(0), "local") && IsValue(At(1)) && At(0).Type == At(1).Type,
             "if" or "discard-coverage" => count == 1 && boolean && Flag(0),
             "test" => count == 2 && boolean && Is(At(0), "loop") && Flag(1),
-            "break" or "continue" or "body" or "end-body" or "end-loop" => count == 1 && boolean && Is(At(0), "loop"),
-            "else" or "end-if" or "exhausted" or "loop" => count == 0 && boolean,
+            "break" or "continue" or "body" or "end-body" or "end-loop" => count == 1 && boolean && IsLoop(At(0)),
+            "else" or "end-if" or "exhausted" or "loop" or "fixed-loop" => count == 0 && boolean,
             _ => false
         };
-        bool validValues = node.Name == "loop"
-            ? node.Values is [var limit] && limit >= 1 && limit <= MaximumIterations && limit == (int)limit
+        bool validValues = IsLoop(node)
+            ? node.Values is [var limit] && limit >= 1 && limit <= (IsFixedLoop(node) ? FixedIterationLimit : MaximumIterations) && limit == (int)limit
             : node.Values.Length == 0;
         if (!valid || !validValues || node.Semantic != ShaderSemantic.None)
             throw Error(node, "Invalid typed GLSL control operation or operand.");
@@ -114,6 +117,7 @@ internal static class ShaderGlslControl
         if (!nodes.Any(IsOperation)) return;
         var scopes = new Scope?[nodes.Length];
         var loops = new Stack<Loop>();
+        int fixedIterations = 0;
         Scope? scope = null;
         void Open(ShaderNode node, string kind) => scope = new(node, kind, scope);
         void Close(ShaderNode node, string kind)
@@ -148,7 +152,7 @@ internal static class ShaderGlslControl
                 }
                 if (!IsValue(operand) && !(IsOperation(node) && index == 0 &&
                     (Is(operand, "local") && node.Name is "get" or "set" ||
-                     Is(operand, "loop") && node.Name is "test" or "body" or "end-body" or "end-loop" or "break" or "continue")))
+                     IsLoop(operand) && node.Name is "test" or "body" or "end-body" or "end-loop" or "break" or "continue")))
                     throw Error(node, "A GLSL control marker cannot be used as an expression.");
             }
             if (!IsOperation(node)) continue;
@@ -165,13 +169,17 @@ internal static class ShaderGlslControl
                     if (scope?.Kind is not ("if" or "else")) throw Error(node, "Unmatched GLSL conditional end.");
                     scope = scope.Parent;
                     break;
+                case "fixed-loop":
+                    if (loops.Count != 0 || (fixedIterations += (int)node.Values[0]) > FixedIterationLimit)
+                        throw Error(node, "Fixed GLSL loops cannot nest and must fit the static iteration budget.");
+                    goto case "loop";
                 case "loop":
                     if (loops.Count >= ShaderGraphBuilder.MaximumConditionalDepth)
                         throw Error(node, "GLSL nested loop budget is exceeded.");
                     loops.Push(new(node)); Open(node, "loop"); break;
                 case "test":
                     var test = Owner(node);
-                    if (test.Tested || scope?.Node != test.Node || test.Phase == "body") throw Error(node, "Invalid position for a GLSL loop condition.");
+                    if (IsFixedLoop(test.Node) || test.Tested || scope?.Node != test.Node || test.Phase == "body") throw Error(node, "Invalid position for a GLSL loop condition.");
                     test.Tested = true; break;
                 case "body":
                     var body = Owner(node);
@@ -182,11 +190,13 @@ internal static class ShaderGlslControl
                     if (end.Phase != "body") throw Error(node, "Invalid GLSL loop body ending.");
                     Close(node, "body"); end.Phase = "after-body"; break;
                 case "continue" or "break":
-                    if (Owner(node).Phase != "body") throw Error(node, "GLSL loop jump must be in the loop body.");
+                    var owner = Owner(node);
+                    if (IsFixedLoop(owner.Node)) throw Error(node, "GLSL fixed loops cannot contain a loop jump.");
+                    if (owner.Phase != "body") throw Error(node, "GLSL loop jump must be in the loop body.");
                     break;
                 case "end-loop":
                     var loop = Owner(node);
-                    if (!loop.Tested || loop.Phase != "after-body") throw Error(node, "Incomplete GLSL loop.");
+                    if ((!IsFixedLoop(loop.Node) && !loop.Tested) || loop.Phase != "after-body") throw Error(node, "Incomplete GLSL loop.");
                     Close(node, "loop"); loops.Pop(); break;
             }
         }
@@ -220,10 +230,11 @@ internal static class ShaderGlslControl
         }
     }
 
-    internal static void Emit(ShaderNode node, List<string> lines)
+    internal static void Emit(ShaderNode node, List<string> lines, ReadOnlySpan<ShaderNode> nodes)
     {
         string Arg(int index) => "_engineN" + node.Arguments[index];
         string FromLoop(string prefix) => prefix + node.Arguments[0];
+        bool fixedBody = node.Name is "body" or "end-body" && IsFixedLoop(nodes[node.Arguments[0]]);
         string text = node.Name switch
         {
             "local" or "get" => $"{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {Arg(0)};",
@@ -232,7 +243,10 @@ internal static class ShaderGlslControl
             "else" => "} else {",
             "end-if" or "end-loop" => "}",
             "loop" => $"[loop] for (uint _engineLoopI{node.Id} = 0u, _engineLoopLimit{node.Id} = {(int)node.Values[0]}u; ; ++_engineLoopI{node.Id}) {{",
+            "fixed-loop" => $"[loop] for (uint _engineLoopI{node.Id} = 0u; _engineLoopI{node.Id} < {(int)node.Values[0]}u; ++_engineLoopI{node.Id}) {{",
             "test" => $"if (!{Arg(1)}) break;",
+            "body" when fixedBody => "{",
+            "end-body" when fixedBody => "}",
             "body" => $"if ({FromLoop("_engineLoopI")} >= {FromLoop("_engineLoopLimit")} || {InvocationIterations} >= {InvocationIterationLimit}u) {{ {LimitReached} = true; break; }} ++{InvocationIterations};",
             "end-body" => $"}} while (false); if ({FromLoop("_engineLoopExit")}) break;",
             "continue" => "break;",
@@ -241,7 +255,7 @@ internal static class ShaderGlslControl
             _ => throw Error(node, "Unknown GLSL control emission.")
         };
         lines.Add("    " + text);
-        if (node.Name == "body") lines.Add($"    bool {FromLoop("_engineLoopExit")} = false; do {{");
+        if (node.Name == "body" && !fixedBody) lines.Add($"    bool {FromLoop("_engineLoopExit")} = false; do {{");
     }
 
     internal sealed class Invocation
@@ -282,10 +296,14 @@ internal static class ShaderGlslControl
                 case "set": values[first] = values[node.Arguments[1]]; break;
                 case "if": if (values[first].X == 0) index = destinations.Branches[index]; break;
                 case "else": index = destinations.Branches[index]; break;
-                case "loop": iterations[index] = 0; break;
+                case "loop" or "fixed-loop": iterations[index] = 0; break;
                 case "test": if (values[node.Arguments[1]].X == 0) index = destinations.Loops[first]; break;
                 case "body":
-                    if (iterations[first] >= nodes[first].Values[0] || invocation.Iterations >= InvocationIterationLimit)
+                    if (IsFixedLoop(nodes[first]))
+                    {
+                        if (iterations[first]++ >= nodes[first].Values[0]) index = destinations.Loops[first];
+                    }
+                    else if (iterations[first] >= nodes[first].Values[0] || invocation.Iterations >= InvocationIterationLimit)
                     { invocation.LimitReached = true; index = destinations.Loops[first]; }
                     else { iterations[first]++; invocation.Iterations++; }
                     break;

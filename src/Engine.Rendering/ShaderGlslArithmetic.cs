@@ -107,6 +107,42 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
         int width=Math.Max(Width(x),Width(y));x=Broadcast(x,width,at);y=Broadcast(y,width,at);
         return Vector(Enumerable.Range(0,width).Select(i=>From(graph.Pow(As<ShaderFloat>(Component(x,i,at),at),As<ShaderFloat>(Component(y,i,at),at),at))),width,at);
     }
+
+    private Value? ThreeBuiltin(string name, IReadOnlyList<Value> args, ShaderSourceSpan at)
+    {
+        if (graph.NumericChecks != ShaderNumericChecks.ThreeGpu) return null;
+        var values = args.Select(arg => ToFloat(arg, at)).ToArray();
+        if (values.Any(value => !ShaderTypes.Numeric(value.Type) || graph.Node(value.Node.NodeId).Semantic != ShaderSemantic.None))
+            return null;
+
+        var type = values[0].Type;
+        bool vector = Width(values[0]) > 1;
+        bool same = values.All(value => value.Type == type);
+        switch (name)
+        {
+            case "dot" or "distance" when vector && same:
+                return graph.GlslNumeric(name, ShaderValueType.Float, at, values);
+            case "length" when vector:
+                return graph.GlslNumeric(name, ShaderValueType.Float, at, values);
+            case "normalize" when vector:
+            case "cross" when type == ShaderValueType.Float3 && same:
+            case "reflect" when vector && same:
+            case "inversesqrt":
+                return graph.GlslNumeric(name, type, at, values);
+            case "mix" when values[1].Type == type && (values[2].Type == type || values[2].Type == ShaderValueType.Float):
+                values[2] = Broadcast(values[2], Width(values[0]), at);
+                return graph.GlslNumeric(name, type, at, values);
+            case "smoothstep" when values.Take(2).All(edge => edge.Type == values[2].Type || edge.Type == ShaderValueType.Float):
+                int width = Width(values[2]);
+                values[0] = Broadcast(values[0], width, at);
+                values[1] = Broadcast(values[1], width, at);
+                return graph.GlslNumeric(name, values[2].Type, at, values);
+            case "pow" when same:
+                return graph.GlslNumeric(name, type, at, values);
+            default:
+                return null;
+        }
+    }
     internal Value Call(string name,IReadOnlyList<Value> a,ShaderSourceSpan at)
     {
         int expected=name switch {"float" or "vec2" or "vec3" or "vec4"=>-2,"abs" or "floor" or "fract" or "exp" or "sin" or "cos" or "tan" or "sqrt" or "inversesqrt" or "log" or "sign" or "length" or "normalize"=>1,
@@ -120,6 +156,8 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
         }
         if(expected>=0&&a.Count!=expected || expected==-3&&a.Count is not(1 or 2))throw TypeError(at,"Incorrect function argument count.",name);
         if(expected==-2){int width=name=="float"?1:name[^1]-'0';return Vector(a,width,at);}
+        if (name is "dot" or "distance" or "length" or "normalize" or "cross" or "reflect" or "inversesqrt" or "mix" or "smoothstep" or "pow"
+            && ThreeBuiltin(name, a, at) is { } intrinsic) return intrinsic;
         if(name is "abs" or "floor" or "fract" or "exp" or "sin" or "cos" or "sqrt" or "log")return Map(name,a[0],at);
         Value One()=>Scalar(1,at);Value Two()=>Scalar(2,at);Value Zero()=>Scalar(0,at);
         Value Add(Value x,Value y)=>Binary("+",x,y,at);Value Sub(Value x,Value y)=>Binary("-",x,y,at);Value Mul(Value x,Value y)=>Binary("*",x,y,at);Value Div(Value x,Value y)=>Binary("/",x,y,at);

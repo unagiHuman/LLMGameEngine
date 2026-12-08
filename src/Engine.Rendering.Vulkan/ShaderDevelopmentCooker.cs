@@ -574,7 +574,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             else if (parallelCompiler && count > 1) CompileParallelEntries(count, compile);
             else for (int i = 0; i < count; i++) products.Add(compile(i));
         }
-        AddEntries(entries.Length, i => CompileMainEntry(entries[i]));
+        bool linkThreeColorVertex = MaterialShaderAuthoring.LinksThreeColorVertex(fragment, vertex);
+        int firstEntry = linkThreeColorVertex ? 1 : 0;
+        AddEntries(entries.Length - firstEntry, i => CompileMainEntry(entries[i + firstEntry]));
         string? surfaceHash=null;
         if(screenData)
         {
@@ -649,6 +651,17 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         // Coverage reflection above is a dependency of the shadow vertex source.
         // Other development entries can share the compiler slots without waiting for each group.
         if (pendingEntries is not null) CompileParallelEntries(pendingEntries.Count, i => pendingEntries[i]());
+        if (linkThreeColorVertex)
+        {
+            var inputs = new HashSet<uint>();
+            foreach (var product in products.Where(p => p.Stage == "fragment" && p.Name != "shadow-fragment"))
+                inputs.UnionWith(SpirvAsset.Read(Path.Combine(output, product.Name + ".spv"), 4, maximum).RasterLocations(inputs: true));
+            string vertexSource = MaterialShaderAuthoring.ThreeColorVertexSource(source, inputs);
+            CheckSource("vertex.compile.slang", vertexSource);
+            string vertexPath = Path.Combine(output, "vertex.compile.slang");
+            File.WriteAllText(vertexPath, vertexSource, new UTF8Encoding(false));
+            products.Insert(0, CompileEntry(entries[0], vertexPath));
+        }
         var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash,RasterOutputNames=MaterialShaderPackage.RasterNames(fragment)};
         if (threeProductBytes > ShaderProductLimits.LegacyMaterialFileBytes)
         {

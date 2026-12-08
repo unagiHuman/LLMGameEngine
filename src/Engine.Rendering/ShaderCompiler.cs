@@ -52,6 +52,9 @@ public static class ShaderCompiler
         try
         {
             ShaderValidation.Program(program);
+            if (!program.UsesThreeGpuMath && (program.UsesGlslTypedNumeric || program.UsesGlslRuntimeControl) &&
+                (ContainsThreeFloat(program.NodeData) || program.GraphFunctionData.Any(function => ContainsThreeFloat(function.NodeData))))
+                throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "Visual GLSL intrinsics require the Three GPU math policy.");
             if (program.UsesGlslRuntimeControl && profile.Backend != "spirv")
                 throw ShaderErrors.Fail(ShaderGlslControl.WebGpuDiagnostic, "Runtime GLSL loops require Windows Vulkan.", hint: "Select Windows or use a bounded constant for loop.");
             if (profile.Backend != "spirv" && PostImageSampling.Names(program).Length != 0)
@@ -293,7 +296,7 @@ public static class ShaderCompiler
                     int start = lines.Count + 1;
                     if (ShaderGlslControl.IsOperation(node))
                     {
-                        ShaderGlslControl.Emit(node, lines);
+                        ShaderGlslControl.Emit(node, lines, functionNodes);
                         map.Add(new(start, lines.Count, node.Id, node.Source));
                         return;
                     }
@@ -390,7 +393,7 @@ public static class ShaderCompiler
                         string valid = finalOnly ? "" : "!_engineSurfaceInvalid && ";
                         lines.Add($"    [branch] if ({valid}_engineN{node.Arguments[0]}) discard;");
                     }
-                    else ShaderGlslControl.Emit(node, lines);
+                    else ShaderGlslControl.Emit(node, lines, program.NodeData);
                     map.Add(new(lineStart, lines.Count, node.Id, node.Source));
                     return;
                 }
@@ -602,6 +605,13 @@ public static class ShaderCompiler
 
     private static bool ReconstructOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth or ShaderOperation.ViewDistance or ShaderOperation.ViewValid;
     private static bool ProjectOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth;
+
+    private static bool ContainsThreeFloat(ReadOnlySpan<ShaderNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (ShaderGlslTypedNumeric.IsOperation(node) && ShaderGlslTypedNumeric.IsVisualFloat(node.Name) || ShaderGlslControl.IsFixedLoop(node)) return true;
+        return false;
+    }
 
     private static string Expression(ShaderNode node, string? divideHelper)
     {
@@ -860,6 +870,7 @@ internal static class ShaderValidation
         {
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Function nodes must be in dependency order.", node);
             if (node.Operation == ShaderOperation.Uniform ||
+                ShaderGlslControl.IsFixedLoop(node) ||
                 node.Operation is >= ShaderOperation.Sample2D and <= ShaderOperation.PreviousViewProjectedValid ||
                 node.Operation is ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid or ShaderOperation.ViewDepthBounds
                     or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod or ShaderOperation.GlslGradientLod)

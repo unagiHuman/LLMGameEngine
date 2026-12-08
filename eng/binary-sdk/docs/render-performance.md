@@ -64,6 +64,12 @@ Use `RenderPlanarReflector.View` with only the layers the mirror needs. Set a fi
 
 Load PNG/JPEG through `draw.Assets.Image` in `SetupScene` and reuse it across materials. Select color space for the data and generate mipmaps for textures likely to be minified. See [asset reload](../QUICKSTART.md#reload-assets-in-a-windows-game-skeleton) and the [texture example](../examples/threejs-discoverability/README.md#texture).
 
+## Authored Three GLSL
+
+Windows Vulkan Cook uses vector intrinsics for common Three GLSL math and applies affine matrices to vectors without building a temporary matrix product for a single point. `ShaderMaterial` and `RawShaderMaterial` provide their own lighting. Their color shaders skip fixed Forward lighting and shadow filtering. The vertex product exports the locations read by its cooked color fragments, including screen-data and depth variants when present. Author-linked varyings, coverage, and object identity stay available where used.
+
+The wrapper still converts to the engine clip convention and supplies Forward and render-target inputs. Cook keeps eligible fixed-count sampling loops on the GPU when their straight-line body can use the same derivatives and ignores the induction variable. This reduces static SPIR-V size while retaining the samples executed per iteration. Use draw timing alongside instruction counts. The fixed numerical and `ENGINE_THREE_GLSL_CHECK_NONFINITE=1` paths keep their existing arithmetic and checks. [Three.js differences](threejs-differences.md)
+
 ## Antialiasing cost
 
 <!-- Search terms: MSAA; TAA; FXAA; antialiasing; multisampling -->
