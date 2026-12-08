@@ -36,7 +36,14 @@ public static partial class THREE
 
         public int declarationRebuilds { get; private set; }
         public int topologyEdits { get; private set; }
-        public string? lastDiagnostic { get; private set; }
+        private string? runtimeDiagnostic;
+        public string? lastDiagnostic
+        {
+            get => runtimeDiagnostic is not null && targetColorDiagnostic is not null
+                ? runtimeDiagnostic + "\n" + targetColorDiagnostic
+                : runtimeDiagnostic ?? targetColorDiagnostic;
+            private set => runtimeDiagnostic = value;
+        }
 
         private sealed record GeometryRegistration(string Id, int Revision, int Position, int Normal, int Uv,
             (Float32BufferAttribute Attribute, int Version)[] Attributes)
