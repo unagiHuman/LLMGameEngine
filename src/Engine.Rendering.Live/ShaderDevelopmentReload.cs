@@ -648,7 +648,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     var warnings = declaration.Fragment.AuthoringWarnings;
                     if (label is not null && declaration.Vertex is { } vertexWithWarnings)
                         warnings = [.. warnings, .. vertexWithWarnings.AuthoringWarnings];
-                    diagnostics.AddRange(warnings.Where(d => d.Code == "SHADER_GLSL_CONTROL_EAGER" && d.Severity == "warning")
+                    diagnostics.AddRange(warnings.Where(d => d.Severity == "warning" && ShaderAuthoringInspection.IsControlDiagnostic(d))
                         .Distinct().Select(d => AuthoringWarning(label is null ? d : d with { Message = $"{label}: {d.Message}" }, file)));
                     string subject = label ?? declaration.Id;
                     if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(subject + "/fragment", fragmentControl);
@@ -848,7 +848,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private static RenderLiveDiagnostic AuthoringWarning(ShaderDiagnostic diagnostic, string file)
         => new(diagnostic.Code, "Warning", diagnostic.Message, NormalizeLocation(diagnostic.Source?.File, file),
             diagnostic.Source?.Line ?? 0, diagnostic.Source?.Column ?? 0)
-        { Hint = diagnostic.Code == "SHADER_GLSL_CONTROL_EAGER" ? diagnostic.Hint : null };
+        { Hint = ShaderAuthoringInspection.IsControlDiagnostic(diagnostic) ? diagnostic.Hint : null };
 
     private static string NormalizeLocation(string? path,string configuredFile)
     {

@@ -23,7 +23,7 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind, Shade
         foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
         throw new InvalidOperationException(module + ": " + result.Code);
     }
-    foreach(var d in result.Diagnostics.Where(d=>d.Code is "GLSL_POST_DOUBLE_SRGB" or "MATERIAL_SHADOW_DEPTH_LEGACY" or "SHADER_GLSL_CONTROL_EAGER" or "THREE_GLTF_IMPORT_NOTICE"))
+    foreach(var d in result.Diagnostics.Where(d=>d.Code is "GLSL_POST_DOUBLE_SRGB" or "MATERIAL_SHADOW_DEPTH_LEGACY" or "SHADER_GLSL_CONTROL_EAGER" or "SHADER_GLSL_DISCARD_DEFERRED" or "THREE_GLTF_IMPORT_NOTICE"))
         Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}{(d.Hint is { } hint ? " Hint: " + hint : "")}");
     foreach (var (subject, control) in result.GlslControl)
     {

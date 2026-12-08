@@ -1,0 +1,55 @@
+using static Engine.Rendering.ShaderGlslSyntax;
+
+namespace Engine.Rendering;
+
+public sealed partial class ShaderGlslCompiler
+{
+    private sealed partial class Lower
+    {
+        internal bool ThreeCutoutColor { get; init; }
+        private bool cutoutColorTail;
+        private readonly Dictionary<Call, Data> preCutoutValues = new(ReferenceEqualityComparer.Instance);
+
+        private static bool ContainsDiscard(Statement statement) => statement switch
+        {
+            Discard => true,
+            Block block => block.Statements.Any(ContainsDiscard),
+            Sequence sequence => sequence.Statements.Any(ContainsDiscard),
+            If branch => ContainsDiscard(branch.Yes) || branch.No is not null && ContainsDiscard(branch.No),
+            For loop => ContainsDiscard(loop.Body),
+            While loop => ContainsDiscard(loop.Body),
+            _ => false
+        };
+
+        private static bool IsPlainDiscard(Statement statement) => statement switch
+        {
+            Discard => true,
+            Block { Statements: [var only] } => IsPlainDiscard(only),
+            Sequence { Statements: [var only] } => IsPlainDiscard(only),
+            _ => false
+        };
+
+        private void ExecuteCutoutColor(Block body)
+        {
+            // The prefix still builds the checked coverage mask in ordinary SSA. After the
+            // last statement that can change that mask, runtime locals cannot escape into it.
+            int lastDiscard = Array.FindLastIndex(body.Statements, ContainsDiscard);
+            Push();
+            try { _ = ExecuteSequence(body.Statements, True, lastDiscard < 0 ? -1 : lastDiscard + 1); }
+            finally { Pop(); }
+        }
+
+        private void BeginCutoutColorTail(Statement tail)
+        {
+            cutoutColorTail = true;
+            if (discarded.Constant == false || discardSource is not { } at) return;
+            if (!TryPrepareRegion(tail, out _, beforeCutout: true)) return;
+            var rejected = Boolean(discarded, at);
+            // Linked varyings are registered after main. Coverage() still validates the
+            // whole predicate then, including every input sampled by the shadow pass.
+            if (discarded.Constant is null && graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
+                rejected = ShaderGlslArithmetic.From(graph.And(discarded.Expression, finite, at));
+            Control("discard-coverage", at, rejected);
+        }
+    }
+}

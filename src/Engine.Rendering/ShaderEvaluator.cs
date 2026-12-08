@@ -41,7 +41,9 @@ public static class ShaderEvaluator
     }
     public static MaterialSurfaceValue EvaluateSurface(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler=null)
     {
-        ArgumentNullException.ThrowIfNull(program);var s=program.SurfaceOutputs??throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE","The program has no Surface outputs.");
+        ArgumentNullException.ThrowIfNull(program);
+        program = program.ThreeShadowCoverage ?? program;
+        var s=program.SurfaceOutputs??throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE","The program has no Surface outputs.");
         var values=EvaluateNodes(program,parameters,sampler);Vector3 Three(int i)=>new(values[i].X,values[i].Y,values[i].Z);
         var value=new MaterialSurfaceValue(values[s.BaseColor],values[s.Metallic].X,values[s.Roughness].X,Three(s.Emission),Three(s.Normal)){LightingRadiance=s.LightingRadiance is {} light?Three(light):null};
         if(value.LightingRadiance is {} radiance&&(!RenderMath.Finite(radiance)||radiance.X<0||radiance.Y<0||radiance.Z<0))throw ShaderErrors.Fail("SHADER_SURFACE_LIGHTING_VALUE","Lighting radiance must be finite and nonnegative.");

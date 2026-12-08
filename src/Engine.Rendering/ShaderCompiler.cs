@@ -385,7 +385,12 @@ public static class ShaderCompiler
                 int lineStart=lines.Count+1;
                 if (ShaderGlslControl.IsOperation(node))
                 {
-                    ShaderGlslControl.Emit(node, lines);
+                    if (node.Name == "discard-coverage")
+                    {
+                        string valid = finalOnly ? "" : "!_engineSurfaceInvalid && ";
+                        lines.Add($"    [branch] if ({valid}_engineN{node.Arguments[0]}) discard;");
+                    }
+                    else ShaderGlslControl.Emit(node, lines);
                     map.Add(new(lineStart, lines.Count, node.Id, node.Source));
                     return;
                 }

@@ -982,7 +982,7 @@ Codes: SHADER_GLSL_DISCARD_SCOPE, SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DE
 
 The GLSL parser or lowering pass rejected the indicated syntax, numeric signature, aggregate or control-flow expression.
 
-`THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` gives the reason the compiler kept both paths, such as an implicit-mip operand defined inside divergent control flow.
+`THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` identifies a branch that still evaluates both paths. In a Three cutout material, the location and reason refer to the color pass. `SHADER_GLSL_DISCARD_DEFERRED` identifies color shading that needs a derivative or an implicit mip footprint the compiler cannot move ahead of the final cutout. Move that calculation before `discard`, or use `textureGrad` with gradients computed before `discard` or `textureLod`. Shadow coverage keeps its separate cutout checks.
 
 Fix: Use the source location in the diagnostic. Match the declared types and signatures, initialize all reachable outputs, use supported includes and bounded control flow, then compile the isolated expression or pass again.
 
@@ -990,7 +990,7 @@ API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [glsl-shader](../examples/glsl-shader/README.md)
 
-Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE, SHADER_GLSL_VERTEX_POSITION_FORM, THREE_SHADER_GLSL
+Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_CUTOUT_PAIR, SHADER_GLSL_DISCARD_DEFERRED, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE, SHADER_GLSL_VERTEX_POSITION_FORM, THREE_SHADER_GLSL
 
 ## Shader graph input diagnostics
 
