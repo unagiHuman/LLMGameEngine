@@ -44,6 +44,7 @@ public static partial class THREE
             var materials = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads)
                 .Concat(optionalColors.Select(variant => variant.Material)).Distinct();
             samplerSlots = materials.SelectMany(material => material.Samplers.Select(pair => (material, pair.Key, pair.Value))).ToArray();
+            FreezeTargetColorUsage();
             var color = composer is not null ? ComposerSchedule() : optionalColors.Length == 0 ? null
                 : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
             activePlan = MakeDrawPlan(declaration, mainDraw, groupEnds, sceneLayers,

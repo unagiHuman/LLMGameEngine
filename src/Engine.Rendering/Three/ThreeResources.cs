@@ -23,6 +23,8 @@ public static partial class THREE
         private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
         private readonly HashSet<ShaderMaterial> cookedQuads = [];
         private readonly Dictionary<WebGLRenderTarget, PostTargetExtent> postTargets = new();
+        private readonly HashSet<WebGLRenderTarget> depthOnlyViews = [];
+        private string? targetColorDiagnostic;
         private ThreeColorRecipe[] optionalColors = [];
         private bool retainInactiveViews;
         internal PostTargetExtent? ColorTargetExtent(WebGLRenderTarget? target)
@@ -166,6 +168,53 @@ public static partial class THREE
             if (ScreenBackground is { } background) _ = RequireSource(background, "Scene.background");
         }
 
+        private void FreezeTargetColorUsage()
+        {
+            depthOnlyViews.Clear();
+            targetColorDiagnostic = null;
+            var candidates = declaration.Take(mainDraw)
+                .Where(draw => !draw.LoadsTarget && draw.OrthographicCamera is not null && draw.Layout?.Depth is not null)
+                .ToArray();
+            if (candidates.Length == 0) return;
+
+            // The cooked slots cover mesh materials (including the cube scene), registered
+            // optional quads and the final screen quad. Main/presentation readback and cube
+            // output use separate attachments. Any feedback read also needs a sampler slot.
+            var direct = new Dictionary<WebGLRenderTarget, string>();
+            string? switchable = null;
+            foreach (var (_, name, texture) in samplerSlots)
+            {
+                if (texture is not RenderTargetTexture color || sources[texture].Kind != SourceKind.View) continue;
+                direct.TryAdd(color.Target, name);
+                // RequireCompatibleView accepts all cooked view targets with a matching
+                // live sampler layout. The slot's original Texture can itself be edited,
+                // so neither its current filters nor its target format prove exclusion.
+                switchable ??= name;
+            }
+
+            var diagnostics = new List<string>(candidates.Length);
+            foreach (var draw in candidates)
+            {
+                var target = draw.Target!;
+                string reason;
+                if (target.DepthOnly)
+                    reason = "omitted (explicit depthOnly)";
+                else if (direct.TryGetValue(target, out string? reader))
+                    reason = $"kept (color sampler '{reader}')";
+                else if (switchable is not null)
+                    reason = $"kept (possible color sampler switch from '{switchable}', including feedback)";
+                else if (createdResources is null)
+                    reason = "kept (no closed ThreeScene.Create() resource set)";
+                else
+                {
+                    depthOnlyViews.Add(target);
+                    reason = "omitted (Cook found no possible color reader)";
+                }
+                diagnostics.Add($"THREE_TARGET_COLOR {draw.Id}: color and object IDs {reason}.");
+            }
+            targetColorDiagnostic = string.Join('\n', diagnostics);
+        }
+
         private ThreeTextureSource RequireSource(Texture texture, string name)
         {
             if (texture is RenderTargetTexture { Target.DepthOnly: true })
@@ -295,11 +344,13 @@ public static partial class THREE
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
                 var previous = previousViews is not null && count < previousViews.Views.Count ? previousViews.Views[count] : null;
                 uint layers = useInstanceLayers ? drawLayers[i] : uint.MaxValue;
-                if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent || previous.Layers != layers)
+                bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null && depthOnlyViews.Contains(target);
+                if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
+                    previous.Layers != layers || previous.DepthOnly != depthOnly)
                 {
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
-                        ExcludeReaders: true) { DepthOnly = target.DepthOnly };
+                        ExcludeReaders: true) { DepthOnly = depthOnly };
                     dirty = true;
                 }
                 else offscreenViews[count] = previous;
