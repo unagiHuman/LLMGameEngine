@@ -257,7 +257,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Texture baking** | | | |
 | `render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps` | `ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField` | GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。 | [C#](#example-195) |
 | **Post-processing** | | | |
-| `EffectComposer / half-size render target` | `THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer` | Windows Forward。主カメラの後に RGBA の HalfFloat・Float・UnsignedByte を使用できる。幅・高さを窓の1/2や1/4として記録し、リサイズ時も同じ比で setSize。端数は切り捨て、最小1。EffectComposer の第2引数は ShaderPass の作業用 target。 | [C#](#example-196) |
+| `EffectComposer / half-size render target` | `Engine.Three.THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer` | Windows Forward。主カメラの後に RGBA の HalfFloat・Float・UnsignedByte を使用できる。幅・高さを窓の1/2や1/4として記録し、リサイズ時も同じ比で setSize。端数は切り捨て、最小1。EffectComposer の第2引数は ShaderPass の作業用 target。 | [C#](#example-196) |
 | **Three.js-style authoring** | | | |
 | `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-197) |
 | `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-198) |
@@ -265,7 +265,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-200) |
 | `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-201) |
 | `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-202) |
-| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-203) |
+| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-203) |
 | `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-204) |
 | `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-205) |
 | `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-206) |
