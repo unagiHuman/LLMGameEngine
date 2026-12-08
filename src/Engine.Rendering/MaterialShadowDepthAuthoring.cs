@@ -151,13 +151,6 @@ public static partial class MaterialShaderAuthoring
     // locations and interpolation qualifiers, including author-linked vertex varyings.
     internal static string ShadowDepthVertexSource(string source, IReadOnlySet<uint> locations, ShaderProgram vertex)
     {
-        const string structure = "struct VertexOutput {";
-        int fieldsStart = source.IndexOf(structure, StringComparison.Ordinal);
-        if (fieldsStart < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
-        fieldsStart += structure.Length;
-        int fieldsEnd = source.IndexOf('}', fieldsStart);
-        if (fieldsEnd < 0) throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
-
         string body = ShadowVertexBody(source)
             .Replace("if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}", "", StringComparison.Ordinal);
         body = ThreeShadowEvaluation(body, vertex, out string cameraHelper);
@@ -170,6 +163,24 @@ public static partial class MaterialShaderAuthoring
         if (!source.Contains(ThreeShadowEye, StringComparison.Ordinal)) text.Append(cameraHelper);
         text.Append("\nVertexOutput _engineShadowVertexValues(VertexInput i)").Append(body).AppendLine("return o;}");
         text.AppendLine("struct _engineShadowVertexOutput { float4 position:SV_Position;");
+        string copies = AppendLinkedVertexOutputs(source, locations, text, "MATERIAL_SHADOW_VERTEX_INTERFACE");
+        text.AppendLine("};")
+            .AppendLine("[shader(\"vertex\")] _engineShadowVertexOutput maskedShadowMain(VertexInput i){")
+            .AppendLine("VertexOutput values=_engineShadowVertexValues(i); _engineShadowVertexOutput result;")
+            .AppendLine("float4 clip=transformRows(float4(values.world,1),frame.lightRows);")
+            .AppendLine("result.position=_engineSurfaceFinite(clip)?clip:float4(0,0,2,1);")
+            .Append(copies).AppendLine("return result;}");
+        return text.ToString();
+    }
+
+    private static string AppendLinkedVertexOutputs(string source, IReadOnlySet<uint> locations, StringBuilder text, string diagnostic)
+    {
+        const string structure = "struct VertexOutput {";
+        int fieldsStart = source.IndexOf(structure, StringComparison.Ordinal);
+        if (fieldsStart < 0) throw new RenderContractException(diagnostic);
+        fieldsStart += structure.Length;
+        int fieldsEnd = source.IndexOf('}', fieldsStart);
+        if (fieldsEnd < 0) throw new RenderContractException(diagnostic);
         var copies = new StringBuilder();
         var remaining = locations.ToHashSet();
         foreach (string field in source[fieldsStart..fieldsEnd].Split(';'))
@@ -181,14 +192,8 @@ public static partial class MaterialShaderAuthoring
             text.Append(field).AppendLine(";");
             copies.Append("result.").Append(name).Append("=values.").Append(name).AppendLine(";");
         }
-        if (remaining.Count != 0) throw new RenderContractException("MATERIAL_SHADOW_VERTEX_INTERFACE");
-        text.AppendLine("};")
-            .AppendLine("[shader(\"vertex\")] _engineShadowVertexOutput maskedShadowMain(VertexInput i){")
-            .AppendLine("VertexOutput values=_engineShadowVertexValues(i); _engineShadowVertexOutput result;")
-            .AppendLine("float4 clip=transformRows(float4(values.world,1),frame.lightRows);")
-            .AppendLine("result.position=_engineSurfaceFinite(clip)?clip:float4(0,0,2,1);")
-            .Append(copies).AppendLine("return result;}");
-        return text.ToString();
+        if (remaining.Count != 0) throw new RenderContractException(diagnostic);
+        return copies.ToString();
     }
 
     private static IEnumerable<ShaderNode> ProjectedMipSamples(ShaderProgram fragment)
@@ -204,7 +209,7 @@ public static partial class MaterialShaderAuthoring
         {
             if (ShaderGlslControl.IsOperation(node))
             {
-                if (node.Name is "if" or "loop") depth++;
+                if (node.Name is "if" or "loop" or "fixed-loop") depth++;
                 if (node.Name is "end-if" or "end-loop") depth--;
             }
             if (depth == 0 && node.Operation == ShaderOperation.Sample2D && images.Contains(node.Name!) &&

@@ -10,6 +10,7 @@ public sealed partial class ShaderGlslCompiler
         private readonly int runtimeLoopIterationLimit;
         private int runtimeConstructionDepth;
         private int runtimeLoopDepth;
+        private int fixedIterations;
         private bool preparedRuntimePostInputs;
 
         private sealed record RuntimeLocal(Func<Data> Read, Action<Data> Write);
@@ -102,6 +103,48 @@ public sealed partial class ShaderGlslCompiler
             return true;
         }
 
+        private bool TryThreeFixedSampleLoop(For loop, string index, long count, Mask mask, out Flow flow)
+        {
+            flow = default;
+            if (!ThreeControlFlow || functionBody || graph.NumericChecks != ShaderNumericChecks.ThreeGpu ||
+                count is < 4 or > 16 || fixedIterations + count > ShaderGlslControl.FixedIterationLimit ||
+                !Samples(loop.Body) || !StraightLine(loop.Body)) return false;
+
+            // Only a fixed induction variable and a straight-line body qualify. The normal
+            // region proof still owns implicit derivatives and placement relative to discard.
+            int previousDiagnostics = diagnostics.Count;
+            if (!TryPrepareRegion(loop, out var prepared))
+            {
+                diagnostics.RemoveRange(previousDiagnostics, diagnostics.Count - previousDiagnostics);
+                return false;
+            }
+            fixedIterations += (int)count;
+            try { flow = ExecuteRuntimeLoop(loop, mask, (int)count); }
+            finally { foreach (var call in prepared) hoistedFootprints.Remove(call); }
+            return true;
+
+            bool StraightLine(Statement statement) => statement switch
+            {
+                Block block => block.Statements.All(StraightLine),
+                Sequence sequence => sequence.Statements.All(StraightLine),
+                Variable variable => variable.Identifier.Text != index && (variable.Initial is null || SafeValue(variable.Initial)),
+                Assignment { Target: Name target } assignment => target.Value.Text != index && SafeValue(assignment.Value),
+                _ => false
+            };
+            bool SafeValue(Expression value) => !MayWrite(value) && !ReadsIndex(value);
+            bool ReadsIndex(Expression value) => value switch
+            {
+                Name name => name.Value.Text == index,
+                Unary unary => ReadsIndex(unary.Value),
+                Binary binary => ReadsIndex(binary.Left) || ReadsIndex(binary.Right),
+                Member member => ReadsIndex(member.Target),
+                Subscript subscript => ReadsIndex(subscript.Target) || ReadsIndex(subscript.Index),
+                Conditional conditional => ReadsIndex(conditional.Condition) || ReadsIndex(conditional.Yes) || ReadsIndex(conditional.No),
+                Call call => call.Arguments.Any(ReadsIndex),
+                _ => false
+            };
+        }
+
         private Flow ExecuteRequiredRuntimeLoop(Statement statement, Mask mask)
         {
             if (!ThreeControlFlow || runtimeConstructionDepth != 0) return ExecuteRuntimeLoop(statement, mask);
@@ -173,7 +216,7 @@ public sealed partial class ShaderGlslCompiler
             }
         }
 
-        private Flow ExecuteRuntimeLoop(Statement statement, Mask mask)
+        private Flow ExecuteRuntimeLoop(Statement statement, Mask mask, int fixedCount = 0)
         {
             if (post && !functionBody && !preparedRuntimePostInputs)
             {
@@ -188,7 +231,7 @@ public sealed partial class ShaderGlslCompiler
                 Local(new("bool", math.Boolean(false, at)), at), frame.Result is { } initial ? Local(initial, at) : null) : null;
             if (mask.Constant != true) Control("if", at, Boolean(mask, at));
             runtimeConstructionDepth++;
-            try { RuntimeStatement(statement, default, returned); }
+            try { RuntimeStatement(statement, default, returned, fixedCount); }
             finally { runtimeConstructionDepth--; }
             if (mask.Constant != true) Control("end-if", at);
             RestoreRuntimeLocals(locals);
@@ -198,7 +241,7 @@ public sealed partial class ShaderGlslCompiler
             return new(And(mask, Not(flag, at), at), False, False, flag);
         }
 
-        private void RuntimeStatement(Statement statement, ShaderGlslArithmetic.Value enclosingLoop, RuntimeReturn? returned)
+        private void RuntimeStatement(Statement statement, ShaderGlslArithmetic.Value enclosingLoop, RuntimeReturn? returned, int fixedCount = 0)
         {
             var at = statement.Span;
             current = at;
@@ -283,14 +326,14 @@ public sealed partial class ShaderGlslCompiler
                 Push();
                 try
                 {
-                    if (initializer is not null) _ = Execute(initializer, True);
-                    var marker = graph.GlslControl("loop", ShaderValueType.Bool, at, [], limit);
+                    if (fixedCount == 0 && initializer is not null) _ = Execute(initializer, True);
+                    var marker = graph.GlslControl(fixedCount == 0 ? "loop" : "fixed-loop", ShaderValueType.Bool, at, [], fixedCount == 0 ? limit : fixedCount);
                     void Test() => Control("test", condition.Span, marker, Boolean(Condition(Evaluate(condition, True), condition.Span), condition.Span));
-                    if (!testAfterBody) Test();
+                    if (fixedCount == 0 && !testAfterBody) Test();
                     Control("body", at, marker);
                     Scoped(body, marker);
                     Control("end-body", at, marker);
-                    if (increment is not null) _ = Execute(increment, True);
+                    if (fixedCount == 0 && increment is not null) _ = Execute(increment, True);
                     if (testAfterBody) Test();
                     Control("end-loop", at, marker);
                 }
@@ -301,10 +344,12 @@ public sealed partial class ShaderGlslCompiler
                     Control("break", at, enclosingLoop);
                     Control("end-if", at);
                 }
-                const string reason = "bounded runtime loop";
-                loopCosts.Add((at, limit, false, reason, graph.NodeCount - first));
-                diagnostics.Add(new("SHADER_GLSL_LOOP_RUNTIME", "info", "Emits bounded runtime control flow; read engineLoopLimitReached to observe truncation.",
-                    Source: at, Actual: limit.ToString(CultureInfo.InvariantCulture)));
+                string reason = fixedCount == 0 ? "bounded runtime loop" : "fixed-count GPU loop";
+                loopCosts.Add((at, fixedCount == 0 ? limit : fixedCount, false, reason, graph.NodeCount - first));
+                diagnostics.Add(new("SHADER_GLSL_LOOP_RUNTIME", "info", fixedCount == 0
+                    ? "Emits bounded runtime control flow; read engineLoopLimitReached to observe truncation."
+                    : "Emits a GPU loop with a fixed trip count.", Source: at,
+                    Actual: (fixedCount == 0 ? limit : fixedCount).ToString(CultureInfo.InvariantCulture)));
             }
         }
     }

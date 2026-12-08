@@ -57,6 +57,9 @@ internal static class ShaderGlslTypedNumeric
 
     internal static bool IsOperation(ShaderNode node) => node.Operation == ShaderOperation.GlslTypedNumeric;
 
+    internal static bool IsVisualFloat(string? name) => name is "dot" or "distance" or "length" or "normalize" or "cross"
+        or "reflect" or "inversesqrt" or "mix" or "smoothstep" or "pow" or "matrixTimesVector" or "vectorTimesMatrix";
+
     internal static void Validate(ShaderNode node, IReadOnlyList<ShaderNode> nodes)
     {
         bool Shape(int count) => node.Arguments.Length == count && node.Values.Length == 0;
@@ -91,6 +94,15 @@ internal static class ShaderGlslTypedNumeric
             "finiteCoverageOperand" => FloatArgument() && node.Type == ShaderValueType.Bool,
             "any" or "all" => BoolArgument() && node.Type == ShaderValueType.Bool,
             "not" => BoolArgument() && node.Type == Type(0),
+            "dot" or "distance" => Shape(2) && ShaderTypes.Numeric(Type(0)) && Width(Type(0)) > 1 && Type(0) == Type(1) && node.Type == ShaderValueType.Float,
+            "length" => FloatArgument() && Width(Type(0)) > 1 && node.Type == ShaderValueType.Float,
+            "normalize" => Same(1) && ShaderTypes.Numeric(node.Type) && Width(node.Type) > 1,
+            "cross" => Same(2) && node.Type == ShaderValueType.Float3,
+            "reflect" => Same(2) && ShaderTypes.Numeric(node.Type) && Width(node.Type) > 1,
+            "inversesqrt" => Same(1) && ShaderTypes.Numeric(node.Type),
+            "pow" => Same(2) && ShaderTypes.Numeric(node.Type),
+            "mix" or "smoothstep" => Same(3) && ShaderTypes.Numeric(node.Type),
+            "matrixTimesVector" or "vectorTimesMatrix" => ShaderTypes.Numeric(node.Type) && Width(node.Type) > 1 && Same(Width(node.Type) + 1),
             "select" => Shape(3) && Extended(node.Type) && Type(0) == ShaderValueType.Bool
                 && Type(1) == node.Type && Type(2) == node.Type,
             "construct" => Extended(node.Type) && Width(node.Type) > 1 && Shape(Width(node.Type))
@@ -112,6 +124,14 @@ internal static class ShaderGlslTypedNumeric
         string Ctor(params string[] operands) => ShaderTypes.Slang(node.Type) + "(" + string.Join(", ", operands) + ")";
         string LeftRight() => "(" + argument(0) + " " + node.Name + " " + argument(1) + ")";
         string Bits() => (((uint)node.Values[1] << 16) | (uint)node.Values[0]).ToString(CultureInfo.InvariantCulture) + "u";
+        string Call(string name) => name + "(" + string.Join(", ", node.Arguments.Select((_, index) => argument(index))) + ")";
+        string MatrixProduct(bool matrixFirst)
+        {
+            int width = ShaderTypes.Components(node.Type);
+            // Slang constructors take rows. Our graph supplies the GLSL columns, so multiply the transpose.
+            string transpose = $"float{width}x{width}(" + string.Join(", ", Enumerable.Range(1, width).Select(argument)) + ")";
+            return matrixFirst ? $"mul({argument(0)}, {transpose})" : $"mul({transpose}, {argument(0)})";
+        }
         return node.Name switch
         {
             "literal" => node.Type == ShaderValueType.UInt ? Bits() : "asint(" + Bits() + ")",
@@ -126,6 +146,11 @@ internal static class ShaderGlslTypedNumeric
             "~" => "(~" + argument(0) + ")",
             "negate" => "(-" + argument(0) + ")",
             "not" => "(!" + argument(0) + ")",
+            "inversesqrt" => UnaryCall("rsqrt"),
+            "mix" => Call("lerp"),
+            "matrixTimesVector" => MatrixProduct(matrixFirst: true),
+            "vectorTimesMatrix" => MatrixProduct(matrixFirst: false),
+            _ when IsVisualFloat(node.Name) => Call(node.Name!),
             "roundEven" => UnaryCall("round"),
             "radians" => "(" + argument(0) + " * 0.017453292519943295)",
             "degrees" => "(" + argument(0) + " * 57.29577951308232)",
@@ -134,6 +159,53 @@ internal static class ShaderGlslTypedNumeric
             _ when node.Name is "any" or "all" or "isnan" or "isinf" || FloatBuiltin(node.Name!) => UnaryCall(node.Name!),
             _ => throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "Unknown typed GLSL numeric operation.", node)
         };
+    }
+
+    internal static Vector4 EvaluateVisualFloat(ShaderNode node, ShaderNode[] nodes, Vector4[] values)
+    {
+        Vector4 A(int index) => values[node.Arguments[index]];
+        Vector4 x = A(0);
+        int width = ShaderTypes.Components(nodes[node.Arguments[0]].Type);
+        float Dot(Vector4 a, Vector4 b)
+        {
+            float sum = 0;
+            for (int i = 0; i < width; i++) sum += a[i] * b[i];
+            return sum;
+        }
+        if (node.Name is "dot") return new(Dot(x, A(1)), 0, 0, 0);
+        if (node.Name is "length" or "distance")
+        {
+            var delta = node.Name == "length" ? x : x - A(1);
+            return new(MathF.Sqrt(Dot(delta, delta)), 0, 0, 0);
+        }
+        if (node.Name == "normalize") return x / MathF.Sqrt(Dot(x, x));
+        if (node.Name == "reflect") return x - (2 * Dot(A(1), x)) * A(1);
+        if (node.Name == "cross") return new(Vector3.Cross(new(x.X, x.Y, x.Z), new(A(1).X, A(1).Y, A(1).Z)), 0);
+        if (node.Name == "matrixTimesVector")
+        {
+            Vector4 sum = default;
+            for (int i = 0; i < width; i++) sum += x[i] * A(i + 1);
+            return sum;
+        }
+
+        static float Smooth(float low, float high, float value)
+        {
+            float t = Math.Clamp((value - low) / (high - low), 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        Vector4 result = default;
+        for (int i = 0; i < width; i++)
+            result[i] = node.Name switch
+            {
+                "vectorTimesMatrix" => Dot(x, A(i + 1)),
+                "inversesqrt" => 1 / MathF.Sqrt(x[i]),
+                "pow" => MathF.Pow(x[i], A(1)[i]),
+                "mix" => x[i] + A(2)[i] * (A(1)[i] - x[i]),
+                "smoothstep" => Smooth(x[i], A(1)[i], A(2)[i]),
+                _ => throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC", "Unknown visual GLSL operation.", node)
+            };
+        return result;
     }
 
     internal static Vector4 EvaluateControlInteger(ShaderNode node, ShaderNode[] nodes, Vector4[] values)
