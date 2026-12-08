@@ -200,6 +200,8 @@ public static partial class THREE
         public TextureType type { get; init; } = UnsignedByteType;
         public Format format { get; init; } = RGBAFormat;
         public bool depthBuffer { get; init; } = true;
+        /// <summary>Engine extension for an offscreen orthographic camera that only publishes depthTexture.</summary>
+        public bool depthOnly { get; init; }
         public bool generateMipmaps { get; init; }
         public Filter minFilter { get; init; } = LinearFilter;
         public Filter magFilter { get; init; } = LinearFilter;
@@ -221,12 +223,15 @@ public static partial class THREE
         public TextureType type { get; }
         public Format format { get; }
         public bool depthBuffer { get; }
+        internal bool DepthOnly { get; }
         public RenderTargetTexture texture { get; }
         public DepthTexture? depthTexture
         {
             get => depth;
             set
             {
+                if (DepthOnly && value is null)
+                    throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "A depth-only target requires depthTexture.");
                 if (value is not null && (!depthBuffer || value.Owner is not null && value.Owner != this))
                     throw new RenderContractException("THREE_TARGET_DEPTH_OWNER", "DepthTexture must belong to one target with depthBuffer enabled.");
                 if (depth is not null) depth.Owner = null;
@@ -245,6 +250,7 @@ public static partial class THREE
             if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
                     "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
+            DepthOnly = options.depthOnly;
             (type, format, depthBuffer) = (options.type, options.format, options.depthBuffer);
             texture = new(this)
             {

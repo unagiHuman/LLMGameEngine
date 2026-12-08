@@ -649,8 +649,14 @@ public sealed unsafe partial class ForwardRenderer
             var clear = output.RasterClear!.Value;
             clears[clearCount++] = new() { Color = new ClearColorValue(clear.X, clear.Y, clear.Z, clear.W) };
         }
-        uint width = _recordingRenderView?.Raster?.Width ?? _renderWidth;
-        uint height = _recordingRenderView?.Raster?.Height ?? _renderHeight;
+        bool depthOnly = RecordingDepthOnlyView;
+        if (depthOnly)
+        {
+            clears[0] = new() { DepthStencil = new(1, 0) };
+            clearCount = 1;
+        }
+        uint width = depthOnly ? (uint)_recordingRenderView!.Key.Width : _recordingRenderView?.Raster?.Width ?? _renderWidth;
+        uint height = depthOnly ? (uint)_recordingRenderView!.Key.Height : _recordingRenderView?.Raster?.Height ?? _renderHeight;
         var outputViewport = _recordingOutputViewport;
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
@@ -714,7 +720,7 @@ public sealed unsafe partial class ForwardRenderer
         int environmentTiming = _recordMainDrawProfile && input.Scene.EnvironmentBackground is not null && _sceneEnvironment is not null
             ? BeginGpuProfileDetail("main-background") : -1;
         int remainderWork = mainWork ? BeginGpuWork("main-background-and-inline") : -1;
-        RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
+        if (!depthOnly) RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
         _boundForwardShadowSets = default;
         EndGpuProfileDetail(environmentTiming);
         if(!UsesTransparentLoadPass&&!_activeSceneReadColor&&!_activeSceneReadDepth)
