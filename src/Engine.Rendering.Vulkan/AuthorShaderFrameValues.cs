@@ -207,11 +207,11 @@ public sealed partial class AuthorShaderComposition
                     else materialChanged = true;
                 }
             }
-            if (materialChanged) materialBinding = materialBinding!.WithUniforms(materialValues!);
+            if (materialChanged) materialBinding = materialBinding!.WithAuthorUniforms(materialValues!);
             foreach (var named in namedMaterials.Values)
             {
                 if (!named.Changed) continue;
-                named.Binding = named.Binding.WithUniforms(named.Values);
+                named.Binding = named.Binding.WithAuthorUniforms(named.Values);
                 named.Changed = false;
             }
             BeginFrameValues();

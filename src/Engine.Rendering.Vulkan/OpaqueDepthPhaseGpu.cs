@@ -172,14 +172,14 @@ public sealed unsafe partial class ForwardRenderer
         _activeTransmission=transmission;
     }
 
-    private void DrainBeforeSceneSnapshotChange()
+    private void DrainBeforeSceneSnapshotChange(string reason = "scene-snapshot-change")
     {
-        if(_recordingGpuFrame is null){DrainGpuFrames();return;}
+        if(_recordingGpuFrame is null){DrainGpuFrames(reason);return;}
         var slot=_recordingGpuFrame;
         var command=_command;
         var fence=_fence;
         _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
-        try{DrainGpuFrames();}
+        try{DrainGpuFrames(reason);}
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
     }
 

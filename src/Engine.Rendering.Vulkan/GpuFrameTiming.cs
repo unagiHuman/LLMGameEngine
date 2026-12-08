@@ -16,6 +16,8 @@ public sealed record GpuFrameTimingRecord(int ProcessId,Guid ConnectionId,long S
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long SubmitStartedTicks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long BeginPresentTicks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double FenceWaitMilliseconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? FenceWaitReason { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long FenceRequestedBySequence { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int PendingBeforeSubmit { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long PeakNativeAllocationBytes { get; init; }
 }
@@ -55,6 +57,8 @@ public sealed unsafe partial class ForwardRenderer
     private void CollectGpuFrameTiming(GpuFrameSlot slot,long fenceObserved)
     {
         if(_gpuFrameTimingDirectory is null || _gpuFrameTimingFailure is not null)return;
+        double drawFenceAndCommit = slot.Local
+            ? slot.FenceWaitMilliseconds + Stopwatch.GetElapsedTime(fenceObserved).TotalMilliseconds : 0;
         ulong* ticks=stackalloc ulong[2];int? queryResult=null;double? milliseconds=null;
         ulong? start=null,end=null;
         if(slot.TimingQueries.Handle!=0)
@@ -69,18 +73,24 @@ public sealed unsafe partial class ForwardRenderer
         }
         var (calibratedGpu, calibratedQpc, deviation, calibrationResult) = CalibrateGpuQpc();
         static double Ms(long a,long b)=>a>0&&b>=a?(b-a)*1000.0/Stopwatch.Frequency:0;
-        var phases=new[]{new GpuProfilePhase("owner-assets",Ms(slot.PreparationStarted,slot.AssetsReady)),
-            new GpuProfilePhase("owner-prepare",Ms(slot.AssetsReady,slot.Prepared)),
-            new GpuProfilePhase("owner-record-submit",Ms(slot.Prepared,slot.SubmittedAt))};
+        GpuProfilePhase[] phases=[new("owner-assets",Ms(slot.PreparationStarted,slot.AssetsReady)),
+            new("owner-prepare",Ms(slot.AssetsReady,slot.Prepared)),
+            new("owner-record-submit",Ms(slot.Prepared,slot.SubmittedAt))];
+        if (slot.Local) phases = [..phases, new("draw-fence-and-commit", drawFenceAndCommit)];
+        GpuProfilePhase[] fenceWaits = slot.Local
+            ? [new(_pipelineSettings is null ? "forward-shared-copy" : "post-shared-copy", slot.FenceWaitMilliseconds)]
+            : [];
         var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Frame.ConnectionId,
             slot.Publication.Frame.Sequence,slot.Local ? "local-forward-timestamp-only" : "gpu2-timestamp-only",_renderWidth,_renderHeight,
-            Ms(slot.PreparationStarted,slot.SubmittedAt),phases,[],[],[],milliseconds,milliseconds,start,end,
+            Ms(slot.PreparationStarted,slot.SubmittedAt),phases,fenceWaits,[],[],milliseconds,milliseconds,start,end,
             _timestampPeriod,_timestampBits,queryResult,calibratedGpu,calibratedQpc,deviation,calibrationResult,
             slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency)
         {
             SubmitStartedTicks = slot.Local ? slot.SubmitStarted : 0,
             BeginPresentTicks = slot.Local ? slot.Enqueued : 0,
             FenceWaitMilliseconds = slot.Local ? slot.FenceWaitMilliseconds : 0,
+            FenceWaitReason = slot.FenceWaitReason,
+            FenceRequestedBySequence = slot.FenceRequestedBySequence,
             PendingBeforeSubmit = slot.Local ? slot.PendingBeforeSubmit : 0,
             PeakNativeAllocationBytes = slot.Local ? _peakAllocation : 0
         };

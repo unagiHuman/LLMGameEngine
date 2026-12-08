@@ -14,6 +14,7 @@ public sealed class MaterialProgramBinding
     private readonly Dictionary<string,TextureCubeAsset> cubes;
     private readonly Dictionary<string,RenderDirectionalShadow> shadows;
     private readonly Dictionary<string,RenderMaterialFieldBinding> fields;
+    private object? authorUniformLayout;
     public RenderBudgetPolicy? DeviceBudget {get;}
     private readonly RenderBudgetPolicy? fieldExtentBudget;
     internal RenderBudgetPolicy? FieldExtentBudget => fieldExtentBudget;
@@ -26,6 +27,7 @@ public sealed class MaterialProgramBinding
     public IReadOnlyDictionary<string,TextureCubeAsset> Cubes=>new Dictionary<string,TextureCubeAsset>(cubes,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> Shadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderMaterialFieldBinding> Fields=>new Dictionary<string,RenderMaterialFieldBinding>(fields,StringComparer.Ordinal);
+    internal bool HasShadowBindings => shadows.Count != 0;
     internal bool HasShadowOrFieldBindings => shadows.Count != 0 || fields.Count != 0;
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,Texture2DAsset>? textures=null,RenderLighting? lighting=null,IReadOnlyDictionary<string,TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows=null)
         :this(programId,uniforms,textures,lighting,cubes,shadows,null){}
@@ -97,6 +99,21 @@ public sealed class MaterialProgramBinding
             $"Material program '{ProgramId}'. Declared samplers are unavailable until shader validation. Supplied '{name}' ({kind}). {reason} {NamedDataTextureHint}");
     }
     public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
+    // Only the typed author update path may carry a layout proof across values. The
+    // constructor still owns the values and rejects malformed or nonfinite inputs.
+    internal object AuthorUniformLayout => authorUniformLayout ?? this;
+    internal MaterialProgramBinding WithAuthorUniforms(IReadOnlyDictionary<string, float[]> values)
+    {
+        var next = WithUniforms(values);
+        if (next.uniforms.Count == uniforms.Count &&
+            uniforms.All(pair => next.uniforms.TryGetValue(pair.Key, out var value) && value.Length == pair.Value.Length))
+            next.authorUniformLayout = AuthorUniformLayout;
+        return next;
+    }
+    internal MaterialProgramBinding WithAuthorUniforms(MaterialProgramBinding source) => WithAuthorUniforms(source.uniforms);
+    internal ReadOnlySpan<float> AuthorUniformValue(string name) => uniforms[name];
+    internal void ValidateAuthorUniformValues(ShaderProgram program) =>
+        MaterialShaderAuthoring.ValidateAuthorUniformValues(program, uniforms, textures);
     internal MaterialProgramBinding WithSceneTextures(MaterialProgramBinding? sceneBinding)
         => sceneBinding is null || sceneBinding.textures.Count == 0
             ? this

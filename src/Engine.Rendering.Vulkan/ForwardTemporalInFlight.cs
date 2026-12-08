@@ -101,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             if(HasPendingGpuFrames)_temporalResetDrains++;
-            DrainGpuFrames();
+            DrainGpuFrames("temporal-reset");
             Reset();
         }
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}

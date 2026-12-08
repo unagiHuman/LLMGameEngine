@@ -42,8 +42,9 @@ public sealed unsafe partial class ForwardRenderer
         internal long PreparationEndQpc { get; init; }
         internal PreparedSharedMotion? Motion { get; init; }
         internal string[] MaterialHashes { get; init; } = [];
-        internal PreparedMaterialValues?[] MaterialValues { get; init; } = [];
-        internal ForwardRasterRequest[] RasterRequests { get; init; } = [];
+        internal PreparedMaterialValues?[]? MaterialValues { get; init; }
+        internal ForwardRasterRequest[]? RasterRequests { get; init; }
+        internal PipelineSceneConfiguration? PriorConfiguration { get; init; }
         internal GpuProfileFramePreparation? Profile { get; init; }
         internal SharedPreparationDependencies? Dependencies { get; init; }
         internal SharedMaterialPreparation? Materials { get; init; }
@@ -123,14 +124,11 @@ public sealed unsafe partial class ForwardRenderer
             _sharedPreparationSkip = "gpu-deformation";
             return null;
         }
-        var dependencies = _fullFrameValidation ? null : new SharedPreparationDependencies(_pipelinePaths!,
-            _materialProgramLibrary, _defaultMaterialPackage, _skeletonMaterialBinding, ActiveDeviceBudget,
-            _developmentEpoch, input.Binding.RenderEpoch);
+        var dependencies = _fullFrameValidation ? null : PipelineConfigurationDependencies(input);
         var prior = dependencies is not null && !HasGeneratedGeometry &&
             _acceptedSharedPreparation is { } accepted && dependencies.Matches(accepted.Dependencies) ? accepted : null;
         var previous = prior?.Snapshot.Input.Scene;
-        if (inputBytes is null && input.Scene is { RetainedVersion: not null, DeviceBudget: not null } && !_fullFrameValidation)
-            inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
+        var configuration = ReusablePipelineConfiguration(input, snapshot.BorrowsSnapshot);
         var retainedDelta = previous is null ? null : ConsecutiveRetainedDelta(previous, input.Scene);
         bool sameRows = previous is not null && (ReferenceEquals(previous.Instances, input.Scene.Instances) ||
             retainedDelta is null && SameOwnedRows(previous, input.Scene));
@@ -139,19 +137,21 @@ public sealed unsafe partial class ForwardRenderer
         bool sameViewLayout = sameMembership && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
         bool reuseViewValidation = sameViewLayout && views is { CubeCapture: null } &&
             !views.MaterialInputs.Any(binding => binding.SampleName is null);
-        if (!reuseViewValidation) ValidateRenderViews(input.Scene);
+        if (configuration is null && !reuseViewValidation) ValidateRenderViews(input.Scene);
         profile?.Mark("view-validation");
         bool reuseViewBindings = reuseViewValidation && views!.MaterialInputs.All(binding =>
             ReferenceEquals(Array.Find(previous!.Materials, material => material.Id == binding.MaterialId),
                 Array.Find(input.Scene.Materials, material => material.Id == binding.MaterialId)));
-        var bindings = reuseViewBindings ? prior!.ViewBindings : RenderViewProgramBindings(input.Scene);
+        var bindings = configuration is not null ? PreparePipelineViewContract(input.Scene, configuration) :
+            reuseViewBindings ? prior!.ViewBindings : RenderViewProgramBindings(input.Scene);
         profile?.Mark("view-bindings");
         _renderViewProgramBindings = bindings;
         var materialPreparation = dependencies is null ? null : new SharedMaterialPreparation(prior?.Materials, bindings);
         _preparingSharedMaterials = materialPreparation;
         try
         {
-            var (view, uniforms) = ValidatePipelineFrameValues(input, _fullFrameValidation ? null : inputBytes);
+            var (view, uniforms) = ValidatePipelineFrameValues(input, _fullFrameValidation ? null : inputBytes,
+                snapshot.BorrowsSnapshot, configuration);
             profile?.Mark("frame-values");
             var displacement = ForwardDisplacementBounds(input.Scene, resolveIncoming: true);
             profile?.Mark("displacement");
@@ -191,20 +191,27 @@ public sealed unsafe partial class ForwardRenderer
                 displacement, IncomingBounds, sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous,
                 sameRows)).ToArray();
             profile?.Mark("offscreen-selection");
-            var hashes = input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
+            bool reuseMaterials = TryGetEnsuredPipelineMaterials(input.Scene, configuration, out _);
+            var hashes = reuseMaterials ? _ensuredPipelineMaterials!.Hashes :
+                input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
             profile?.Mark("material-hashes");
-            var materialValues = new PreparedMaterialValues?[hashes.Length];
-            for (int index = 0; index < hashes.Length; index++)
+            PreparedMaterialValues?[]? materialValues = null;
+            if (!reuseMaterials)
             {
-                var material = input.Scene.Materials[index];
-                if (_materials.TryGetValue(material.Id, out var target) && target.Hash == hashes[index])
-                    materialValues[index] = PrepareMaterialValues(target, material);
+                materialValues = new PreparedMaterialValues?[hashes.Length];
+                for (int index = 0; index < hashes.Length; index++)
+                {
+                    var material = input.Scene.Materials[index];
+                    if (_materials.TryGetValue(material.Id, out var target) && target.Hash == hashes[index])
+                        materialValues[index] = PrepareMaterialValues(target, material);
+                }
             }
             profile?.Mark("material-values");
             bool reuseRaster = sameRows && sameViewLayout && SameViewMaterials(previous!, input.Scene, raster: true) &&
                 SameTangentInputs(previous!, input.Scene) &&
                 (previous!.Lighting is { Count: > 0 }) == (input.Scene.Lighting is { Count: > 0 });
-            var raster = reuseRaster ? prior!.RasterRequests : PrepareSharedRasterRequests(input.Scene);
+            var raster = CanReusePipelineConfiguration(input.Scene) ? null :
+                reuseRaster ? prior!.RasterRequests : PrepareSharedRasterRequests(input.Scene);
             profile?.Mark("raster-requests");
             PreparedSharedMotion? motion = null;
             if (_usesMotion && !UsesForwardTaa && !HasGeneratedGeometry && _gpuSkins.Count == 0 &&
@@ -241,7 +248,7 @@ public sealed unsafe partial class ForwardRenderer
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
             {
                 CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes,
-                MaterialValues = materialValues, RasterRequests = raster,
+                MaterialValues = materialValues, RasterRequests = raster, PriorConfiguration = configuration,
                 PreparationEndQpc = _gpuProfileTimeline ? ended : 0,
                 Dependencies = dependencies, Materials = materialPreparation, ReuseMainSelection = reuseMainSelection,
                 MovedMainRows = movedMainRows,

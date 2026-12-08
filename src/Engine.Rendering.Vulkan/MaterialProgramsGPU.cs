@@ -74,7 +74,7 @@ public sealed unsafe partial class ForwardRenderer
     // pass their usual checks before an upload, native cache update or History swap/reset.
     private bool TryMaterialValidationProof(string id,ShaderProgram program,MaterialProgramBinding binding,out MaterialValidationProof proof)
     {
-        if(!_legacyCpuPreparation&&!_legacyMaterialValidation&&_materialValidationProofs.TryGetValue(id,out var found)
+        if(!_fullFrameValidation&&!_legacyCpuPreparation&&!_legacyMaterialValidation&&_materialValidationProofs.TryGetValue(id,out var found)
             &&ReferenceEquals(found.Program,program)&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
         proof=null!;return false;
     }

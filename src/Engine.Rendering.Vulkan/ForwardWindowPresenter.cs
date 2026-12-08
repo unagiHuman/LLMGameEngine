@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Text.Json.Serialization;
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -12,7 +14,17 @@ public sealed record RenderFramePacing(int MaxFramesInFlight = 2)
 
 /// <summary>Local producer pacing counters and the reason the last frame used a single submission.</summary>
 public sealed record LocalFramePacingObservation(int MaxFramesInFlight, string? FallbackReason,
-    long SubmittedFrames, int PeakPendingFrames, long OwnerFenceWaits, long TemporalResetDrains);
+    long SubmittedFrames, int PeakPendingFrames, long OwnerFenceWaits, long TemporalResetDrains)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double OwnerFenceWaitMilliseconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocalFrameFenceWaitObservation[]? OwnerFenceWaitReasons { get; init; }
+}
+
+/// <summary>Waits on unsignaled local producer fences. A drain outside a submission has no requesting sequence.</summary>
+public sealed record LocalFrameFenceWaitObservation(string Reason, long Count, double Milliseconds,
+    long? LastRequestingSequence, long LastWaitedSequence);
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -123,15 +135,18 @@ public sealed class ForwardWindowPresenter : IDisposable
         {
             if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
             if (localFrames.Count < 2) return Submit() || BudgetFallback(out fallback);
-            var previous = TakeLocalFrame();
+            var previous = TakeLocalFrame("local-slot-reuse", checked(sequence + 1));
             if (presenter.IsImmediate)
             {
                 bool submitted = false;
-                presenter.PresentBeforeNextLocalFrame(previous, release =>
+                ExceptionDispatchInfo? rejected = null;
+                var release = presenter.PresentOverlappingLocalFrame(previous, () =>
                 {
-                    renderer.AcknowledgeLocalFrameRelease(release);
-                    submitted = Submit();
+                    try { submitted = Submit(); }
+                    catch (Exception error) { rejected = ExceptionDispatchInfo.Capture(error); }
                 });
+                try { renderer.AcknowledgeLocalFrameRelease(release); }
+                finally { rejected?.Throw(); }
                 if (submitted) return true;
             }
             else
@@ -160,14 +175,15 @@ public sealed class ForwardWindowPresenter : IDisposable
         return true;
     }
 
-    private SharedGpuFrame TakeLocalFrame() => renderer.CompleteLocalFrame(localFrames.Dequeue());
+    private SharedGpuFrame TakeLocalFrame(string reason, long requestingSequence = 0)
+        => renderer.CompleteLocalFrame(localFrames.Dequeue(), reason, requestingSequence);
 
     private SharedGpuPresentObservation? CompleteLocalFrames(bool captureDiagnostic)
     {
         if (localFrames.Count == 0) return null;
         while (localFrames.Count != 0)
         {
-            var publication = TakeLocalFrame();
+            var publication = TakeLocalFrame(captureDiagnostic ? "capture-readback" : "present-drain");
             var release = presenter.Present(publication, captureDiagnostic && localFrames.Count == 0);
             renderer.AcknowledgeLocalFrameRelease(release);
         }
@@ -286,7 +302,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (localFrames.Count != 0)
-            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame()));
+            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain")));
         renderer.PauseLocalFrames();
         if (pendingPresent)
         {

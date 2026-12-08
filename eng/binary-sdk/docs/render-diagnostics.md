@@ -792,6 +792,8 @@ Examples: [shadow proxy LOD](../examples/shadow-proxy-lod/README.md)
 
 Repository probes can set `ENGINE_GPU_PROFILE_FULL_VALIDATION=1` before launching the process. The retained builder checks accepted frames with the full CPU validator and GPU1 bypasses the preparation receipts.
 
+For Forward pipeline comparisons, the option also reruns material-program, scene-capacity, and view checks and uses the per-frame material and raster preparation and graph-recording paths. Use it to compare diagnostics and image bytes with the ordinary retained path. Dynamic camera and uniform checks apply in either mode.
+
 Fix: Compare the same edit sequence, contract codes and pixels from the ordinary and test runs. Check which edits invalidate the preparation in the [scene dependency table](retained-scene.md#dependencies).
 
 API: `RenderSceneBuilder.BuildRetainedFrame`, `RenderSceneBuilder.TryEdit`
