@@ -16,7 +16,16 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var slot in _gpuFrames)if(slot.EffectSets.TryGetValue(step.Id,out var frameSet))WriteEffectDescriptors(step,frameSet);
         }
     }
-    private void ValidateSceneCapacity(ForwardScene scene, long? checkedInputBytes = null)
+    private long RetainedSceneNativeBytes() =>
+        checked(_meshes.Values.Sum(m => (long)m.VertexBytes.Length + m.IndexBytes.Length + m.TangentBytes.Length) +
+            _materials.Values.Sum(m => (long)m.LogicalBytes));
+
+    private long PipelineSceneCapacity(ForwardScene scene) => scene.DeviceBudget is null
+        // Neither cache removes or renames an installed key during the owner's lifetime.
+        ? ((long)_meshes.Count << 32) | (uint)_materials.Count
+        : RetainedSceneNativeBytes();
+
+    private void ValidateSceneCapacity(ForwardScene scene, long? checkedInputBytes = null, long? checkedNativeBytes = null)
     {
         if(scene.DeviceBudget is null)
         {
@@ -27,7 +36,7 @@ public sealed unsafe partial class ForwardRenderer
         long inputBytes = checkedInputBytes ?? RenderSceneBudget.InputBytes(scene);
         policy.ValidateInput(inputBytes);
         // 失敗候補がcacheやHistoryを変更する前に、保持中のpayloadと候補を保守的に検査する。
-        long retained=checked(_meshes.Values.Sum(m=>(long)m.VertexBytes.Length+m.IndexBytes.Length+m.TangentBytes.Length)+_materials.Values.Sum(m=>(long)m.LogicalBytes));
+        long retained=checkedNativeBytes??RetainedSceneNativeBytes();
         long needed=checked(retained+inputBytes);
         if(needed>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",$"Scene/cache必要量={needed} byte、予算={policy.NativeBytes} byte");
         foreach(var material in scene.Materials)

@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
         string hash=preparedHash??MaterialNativeHash(material);if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash){UpdateMaterialProgramUniforms(old,material,preparedValues);return;}
         _preparedPreview=null;
         var target=CreateMaterialTarget(material);
-        _materials[material.Id]=target;_materialCandidates.Remove(target);
+        _materials[material.Id]=target;_materialCacheRevision++;_materialCandidates.Remove(target);
         if(old is not null){FreeMaterialDescriptors(old);Free(old.Image);}
     }
     public ForwardFrameCapture Capture(ForwardFrameInput input)
@@ -895,6 +895,17 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
+        Pipeline currentPipeline=default;
+        if (blend == ForwardMaterialBlend.Opaque && PrepareOpaqueDrawRanges(input, instances) is { } ranges)
+        {
+            foreach (var range in ranges)
+            {
+                DrawForwardMaterial(input.Scene, target.Set, instances[range.Offset], range.Offset, range.Count,
+                    ref currentPipeline, ref draws, depthPhase: depthPhase);
+                if (range.Count > 1) instanceDraws++;
+            }
+            return;
+        }
         bool hasRenderOrder = HasForwardRenderOrder(input.Scene, blend);
         bool namedAuthorOrder = _materialProgramLibrary is { IsAuthorComposition: true };
         if (blend == ForwardMaterialBlend.Premultiplied && (namedAuthorOrder || hasRenderOrder))
@@ -902,7 +913,6 @@ public sealed unsafe partial class ForwardRenderer
             RecordOrderedPremultipliedMaterials(input, target, instances, namedAuthorOrder, ref draws, ref instanceDraws);
             return;
         }
-        Pipeline currentPipeline=default;
         // An explicitly ordered premultiplied collection is sorted in its own pass.
         // Its priority alone must not make every opaque instance a separate draw.
         if (hasRenderOrder)

@@ -466,18 +466,30 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private (RenderViewInputs? View, Dictionary<string, PreparedColorUniforms> Uniforms)
-        ValidatePipelineFrameValues(ForwardFrameInput input, long? inputBytes = null)
+        ValidatePipelineFrameValues(ForwardFrameInput input, long? inputBytes = null, bool owned = false,
+            PipelineSceneConfiguration? prior = null)
     {
         ValidateUiOverlay(input.Overlay);
-        ValidateMaterialPrograms(input.Scene);
-        _cpuMaterialValidations++;
+        if (prior is null)
+        {
+            ValidateMaterialPrograms(input.Scene);
+            _cpuMaterialValidations++;
+        }
+        else ValidateChangedAuthorMaterialValues(input.Scene, prior.Scene);
         ProfileMark("pipeline-material-program-validation");
         ValidateGeneratedGeometryFrame(input);
         var view = ValidateColorView(input.Scene.Camera);
         ValidateMotionInput(input);
         ProfileMark("pipeline-view-motion-validation");
-        ValidateSceneCapacity(input.Scene, inputBytes);
+        long capacity = owned && !_fullFrameValidation ? PipelineSceneCapacity(input.Scene) : 0;
+        if (prior is null || capacity != prior.Capacity)
+        {
+            if (inputBytes is null && owned && !_fullFrameValidation && input.Scene is { RetainedVersion: not null, DeviceBudget: not null })
+                inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
+            ValidateSceneCapacity(input.Scene, inputBytes, owned && !_fullFrameValidation && input.Scene.DeviceBudget is not null ? capacity : null);
+        }
         var uniforms = ValidateFrameColorUniforms(input.ColorUniforms);
+        if (owned) AcceptPipelineConfiguration(input, owned, capacity, prior);
         ProfileMark("pipeline-asset-capacity");
         return (view, uniforms);
     }
@@ -521,15 +533,17 @@ public sealed unsafe partial class ForwardRenderer
         }
         RenderViewInputs? view;
         Dictionary<string, PreparedColorUniforms> frameUniforms;
+        bool ownedConfiguration = preparedFrame?.BorrowsSnapshot == true;
+        PipelineSceneConfiguration? priorConfiguration = sharedPreparation?.PriorConfiguration;
         if (sharedPreparation is null)
         {
-            ValidateRenderViews(input.Scene);
-            if (input.Scene.Views is not null) _renderViewProgramBindings = RenderViewProgramBindings(input.Scene);
+            priorConfiguration = ReusablePipelineConfiguration(input, ownedConfiguration);
+            _renderViewProgramBindings = PreparePipelineViewContract(input.Scene, priorConfiguration);
             ProfileMark("pipeline-frame-contract-validation");
 #if SHADER_DEVELOPMENT_WORKER
             using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.InputValidation))
 #endif
-                (view, frameUniforms) = ValidatePipelineFrameValues(input);
+                (view, frameUniforms) = ValidatePipelineFrameValues(input, owned: ownedConfiguration, prior: priorConfiguration);
         }
         else
         {
@@ -542,12 +556,16 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var (passId, uniforms) in frameUniforms)
             ApplyColorUniforms(passId, uniforms.Packed, uniforms.Owned);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
-        for (int index = 0; index < input.Scene.Materials.Length; index++)
-            EnsureMaterial(input.Scene.Materials[index], sharedPreparation?.MaterialHashes[index], sharedPreparation?.MaterialValues[index]);
+        if (!EnsurePipelineMaterialValues(input.Scene, priorConfiguration))
+        {
+            for (int index = 0; index < input.Scene.Materials.Length; index++)
+                EnsureMaterial(input.Scene.Materials[index], sharedPreparation?.MaterialHashes[index], sharedPreparation?.MaterialValues?[index]);
+            if (ownedConfiguration && !_fullFrameValidation) RememberEnsuredPipelineMaterials(input.Scene);
+        }
         ProfileMark("pipeline-material-ensure");
         PrepareForwardSceneLighting(input.Scene);
         ProfileMark("pipeline-scene-lighting");
-        PrepareForwardRasterPipelines(input, sharedPreparation?.RasterRequests);
+        PrepareForwardRasterPipelines(input, sharedPreparation?.RasterRequests, ownedConfiguration);
         ProfileMark("pipeline-raster-prepare");
         long temporalProfile = BeginSceneProfile();
         if (temporalProfile != 0) _profileTaaAssignmentRows = _profileTaaMaterials = _profileTaaUniforms = 0;
@@ -680,7 +698,7 @@ public sealed unsafe partial class ForwardRenderer
 #endif
         frameGraph = DescribeMultisampling(AddLocalShadowGraph(frameGraph, PipelineGraphCapacity));
         frameGraph = SelectColorSchedule(frameGraph, input.Scene.Views?.ColorSchedule);
-        ValidateRenderViewPostInputs(input.Scene.Views, frameGraph);
+        ValidatePipelinePostViewInputs(input.Scene.Views, frameGraph, ownedConfiguration);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
         var additionalViews = input.Scene.Views;
         var instanceSelection = _pipelineInstanceSelection;
@@ -719,7 +737,9 @@ public sealed unsafe partial class ForwardRenderer
         var localViewPost = RecordingLocalFrame ? PrepareLocalRenderViewPost(input.Scene.Views) : [];
         if (!RecordingLocalFrame) WriteRenderViewPostParameters(input.Scene.Views);
         ProfileMark("pipeline-post-uniforms");
+        long commandSetup = BeginPipelineDetailProfile();
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
+        var recordingPlan = GetPipelineRecordingPlan(graph);
         if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
         else
         {
@@ -746,9 +766,9 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var pass=graph.Passes[i];if(!IsSourcePrepass(pass.Id))continue;
                 long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);
-                foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
+                foreach(var barrier in recordingPlan?[i].Barriers ?? graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
                 RecordComputeReuseBarrier(pass.Id);
-                if(!SkipComputeDispatch(pass.Id)&&!RecordGeometryPass(pass.Id)){if(_effectSets.ContainsKey(pass.Id))DispatchEffect(_effectSteps.Single(s=>s.Id==pass.Id),(uint)input.Ui.Length);else if(!RecordGeneralCopy(pass.Id))throw new RenderContractException("RENDER_SOURCE_PREPASS_IMPLEMENTATION");}
+                if(!SkipComputeDispatch(pass.Id)&&!RecordGeometryPass(pass.Id)){if(_effectSets.ContainsKey(pass.Id))DispatchEffect(recordingPlan?[i].Effect ?? _effectSteps.Single(s=>s.Id==pass.Id),(uint)input.Ui.Length);else if(!RecordGeneralCopy(pass.Id))throw new RenderContractException("RENDER_SOURCE_PREPASS_IMPLEMENTATION");}
                 if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);
                 cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
             }
@@ -767,16 +787,20 @@ public sealed unsafe partial class ForwardRenderer
             publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineOutput!.Width &&
             sharedOutput.Connection.Height == _pipelineOutput.Height;
         BeginGpuIntervalPasses();
+        ProfilePipelineDetail("graph-record-setup", commandSetup == 0 ? 0 : Stopwatch.GetTimestamp() - commandSetup);
+        long barrierTicks = 0, drawTicks = 0, otherPassTicks = 0;
         for(int i=0;i<graph.Passes.Length;i++)
         {
             var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);
             int passWork = BeginGpuWork(pass.Id, pass.Id is not ("forward-pass" or "shadow-pass") &&
                 !(pass.Id == "ui-pack-pass" && earlyOutput));
-            foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))
+            long barrierStart = commandSetup == 0 ? 0 : Stopwatch.GetTimestamp();
+            foreach(var barrier in recordingPlan?[i].Barriers ?? graph.Barriers.Where(b=>b.BeforePass==pass.Id))
                 if (!directSharedOutput || barrier.ResourceId != "output")
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
+            if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;
             if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass"){RecordShadow(input,shadow,instances);RecordLocalShadows(input,instances);}else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")
             {
                 int cubeWork = input.Scene.Views?.CubeCapture is not null ? BeginGpuWork("forward-cube") : -1;
@@ -800,7 +824,7 @@ public sealed unsafe partial class ForwardRenderer
 #endif
             else if (RecordScheduledColorCopy(pass.Id)) { }
             else if (RecordFusedPostEffect(pass.Id)) { }
-            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
+            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=recordingPlan?[i].Effect ?? _effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")
             {
                 if (directSharedOutput)
@@ -812,8 +836,18 @@ public sealed unsafe partial class ForwardRenderer
             RecordTransientValidation(pass.Id);
             RecordDevelopmentNonfinite(pass);
             EndGpuWork(pass.Id, passWork);
-            if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
+            if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);
+            long passTicks = Stopwatch.GetTimestamp() - recordStart;
+            cpu[i] = Stopwatch.GetElapsedTime(0, passTicks).TotalMilliseconds;
+            if (commandSetup != 0)
+            {
+                if (pass.Id is "forward-pass" or "shadow-pass" or "transparent-pass") drawTicks += passTicks;
+                else otherPassTicks += passTicks;
+            }
         }
+        ProfilePipelineDetail("graph-record-barriers", barrierTicks);
+        ProfilePipelineDetail("graph-record-draw-passes", drawTicks);
+        ProfilePipelineDetail("graph-record-other-passes", otherPassTicks);
         ProfileMark("graph-command-record");
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
         if(input.Overlay is {Quads.Count:>0} imageUi)
