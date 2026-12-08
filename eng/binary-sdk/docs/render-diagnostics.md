@@ -682,7 +682,7 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 ## GAME_DEV_RENDER_PLAN_FORMAT
 
-The skeleton build or development host found an external render plan or shader declarations outside its supported module slots.
+The skeleton build or development host found an external render plan or shader declarations outside its supported module slots. In `game-three`, keep the generated `ThreeSceneRules.cs` intact and register keyboard, wheel and pointer events in the scene. Keep scene C# helpers under `AuthorShaders/`.
 
 Fix: Follow the named file and shader token. Generate a fresh game-skeleton, move rules into `GameRules.cs` and use the `AuthorShaders/MaterialModule.cs.txt` and `AuthorShaders/PostModule.cs.txt` slots. To keep an external render plan or custom host, build and run the product. See [custom product hosts](fast-edit-and-delivery.md#custom-product-hosts).
 
@@ -699,6 +699,14 @@ Fix: Read the named files and restore the standard host from a fresh game-skelet
 API: `Engine.Gameplay.GameHost`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## THREE_DATA_BUDGET
+
+Three Cook uses the available device-local Vulkan heap to set the scene input and Canvas limits. `DEVICE_BUDGET_INPUT` and `THREE_CANVAS_SIZE` identify the required bytes and current cap. Reduce the texture data or set `skeleton-three-data-budget.txt` to a higher whole MiB value within the reported device cap, then rebuild or restart. The native resource budget remains in force.
+
+## THREE_DEPTH_PREPASS_SKIPPED
+
+With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
 
 ## GPU_PRESENT_EXTENT
 

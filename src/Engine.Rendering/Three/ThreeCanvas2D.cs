@@ -208,7 +208,7 @@ public static partial class THREE
                 throw CanvasError("IMAGE_DATA", "getImageData requires a nonzero, bounded rectangle.");
             if (w < 0) { x = checked(x + w); w = -w; }
             if (h < 0) { y = checked(y + h); h = -h; }
-            var result = new CanvasImageData(w, h);
+            var result = new CanvasImageData(w, h, canvas.InputBudget);
             CopyImageRectangle(canvas.Pixels, canvas.Columns, canvas.Rows, result.data, w, h, -(long)x, -(long)y);
             return result;
         }

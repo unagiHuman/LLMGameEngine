@@ -389,9 +389,14 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]);
+void PresentPointers(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps)
+{
+    if (game.PresentationInput is { UsesNativePresentationInput: false } input)
+        input.PresentPointerInput(pointers, wheelSteps);
+}
 #if SKELETON_DEV
 Action<Engine.Gameplay.PointerSample[], double> presentPointerInput =
-    (pointers, wheel) => game.PresentationInput?.PresentPointerInput(pointers, wheel);
+    (pointers, wheel) => PresentPointers(pointers, wheel);
 #endif
 game.WindowOutput = (outputWidth, outputHeight);
 try
@@ -1203,6 +1208,21 @@ void DispatchDevelopmentCommand(string control, string response, string? command
     if (answer is not null) { QueueDevelopmentResponse(response, System.Text.Encoding.UTF8.GetBytes(answer)); FlushDevelopmentResponse(); }
 }
 #endif
+if (game.PresentationInput is { UsesNativePresentationInput: true })
+{
+    window.Keyboard += key =>
+    {
+        if (!devPaused && devFixedTick < 0) game.PresentationInput?.PresentKeyboardInput(key);
+    };
+    window.PresentationPointer += pointer =>
+    {
+        if (!devPaused && devFixedTick < 0) game.PresentationInput?.PresentPointerSample(pointer);
+    };
+    window.PresentationWheel += delta =>
+    {
+        if (!devPaused && devFixedTick < 0) game.PresentationInput?.PresentWheelInput(-delta / 120d);
+    };
+}
 while (window.IsOpen)
 {
 #if SKELETON_DEV
@@ -1232,7 +1252,7 @@ while (window.IsOpen)
 #else
     var snapshot = window.PumpEvents(); var pointers = window.TakePointerEvents(); if (!window.IsOpen) break;
     if (!devPaused && devFixedTick < 0)
-        game.PresentationInput?.PresentPointerInput(pointers, -snapshot["orbit-wheel"].Value / 120d);
+        PresentPointers(pointers, -snapshot["orbit-wheel"].Value / 120d);
     if (snapshot["exit"].Pressed) { window.Close(); break; }
 #endif
     FollowWindowExtent();

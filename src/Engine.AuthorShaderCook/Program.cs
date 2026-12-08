@@ -43,12 +43,17 @@ try
     if (Directory.Exists(output) || File.Exists(output)) throw new IOException("AUTHOR_SHADER_OUTPUT_EXISTS");
     using var materialSource = new FileStream(Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
     using var postSource = new FileStream(Path.Combine(game, "AuthorShaders", "PostModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
-    using var sceneSource = threeScene is null ? null : new FileStream(threeScene, FileMode.Open, FileAccess.Read, FileShare.Read);
-    string materialHash = ThreeShaderSources.Hash(materialSource, sceneSource).ToLowerInvariant();
-    if (sceneSource is not null) sceneSource.Position = 0;
-    string postHash = ThreeShaderSources.Hash(postSource, sceneSource).ToLowerInvariant();
+    using var sceneSource = threeScene is null ? null : new ThreeShaderSources.SourceSet(threeScene);
+    string materialHash = (sceneSource?.HashModule(materialSource, materialSource.Name) ??
+        ThreeShaderSources.Hash(materialSource, null)).ToLowerInvariant();
+    string postHash = (sceneSource?.HashModule(postSource, postSource.Name) ??
+        ThreeShaderSources.Hash(postSource, null)).ToLowerInvariant();
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
     var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material, post);
+    sceneSource?.ValidateCurrent();
+    if (sceneSource is not null && (!StringComparer.OrdinalIgnoreCase.Equals(materialHash, material.SourceBytesSha256) ||
+        !StringComparer.OrdinalIgnoreCase.Equals(postHash, post.SourceBytesSha256)))
+        throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED: AuthorShaders changed during Cook.");
     if (post.ThreeImageInputs?.Count != material.ThreeImageInputs?.Count ||
         post.ThreeImageInputs?.Any(pair => !material.ThreeImageInputs!.TryGetValue(pair.Key, out var hash) || hash != pair.Value) == true)
         throw new InvalidOperationException("THREE_TEXTURE_SOURCE_CHANGED: retry with stable input images.");

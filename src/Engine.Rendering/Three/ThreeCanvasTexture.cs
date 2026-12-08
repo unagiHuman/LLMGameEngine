@@ -20,6 +20,7 @@ public static partial class THREE
         private int columns = 300, rows = 150;
         private byte[]? pixels;
         private CanvasRenderingContext2D? context;
+        internal long? InputBudget { get; } = CurrentDataBudget?.InputBytes;
 
         public double width
         {
@@ -38,11 +39,19 @@ public static partial class THREE
 
         internal int Columns => columns;
         internal int Rows => rows;
-        internal byte[] Pixels => pixels ??= new byte[checked(columns * rows * 4)];
+        internal byte[] Pixels
+        {
+            get
+            {
+                if (pixels is not null) return pixels;
+                CanvasBudget(columns, rows, InputBudget);
+                return pixels = new byte[checked(columns * rows * 4)];
+            }
+        }
 
         private void Resize(int width, int height)
         {
-            CanvasBudget(width, height);
+            CanvasBudget(width, height, InputBudget);
             (columns, rows, pixels) = (width, height, null);
             context?.Reset();
         }
@@ -75,9 +84,9 @@ public static partial class THREE
         public int height { get; }
         public byte[] data { get; }
 
-        internal CanvasImageData(int width, int height)
+        internal CanvasImageData(int width, int height, long? budget)
         {
-            CanvasBudget(width, height);
+            CanvasBudget(width, height, budget);
             (this.width, this.height) = (width, height);
             data = new byte[checked(width * height * 4)];
         }
@@ -163,11 +172,16 @@ public static partial class THREE
         return (int)value;
     }
 
-    private static void CanvasBudget(int width, int height)
+    private static void CanvasBudget(int width, int height, long? budget)
     {
         // The clip mask and linear upload can coexist with the RGBA8 bitmap.
-        if ((long)width * height > RenderBudgetPolicy.DefaultInputBytes / 24)
+        long limit = budget ?? RenderBudgetPolicy.DefaultInputBytes;
+        long pixels = (long)width * height;
+        if (pixels <= limit / 24 && pixels <= int.MaxValue / 4) return;
+        if (budget is null)
             throw CanvasError("SIZE", "Canvas pixels and their linear upload exceed the CPU declaration budget.");
+        throw CanvasError("SIZE",
+            $"Canvas {width}×{height} requires {(decimal)pixels * 24} bytes; the CPU declaration budget is {limit} bytes. {DataBudgetHint}");
     }
 
     private static RenderContractException CanvasError(string operation, string message) => new("THREE_CANVAS_" + operation, message);

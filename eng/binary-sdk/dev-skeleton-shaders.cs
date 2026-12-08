@@ -341,7 +341,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         // covers file identity and guards against silently applying a material edit.
                         using var source = File.OpenRead(materialFile);
                         using var companion = OpenThreeScene();
-                        materialHash = ThreeShaderSources.Hash(source, companion);
+                        materialHash = HashSource(source, companion);
                         screenDataRecook = true;
                     }
                     materialRequest = RequestMaterial(nextPost);
@@ -355,7 +355,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     long checkStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     using var companionLock = materialHash is null && postHash is null ? null : OpenThreeScene();
                     using var materialSourceLock = OpenSource(materialFile, materialHash, companionLock);
-                    if (companionLock is not null) companionLock.Position = 0;
                     using var postSourceLock = OpenSource(postFile, postHash, companionLock);
                     var next = CreateComposition(nextMaterial, nextPost,
                         ReferenceEquals(nextMaterial, acceptedMaterial) ? paths.MaterialPrograms : null);
@@ -454,9 +453,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             using var materialSource = materialHash is null ? null : new FileStream(materialFile, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var threeSceneSource = materialHash is null && postHash is null ? null : OpenThreeScene();
             using var postSource = postHash is null ? null : new FileStream(postFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-            bool materialChanged = materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(materialSource, threeSceneSource), materialHash);
-            if (threeSceneSource is not null) threeSceneSource.Position = 0;
-            if (materialChanged || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(postSource, threeSceneSource), postHash))
+            bool materialChanged = materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(HashSource(materialSource, threeSceneSource), materialHash);
+            if (materialChanged || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(HashSource(postSource, threeSceneSource), postHash))
             {
                 if (materialCandidate is not null) renderer.DiscardBackgroundMaterialShader(materialCandidate);
                 if (colorCandidate is not null) renderer.DiscardBackgroundColorShader(colorCandidate);
@@ -498,16 +496,18 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
     }
 
-    private FileStream? OpenThreeScene() => threeSceneFile is null ? null :
-        new FileStream(threeSceneFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+    private ThreeShaderSources.SourceSet? OpenThreeScene() => threeSceneFile is null ? null : new(threeSceneFile);
 
-    private static FileStream? OpenSource(string path, string? expected, FileStream? companion = null)
+    private static string HashSource(FileStream source, ThreeShaderSources.SourceSet? companion)
+        => companion?.HashModule(source, source.Name) ?? ThreeShaderSources.Hash(source, null);
+
+    private static FileStream? OpenSource(string path, string? expected, ThreeShaderSources.SourceSet? companion = null)
     {
         if (expected is null) return null;
         var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (!StringComparer.OrdinalIgnoreCase.Equals(ThreeShaderSources.Hash(source, companion), expected))
+            if (!StringComparer.OrdinalIgnoreCase.Equals(HashSource(source, companion), expected))
                 throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED", Path.GetFileName(path));
             return source;
         }

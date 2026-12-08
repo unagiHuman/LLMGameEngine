@@ -415,15 +415,23 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             using var live = new RenderLiveCompiler(threeSceneFile is null ? [file] : [file, threeSceneFile], typeName, typeof(IShaderDevelopmentModule));
-            live.RequireStableSourceRead = profile == ShaderCookProfile.ProductParityIteration;
-            if (threeSceneFile is not null) live.SharedSceneModuleFile = file;
+            live.RequireStableSourceRead = profile == ShaderCookProfile.ProductParityIteration || threeSceneFile is not null;
+            if (threeSceneFile is not null)
+            {
+                live.SharedSceneModuleFile = file;
+                live.SharedSceneEntryFile = threeSceneFile;
+            }
 #if SHADER_DEVELOPMENT_WORKER
             live.IncrementalShaderParsing = true;
 #endif
             var cacheBudget = threeSceneFile is null ? null : ShaderCookCacheBudget.ForThreeScene();
+            var threeDataBudget = cacheBudget is null ? null : ThreeDataBudget.Resolve(cacheBudget, threeSceneFile!);
             if (cacheBudget is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
                 Console.WriteLine($"THREE_SHADER_COOK_BUDGET entries={cacheBudget.MemoryEntries} memoryBytes={cacheBudget.MemoryBytes} " +
                     $"entryBytes={cacheBudget.EntryBytes} fileBytes={cacheBudget.FileBytes}. {cacheBudget.ThreeDeviceSummary}");
+            if (threeDataBudget is not null)
+                Console.WriteLine($"THREE_DATA_BUDGET inputBytes={threeDataBudget.InputBytes} canvasBytes={threeDataBudget.InputBytes} " +
+                    $"storageBytes={ThreeDataBudget.StorageBytes(threeDataBudget)} nativeBytes={threeDataBudget.NativeBytes}");
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
                 cacheBudget, profile)
             {
@@ -454,6 +462,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
+                    using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget);
                     var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
@@ -792,7 +801,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
                 NormalizeLocation(origin?.File ?? location?.GetFileName(),file),
                 origin?.Line ?? location?.GetFileLineNumber() ?? 0,
-                origin?.Column ?? location?.GetFileColumnNumber() ?? 0) { Hint = shader?.Hint ?? contract?.Hint };
+                origin?.Column ?? location?.GetFileColumnNumber() ?? 0)
+            {
+                Hint = shader?.Hint ?? contract?.Hint ?? (threeSceneFile is not null && contract?.Code == "DEVICE_BUDGET_INPUT"
+                    ? Engine.Three.THREE.DataBudgetHint : null)
+            };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
         finally { cooker.ObserveGlslControl = null; }

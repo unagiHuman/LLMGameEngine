@@ -473,6 +473,8 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
     /// <summary>Use a depth prepass on eligible Windows Vulkan Forward main-view geometry.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool DepthPrepass { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ThreeDepthPrepass { get; init; }
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>
