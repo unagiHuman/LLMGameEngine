@@ -189,6 +189,8 @@ public static partial class THREE
                         "Draw offscreen cameras first, then draw the main camera and any fullscreen passes.");
                 additionalCameras |= i < main && draw.Scene is not null;
                 if (draw.Target is not { } target) continue;
+                if (target.DepthOnly && (i >= main || draw.OrthographicCamera is null))
+                    throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Draw a depth-only target with an offscreen OrthographicCamera before the main scene.");
                 target.texture.CheckSampler(draw.Label);
                 if (!targets.Add(target))
                     throw new RenderContractException("THREE_TARGET_LOAD",

@@ -53,6 +53,7 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
     RenderViewColorFormat ColorFormat = RenderViewColorFormat.Rgba16Float, bool RetainDepth = false,
     uint Layers = uint.MaxValue, bool ExcludeReaders = false)
 {
+    internal bool DepthOnly { get; init; }
     /// <summary>Optionally derive the view camera from the frame camera and a reflector plane.</summary>
     public RenderPlanarReflection? Reflection { get; init; }
     /// <summary>Four values materials read while this view is drawn (GLSL uniform vec4 uRenderView, or
@@ -213,6 +214,8 @@ public sealed class RenderViews
             RenderLight.ValidateId(view.Id);
             if (!viewOrder.TryAdd(view.Id, index)) throw new RenderContractException("RENDER_VIEW_DUPLICATE", view.Id);
             if (!Enum.IsDefined(view.ColorFormat)) throw new RenderContractException("RENDER_VIEW_FORMAT", view.Id);
+            if (view.DepthOnly && (!view.RetainDepth || view.Camera.ThreeCamera?.OrthographicOffset is null))
+                throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Use a depth texture and an offscreen OrthographicCamera.");
             view.Camera.Validate();
             _ = view.Reflection?.Plane();
             if (view.ShadowPcfRadius is < 0 or > RenderDirectionalShadow.MaximumCascadePcfRadius)
@@ -264,7 +267,7 @@ public sealed class RenderViews
             if (input.UseFallback ? input.SampleName is null || hasProducer : !hasProducer)
                 throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
             CheckPrevious(input.ViewId, input.UseFallback, input.Previous);
-            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !input.UseFallback && !Views[producer].RetainDepth)
+            if (!Enum.IsDefined(input.Plane) || !input.UseFallback && !StoresPlane(Views[producer], input.Plane))
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
             if (input.SampleName is null && input.Plane != RenderViewPlane.Color)
                 throw new RenderContractException("RENDER_VIEW_BASE_COLOR_PLANE", input.ViewId);
@@ -286,7 +289,7 @@ public sealed class RenderViews
             if (viewOrder.TryGetValue(input.ViewId, out int producer) == input.UseFallback)
                 throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
             CheckPrevious(input.ViewId, input.UseFallback, input.Previous);
-            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !input.UseFallback && !Views[producer].RetainDepth)
+            if (!Enum.IsDefined(input.Plane) || !input.UseFallback && !StoresPlane(Views[producer], input.Plane))
                 throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
             if (input.Filter is { } filter && !SupportsFilter(input.Plane, filter))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_FILTER", input.ViewId);
@@ -410,6 +413,9 @@ public sealed class RenderViews
 
     private static bool SupportsFilter(RenderViewPlane plane, TextureFilter filter)
         => filter == TextureFilter.Nearest || plane == RenderViewPlane.Color && filter == TextureFilter.Linear;
+
+    private static bool StoresPlane(RenderView2D view, RenderViewPlane plane)
+        => plane == RenderViewPlane.Depth ? view.RetainDepth : !view.DepthOnly;
 
     internal static Texture2DAsset SamplerLayout(RenderViewPlane plane, TextureFilter? filter = null) => plane switch
     {

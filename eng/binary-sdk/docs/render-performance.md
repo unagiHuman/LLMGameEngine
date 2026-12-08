@@ -159,6 +159,7 @@ With a profiling output directory, `ENGINE_GPU_PROFILE_COLOR_EXPERIMENT` selects
 | `tiny` | Rasterize opaque draws in a 1×1 viewport and scissor. The attachments retain their original size. |
 | `half` | Halve the opaque viewport and scissor on each axis. The attachment and post sizes stay fixed. |
 | `constant` | Use a fragment that writes constant color and object ID on supported opaque Forward pipelines. |
+| `three-transparent-constant` | Use constant color with alpha 0.5 on inline Three `ShaderMaterial` draws with explicit transparent blending. The blend state, geometry and depth test stay in place. Use the time as an estimate of raster and blend cost. The replacement removes texture reads and coverage effects. |
 | `no-shadows` | Select the material variants without scene-light shadow sampling. |
 | `no-discard` | Bypass simple discard selections in supported opaque fragments and disable alpha-to-coverage on those pipelines. |
 | `front-to-back` | Submit existing opaque batches in stable ascending camera depth order. Explicit render priorities take precedence. |

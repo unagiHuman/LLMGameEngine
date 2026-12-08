@@ -22,7 +22,7 @@ public static partial class THREE
         public WebGLCubeRenderTarget(double size, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
-            if (!options.depthBuffer || options.depthTexture is not null || options.format != RGBAFormat ||
+            if (!options.depthBuffer || options.depthOnly || options.depthTexture is not null || options.format != RGBAFormat ||
                 options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_CUBE_FORMAT", "Cube capture requires RGBA and a host-owned depth buffer.");
             type = options.type;

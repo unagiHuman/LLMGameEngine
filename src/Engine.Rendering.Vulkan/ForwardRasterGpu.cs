@@ -12,7 +12,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
         bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, Format ViewColorFormat = Format.Undefined,
-        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null);
+        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null, bool DepthOnlyView = false);
 
     private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
         ForwardStencilOp Fail, ForwardStencilOp DepthFail, ForwardStencilOp Pass)
@@ -41,7 +41,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
-        bool TangentInput, bool AttributeOffsets, string? FacingFragment, SpirvAsset? FacingAsset, MaterialShaderPackage? SceneLightShader);
+        bool TangentInput, bool AttributeOffsets, string? FacingFragment, SpirvAsset? FacingAsset, MaterialShaderPackage? SceneLightShader,
+        bool ThreeTransparent);
 
     private readonly Dictionary<ulong, RasterPipelineRecipe> _rasterRecipes = [];
     private readonly Dictionary<(ulong BasePipeline, RasterPipelineState State), Pipeline> _rasterVariants = [];
@@ -136,7 +137,7 @@ public sealed unsafe partial class ForwardRenderer
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
                 singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
-                RecordingViewColorFormat, depthPhase, material.ColorBlend);
+                RecordingViewColorFormat, depthPhase, material.ColorBlend, RecordingDepthOnlyView);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -166,10 +167,12 @@ public sealed unsafe partial class ForwardRenderer
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
         else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
             fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
-        var pass = state.SingleSampleView ? OffscreenViewPass(retainDepth: false, state.ViewColorFormat) : recipe.Pass;
+        var pass = state.DepthOnlyView ? _shadowPass :
+            state.SingleSampleView ? OffscreenViewPass(retainDepth: false, state.ViewColorFormat) : recipe.Pass;
         pipeline = Pipeline(recipe.Vertex, fragment, pass, layout, recipe.Shadow, false, true,
             recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,
-            tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state);
+            tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state,
+            threeTransparent: recipe.ThreeTransparent);
         _rasterVariants.Add(key, pipeline);
         return pipeline;
     }
