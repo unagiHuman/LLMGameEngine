@@ -31,6 +31,7 @@ public sealed partial class AuthorShaderComposition
     private bool validated;
     private readonly bool usesTime, usesResolution;
     private readonly bool postPerNode;
+    private readonly bool usesThreeGpuMath;
     private ForwardRenderer? inputOwner;
     private long inputTick;
     private int inputWidth,inputHeight;
@@ -62,8 +63,10 @@ public sealed partial class AuthorShaderComposition
         => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024,
             1024, 256, "D32_SFLOAT", false, cubeSamplingSupported: cubeSampling);
 
-    private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution, bool postPerNode)
-        => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
+    private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId,
+        bool usesTime, bool usesResolution, bool postPerNode, bool usesThreeGpuMath)
+        => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode, this.usesThreeGpuMath) =
+            (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode, usesThreeGpuMath);
 
     public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, PostShaderPackage post)
         => Create(shaders,original,material,post,null);
@@ -346,7 +349,9 @@ public sealed partial class AuthorShaderComposition
         var composition = new AuthorShaderComposition(Path.Combine(shaders, "finite-validation.comp.spv"),
             material is null ? forward : MaterialPaths(shaders, forward, material, plan),
             new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution,
-            post.Program.NumericChecks == ShaderNumericChecks.PerNode);
+            post.Program.NumericChecks == ShaderNumericChecks.PerNode,
+            post.Program.UsesThreeGpuMath || plan.Passes.Any(pass => pass.Shader?.Program.UsesThreeGpuMath == true) ||
+            forward.MaterialPrograms?.Programs.Values.Any(package => package.Fragment.UsesThreeGpuMath || package.Vertex.UsesThreeGpuMath) == true);
         composition.InitializeFrameValues(plan, material);
         return composition;
     }
@@ -426,7 +431,8 @@ public sealed partial class AuthorShaderComposition
 
     /// <summary>Use marked output in Windows development. ENGINE_DEV_NONFINITE=reject restores strict validation.</summary>
     public RenderPipelineShaderPaths DevelopmentPipeline()
-        => string.Equals(Environment.GetEnvironmentVariable("ENGINE_DEV_NONFINITE"), "reject", StringComparison.OrdinalIgnoreCase)
+        => usesThreeGpuMath && !ThreeGlslMath.CheckNonfinite ||
+           string.Equals(Environment.GetEnvironmentVariable("ENGINE_DEV_NONFINITE"), "reject", StringComparison.OrdinalIgnoreCase)
             ? Pipeline
             : Pipeline with { DevelopmentNonfiniteCompute = Path.Combine(Path.GetDirectoryName(validator)!, "development-nonfinite.comp.spv") };
 
@@ -444,6 +450,11 @@ public sealed partial class AuthorShaderComposition
     /// <summary>When validating an unpublished candidate, require finite output even with development markers enabled.</summary>
     public void ValidateFrame(ForwardRenderer renderer, bool rejectMarkedOutput)
     {
+        if (usesThreeGpuMath && !ThreeGlslMath.CheckNonfinite)
+        {
+            validated = true;
+            return;
+        }
         if (renderer.DevelopmentNonfiniteMarkers)
         {
             if (rejectMarkedOutput && renderer.FirstDevelopmentNonfinite is { } details)

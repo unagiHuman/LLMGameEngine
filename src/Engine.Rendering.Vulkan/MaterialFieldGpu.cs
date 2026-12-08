@@ -111,7 +111,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private uint WriteMaterialFieldDescriptors(MaterialTarget target,ProgramTarget targetProgram,MaterialProgramBinding binding,
-        DescriptorBufferInfo* buffers,WriteDescriptorSet* writes,uint writeCount)
+        DescriptorBufferInfo* buffers, DescriptorImageInfo* images, WriteDescriptorSet* writes,uint writeCount)
     {
         var program=targetProgram.Package.Fragment;
         bool dedicated=targetProgram.InputLayout.Handle!=0;
@@ -119,6 +119,14 @@ public sealed unsafe partial class ForwardRenderer
         var resources=MaterialShaderAuthoring.FieldResources(program,targetProgram.Package.Vertex);
         for(uint index=0;index<(dedicated?resources.Length:4);index++)
         {
+            if (index < resources.Length && resources[index].ThreeSampler is { } sampler)
+            {
+                images[index] = ThreeImageDescriptor(binding.Fields[resources[index].Name].ResourceId, sampler);
+                writes[writeCount++] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.ProgramSet,
+                    DstBinding = (uint)MaterialShaderAuthoring.FieldBinding(program, (int)index), DescriptorCount = 1,
+                    DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &images[index] };
+                continue;
+            }
             var buffer=index<resources.Length?_pipelineBuffers[binding.Fields[resources[index].Name].ResourceId]:_pipelineBuffers["dummy"];
             buffers[index]=new(buffer.Handle,0,buffer.Bytes);
             writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=(uint)MaterialShaderAuthoring.FieldBinding(program,(int)index),

@@ -15,6 +15,8 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly float[] Values = declaration.DataTexture!.Encoded is null
             ? MemoryMarshal.Cast<byte,float>(declaration.DataTexture.Payload).ToArray() : [];
         internal byte[]? Encoded = declaration.DataTexture!.Encoded;
+        internal readonly List<(ThreeImageSampler Layout, ThreeDataImage Image)> Images = [];
+        internal readonly List<NativeBuffer> ImageStaging = [];
         internal long Generation = 1;
         internal long SubmittedGeneration;
     }
@@ -118,13 +120,17 @@ public sealed unsafe partial class ForwardRenderer
             var staging = _recordingGpuFrame is { } frame
                 ? frame.DataTextureStaging[i] ??= Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit, recoverable: true)
                 : texture.Staging;
-            WriteImmediate(staging, texture.Encoded is { } encoded ? encoded : MemoryMarshal.AsBytes(texture.Values.AsSpan()));
+            ReadOnlySpan<byte> pixels = texture.Encoded is { } encoded ? encoded : MemoryMarshal.AsBytes(texture.Values.AsSpan());
+            WriteImmediate(staging, pixels);
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
                 AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, AccessFlags.TransferWriteBit);
             var copy = new BufferCopy(0, 0, staging.Bytes);
             _vk.CmdCopyBuffer(_command, staging.Handle, texture.Destination.Handle, 1, in copy);
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
                 AccessFlags.TransferWriteBit, AccessFlags.MemoryReadBit);
+            foreach (var upload in texture.ImageStaging) Free(upload);
+            texture.ImageStaging.Clear();
+            RecordThreeImageCopies(texture, staging, pixels);
         }
         if (intervalStarted) MarkGpuInterval("data-texture-upload-end");
         if (profileQuery is { } endQuery && profileStart is { } start)

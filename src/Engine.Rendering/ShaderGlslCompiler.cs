@@ -257,7 +257,8 @@ public sealed partial class ShaderGlslCompiler
                 var alpha = graph.Component(rasterRoots[0].Value, 3);
                 var zero = graph.Constant(0f);
                 var outside = graph.Or(graph.Less(alpha, zero), graph.Less(graph.Constant(1f), alpha));
-                var inRange = graph.And(graph.GlslFinite(alpha.NodeId, lower.Current), graph.Not(outside));
+                var inRange = graph.NumericChecks == ShaderNumericChecks.ThreeGpu
+                    ? graph.Not(outside) : graph.And(graph.GlslFinite(alpha.NodeId, lower.Current), graph.Not(outside));
                 var valid = graph.And(inRange, graph.Not(graph.Less(cutout, zero)));
                 coverage = graph.Select(valid, graph.Multiply(cutout, alpha), graph.Constant(-1f));
             }
@@ -317,7 +318,7 @@ public sealed partial class ShaderGlslCompiler
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslControlDiagnostics(diagnostics, PreferRuntimeBranches || ThreeControlFlow);
             graph.NoteGlslOutput(result);
-            if (!post && !pass && !translucent && !lit && graph.NumericChecks == ShaderNumericChecks.FinalOutput)
+            if (!post && !pass && !translucent && !lit && graph.NumericChecks != ShaderNumericChecks.PerNode)
                 graph.NoteGlslMaterialOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
@@ -1098,14 +1099,14 @@ public sealed partial class ShaderGlslCompiler
             {
                 graph.ValidateGlslDiscardCondition(discarded.Expression, at, discardInputs, discardCalls);
                 coverage = graph.Select(discarded.Expression, graph.Constant(0f, at), graph.Constant(1f, at), at);
-                if (graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
+                if (graph.NumericChecks is ShaderNumericChecks.FinalOutput or ShaderNumericChecks.ThreeDiagnostic &&
                     graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
                     coverage = graph.Select(finite, coverage, graph.Constant(-1f, at), at);
             }
             if (!litMaterial) return coverage;
             var opacity = math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at);
             var outsideUnit = graph.Or(graph.Less(opacity, graph.Constant(0f, at), at), graph.Less(graph.Constant(1f, at), opacity, at), at);
-            if (graph.NumericChecks == ShaderNumericChecks.FinalOutput)
+            if (graph.NumericChecks is ShaderNumericChecks.FinalOutput or ShaderNumericChecks.ThreeDiagnostic)
                 outsideUnit = graph.Or(outsideUnit, graph.Not(graph.GlslFinite(opacity.NodeId, at), at), at);
             return graph.Select(outsideUnit, graph.Constant(-1f, at), coverage, at);
         }
@@ -1810,12 +1811,23 @@ public sealed partial class ShaderGlslCompiler
                 return SampleCube(call, name, at);
             if (name == "textureGrad")
             {
-                RequireMaterialDerivative(at, name);
                 if (call.Arguments.Length != 4) throw TypeError(at, "textureGrad requires four arguments.", name);
                 var resource = Sampler(call) ?? throw TypeError(at, "Texture call requires a bound sampler2D.");
+                if (resource.Binding.ThreeSampler is null) RequireMaterialDerivative(at, name);
                 var uv = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]), at), at);
                 var dx = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[2]), at), at);
                 var dy = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[3]), at), at);
+                if (resource.Binding.ThreeSampler is not null)
+                {
+                    if (resource.ThreeImage is { } nativeTransform)
+                    {
+                        var transform = new ThreeImageSampling(graph, resource, nativeTransform, at);
+                        uv = transform.Transform(uv);
+                        dx = transform.Transform(dx, gradient: true);
+                        dy = transform.Transform(dy, gradient: true);
+                    }
+                    return new("vec4", ShaderGlslArithmetic.From(graph.SampleImageWithFootprint(resource, uv, dx, dy, at)));
+                }
                 if (resource.ThreeImage is { } image)
                 {
                     var imageSampling = new ThreeImageSampling(graph, resource, image, at);
@@ -1827,6 +1839,8 @@ public sealed partial class ShaderGlslCompiler
                     dx = graph.ThreeTargetGradient(dx, at);
                     dy = graph.ThreeTargetGradient(dy, at);
                 }
+                if (graph.NumericChecks == ShaderNumericChecks.ThreeGpu && resource.Binding.Kind == "texture2D" && materialFragment)
+                    return new("vec4", ShaderGlslArithmetic.From(graph.SampleImageWithFootprint(resource, uv, dx, dy, at)));
                 var lod = graph.GlslGradientLod(resource, dx, dy, at);
                 return new("vec4", ShaderGlslArithmetic.From(graph.Sample(resource, uv, lod, at)));
             }
@@ -1839,17 +1853,24 @@ public sealed partial class ShaderGlslCompiler
                     throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",ReferenceEquals(resource,postViewDepth)?MaterialSceneSampling.Depth:resource.Binding.Kind);
                 var level = Evaluate(call.Arguments[^1]);
                 bool mips = resource.Binding.NumericTexture.MipFilter != TextureMipFilter.None;
-                if (!mips && level is not {Type:"int",Number.Integer:0})
+                bool hardware = resource.Binding.ThreeSampler is not null;
+                if (!mips && !hardware && level is not {Type:"int",Number.Integer:0})
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler.",name);
                 if (level.Type != "int")
                     throw TypeError(at, "texelFetch and textureSize require an integer LOD.", name);
-                var lod = mips ? math.As<ShaderFloat>((resource.ThreeTarget || resource.ThreeImage is not null) && Typed(level)
+                bool explicitLevel = mips || hardware;
+                var lod = explicitLevel ? math.As<ShaderFloat>((resource.ThreeTarget || resource.ThreeImage is not null || hardware) && Typed(level)
                     ? CastTyped(level, ShaderValueType.Float, at).Number : level.Number, at) : default;
-                var size=ShaderGlslArithmetic.From(mips ? graph.BufferExtent(resource,lod,at) : graph.BufferExtent(resource,at));
+                var size=ShaderGlslArithmetic.From(explicitLevel ? graph.BufferExtent(resource,lod,at) : graph.BufferExtent(resource,at));
                 if(!fetch)return new("ivec2",size);
                 var index=Evaluate(call.Arguments[1]);
                 if(index.Type!="ivec2")throw TypeError(at,"texelFetch requires ivec2 coordinates.",index.Type);
-                if ((resource.ThreeTarget || resource.ThreeImage is not null) && Typed(index)) index = CastTyped(index, ShaderValueType.Float2, at);
+                if ((resource.ThreeTarget || resource.ThreeImage is not null || hardware) && Typed(index)) index = CastTyped(index, ShaderValueType.Float2, at);
+                if (hardware)
+                {
+                    var texel = math.As<ShaderFloat2>(index.Number, at);
+                    return new("vec4", ShaderGlslArithmetic.From(explicitLevel ? graph.LoadBufferTexel(resource, texel, lod, at) : graph.LoadBufferTexel(resource, texel, at)));
+                }
                 var one=math.Scalar(1,at);
                 var edge=math.Call("clamp",[index.Number,math.Scalar(0,at),math.Binary("-",size,one,at)],at);
                 var coordinate = math.As<ShaderFloat2>(edge,at);
@@ -1881,6 +1902,22 @@ public sealed partial class ShaderGlslCompiler
                 }
                 hoistedFootprints.TryGetValue(call, out var footprint);
                 var uv=math.As<ShaderFloat2>(Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]),at),at);
+                if (resource.Binding.ThreeSampler is { } native)
+                {
+                    var transform = resource.ThreeImage is { } nativeTransform ? new ThreeImageSampling(graph, resource, nativeTransform, at) : null;
+                    uv = transform?.Transform(uv) ?? uv;
+                    if (name == "textureLod" || post || passEntry || vertexEntry ||
+                        native.Sampler.MipFilter == TextureMipFilter.None && native.Sampler.MinFilter == native.Sampler.MagFilter)
+                    {
+                        var level = name == "textureLod" ? math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]), at), at) : graph.Constant(0f, at);
+                        return new("vec4", ShaderGlslArithmetic.From(graph.Sample(resource, uv, level, at)));
+                    }
+                    if (footprint is null) return new("vec4", ShaderGlslArithmetic.From(graph.SampleImage(resource, uv, at)));
+                    var dx = math.As<ShaderFloat2>(footprint.Dx, at);
+                    var dy = math.As<ShaderFloat2>(footprint.Dy, at);
+                    return new("vec4", ShaderGlslArithmetic.From(graph.SampleImageWithFootprint(resource, uv,
+                        transform?.Transform(dx, gradient: true) ?? dx, transform?.Transform(dy, gradient: true) ?? dy, at)));
+                }
                 if (resource.ThreeImage is { } imageTexture)
                 {
                     var imageSampling = new ThreeImageSampling(graph, resource, imageTexture, at);

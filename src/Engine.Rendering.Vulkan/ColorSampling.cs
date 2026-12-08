@@ -32,6 +32,18 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string, Sampler> _colorImageSamplers = new(StringComparer.Ordinal);
     private static int ColorSamplerCount(ShaderProgram program)
         => (RenderCubeSampling.RequiresCube(program) ? 1 : 0) + PostImageSampling.Names(program).Length;
+    private static uint ColorCombinedSamplerCount(IEnumerable<EffectStep> steps)
+        => (uint)steps.Sum(step => step.Custom?.Shader?.Program.Resources.Count(resource => resource.ThreeSampler is not null) ?? 0);
+
+    private static uint PopulateColorPoolSizes(DescriptorPoolSize* sizes, uint images, uint buffers, uint samplers, uint combined)
+    {
+        sizes[0] = new(DescriptorType.SampledImage, images);
+        sizes[1] = new(DescriptorType.StorageBuffer, buffers);
+        uint count = 2;
+        if (samplers != 0) sizes[count++] = new(DescriptorType.Sampler, samplers);
+        if (combined != 0) sizes[count++] = new(DescriptorType.CombinedImageSampler, combined);
+        return count;
+    }
     private bool UsesUpscaledPrimary(ColorPassDefinition pass, ColorSampleBinding binding)
         => UpscaleBeforeDisplay && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb
            && binding.Producer is not null && binding.Resource == pass.Input;
@@ -108,15 +120,16 @@ public sealed unsafe partial class ForwardRenderer
         int imageSamplers = PostImageSampling.Names(step.Custom.Shader.Program).Length;
         uint samplerCount = (uint)(imageSamplers + (cube ? 1 : 0));
         int extras=step.Custom.ComputePair?.Extras.Length??0;
-        uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)+extras),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
+        uint combined = (uint)resources.Count(resource => resource.ThreeSampler is not null);
+        uint storage=(uint)(4+resources.Count(r=>r.ThreeSampler is null && RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)+extras),images=(uint)(1+resources.Count(r=>r.ThreeSampler is not null || !RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
-        if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||samplerCount>limits.MaxPerStageDescriptorSamplers||samplerCount>limits.MaxDescriptorSetSamplers||checked(storage+images)>limits.MaxPerStageResources)
+        if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||samplerCount+combined>limits.MaxPerStageDescriptorSamplers||samplerCount+combined>limits.MaxDescriptorSetSamplers||checked(storage+images)>limits.MaxPerStageResources)
             throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
         int standard=checked(5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0)+imageSamplers),count=checked(standard+extras);
         if(extras>0&&standard>ComputeShaderAuthoring.AdditionalOutputBinding(0))throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
         Span<DescriptorSetLayoutBinding> bindingSpan=count<=32?stackalloc DescriptorSetLayoutBinding[count]:new DescriptorSetLayoutBinding[count];fixed(DescriptorSetLayoutBinding* bindings=bindingSpan){bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
-        for(int i=0;i<resources.Length;i++)bindings[5+i]=new((uint)(5+i),RenderSurfaceSampling.IsStorageSample(resources[i].Kind)?DescriptorType.StorageBuffer:DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
+        for(int i=0;i<resources.Length;i++)bindings[5+i]=new((uint)(5+i),resources[i].ThreeSampler is not null ? DescriptorType.CombinedImageSampler : RenderSurfaceSampling.IsStorageSample(resources[i].Kind)?DescriptorType.StorageBuffer:DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         if(motion)bindings[5+resources.Length]=new((uint)(5+resources.Length),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);for(int i=0;i<shadowExtra;i++){int index=standard-shadowExtra-(int)samplerCount+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         for(int i=0;i<identityExtra;i++){int index=5+resources.Length+(motion?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         for (int i = standard - (int)samplerCount; i < standard; i++)
@@ -157,9 +170,16 @@ public sealed unsafe partial class ForwardRenderer
         Span<WriteDescriptorSet> writeSpan=count<=32?stackalloc WriteDescriptorSet[count]:new WriteDescriptorSet[count];Span<DescriptorImageInfo> imageSpan=count<=32?stackalloc DescriptorImageInfo[count]:new DescriptorImageInfo[count];Span<DescriptorBufferInfo> bufferSpan=count<=32?stackalloc DescriptorBufferInfo[count]:new DescriptorBufferInfo[count];fixed(WriteDescriptorSet* writes=writeSpan)fixed(DescriptorImageInfo* images=imageSpan)fixed(DescriptorBufferInfo* buffers=bufferSpan){
         for(int i=0;i<resources;i++)
         {
-            var binding=step.Custom.Samples[step.Custom.Shader.Program.Resources[i].Name];
+            var resource = step.Custom.Shader.Program.ResourceData[i];
+            var binding=step.Custom.Samples[resource.Name];
             writes[i]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+i),DescriptorCount=1};
-            if (binding.ForwardShadowLightId is not null)
+            if (resource.ThreeSampler is { } threeImage)
+            {
+                images[i] = ThreeImageDescriptor(binding.Resource, threeImage);
+                writes[i].DescriptorType = DescriptorType.CombinedImageSampler;
+                writes[i].PImageInfo = &images[i];
+            }
+            else if (binding.ForwardShadowLightId is not null)
             {
                 images[i] = PostShadowDescriptor(forwardShadowViews, 0);
                 writes[i].DescriptorType = DescriptorType.SampledImage;

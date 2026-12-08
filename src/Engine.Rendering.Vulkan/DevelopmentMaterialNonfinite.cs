@@ -82,7 +82,7 @@ public sealed unsafe partial class ForwardRenderer
         uint site, int x, int y)
     {
         var program = stage == ShaderStage.Vertex ? package.Vertex : package.Fragment;
-        if (program.NumericChecks != ShaderNumericChecks.FinalOutput && program.DevelopmentCheckedFunction is null) return null;
+        if (!program.CanDiagnoseGlslResult && program.DevelopmentCheckedFunction is null) return null;
         if (program.DevelopmentCheckedFunction is null || site == 0)
             return new(id, package, stage, x, y, null, null, null, null, null);
         int index = checked((int)site - 1);

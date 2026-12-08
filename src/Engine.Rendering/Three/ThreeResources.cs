@@ -12,7 +12,7 @@ public static partial class THREE
     public sealed partial class WebGLRenderer
     {
         private readonly Dictionary<Texture, ThreeTextureSource> sources = new();
-        private readonly Dictionary<DataTexture, (TextureLayout Layout, int Version)> dataLayouts = new();
+        private readonly Dictionary<DataTexture, (TextureLayout Layout, bool FlipRows, double Anisotropy, int Version)> dataLayouts = new();
         private readonly Dictionary<ImageTexture, ThreeImageLayout> imageLayouts = new();
         private readonly Dictionary<CanvasTexture, (int Width, int Height, int Version)> canvasLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
@@ -275,9 +275,9 @@ public static partial class THREE
                 throw new RenderContractException("THREE_SAMPLER_PRODUCER", $"Sampler '{name}' requires a target produced in the recorded frame.");
             if (createdResources is { } resources && !resources.Textures.Contains(data))
                 throw new RenderContractException("THREE_DATA_NOT_COOKED", "Create DataTexture inside ThreeScene.Create().");
-            data.CheckSampler("DataTexture");
+            _ = ThreeImageSampler.For(data);
             source = new(Name("threeData", (uint)dataLayouts.Count), SourceKind.Data, data, RenderViewPlane.Color);
-            dataLayouts.Add(data, (data.Layout, 0));
+            dataLayouts.Add(data, (data.Layout, data.flipY, data.anisotropy, 0));
             sources.Add(data, source);
             return source;
         }
@@ -285,8 +285,10 @@ public static partial class THREE
         private ShaderSampled2D MaterialSampler(ShaderGraphBuilder graph, string name, ShaderMaterial material)
         {
             var source = sources[material.Samplers[name]];
+            if (!graph.ThreeAuthoredGlsl && source.Texture is DataTexture data) data.CheckSampler("DataTexture");
             var sampler = source.Kind switch
             {
+                SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, source.Texture),
                 SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip, source.Texture is DataTexture { IsHalf: true }),
                 SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
                     ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),
@@ -303,7 +305,7 @@ public static partial class THREE
             foreach (var recipe in recipeOrder) recipe.Material.CheckLayout();
             foreach (var draw in declaration) draw.Material?.CheckLayout();
             foreach (var (data, layout) in dataLayouts)
-                if (data.Layout != layout.Layout)
+                if (data.Layout != layout.Layout || data.flipY != layout.FlipRows || data.anisotropy != layout.Anisotropy)
                     throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", "DataTexture sampler changed after Cook.");
             foreach (var (canvas, layout) in canvasLayouts)
                 if (canvas.image.Columns != layout.Width || canvas.image.Rows != layout.Height)
@@ -320,7 +322,7 @@ public static partial class THREE
             {
                 if (data.Version == cached.Version) continue;
                 setData(sources[data].Id, data.CopyPixels());
-                dataLayouts[data] = (cached.Layout, data.Version);
+                dataLayouts[data] = (cached.Layout, cached.FlipRows, cached.Anisotropy, data.Version);
             }
             foreach (var (canvas, cached) in canvasLayouts)
             {

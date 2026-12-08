@@ -27,7 +27,8 @@ public sealed unsafe partial class ForwardRenderer
             string name=fields[i].Name;
             ShaderStageFlags stages=fragmentFields.Any(r=>r.Name==name)?ShaderStageFlags.FragmentBit:0;
             if(VertexReadsField(target.Package,name))stages|=ShaderStageFlags.VertexBit;
-            values.Add(new((uint)MaterialShaderAuthoring.FieldBinding(program,i),DescriptorType.StorageBuffer,1,stages));
+            values.Add(new((uint)MaterialShaderAuthoring.FieldBinding(program,i),
+                fields[i].ThreeSampler is null ? DescriptorType.StorageBuffer : DescriptorType.CombinedImageSampler,1,stages));
         }
         foreach (var sampler in target.Package.ImageSamplers())
             values.Add(new((uint)sampler.Binding, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit));

@@ -162,6 +162,8 @@ With a profiling output directory, `ENGINE_GPU_PROFILE_COLOR_EXPERIMENT` selects
 | `half` | Halve the opaque viewport and scissor on each axis. The attachment and post sizes stay fixed. |
 | `constant` | Use a fragment that writes constant color and object ID on supported opaque Forward pipelines. |
 | `three-transparent-constant` | Use constant color with alpha 0.5 on inline Three `ShaderMaterial` draws with explicit transparent blending. The blend state, geometry and depth test stay in place. Use the time as an estimate of raster and blend cost. The replacement removes texture reads and coverage effects. |
+
+Three authored visual GLSL binds uploaded images to Vulkan samplers. GPU filtering and mips use the cooked texture settings. The ordinary path omits automatic per-pixel nonfinite validation. Measure the ordinary product and use `ENGINE_THREE_GLSL_CHECK_NONFINITE=1` in a separate diagnostic run. The retained numerical buffer can still serve simulation. Its sampled image uses additional device memory and is uploaded on the first frame and when `needsUpdate` changes the pixels.
 | `no-shadows` | Select the material variants without scene-light shadow sampling. |
 | `no-discard` | Bypass simple discard selections in supported opaque fragments and disable alpha-to-coverage on those pipelines. |
 | `front-to-back` | Submit existing opaque batches in stable ascending camera depth order. Explicit render priorities take precedence. |

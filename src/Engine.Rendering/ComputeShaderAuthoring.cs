@@ -134,7 +134,8 @@ public static class ComputeShaderAuthoring
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
             _engineSampleInvalid=false;
         """ + (view?"\n    _engineViewInvalid=false;\n":"") + "\n    float4 _engineComputeResult=" + program.EntryPoint + "(" + arguments + ");\n" +
-            "    uint4 _engineComputeBits=(_engineSampleInvalid||"+(view?"_engineViewInvalid||":"")+"!_engineSampleFinite(_engineComputeResult))?uint4(0x7fc00000u):asuint(_engineComputeResult);\n"+"""
+            (program.UsesThreeGpuMath ? "    uint4 _engineComputeBits=asuint(_engineComputeResult);\n" :
+            "    uint4 _engineComputeBits=(_engineSampleInvalid||"+(view?"_engineViewInvalid||":"")+"!_engineSampleFinite(_engineComputeResult))?uint4(0x7fc00000u):asuint(_engineComputeResult);\n")+"""
             outputValues[index]=_engineComputeBits.x;outputValues[index+1]=_engineComputeBits.y;outputValues[index+2]=_engineComputeBits.z;outputValues[index+3]=_engineComputeBits.w;
         }
         """ + "\n";

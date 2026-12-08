@@ -10,9 +10,10 @@ public static partial class MaterialShaderAuthoring
     {
         var names = program.NodeData.ToArray().Where(node => node.Operation == ShaderOperation.SampleImageImplicit)
             .Select(node => node.Name!).ToHashSet(StringComparer.Ordinal);
+        var textures = TextureResources(program);
+        if (program.UsesThreeGpuMath) names.UnionWith(textures.Where(texture => texture.Kind == "texture2D").Select(texture => texture.Name));
         if (projectedMip) names.UnionWith(ProjectedMipSamples(program).Select(node => node.Name!));
         if (names.Count == 0) return [];
-        var textures = TextureResources(program);
         int start = UsesDeviceAbi(program) ? FieldBinding(program, FieldResources(program, vertex).Length) : 16;
         return textures.Select((texture, index) => (texture.Name, Binding: start + index))
             .Where(sampler => names.Contains(sampler.Name)).ToArray();

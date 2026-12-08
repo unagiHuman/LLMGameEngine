@@ -142,7 +142,7 @@ public sealed partial class ShaderGraphBuilder
         if (coordinate.Semantic != ShaderSemantic.None)
             throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_COORDINATE", "Raw texel indices must be Float2 with semantic None.", coordinate);
         var at = Source(source, file, line);
-        if (binding.NumericTexture.IsExtended)
+        if (binding.HasTexelLevel)
             return LoadBufferTexel(buffer, texel, Constant(0f, at), at);
         return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, at);
     }
@@ -151,7 +151,7 @@ public sealed partial class ShaderGraphBuilder
         var binding = Own(buffer);
         if (binding.Kind != "storageBuffer")
             throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_RESOURCE", "Buffer extent requires a numerical storageBuffer resource.", actual: binding.Kind);
-        if (binding.NumericTexture.IsExtended)
+        if (binding.HasTexelLevel)
             return BufferExtent(buffer, Constant(0f, source), source);
         return Append<ShaderFloat2>(ShaderOperation.BufferExtent, ShaderSemantic.None, [], [], binding.Name, source);
     }
@@ -217,13 +217,14 @@ public sealed partial class ShaderGraphBuilder
         => resources.TryGetValue(kind, out var binding) && binding.Kind == kind
             ? new(this, binding) : Resource(kind, kind, ShaderValueType.Float4, semantic);
 
-    private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic, NumericTextureLayout numericTexture=default)
+    private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic, NumericTextureLayout numericTexture=default,
+        ThreeImageSampler? threeSampler = null)
     {
         Mutable(); Identifier(name);
         if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter, function or resource already uses this name.", actual: name);
         ChargeDeclaration(256 + RenderDeclarationBudget.TextBytes(name));
         if (resources.Count >= ResourceLimit) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "The resource limit is exceeded.");
-        var binding = new ShaderResourceBinding(name, kind, type, semantic) { NumericTexture = numericTexture }; ShaderValidation.Resource(binding);
+        var binding = new ShaderResourceBinding(name, kind, type, semantic) { NumericTexture = numericTexture, ThreeSampler = threeSampler }; ShaderValidation.Resource(binding);
         resources.Add(name, binding); symbols.Add(name); return new(this, binding);
     }
     public ShaderExpr<ShaderFloat4> Sample(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv, ShaderExpr<ShaderFloat> lod,
@@ -246,7 +247,7 @@ public sealed partial class ShaderGraphBuilder
         ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         var binding = Own(resource);
-        if (binding.Kind != "texture2D") throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleImage requires a Texture2D image.", actual: binding.Kind);
+        if (binding.Kind != "texture2D" && binding.ThreeSampler is null) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleImage requires a Texture2D image.", actual: binding.Kind);
         return Append<ShaderFloat4>(ShaderOperation.SampleImageImplicit, binding.Semantic, [Own(uv).Id], [], binding.Name, Source(source, file, line));
     }
 
@@ -467,7 +468,7 @@ public sealed partial class ShaderGraphBuilder
         var vertexResources=resources.Values.ToArray();
         if(outputs.Source is {} glslSource)
         {
-            var reads=nodes.Where(n=>n.Operation is ShaderOperation.Sample2D or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent)
+            var reads=nodes.Where(n=>n.Operation is ShaderOperation.Sample2D or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleImageImplicit)
                 .Select(n=>n.Name).ToHashSet(StringComparer.Ordinal);
             vertexResources=vertexResources.Where(r=>reads.Contains(r.Name)).ToArray();
             if(vertexResources.Any(r=>r.Kind!="storageBuffer")||nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLighting or ShaderOperation.DirectLightingShadowed))

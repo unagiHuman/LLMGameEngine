@@ -3,8 +3,8 @@ namespace Engine.Rendering;
 /// <summary>Standard bounds node counts; DeviceBudget uses an explicit bounded input-byte budget.</summary>
 public enum ShaderCapacity { Standard, DeviceBudget }
 
-/// <summary>Numerical validation policy. FinalOutput is opt-in for GLSL outputs.</summary>
-public enum ShaderNumericChecks { PerNode = 0, FinalOutput = 1 }
+/// <summary>Numerical validation policy. The Three renderer selects its own GLSL policy.</summary>
+public enum ShaderNumericChecks { PerNode = 0, FinalOutput = 1, ThreeGpu = 2, ThreeDiagnostic = 3 }
 
 public sealed partial class ShaderGraphBuilder
 {
@@ -36,7 +36,7 @@ public sealed partial class ShaderGraphBuilder
     internal void NoteGlslOutput(ShaderExpr<ShaderFloat4> output) => glslOutputs.Add(output.NodeId);
     internal void NoteGlslColorOutput(ShaderExpr<ShaderFloat4> input, ShaderExpr<ShaderFloat4> output) { if(glslOutputs.Contains(input.NodeId)) glslOutputs.Add(output.NodeId); }
     private void RequireNumericScope(string output, bool allowed = false)
-    { if (NumericChecks == ShaderNumericChecks.FinalOutput && !allowed) throw ShaderErrors.Fail("SHADER_NUMERIC_CHECKS_SCOPE", "FinalOutput requires a GLSL output; the selected output is " + output + ".", actual: output, hint: "Use a GLSL output or select ShaderNumericChecks.PerNode."); }
+    { if (NumericChecks != ShaderNumericChecks.PerNode && !allowed) throw ShaderErrors.Fail("SHADER_NUMERIC_CHECKS_SCOPE", "FinalOutput requires a GLSL output; the selected output is " + output + ".", actual: output, hint: "Use a GLSL output or select ShaderNumericChecks.PerNode."); }
     internal int? GlslColorCheckCount(ShaderExpr<ShaderFloat4> output)
     {
         try

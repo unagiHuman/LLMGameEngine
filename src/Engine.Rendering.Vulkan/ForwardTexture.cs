@@ -69,8 +69,11 @@ public sealed unsafe partial class ForwardRenderer
         };
     }
     private void ValidateTextureAnisotropy(Texture2DAsset texture, string name)
+        => ValidateTextureAnisotropy(texture.Sampler, name);
+
+    private void ValidateTextureAnisotropy(TextureSampler settings, string name)
     {
-        int requested = texture.Sampler.Anisotropy;
+        int requested = settings.Anisotropy;
         int maximum = Capabilities.MaxTextureAnisotropy;
         if (requested > maximum)
             throw new RenderContractException("TEXTURE_ANISOTROPY_DEVICE_LIMIT", $"Texture '{name}' requests anisotropy {requested}. Device '{Capabilities.DeviceName}' supports up to {maximum}.");
@@ -79,6 +82,9 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private Sampler CreateImageSampler(Texture2DAsset texture)
+        => CreateImageSampler(texture.Sampler, texture.GenerateMips ? texture.MipCount : 1, texture.GenerateMips);
+
+    private Sampler CreateImageSampler(TextureSampler settings, int mipCount, bool? generateMips = null)
     {
         static SamplerAddressMode Wrap(TextureWrap mode) => mode switch
         {
@@ -86,7 +92,7 @@ public sealed unsafe partial class ForwardRenderer
             TextureWrap.Repeat => SamplerAddressMode.Repeat,
             _ => SamplerAddressMode.MirroredRepeat
         };
-        var settings = texture.Sampler;
+        bool useMips = generateMips ?? mipCount > 1;
         var sampler = new SamplerCreateInfo
         {
             SType = StructureType.SamplerCreateInfo,
@@ -96,10 +102,10 @@ public sealed unsafe partial class ForwardRenderer
             AddressModeU = Wrap(settings.WrapU),
             AddressModeV = Wrap(settings.WrapV),
             AddressModeW = SamplerAddressMode.ClampToEdge,
-            AnisotropyEnable = settings.Anisotropy > 1 && texture.GenerateMips,
+            AnisotropyEnable = settings.Anisotropy > 1 && useMips,
             MaxAnisotropy = settings.Anisotropy,
             // A small positive clamp preserves the min/mag decision for non-mip filters.
-            MaxLod = texture.GenerateMips ? texture.MipCount - 1 : .25f
+            MaxLod = useMips ? mipCount - 1 : .25f
         };
         Check(_vk.CreateSampler(_device, in sampler, null, out var result), "CreateTextureSampler");
         Created();
