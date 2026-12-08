@@ -102,6 +102,77 @@ public sealed partial class ShaderGlslCompiler
             return true;
         }
 
+        private Flow ExecuteRequiredRuntimeLoop(Statement statement, Mask mask)
+        {
+            if (!ThreeControlFlow || runtimeConstructionDepth != 0) return ExecuteRuntimeLoop(statement, mask);
+            if (TryRuntimeRegion(statement, mask, out var flow)) return flow;
+            var fallback = diagnostics[^1];
+            throw Error("SHADER_GLSL_CONTROL_EAGER", statement.Span,
+                $"This loop requires runtime evaluation, but {fallback.Actual}.", fallback.Actual, fallback.Hint);
+        }
+
+        private bool TryRuntimeConditional(Conditional expression, Mask condition, out Data result)
+        {
+            result = null!;
+            if (eagerControlDepth != 0 ||
+                expression.Yes is (Literal or Name) && expression.No is (Literal or Name)) return false;
+
+            var at = expression.Span;
+            var region = new If(expression.Operator, expression.Condition,
+                new ExpressionStatement(expression.Yes), new ExpressionStatement(expression.No));
+            if (!TryPrepareRegion(region, out var prepared)) return false;
+
+            var locals = MayWrite(expression.Yes) || MayWrite(expression.No) ? PromoteRuntimeLocals(at) : [];
+            int reserved = graph.ReserveGlslResult(at);
+            Control("if", at, Boolean(condition, at));
+            runtimeConstructionDepth++;
+            try
+            {
+                var yes = Evaluate(expression.Yes, True);
+                if (yes.Columns is not null || yes.Resource is not null || yes.Cube is not null || yes.Type == "void")
+                    throw Error("SHADER_GLSL_UNSUPPORTED", at, "This conditional expression returns a structured value.",
+                        yes.Type, "Declare a variable before an if/else and assign its value inside each arm.");
+                var initial = yes.Type == "int" ? CastTyped(yes, ShaderValueType.Int, at) : yes;
+                var yesValue = Numeric(initial, at);
+                var storage = graph.TypeGlslResult(reserved, yesValue.Type);
+                Control("set", at, storage, yesValue);
+                Control("else", at);
+                var no = Convert(Evaluate(expression.No, True), yes.Type, at);
+                if (yes.Type == "int") no = CastTyped(no, ShaderValueType.Int, at);
+                Control("set", at, storage, Numeric(no, at));
+                Control("end-if", at);
+                result = new(yes.Type, graph.GlslControl("get", storage.Type, at, [storage]));
+            }
+            finally
+            {
+                runtimeConstructionDepth--;
+                foreach (var call in prepared) hoistedFootprints.Remove(call);
+            }
+            RestoreRuntimeLocals(locals);
+            diagnostics.Add(new("SHADER_GLSL_BRANCH_RUNTIME", "info", "Emits a GPU branch for ?:", Source: at));
+            return true;
+        }
+
+        private Slot[] PromoteRuntimeLocals(ShaderSourceSpan at)
+        {
+            var locals = (functionBody ? Enumerable.Empty<Slot>() : globals.Values)
+                .Concat(scopes.Skip(scopeFloors.Count == 0 ? 0 : scopeFloors.Peek()).SelectMany(scope => scope.Values))
+                .Where(slot => slot.Mutable && slot.Load is null).Distinct().ToArray();
+            foreach (var slot in locals) Promote(slot, at);
+            return locals;
+        }
+
+        private static void RestoreRuntimeLocals(Slot[] locals)
+        {
+            foreach (var slot in locals)
+            {
+                var result = slot.Value;
+                slot.Load = null;
+                slot.Store = null;
+                slot.Value = result;
+            }
+        }
+
         private Flow ExecuteRuntimeLoop(Statement statement, Mask mask)
         {
             if (post && !functionBody && !preparedRuntimePostInputs)
@@ -112,9 +183,7 @@ public sealed partial class ShaderGlslCompiler
             }
             var at = statement.Span;
             var frame = frames.Peek();
-            var locals = (functionBody ? Enumerable.Empty<Slot>() : globals.Values).Concat(scopes.Skip(scopeFloors.Count == 0 ? 0 : scopeFloors.Peek())
-                .SelectMany(scope => scope.Values)).Where(slot => slot.Mutable && slot.Load is null).Distinct().ToArray();
-            foreach (var slot in locals) Promote(slot, at);
+            var locals = PromoteRuntimeLocals(at);
             var returned = ContainsReturn(statement) ? new RuntimeReturn(
                 Local(new("bool", math.Boolean(false, at)), at), frame.Result is { } initial ? Local(initial, at) : null) : null;
             if (mask.Constant != true) Control("if", at, Boolean(mask, at));
@@ -122,12 +191,7 @@ public sealed partial class ShaderGlslCompiler
             try { RuntimeStatement(statement, default, returned); }
             finally { runtimeConstructionDepth--; }
             if (mask.Constant != true) Control("end-if", at);
-            foreach (var slot in locals)
-            {
-                var result = slot.Value;
-                slot.Load = null; slot.Store = null;
-                slot.Value = result;
-            }
+            RestoreRuntimeLocals(locals);
             if (returned is null) return new(mask, False, False, False);
             if (returned.Result is { } value) frame.Result = value.Read();
             var flag = Condition(returned.Flag.Read(), at);

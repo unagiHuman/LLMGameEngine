@@ -20,9 +20,12 @@ public sealed partial class ShaderGlslCompiler
         private int eagerControlDepth;
         internal bool KeepLegacyControl { get; init; }
         internal bool PreferRuntimeBranches { get; init; }
+        internal bool ThreeControlFlow { get; init; }
 
         private bool WantsRuntimeBranch(If branch)
         {
+            if (ThreeControlFlow && eagerControlDepth == 0)
+                return loopDepth == 0 || !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No));
             if (runtimeConstructionDepth != 0 || eagerControlDepth != 0) return false;
             if (PreferRuntimeBranches && !KeepLegacyControl && !forceUnrollForTest)
                 return loopDepth == 0 || !ContainsLoopExit(branch.Yes) && (branch.No is null || !ContainsLoopExit(branch.No));
@@ -73,6 +76,7 @@ public sealed partial class ShaderGlslCompiler
         // x = c ? a : b; and T x = c ? a : b; where an arm reads a texture become the equivalent if/else.
         private Statement? RuntimeTernary(Statement statement)
         {
+            if (ThreeControlFlow) return null;
             if (runtimeConstructionDepth != 0 || loopDepth != 0 || eagerControlDepth != 0) return null;
             if (statement is Variable { Constant: false, Initial: Conditional declared } variable && (Samples(declared.Yes) || Samples(declared.No)))
             {

@@ -40,6 +40,7 @@ public sealed partial class ShaderGlslCompiler
     /// <summary>Prefer GPU control flow for plain if/else in Windows Vulkan material fragments, post shaders and authored passes.</summary>
     /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
     public bool PreferRuntimeBranches { get; set; }
+    internal bool ThreeControlFlow { get; set; }
     internal bool UseLitVertexColors { get; set; }
     internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
@@ -186,11 +187,11 @@ public sealed partial class ShaderGlslCompiler
         ValidateVolumeDeclarations(parsed);
         var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
-        { KeepLegacyControl = KeepLegacyControlForTest };
+        { KeepLegacyControl = KeepLegacyControlForTest, ThreeControlFlow = ThreeControlFlow };
         try
         {
             var result = lower.RunVertex(module, EnableThreeVertexBuiltins);
-            graph.NoteGlslControlDiagnostics(diagnostics);
+            graph.NoteGlslControlDiagnostics(diagnostics, ThreeControlFlow ? true : null);
             return result with { DisplacementBound = displacementBound };
         }
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
@@ -237,7 +238,7 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         {
             LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
-            PreferRuntimeBranches = PreferRuntimeBranches, ThreeColorChunk = ThreeColorChunk
+            PreferRuntimeBranches = PreferRuntimeBranches, ThreeControlFlow = ThreeControlFlow, ThreeColorChunk = ThreeColorChunk
         };
         try
         {
@@ -312,7 +313,7 @@ public sealed partial class ShaderGlslCompiler
                 numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" {choice} Use PerNode to locate intermediate NaN.";
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
-            graph.NoteGlslControlDiagnostics(diagnostics, PreferRuntimeBranches);
+            graph.NoteGlslControlDiagnostics(diagnostics, PreferRuntimeBranches || ThreeControlFlow);
             graph.NoteGlslOutput(result);
             if (!post && !pass && !translucent && !lit && graph.NumericChecks == ShaderNumericChecks.FinalOutput)
                 graph.NoteGlslMaterialOutput(result);
@@ -721,7 +722,11 @@ public sealed partial class ShaderGlslCompiler
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
             var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library,runtimeLoopIterationLimit:runtimeLoopIterationLimit)
-            { LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl, PreferRuntimeBranches = PreferRuntimeBranches && !function.Library };
+            {
+                LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl,
+                PreferRuntimeBranches = PreferRuntimeBranches && !function.Library,
+                ThreeControlFlow = ThreeControlFlow && !function.Library
+            };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
             body.explicitParameterCount = function.Parameters.Length;
@@ -1166,7 +1171,7 @@ public sealed partial class ShaderGlslCompiler
                 return ExecuteEagerBranch(branch, mask, report: materialFragment || post || passEntry);
             }
             if(statement is For loop)return ExecuteFor(loop,mask);
-            if(statement is While runtimeLoop)return ExecuteRuntimeLoop(runtimeLoop,mask);
+            if(statement is While runtimeLoop)return ExecuteRequiredRuntimeLoop(runtimeLoop,mask);
             if(statement is Jump jump)
             {
                 if(jump.Keyword.Text is "break" or "continue")
@@ -1202,7 +1207,7 @@ public sealed partial class ShaderGlslCompiler
                 var statement = statements[i];
                 if (!KeepLegacyControl && !forceUnrollForTest && statement is If && i + 1 < statements.Length && ContainsReturn(statement) &&
                     loopDepth == 0 && eagerControlDepth == 0 &&
-                    (PreferRuntimeBranches || ControlCost(statement) >= BranchOperationThreshold ||
+                    (ThreeControlFlow || PreferRuntimeBranches || ControlCost(statement) >= BranchOperationThreshold ||
                         statements.Skip(i + 1).Sum(ControlCost) >= BranchOperationThreshold))
                 {
                     var tail = new Sequence(new Token("", statement.Span), statements[i..]);
@@ -1232,8 +1237,8 @@ public sealed partial class ShaderGlslCompiler
         }
         private Flow ExecuteFor(For loop,Mask mask)
         {
-            if (runtimeConstructionDepth != 0 || NeedsRuntime(loop, loopDepth)) return ExecuteRuntimeLoop(loop, mask);
-            if (!LegacyBounds(loop, out var initial, out int start, out int end)) return ExecuteRuntimeLoop(loop, mask);
+            if (runtimeConstructionDepth != 0 || NeedsRuntime(loop, loopDepth)) return ExecuteRequiredRuntimeLoop(loop, mask);
+            if (!LegacyBounds(loop, out var initial, out int start, out int end)) return ExecuteRequiredRuntimeLoop(loop, mask);
             if (!KeepLegacyControl && !forceUnrollForTest && eagerControlDepth == 0 && loopDepth == 0 &&
                 (ContainsLoopExit(loop.Body) || ContainsReturn(loop.Body)) &&
                 TryRuntimeRegion(loop, mask, out var runtime)) return runtime;
@@ -1608,6 +1613,7 @@ public sealed partial class ShaderGlslCompiler
                     return NumericBinary(binary.Operator.Text,left,Evaluate(binary.Right),binary.Span);
                 case Conditional conditional:
                     var condition=Condition(Evaluate(conditional.Condition),conditional.Span);
+                    if (ThreeControlFlow && TryRuntimeConditional(conditional, condition, out var result)) return result;
                     var yes = expressionEffects && MayWrite(conditional.Yes)
                         ? Evaluate(conditional.Yes, And(expressionMask, condition, conditional.Span))
                         : Evaluate(conditional.Yes);
@@ -1714,11 +1720,11 @@ public sealed partial class ShaderGlslCompiler
             {
                 if(name is "main" or "mainImage")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Entry functions cannot be called.",name);
                 if (function.Library && name is "textureNoTile" or "triplanarNoTile" or "aastep") RequireMaterialDerivative(at, name);
+                if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
+                var arguments=libraryArguments??ReadArguments(call, function);
                 if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
                 try
                 {
-                    if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
-                    var arguments=libraryArguments??ReadArguments(call, function);
                     if(loopDepth>0&&!function.Library&&HasLoop(function))catalog.LoopInlined.Add(name);
                     else if (materialFragment && unit.HasDiscard && graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
                         function.Type.Text == "bool") catalog.Reasons.TryAdd(name, "discard-predicate");

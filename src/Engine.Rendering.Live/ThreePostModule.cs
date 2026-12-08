@@ -202,9 +202,9 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         glsl.RedThreeColorTarget = draw.Target?.format == THREE.RedFormat;
         glsl.QuantizeThreeColorTarget = (targetType ?? draw.Target?.type) == THREE.UnsignedByteType;
         if (encodeForDisplay && renderer.Display == THREE.ThreeDisplay.Default)
-            return glsl.CompilePass(material.FragmentSource(encodeForDisplay: true), draw.Id + ".frag");
+            return material.CompileThreePass(glsl, material.FragmentSource(encodeForDisplay: true), draw.Id);
         if (encodeForDisplay)
             renderer.Display.BindChunks(graph, glsl, material.toneMapped);
-        return glsl.CompilePass(material.ThreeFragmentSource(encodeForDisplay), draw.Id + ".frag");
+        return material.CompileThreePass(glsl, material.ThreeFragmentSource(encodeForDisplay), draw.Id);
     }
 }
