@@ -306,6 +306,7 @@ public sealed unsafe partial class ForwardRenderer
         _developmentEpoch = 0; _developmentManifest = "";
         _pipelineDevelopmentCapture = null; _pipelineRetainedInput = null; _pipelineDevelopmentNeedsDiagnostics = false;
         _pipelineFrameAvailable = false; _pipelineDepth = []; _pipelineIds = []; _pipelineShadow = [];
+        _pipelineInstanceSelection = null;
         _pipelineInstances.Clear(); _pipelineUsedIds.Clear();
     }
 }

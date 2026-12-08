@@ -103,7 +103,72 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
     private readonly List<InstancePackingSnapshot> _instancePackingSnapshots=[];
+    private sealed record RetainedInstancePacking(ForwardScene Scene, object Order, InstancePackingSnapshot Snapshot);
+    private RetainedInstancePacking? _retainedInstancePacking;
     private byte[]? _uploadedInstancePayload;
+
+    private RetainedInstancePacking? PreviousRetainedPacking(ForwardScene scene)
+    {
+        var previous = _retainedInstancePacking;
+        if (previous is null || !SamePackingMaterials(previous.Scene.Materials, scene.Materials)) return null;
+        if (ReferenceEquals(previous.Scene.Instances, scene.Instances)) return previous;
+        return ConsecutiveRetainedDelta(previous.Scene, scene) is { } delta &&
+            ReferenceEquals(previous.Scene.RetainedVersion!.Layout, delta.Layout) ? previous : null;
+    }
+
+    private void RememberRetainedPacking(ForwardScene scene, object order, InstancePackingSnapshot snapshot)
+        => _retainedInstancePacking = new(scene, order, snapshot);
+
+    private static bool SameVisibleOrder(List<ForwardInstance> previous, int count, PreparedRenderWorld next)
+    {
+        if (count != next.VisibleCount) return false;
+        for (int i = 0; i < count; i++)
+            if (!ReferenceEquals(previous[i], next.At(i))) return false;
+        return true;
+    }
+
+    private static bool SamePackingMaterials(ForwardMaterial[] previous, ForwardMaterial[] next)
+    {
+        if (ReferenceEquals(previous, next)) return true;
+        if (previous.Length != next.Length) return false;
+        for (int i = 0; i < previous.Length; i++)
+        {
+            if (ReferenceEquals(previous[i], next[i])) continue;
+            var a = (previous[i].BaseColorLinear, InstanceMaterialParameters(previous[i]));
+            var b = (next[i].BaseColorLinear, InstanceMaterialParameters(next[i]));
+            if (!MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref a, 1)).SequenceEqual(
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref b, 1)))) return false;
+        }
+        return true;
+    }
+
+    private InstancePackingKey[] ReorderRetainedPacking(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes,
+        RetainedInstancePacking previous, Dictionary<uint, int> previousRows)
+    {
+        var keys = new InstancePackingKey[instances.Count];
+        bool sameRows = ReferenceEquals(previous.Scene.Instances, scene.Instances);
+        var layout = scene.RetainedVersion!.Layout;
+        bytes.Clear();
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var instance = instances[i];
+            var row = bytes.Slice(i * 160, 160);
+            if ((sameRows || ReferenceEquals(previous.Scene.Instances[layout.Objects[instance.ObjectId]], instance)) &&
+                previousRows.TryGetValue(instance.ObjectId, out int index))
+            {
+                // Camera selection may rearrange rows. Attribute offsets follow the current order.
+                previous.Snapshot.Bytes.AsSpan(index * 160, 148).CopyTo(row);
+                keys[i] = previous.Snapshot.Keys[index];
+            }
+            else
+            {
+                PackForwardInstance(scene, instance, row);
+                keys[i] = InstanceKey(scene, instance);
+                _cpuInstanceRowsPacked++;
+            }
+        }
+        return keys;
+    }
     private static InstancePackingKey InstanceKey(ForwardScene scene,ForwardInstance instance)
     {
         var material=scene.Materials[instance.MaterialIndex];
@@ -140,9 +205,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         return null;
     }
-    private InstancePackingSnapshot RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes)
+    private InstancePackingSnapshot RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes,
+        InstancePackingKey[]? keys = null)
     {
-        var keys=new InstancePackingKey[instances.Count];for(int i=0;i<keys.Length;i++)keys[i]=InstanceKey(scene,instances[i]);
+        if (keys is null)
+        {
+            keys = new InstancePackingKey[instances.Count];
+            for (int i = 0; i < keys.Length; i++) keys[i] = InstanceKey(scene, instances[i]);
+        }
         var snapshot=new InstancePackingSnapshot(keys,bytes.ToArray());
         // Source original order and Post extraction order can differ. Keep at most those two private payloads;
         // arbitrary motion does not create an accumulating scene or frame cache.
@@ -151,6 +221,10 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static Vector4 InstanceFactor(ForwardMaterial material, ForwardInstance instance)
         => instance.InstanceColor is { } color ? material.BaseColorLinear * new Vector4(color, 1) : material.BaseColorLinear;
+
+    private static Vector4 InstanceMaterialParameters(ForwardMaterial material)
+        => new(material.Metallic, material.Roughness, material.BaseTexture?.Sampler.FilterCode ?? 0,
+            material.BaseTexture?.Sampler.AddressCode ?? 0);
 
     private (int Ranges, int Bytes) WriteChangedRows(NativeBuffer buffer, ReadOnlySpan<byte> previous, ReadOnlySpan<byte> next, int rowSize)
     {
@@ -189,6 +263,8 @@ public sealed unsafe partial class ForwardRenderer
     private void ReleaseCpuPreparationData()
     {
         _acceptedSharedPreparation = null;
+        _pipelineInstanceSelection = null;
+        _retainedInstancePacking = null;
         _profilePreviousPreparationScene = null;
         _prepared.ClearSelection();
         _nextSharedCull?.ClearSelection();

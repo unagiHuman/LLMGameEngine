@@ -24,6 +24,7 @@ public sealed unsafe partial class ForwardRenderer
     private AttributeOffsets[] _activeAttributeOffsets = [];
     private RetainedAttributeValidation? _retainedViewAttributeValidation;
     private RetainedAttributeUpload? _retainedViewAttributeUpload;
+    private (object Order, AttributeOffsets[] Source)? _sharedAttributeOrder;
 
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
@@ -261,8 +262,11 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances, bool shareWithViews)
+    private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances, bool shareWithViews,
+        PipelineInstanceSelection? selection)
     {
+        var previousOrder = _sharedAttributeOrder;
+        _sharedAttributeOrder = null;
         var layouts = SceneAttributeLayouts(scene);
         int bytes = ValidateForwardAttributeInputs(scene, layouts);
         if (bytes == 0)
@@ -282,7 +286,10 @@ public sealed unsafe partial class ForwardRenderer
             // Offsets refer to source order, independent of the order selected by a camera.
             UpdateRetainedAttributeRows(scene, layouts, previous.Offsets, changedRows);
             _retainedViewAttributeUpload = previous with { Scene = scene, Layouts = layouts };
-            ApplySharedAttributeOffsets(instances, retained.Layout, previous.Offsets);
+            if (previousOrder is not { } order || !ReferenceEquals(order.Order, selection?.Order) ||
+                !ReferenceEquals(order.Source, previous.Offsets))
+                ApplySharedAttributeOffsets(instances, retained.Layout, previous.Offsets);
+            if (selection is not null) _sharedAttributeOrder = (selection.Order, previous.Offsets);
             return;
         }
 
@@ -326,6 +333,7 @@ public sealed unsafe partial class ForwardRenderer
         if (retained is not null)
         {
             ApplySharedAttributeOffsets(instances, retained.Layout, offsets);
+            if (selection is not null) _sharedAttributeOrder = (selection.Order, offsets);
             return;
         }
         if (!_activeAttributeOffsets.AsSpan().SequenceEqual(offsets)) _instancePackingSnapshots.Clear();

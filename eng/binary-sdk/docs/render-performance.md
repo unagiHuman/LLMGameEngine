@@ -40,6 +40,8 @@ Use `AddRetainedInstances` in `SetupScene` when many objects share a mesh and ma
 
 Use the [static instances skeleton example](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [measure scene preparation](#gpu1-frame-preparation). Place spatial clusters in separate groups when that helps visibility and LOD selection.
 
+In `game-three`, initialize an `InstancedMesh` before its first draw. After the first draw, set `instanceMatrix.needsUpdate = true` to submit edits made with `setMatrixAt` or through the matrix array. Changing `count` or scene visibility updates which instances are drawn. When the renderer can prove that the retained rows and view selection are unchanged, it keeps the packed instance data and the main and offscreen selections. A moving camera reruns visibility for the affected view and can gather the same packed transforms in the new draw order.
+
 ## Shadow map cost
 
 <!-- Search terms: shadow performance; shadow map; cascaded shadows; shadow casters; pcf -->
@@ -100,7 +102,8 @@ Set ENGINE_GPU_PROFILE_DIRECTORY and ENGINE_GPU_PROFILE_FRAME_PREPARATION=1 befo
 
 | Cached result | Inputs that invalidate reuse |
 | --- | --- |
-| Main and offscreen visibility | Ordered instance and mesh identities, projection bits, view layer declarations, reflector selection, material IDs and displacement bounds. A changed ordinary mesh can keep the selection when the original classifier gives the same result. |
+| Main and offscreen visibility | Owned instance and mesh identities, projection bits, view layer declarations, reflector selection, material IDs and displacement bounds. A changed ordinary mesh can keep the selection during early preparation when the original classifier gives the same result. |
+| Packed instance rows | Owned instance rows and their material packing inputs. The full payload also depends on the draw order and attribute offsets. A changed order can reuse the unchanged world, normal and tint bytes. |
 | View support and named sampler bindings | Renderer configuration and budget, view declarations and layers, material eligibility and instance flags. Named inputs also depend on their exact material object and library. Cube and standard base-color inputs use full view checks. |
 | Material bindings and native hashes | Exact private material, named view binding, material library and pipeline, including bound texture objects and the target budget. Shadow- and field-dependent bindings and bindings with lights are resolved again each frame. Transient candidates keep the normal ownership checks. |
 | Raster requests and compacted shadow ranges | Instance order, material raster state, lighting route, tangents and view layout. For shadow packing, the current map must have the same ordered draw ranges and uploaded immutable instance bytes. |
