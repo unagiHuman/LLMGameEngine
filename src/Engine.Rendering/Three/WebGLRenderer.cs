@@ -31,18 +31,23 @@ public static partial class THREE
         private uint nextObjectId = 1;
         private uint nextGeometryId;
         private RenderBudgetPolicy budget = RenderBudgetPolicy.Compatibility;
+        private Dictionary<Mesh, float>? renderOrders;
+        private bool hasNamedVertexAttributes;
 
         public int declarationRebuilds { get; private set; }
         public int topologyEdits { get; private set; }
         public string? lastDiagnostic { get; private set; }
 
-        private sealed record GeometryRegistration(string Id, int Revision, int Position, int Normal, int Uv)
+        private sealed record GeometryRegistration(string Id, int Revision, int Position, int Normal, int Uv,
+            (Float32BufferAttribute Attribute, int Version)[] Attributes)
         {
             internal static GeometryRegistration From(string id, BufferGeometry g)
-                => new(id, g.Revision, g.PositionVersion, g.NormalVersion, g.UvVersion);
+                => new(id, g.Revision, g.PositionVersion, g.NormalVersion, g.UvVersion, g.VertexAttributeCount == 0 ? [] :
+                    g.VertexAttributes.Select(pair => (pair.Value, pair.Value.Version)).ToArray());
 
             internal bool Changed(BufferGeometry g)
-                => Revision != g.Revision || Position != g.PositionVersion || Normal != g.NormalVersion || Uv != g.UvVersion;
+                => Revision != g.Revision || Position != g.PositionVersion || Normal != g.NormalVersion || Uv != g.UvVersion ||
+                    Attributes.Any(attribute => attribute.Version != attribute.Attribute.Version);
         }
 
         private sealed record InstanceRegistration(string Id, uint ObjectId, Mesh Mesh, BufferGeometry Geometry, Material Material)
@@ -237,6 +242,8 @@ public static partial class THREE
             acceptedForward.Lighting?.ValidateBudget(budget);
             Collect();
             RefreshWorld(force: true);
+            CaptureRenderOrder();
+            hasNamedVertexAttributes = recipeOrder.Any(recipe => recipe.UsesVertexAttributes);
 
             var oldGeometry = geometries;
             var oldInstances = instances;
@@ -251,7 +258,7 @@ public static partial class THREE
                     foreach (var recipe in recipeOrder)
                         candidate.AddMaterial(recipe.Standard is { } standard
                             ? standard.Forward(recipe.Id, standard.Raster(), recipe.InitialForwardValues)
-                            : recipe.Material.Forward(recipe.Id, instanceAttributes: recipe.InstanceAttributes.Count != 0));
+                            : recipe.Material.Forward(recipe.Id, attributeOffsets: recipe.InstanceAttributes.Count != 0 || recipe.UsesVertexAttributes));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
             }
@@ -282,6 +289,7 @@ public static partial class THREE
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
             if (treeChanged) Collect();
             RefreshWorld(force: treeChanged);
+            CaptureRenderOrder();
             var view = render.View;
 
             bool topologyChanged = treeChanged;
@@ -323,6 +331,8 @@ public static partial class THREE
                         foreach (var (g, registration) in geometries)
                             if (registration.Changed(g))
                             {
+                                foreach (var (node, _) in nodes)
+                                    if (node is Mesh mesh && mesh.geometry == g) ResolveRecipe(mesh).CheckVertexAttributes(g);
                                 candidate.SetGeometry(registration.Id, g.ToForward(registration.Id, budget).Mesh);
                                 nextGeometry[g] = GeometryRegistration.From(registration.Id, g);
                             }
@@ -415,6 +425,7 @@ public static partial class THREE
             {
                 if (node is not Mesh mesh) continue;
                 var recipe = ResolveRecipe(mesh);
+                recipe.CheckVertexAttributes(mesh.geometry);
                 if (!nextGeometry.TryGetValue(mesh.geometry, out var geometry))
                 {
                     if (!geometries.TryGetValue(mesh.geometry, out var previousGeometry))
@@ -470,8 +481,29 @@ public static partial class THREE
                 if (!nextGeometry.ContainsKey(geometry)) candidate.RemoveGeometry(prior.Id);
         }
 
-        private static float Order(Mesh mesh, N.Matrix4x4 view)
-            => mesh.material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
+        private void CaptureRenderOrder()
+        {
+            renderOrders = null;
+            if (!nodes.Any(entry => entry.Object is Mesh or Group && entry.Object.renderOrder != 0)) return;
+            var orders = new Dictionary<Mesh, (double Group, double Object)>();
+            foreach (var (node, _) in nodes)
+            {
+                if (node is not Mesh mesh) continue;
+                var parent = mesh.parent;
+                while (parent is not null && parent is not Group) parent = parent.parent;
+                orders.Add(mesh, (parent?.renderOrder ?? 0, mesh.renderOrder));
+            }
+            var sorted = orders.Values.Append((0d, 0d)).Distinct().Order().ToArray();
+            if (sorted.Length == 1) return;
+            int baseline = Array.BinarySearch(sorted, (0d, 0d));
+            // Rank the author numbers to fit the retained Forward float field without tying nearby doubles.
+            renderOrders = orders.ToDictionary(entry => entry.Key,
+                entry => (float)(Array.BinarySearch(sorted, entry.Value) - baseline));
+        }
+
+        private float Order(Mesh mesh, N.Matrix4x4 view)
+            => renderOrders is { } orders ? orders[mesh] :
+                mesh.material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
 
         private void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
         {

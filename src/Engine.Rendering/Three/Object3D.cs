@@ -37,6 +37,17 @@ public static partial class THREE
         public bool isSpotLight => this is SpotLight;
         public bool castShadow { get; set; }
         public bool receiveShadow { get; set; }
+        /// <summary>Ascending draw priority within the opaque or transparent queue.</summary>
+        public double renderOrder
+        {
+            get;
+            set
+            {
+                if (!double.IsFinite(value))
+                    throw new RenderContractException("THREE_RENDER_ORDER", "Object3D.renderOrder requires a finite number.");
+                field = value;
+            }
+        }
         public ObjectUserData userData => field ??= new();
 
         /// <summary>Include this object and its descendants in subsequent render calls.</summary>

@@ -13,12 +13,12 @@ public sealed class EffectComposer
     private double width;
     private double height;
     private double pixelRatio;
+    private THREE.PostTargetExtent? targetExtent;
 
     public EffectComposer(THREE.WebGLRenderer renderer, THREE.WebGLRenderTarget? renderTarget = null)
     {
         this.renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-        if (renderTarget is not null)
-            throw new RenderContractException("THREE_COMPOSER_TARGET", "EffectComposer uses the Windows host's HDR color targets.");
+        Target = renderTarget;
         renderer.RegisterComposer(this);
         pixelRatio = renderer.getPixelRatio();
         passView = active.AsReadOnly();
@@ -26,6 +26,8 @@ public sealed class EffectComposer
 
     public IReadOnlyList<Pass> passes => passView;
     public bool renderToScreen { get; set; } = true;
+    internal THREE.WebGLRenderTarget? Target { get; }
+    internal THREE.PostTargetExtent? TargetExtent => targetExtent;
 
     public void addPass(Pass pass) => insertPass(pass, active.Count);
 
@@ -51,6 +53,7 @@ public sealed class EffectComposer
     public void setSize(double width, double height)
     {
         ValidateSize(width, height, pixelRatio);
+        Target?.setSize(width * pixelRatio, height * pixelRatio);
         (this.width, this.height) = (width, height);
     }
 
@@ -59,6 +62,7 @@ public sealed class EffectComposer
         if (!double.IsFinite(pixelRatio) || pixelRatio <= 0)
             throw new RenderContractException("THREE_COMPOSER_SIZE", "EffectComposer pixelRatio must be positive and finite.");
         if (width != 0) ValidateSize(width, height, pixelRatio);
+        if (width != 0) Target?.setSize(width * pixelRatio, height * pixelRatio);
         this.pixelRatio = pixelRatio;
     }
 
@@ -77,11 +81,11 @@ public sealed class EffectComposer
     {
         if (!renderToScreen)
             throw new RenderContractException("THREE_COMPOSER_SCREEN", "The Windows host requires EffectComposer.renderToScreen = true.");
-        if (running && width != 0 && (Math.Floor(width * pixelRatio) != viewport.innerWidth ||
+        if (running && Target is null && width != 0 && (Math.Floor(width * pixelRatio) != viewport.innerWidth ||
             Math.Floor(height * pixelRatio) != viewport.innerHeight))
             throw new RenderContractException("THREE_COMPOSER_SIZE",
                 $"EffectComposer width and height times pixelRatio must match the host viewport ({viewport.innerWidth}×{viewport.innerHeight}).");
-        if (running && width == 0 && pixelRatio != 1)
+        if (running && Target is null && width == 0 && pixelRatio != 1)
             throw new RenderContractException("THREE_COMPOSER_SIZE", "Set the logical size when EffectComposer pixelRatio differs from 1.");
 
         if (active.Count == 0 || active[0] is not RenderPass { enabled: true })
@@ -100,7 +104,25 @@ public sealed class EffectComposer
             last = pass;
         }
         foreach (var pass in registered) pass.renderToScreen = ReferenceEquals(pass, last);
+        if (Target is { } target)
+        {
+            if (registered.Where((pass, index) => pass is ShaderPass && !selected[index]).Any())
+                throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "Keep all ShaderPass stages enabled with an explicit render target.");
+            targetExtent?.Check(THREE.TargetLayout.Capture(target), viewport);
+        }
         return selected;
+    }
+
+    internal void FreezeTarget((int innerWidth, int innerHeight) viewport)
+    {
+        if (Target is not { } target) return;
+        target.texture.CheckSampler("EffectComposer renderTarget");
+        if (target.format != THREE.RGBAFormat || target.depthTexture is not null || target.texture.generateMipmaps)
+            throw new RenderContractException("THREE_COMPOSER_TARGET", "Use an RGBA color target with no depth texture or mipmaps.");
+        if (registered.Any(pass => pass is UnrealBloomPass) || !registered.Any(pass => pass is ShaderPass))
+            throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN",
+                "An explicit render target requires at least one ShaderPass. UnrealBloomPass uses its own pyramid with the default composer.");
+        targetExtent = THREE.PostTargetExtent.Capture(THREE.TargetLayout.Capture(target), viewport);
     }
 
     internal void ValidateRegistration()

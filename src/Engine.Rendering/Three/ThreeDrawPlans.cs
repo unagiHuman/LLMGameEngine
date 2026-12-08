@@ -120,6 +120,7 @@ public static partial class THREE
                 var next = hit?.Value ?? PrepareDrawPlan();
                 var prior = activePlan;
                 var priorNodes = nodes;
+                var priorOrders = renderOrders;
                 bool newRoots = !prior.Layers.Keys.SequenceEqual(next.Layers.Keys);
                 if (newRoots) nodes = [];
                 ApplyDrawPlan(next);
@@ -132,6 +133,7 @@ public static partial class THREE
                     if (newRoots)
                     {
                         RefreshWorld(force: true);
+                        CaptureRenderOrder();
                         Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
                         Dictionary<Mesh, InstanceRegistration>? objects = null;
                         Dictionary<Mesh, Batch>? groups = null;
@@ -145,6 +147,7 @@ public static partial class THREE
                 {
                     ApplyDrawPlan(prior);
                     nodes = priorNodes;
+                    renderOrders = priorOrders;
                     throw;
                 }
 
@@ -325,6 +328,25 @@ public static partial class THREE
             }
             while (expected < cookMain && cookDraws[expected].Material is null) expected++;
             if (expected < cookMain) throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "A cooked numerical fullscreen pass is missing.");
+
+            if (postTargets.Count != 0)
+            {
+                // Storage-buffer layout is part of the cooked sampler ABI.
+                // Resizing its declared extent does not change the shader or its producer.
+                if (draws.Length - main != cookDraws.Length - cookMain)
+                    throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked fullscreen pass chain when using reduced or HalfFloat targets.");
+                for (int i = main + 1; i < draws.Length; i++)
+                {
+                    var draw = draws[i];
+                    var cooked = cookDraws[cookMain + i - main];
+                    if (draw.Material != cooked.Material || draw.Target != cooked.Target ||
+                        draw.Material is { } shader && shader.Samplers.Any(slot =>
+                            sources[slot.Value].Kind != SourceKind.View && shader.SamplerValue(slot.Key) != slot.Value))
+                        throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked shaders, targets and non-view sampler bindings in the fullscreen pass chain.");
+                    draws[i] = draw with { Id = cooked.Id };
+                }
+                return optionalColors.Length == 0 ? null : new(optionalColors.Select(variant => variant.Id).ToArray(), []);
+            }
 
             int lastSlot = -1;
             var produced = new Dictionary<WebGLRenderTarget, string?>();

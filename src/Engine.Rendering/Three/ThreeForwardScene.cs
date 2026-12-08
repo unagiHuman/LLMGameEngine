@@ -327,7 +327,8 @@ public static partial class THREE
         private bool CastShadow(Mesh mesh) => mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
 
         private bool ReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial
-            ? hasShaderBatches || usesOffscreenCameras || OmitShadowlessBinding : mesh.receiveShadow || OmitShadowlessBinding;
+            ? hasShaderBatches || hasNamedVertexAttributes || usesOffscreenCameras || OmitShadowlessBinding
+            : mesh.receiveShadow || OmitShadowlessBinding;
 
         private void SetPoseFlags(InstanceRegistration entry)
             => (entry.FrustumCulled, entry.CastShadow, entry.ReceiveShadow) =

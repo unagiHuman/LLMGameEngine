@@ -45,6 +45,28 @@ public static partial class THREE
             target.depthTexture?.CookSampler(), target.width, target.height);
     }
 
+    internal readonly record struct PostTargetExtent(int Width, int Height, int RenderLevel)
+    {
+        internal static PostTargetExtent Capture(TargetLayout layout, (int innerWidth, int innerHeight) viewport)
+        {
+            for (int level = 0; level <= 11; level++)
+                if ((layout.Width, layout.Height) == ResolveLevel(viewport, level))
+                    return new(0, 0, level);
+            return new(layout.Width, layout.Height, 0);
+        }
+
+        private static (int Width, int Height) ResolveLevel((int innerWidth, int innerHeight) viewport, int level)
+            => (Math.Max(1, viewport.innerWidth >> level), Math.Max(1, viewport.innerHeight >> level));
+
+        internal void Check(TargetLayout layout, (int innerWidth, int innerHeight) viewport)
+        {
+            var expected = Width == 0 ? ResolveLevel(viewport, RenderLevel) : (Width, Height);
+            if ((layout.Width, layout.Height) != expected)
+                throw new RenderContractException("THREE_COLOR_TARGET_SIZE",
+                    $"The post target requires {expected.Item1}×{expected.Item2}. Call setSize using its Cook-time window divisor, or keep its fixed dimensions.");
+        }
+    }
+
     public sealed partial class WebGLRenderer
     {
         private List<ThreeDraw> commands = [];
@@ -204,10 +226,17 @@ public static partial class THREE
                 var actual = commands[i];
                 if (!actual.LoadsTarget) start = i;
                 else CheckLoad(commands, start, i);
-                if (i >= mainDraw && actual.Layout is { } layout &&
+                if (actual.Scene is not null && i >= mainDraw && actual.Layout is { } layout &&
                     (layout.Width != viewport.innerWidth || layout.Height != viewport.innerHeight))
                     throw new RenderContractException("THREE_MAIN_TARGET_SIZE",
                         $"The main scene target must match THREE.window ({viewport.innerWidth}×{viewport.innerHeight}). Call rt.setSize inside the callback.");
+                if (i > mainDraw && actual.Target is { } target && actual.Layout is { } postLayout)
+                {
+                    if (postTargets.TryGetValue(target, out var extent)) extent.Check(postLayout, viewport);
+                    else if ((postLayout.Width, postLayout.Height) != viewport)
+                        throw new RenderContractException("THREE_COLOR_TARGET_SIZE",
+                            "This color slot was cooked at window size. Create and draw reduced targets in the initial callback.");
+                }
             }
         }
 
