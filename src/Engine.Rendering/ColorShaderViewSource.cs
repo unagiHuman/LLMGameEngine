@@ -117,7 +117,9 @@ public static partial class ColorShaderAuthoring
         // Keep the generated function first: adding View support must not shift its source-map lines.
         string output=sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;";
         bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
-        string store=sampled
+        string store=program.UsesThreeGpuMath ? (sampled
+            ? "    uint4 bits=asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n"
+            : "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") : sampled
             ?"    uint4 bits=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n"
             :guarded?"    float4 checkedResult=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    float4 checkedResult=(_engineViewInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;\n    outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n";
         string source = generated.GeneratedSource+"\n"+"""

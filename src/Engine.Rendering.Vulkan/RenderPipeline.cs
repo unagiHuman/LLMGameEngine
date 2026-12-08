@@ -85,6 +85,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             CreateColorHistories(plan);
             CreateDataTextures(plan);
+            CreateThreeDataImages(plan);
             bool displayExtent = false;
             foreach(var pass in plan.Passes)
             {
@@ -152,7 +153,12 @@ public sealed unsafe partial class ForwardRenderer
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));DescriptorSetLayout dsl=_effectDescriptorLayout;var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};Check(CreateBudgetPipelineLayout(_device,in pl,null,out _effectLayout),"CreateEffectLayout");Created();
         uint sampledCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0)),bufferCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
         bufferCount=checked(bufferCount+(uint)_effectSteps.Sum(step=>step.Custom?.ComputePair?.Extras.Length??0));
-        uint samplers=(uint)_effectSteps.Sum(p=>p.Custom?.Shader is{} shader ? ColorSamplerCount(shader.Program) : 0);DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,checked((uint)_effectSteps.Count+sampledCount));sizes[1]=new(DescriptorType.StorageBuffer,checked((uint)_effectSteps.Count*4+bufferCount));if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out _effectPool),"CreateEffectPool");Created();
+        uint samplers=(uint)_effectSteps.Sum(p=>p.Custom?.Shader is{} shader ? ColorSamplerCount(shader.Program) : 0);
+        uint combinedSamplers = ColorCombinedSamplerCount(_effectSteps);
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4];
+        uint poolSizeCount = PopulateColorPoolSizes(sizes, checked((uint)_effectSteps.Count + sampledCount),
+            checked((uint)_effectSteps.Count * 4 + bufferCount - combinedSamplers), samplers, combinedSamplers);
+        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=poolSizeCount,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out _effectPool),"CreateEffectPool");Created();
         foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9 or 15)))
         {
             dsl=ColorDescriptorLayout(step);
@@ -1227,6 +1233,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var layout in _colorLayouts.Values){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}_colorLayouts.Clear();
         foreach(var layout in _colorDescriptorLayouts.Values){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}_colorDescriptorLayouts.Clear();
         if(_effectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,_effectPool,null);Destroyed();foreach(var set in _effectSets.Values)if(set.Handle!=0)Destroyed();}
+        DestroyThreeDataImages();
         if(_colorCubeSampler.Handle!=0){_vk.DestroySampler(_device,_colorCubeSampler,null);Destroyed();_colorCubeSampler=default;}
         foreach (var sampler in _colorImageSamplers.Values) { _vk.DestroySampler(_device, sampler, null); Destroyed(); }
         _colorImageSamplers.Clear();

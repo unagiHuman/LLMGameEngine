@@ -29,6 +29,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         if (Final.Material is not null) return ColorProgram(Final, ColorOutputEncoding.DisplaySrgb);
         if (renderer.ScreenBackground is { } background)
         {
+            if (background is THREE.DataTexture) background.CheckSampler("DataTexture background");
             var display = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var compiler = GlslInputs.Post(display);
             var sampler = display.StorageBuffer("backgroundMap", background.SamplingMip, background is THREE.DataTexture { IsHalf: true });
@@ -129,7 +130,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             if (renderer.ColorTargetExtent(draw.Target) is { } extent)
             {
                 var dest = PostTarget(colors, draw.Id, extent, draw.Target!.type);
-                var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+                var graph = ThreeGlslMath.Graph();
                 var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true), draw);
                 var compute = dest.BuildGlslPass(graph, draw.Id, output);
                 colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
@@ -191,7 +192,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
 
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding, THREE.TextureType? targetType = null)
     {
-        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var graph = ThreeGlslMath.Graph();
         var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
@@ -205,8 +206,10 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         foreach (var (name, texture) in material.Samplers)
         {
             var source = renderer.TextureSource(texture);
+            if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
+                THREE.SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, texture),
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
                 THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
                     ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),

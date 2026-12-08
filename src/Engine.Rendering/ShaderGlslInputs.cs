@@ -181,7 +181,8 @@ public static class GlslOutputs
         if (glslOpaque && coverage is { } mask)
         {
             var source = graph.Node(alpha.NodeId).Source;
-            coverage = graph.Select(graph.GlslFinite(alpha.NodeId, source), mask, graph.Constant(-1f, source), source);
+            coverage = graph.NumericChecks == ShaderNumericChecks.ThreeGpu
+                ? mask : graph.Select(graph.GlslFinite(alpha.NodeId, source), mask, graph.Constant(-1f, source), source);
         }
         return new(baseColor,zero,graph.Constant(1f),emission,normal)
         {

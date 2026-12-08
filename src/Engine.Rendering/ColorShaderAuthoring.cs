@@ -133,7 +133,8 @@ public static partial class ColorShaderAuthoring
             float depth=depthValues.Load(int3(tid.xy,0));
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
         """ + "\n" + (guarded?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" +
-        (sampled?"    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
+        (sampled?(program.UsesThreeGpuMath ? "    uint4 bits=asuint(result);" : "    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);")+"\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
+        program.UsesThreeGpuMath ? "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n" :
         guarded?"    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";
     }
 }

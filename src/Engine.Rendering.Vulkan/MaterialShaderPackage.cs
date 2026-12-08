@@ -79,15 +79,15 @@ public sealed class MaterialShaderPackage
     /// <summary>Retain the authored source spans for a dev-session proof. Saved material IR keeps its existing format.</summary>
     public MaterialShaderPackage WithDevelopmentSource(ShaderProgram fragment, ShaderProgram? vertex)
     {
-        if (fragment.NumericChecks != ShaderNumericChecks.FinalOutput && vertex?.NumericChecks != ShaderNumericChecks.FinalOutput)
+        if (!fragment.CanDiagnoseGlslResult && vertex?.CanDiagnoseGlslResult != true)
             return this;
         if (fragment.IrSha256 != Fragment.IrSha256 || vertex is not null && vertex.IrSha256 != Vertex.IrSha256)
             throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_SOURCE");
         return new(PackagePath, manifest, Fragment, Vertex, assets, Reflection, ownedFiles)
         {
             HasRectAreaLights = HasRectAreaLights,
-            DevelopmentFragment = fragment.NumericChecks == ShaderNumericChecks.FinalOutput ? fragment : null,
-            DevelopmentVertex = vertex?.NumericChecks == ShaderNumericChecks.FinalOutput ? vertex : null
+            DevelopmentFragment = fragment.CanDiagnoseGlslResult ? fragment : null,
+            DevelopmentVertex = vertex?.CanDiagnoseGlslResult == true ? vertex : null
         };
     }
 #endif

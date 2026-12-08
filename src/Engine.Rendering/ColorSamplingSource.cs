@@ -14,7 +14,9 @@ public static partial class ColorShaderAuthoring
         // retained only for source-generation/GPU comparisons; owned packages keep their
         // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
         // the two products in the development Cook cache.
-        text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
+        text.AppendLine(program.UsesThreeGpuMath
+            ? "static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return true;} bool _engineSampleFinite(float2 v){return true;} bool _engineSampleFinite(float3 v){return true;} bool _engineSampleFinite(float4 v){return true;}"
+            : "static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
         if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         string validationCall = program.UsesOutlinedComputeValidation ? "[noinline] " : "";
         foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
@@ -62,6 +64,12 @@ public static partial class ColorShaderAuthoring
         {
             string n=slot.ToString(System.Globalization.CultureInfo.InvariantCulture),v="sampleResource"+n;
             int m=uniformFloats+slot*16;
+            if (resource.ThreeSampler is not null)
+            {
+                ThreeHardwareSampling.Append(text, resource, v, $"{5 + slot},0", fragment: false);
+                slot++;
+                continue;
+            }
             if (resource.NumericTexture.IsExtended)
             {
                 text.AppendLine($"[[vk::binding({5+slot},0)]] StructuredBuffer<{NumericTextureShaderSource.ElementType(resource.NumericTexture)}> {v};");

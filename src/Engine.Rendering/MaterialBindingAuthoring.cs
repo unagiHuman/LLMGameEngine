@@ -150,6 +150,15 @@ public static partial class MaterialShaderAuthoring
                 continue;
             }
             s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] Texture2D<float4> {texture};");
+            if (program.UsesThreeGpuMath)
+            {
+                string sampler = "_engineMaterialImageSampler_" + name;
+                s.AppendLine($"[[vk::binding({samplers[name]},2)]] SamplerState {sampler};");
+                s.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{return {texture}.SampleLevel({sampler},uv,lod);}}");
+                s.AppendLine($"float4 _engineSampleImage_{name}(float2 uv){{return {texture}.Sample({sampler},uv);}}");
+                s.AppendLine($"float4 _engineSampleImage_{name}(float2 uv,float2 dx,float2 dy){{return {texture}.SampleGrad({sampler},uv,dx,dy);}}");
+                continue;
+            }
             s.AppendLine($"float4 _engineMaterialLevel{i}(float2 uv,int level,bool linear,bool repeat){{uint w,h,count;{texture}.GetDimensions(level,w,h,count);int2 size=int2(w,h);uv=repeat?frac(uv):saturate(uv);if(!linear)return {texture}.Load(int3(engineAddressTexel(int2(floor(uv*float2(size))),size,repeat),level));float2 p=uv*float2(size)-.5;int2 low=int2(floor(p));float2 f=frac(p);float4 a={texture}.Load(int3(engineAddressTexel(low,size,repeat),level)),b={texture}.Load(int3(engineAddressTexel(low+int2(1,0),size,repeat),level)),c={texture}.Load(int3(engineAddressTexel(low+int2(0,1),size,repeat),level)),d={texture}.Load(int3(engineAddressTexel(low+int2(1,1),size,repeat),level));return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);}}");
             s.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{float4 metadata={meta};if(!_engineSurfaceFinite(uv)||!_engineSurfaceFinite(lod)||lod<0||lod>metadata.x-1){{_engineSurfaceInvalid=true;return float4(0);}}bool linear=metadata.y>0,repeat=metadata.z>0;int low=int(floor(lod));float4 v=linear?lerp(_engineMaterialLevel{i}(uv,low,true,repeat),_engineMaterialLevel{i}(uv,min(low+1,int(metadata.x-1)),true,repeat),frac(lod)):_engineMaterialLevel{i}(uv,int(floor(lod+.5)),false,repeat);if(!_engineSurfaceFinite(v))_engineSurfaceInvalid=true;return v;}}");
             if (samplers.TryGetValue(name, out int slot))
@@ -213,9 +222,11 @@ public static partial class MaterialShaderAuthoring
             for(int index=0;index<fieldResources.Length;index++)
             {
                 var fieldResource=P("_engineMaterialField"+index);Binding(fieldResource,FieldBinding(program,index));var type=fieldResource.GetProperty("type");
-                if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!="structuredBuffer"||type.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
+                bool combined = fieldResources[index].ThreeSampler is not null;
+                if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!=(combined?"texture2D":"structuredBuffer")||type.TryGetProperty("access",out var access)&&access.GetString()!="read"||
+                    combined && (!type.TryGetProperty("combined", out var isCombined) || !isCombined.GetBoolean())) throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
                 var fieldElement = type.GetProperty("resultType");
-                if (fieldResources[index].NumericTexture.HalfFloat)
+                if (!combined && fieldResources[index].NumericTexture.HalfFloat)
                 {
                     if (fieldElement.GetProperty("kind").GetString() != "scalar" || fieldElement.GetProperty("scalarType").GetString() != "uint32")
                         throw new RenderContractException("MATERIAL_FIELD_REFLECTION");

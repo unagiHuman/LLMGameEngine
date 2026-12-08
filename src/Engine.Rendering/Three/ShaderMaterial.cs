@@ -348,7 +348,7 @@ public static partial class THREE
                 shaders = program;
                 return program;
             }
-            var vertexGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+            var vertexGraph = ThreeGlslMath.Graph();
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
             vertex.ThreeControlFlow = true;
@@ -358,6 +358,10 @@ public static partial class THREE
             vertex.BindThreeObjectMatrices(view);
             foreach (var (name, type) in InstanceAttributes) vertex.BindThreeInstanceAttribute(name, type);
             Material.BindValues(vertexGraph, vertex);
+            if (Sample is { } sample)
+                foreach (var (name, texture) in Material.Samplers)
+                    if (texture is not CubeRenderTargetTexture)
+                        vertex.BindResource(name, sample(name, vertexGraph));
 
             int vertexPrefixLines = 0;
             string stage = Id + ".vert";
@@ -377,7 +381,7 @@ public static partial class THREE
                 var entry = Material.CaptureBlend() is null ? Id : MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(Id);
                 ShaderProgram CookFragment(bool cutoutColor)
                 {
-                    var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
+                    var graph = ThreeGlslMath.Graph();
                     var fragment = new ShaderGlslCompiler(graph) { ThreeControlFlow = true, ThreeCutoutColor = cutoutColor };
                     Material.BindValues(graph, fragment);
                     foreach (var (name, texture) in Material.Samplers)
