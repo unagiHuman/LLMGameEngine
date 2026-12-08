@@ -33,8 +33,6 @@ public sealed unsafe partial class ForwardRenderer
             return "frames-in-flight-inline-validation";
         if (scene.Views is { OutputViews.Count: > 0 } && Reject("frames-in-flight-output-viewports"))
             return "frames-in-flight-output-viewports";
-        if (scene.Views is { PostInputs.Count: > 0 } && Reject("frames-in-flight-post-view-bindings"))
-            return "frames-in-flight-post-view-bindings";
         if (scene.Views?.ColorSchedule is not null && Reject("frames-in-flight-color-schedule"))
             return "frames-in-flight-color-schedule";
         if ((scene.Views?.CubeCapture is { } cube

@@ -40,6 +40,8 @@ Use `AddRetainedInstances` in `SetupScene` when many objects share a mesh and ma
 
 Use the [static instances skeleton example](../examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [measure scene preparation](#gpu1-frame-preparation). Place spatial clusters in separate groups when that helps visibility and LOD selection.
 
+In `game-three`, initialize an `InstancedMesh` before its first draw. After the first draw, set `instanceMatrix.needsUpdate = true` to submit edits made with `setMatrixAt` or through the matrix array. Changing `count` or scene visibility updates which instances are drawn. When the renderer can prove that the retained rows and view selection are unchanged, it keeps the packed instance data and the main and offscreen selections. A moving camera reruns visibility for the affected view and can gather the same packed transforms in the new draw order.
+
 ## Shadow map cost
 
 <!-- Search terms: shadow performance; shadow map; cascaded shadows; shadow casters; pcf -->
@@ -86,7 +88,9 @@ Both draw slots use one graphics queue. Per-slot upload memory holds mutable CPU
 
 Forward TAA, View-scoped History and transparent temporal material attachments can use both local slots. TAA resolves the main view using the existing History pair and jitter sequence. A material can sample an offscreen view such as a planar reflection during the same draw. Motion and History select the previous submitted frame. Public completion data becomes available after the fence. When an in-frame History reset has pending draws, the renderer completes those draws before clearing the affected History.
 
-Local submissions fall back to one slot for generated or deformed geometry that needs GPU validation, inline finite-value checks, development nonfinite markers, full producer profiling, output viewports, 2D views bound directly to a post sample, active cube capture or cube replacement. The post-view fallback protects the shared post descriptor and host-written extent metadata. A completed cube bound through a material can be sampled by both slots. The explicit render-thread presenter retains its own feature restrictions.
+Local submissions can sample a 2D view's color or retained depth in post with two frames in flight. Each slot binds its own descriptors and extent metadata. The graphics and post commands stay ordered on the same queue, so view images are reused and a retained inactive view still supplies its previous result. Changing the view attachments can require an owner fence before reusing or replacing them.
+
+Local submissions fall back to one slot for generated or deformed geometry that needs GPU validation, inline finite-value checks, development nonfinite markers, full producer profiling, output viewports, a dynamic color schedule, active cube capture or cube replacement. A completed cube bound through a material can be sampled by both slots. The explicit render-thread presenter retains its own feature restrictions.
 
 The skeleton's product stats print `DISTRIBUTION_FRAME_PACING` with the most recent fallback, the peak pending count, owner fence waits and the number of in-frame temporal resets that drained pending work. Development `stats -ProductPacing` reports the same pacing counters in `framePacing`. Its separate `gpuProfile` frame returns pass times, view and draw timestamps, and shadow and color pipeline statistics. Use the primary sample to compare frame intervals. `ForwardWindowPresenter.InspectFramePacing()` reads the local counters without waiting. Set `ENGINE_LOCAL_FRAME_FALLBACKS=1` to trace all simultaneously applicable restrictions as the set changes. For low-overhead GPU submission intervals, set `ENGINE_GPU_PROFILE_INTERVAL_DIRECTORY`.
 
@@ -100,7 +104,8 @@ Set ENGINE_GPU_PROFILE_DIRECTORY and ENGINE_GPU_PROFILE_FRAME_PREPARATION=1 befo
 
 | Cached result | Inputs that invalidate reuse |
 | --- | --- |
-| Main and offscreen visibility | Ordered instance and mesh identities, projection bits, view layer declarations, reflector selection, material IDs and displacement bounds. A changed ordinary mesh can keep the selection when the original classifier gives the same result. |
+| Main and offscreen visibility | Owned instance and mesh identities, projection bits, view layer declarations, reflector selection, material IDs and displacement bounds. A changed ordinary mesh can keep the selection during early preparation when the original classifier gives the same result. |
+| Packed instance rows | Owned instance rows and their material packing inputs. The full payload also depends on the draw order and attribute offsets. A changed order can reuse the unchanged world, normal and tint bytes. |
 | View support and named sampler bindings | Renderer configuration and budget, view declarations and layers, material eligibility and instance flags. Named inputs also depend on their exact material object and library. Cube and standard base-color inputs use full view checks. |
 | Material bindings and native hashes | Exact private material, named view binding, material library and pipeline, including bound texture objects and the target budget. Shadow- and field-dependent bindings and bindings with lights are resolved again each frame. Transient candidates keep the normal ownership checks. |
 | Raster requests and compacted shadow ranges | Instance order, material raster state, lighting route, tangents and view layout. For shadow packing, the current map must have the same ordered draw ranges and uploaded immutable instance bytes. |

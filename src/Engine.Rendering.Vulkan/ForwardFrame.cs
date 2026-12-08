@@ -181,6 +181,7 @@ public sealed unsafe partial class ForwardRenderer
         PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
+        _pipelineInstanceSelection = null;
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene),true,MeshClipBounds);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);PlanLocalShadowDraws(input,instances);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
@@ -251,20 +252,30 @@ public sealed unsafe partial class ForwardRenderer
         // only test for a positive orthographic flag, and the frame layout stays fixed.
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:c.ThreeDisplay?-1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
-    private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false)
+    private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false,
+        PipelineInstanceSelection? selection = null)
     {
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
-        PrepareAttributeUploads(scene, instances, shareWithViews);
-        bool partial = instances.Any(instance => instance.BatchInstance);
+        PrepareAttributeUploads(scene, instances, shareWithViews, selection);
+        bool partial = selection?.HasBatch ?? instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
-        if (ReuseInstancePacking(scene, instances) is { } reused)
+        var retained = selection is null ? null : PreviousRetainedPacking(scene);
+        var reused = retained is not null && ReferenceEquals(retained.Order, selection!.Order) &&
+            _instancePackingSnapshots.Contains(retained.Snapshot) ? retained.Snapshot : null;
+        if (reused is not null) _cpuInstancePackReuses++;
+        else if (retained is null) reused = ReuseInstancePacking(scene, instances);
+        if (reused is not null)
         {
+            if (selection is not null) RememberRetainedPacking(scene, selection.Order, reused);
             UploadInstances(reused.Bytes, partial);
             return reused;
         }
         _cpuInstancePacks++;
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
-        PackMainInstances(scene, instances, bytes, partial);
+        InstancePackingKey[]? keys = null;
+        if (retained is not null && retained.Snapshot.TryGetRows(out var retainedRows))
+            keys = ReorderRetainedPacking(scene, instances, bytes, retained, retainedRows);
+        else PackMainInstances(scene, instances, bytes, partial);
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
             var offsets = _activeAttributeOffsets[i];
@@ -276,7 +287,8 @@ public sealed unsafe partial class ForwardRenderer
             return shareWithViews && _activeAttributeOffsets.Length != 0
                 ? RememberInstancePacking(scene, instances, bytes) : null;
         }
-        var snapshot = RememberInstancePacking(scene, instances, bytes);
+        var snapshot = RememberInstancePacking(scene, instances, bytes, keys);
+        if (selection is not null) RememberRetainedPacking(scene, selection.Order, snapshot);
         UploadInstances(snapshot.Bytes, partial);
         return snapshot;
     }
@@ -336,7 +348,7 @@ public sealed unsafe partial class ForwardRenderer
         Vector(data, 24, new(normal.M31, normal.M32, normal.M33, instance.GpuGrassWind ? 1 : 0));
         var material = scene.Materials[instance.MaterialIndex];
         Vector(data, 28, InstanceFactor(material, instance));
-        Vector(data, 32, new(material.Metallic, material.Roughness, material.BaseTexture?.Sampler.FilterCode ?? 0, material.BaseTexture?.Sampler.AddressCode ?? 0));
+        Vector(data, 32, InstanceMaterialParameters(material));
         BinaryPrimitives.WriteUInt32LittleEndian(row[144..], instance.ObjectId);
     }
     private static void Vector(Span<float> data,int index,Vector4 vector){data[index]=vector.X;data[index+1]=vector.Y;data[index+2]=vector.Z;data[index+3]=vector.W;}

@@ -72,7 +72,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var oldStep=_effectSteps.First(s=>s.Custom?.Shader is not null&&ColorUniformId(s.Id)==entry.Key);
                 if(ColorUniformData(oldStep.Custom!).AsSpan().SequenceEqual(entry.Value))continue;
-                var data=MemoryMarshal.AsBytes(entry.Value.AsSpan());var buffer=ShapeCandidateBuffer((ulong)data.Length,BufferUsageFlags.StorageBufferBit);
+                var data=MemoryMarshal.AsBytes(entry.Value.AsSpan());var buffer=ShapeCandidateBuffer((ulong)data.Length,BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit);
                 ShapeCandidateWrite(buffer,data);mappedBytes+=data.Length;buffers.Add(entry.Key,buffer);bytesStaged=checked(bytesStaged+(ulong)data.Length);
             }
             recreated=buffers.Keys.Order(StringComparer.Ordinal).ToArray();replayed=OutputPackProofSteps(steps).Where(s=>s.Mode!=0).Select(s=>s.Id).ToArray();
