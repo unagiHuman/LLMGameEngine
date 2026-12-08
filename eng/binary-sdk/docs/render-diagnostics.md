@@ -682,7 +682,7 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 ## GAME_DEV_RENDER_PLAN_FORMAT
 
-The skeleton build or development host found an external render plan or shader declarations outside its supported module slots.
+The skeleton build or development host found an external render plan or shader declarations outside its supported module slots. In `game-three`, keep the generated `ThreeSceneRules.cs` intact and register keyboard, wheel and pointer events in the scene. Keep scene C# helpers under `AuthorShaders/`.
 
 Fix: Follow the named file and shader token. Generate a fresh game-skeleton, move rules into `GameRules.cs` and use the `AuthorShaders/MaterialModule.cs.txt` and `AuthorShaders/PostModule.cs.txt` slots. To keep an external render plan or custom host, build and run the product. See [custom product hosts](fast-edit-and-delivery.md#custom-product-hosts).
 
@@ -699,6 +699,14 @@ Fix: Read the named files and restore the standard host from a fresh game-skelet
 API: `Engine.Gameplay.GameHost`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
+
+## THREE_DATA_BUDGET
+
+Three Cook uses the available device-local Vulkan heap to set the scene input and Canvas limits. `DEVICE_BUDGET_INPUT` and `THREE_CANVAS_SIZE` identify the required bytes and current cap. Reduce the texture data or set `skeleton-three-data-budget.txt` to a higher whole MiB value within the reported device cap, then rebuild or restart. The native resource budget remains in force.
+
+## THREE_DEPTH_PREPASS_SKIPPED
+
+With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
 
 ## GPU_PRESENT_EXTENT
 
@@ -974,13 +982,15 @@ Codes: SHADER_GLSL_DISCARD_SCOPE, SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DE
 
 The GLSL parser or lowering pass rejected the indicated syntax, numeric signature, aggregate or control-flow expression.
 
+`THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` gives the reason the compiler kept both paths, such as an implicit-mip operand defined inside divergent control flow.
+
 Fix: Use the source location in the diagnostic. Match the declared types and signatures, initialize all reachable outputs, use supported includes and bounded control flow, then compile the isolated expression or pass again.
 
 API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [glsl-shader](../examples/glsl-shader/README.md)
 
-Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE
+Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE, SHADER_GLSL_VERTEX_POSITION_FORM, THREE_SHADER_GLSL
 
 ## Shader graph input diagnostics
 

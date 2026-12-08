@@ -39,32 +39,41 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
 
     public void PresentPointerInput(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps)
     {
-        if (createdRenderer?.domElement is not { HasListeners: true } surface) return;
-        foreach (var pointer in pointers)
+        foreach (var pointer in pointers) PresentPointerSample(pointer);
+        if (wheelSteps != 0) PresentWheelInput(wheelSteps);
+    }
+
+    public bool UsesNativePresentationInput => true;
+
+    public void PresentKeyboardInput(Engine.Platform.Windows.WindowKeyEvent key)
+        => createdRenderer?.DispatchKeyboard(key.Down, new(key.Code, key.Key, key.Repeat));
+
+    public void PresentWheelInput(double steps) => createdRenderer?.domElement.DispatchWheel(steps);
+
+    public void PresentPointerSample(Engine.Gameplay.PointerSample pointer)
+    {
+        if (createdRenderer?.domElement is not { } surface || pointer.Pointer.Source != InputSource.Mouse ||
+            pointer.Kind == PointerEventKind.CancelAll ||
+            (pointer.SurfaceHeight <= 0 && pointer.Kind is PointerEventKind.Down or PointerEventKind.Move)) return;
+        var action = pointer.Kind switch
         {
-            if (pointer.Pointer.Source != InputSource.Mouse) continue;
-            if (pointer.SurfaceHeight <= 0 && pointer.Kind is PointerEventKind.Down or PointerEventKind.Move) continue;
-            var action = pointer.Kind switch
-            {
-                PointerEventKind.Down => THREE.PointerAction.Down,
-                PointerEventKind.Up => THREE.PointerAction.Up,
-                PointerEventKind.Move => THREE.PointerAction.Move,
-                _ => THREE.PointerAction.Cancel
-            };
-            var button = pointer.Button switch
-            {
-                PointerButton.Middle => THREE.MouseButton.Middle,
-                PointerButton.Secondary => THREE.MouseButton.Right,
-                _ => THREE.MouseButton.Left
-            };
-            surface.DispatchPointer(new(action, button, pointer.Position.X, pointer.Position.Y, pointer.SurfaceHeight));
-        }
-        if (wheelSteps != 0) surface.DispatchWheel(wheelSteps);
+            PointerEventKind.Down => THREE.PointerAction.Down,
+            PointerEventKind.Up => THREE.PointerAction.Up,
+            PointerEventKind.Move => THREE.PointerAction.Move,
+            _ => THREE.PointerAction.Cancel
+        };
+        var button = pointer.Button switch
+        {
+            PointerButton.Middle => THREE.MouseButton.Middle,
+            PointerButton.Secondary => THREE.MouseButton.Right,
+            _ => THREE.MouseButton.Left
+        };
+        surface.DispatchPointer(new(action, button, pointer.Position.X, pointer.Position.Y, pointer.SurfaceHeight));
     }
 
     public void SetupScene(SceneDraw draw)
     {
-        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, draw.CaptureView);
+        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, draw.CaptureView, draw.RenderBudget);
         renderer.SetCaptureView(draw.CaptureView);
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);

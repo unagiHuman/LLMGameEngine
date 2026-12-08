@@ -9,14 +9,18 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
 {
     private ShaderProgram ComposerOutput()
     {
-        _ = renderer.CookedComposer;
+        var target = renderer.CookedComposer!.Target;
         var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-        var input = GlslInputs.Post(graph).CompilePost("""
+        var glsl = GlslInputs.Post(graph);
+        if (target is not null)
+            glsl.BindResource("composerTarget", graph.StorageBuffer("composerTarget", TextureMipFilter.None, target.type == THREE.HalfFloatType));
+        const string copy = """
             uniform sampler2D iChannel0;
             void mainImage(out vec4 color, in vec2 xy) {
                 color = texture(iChannel0, vUv);
             }
-            """);
+            """;
+        var input = glsl.CompilePost(target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
         var enabled = graph.Uniform<ShaderFloat>(THREE.WebGLRenderer.ComposerOutputUniform);
         var display = renderer.Display.FinishScreen(graph, input);
         var output = graph.Select(graph.Less(graph.Constant(.5f), enabled), display, input);
@@ -28,13 +32,17 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         ShaderDevelopmentCooker cooker, Dictionary<string, RenderStorageBuffer> buffers)
     {
         var input = colors.SceneColor;
+        RenderStorageBuffer? intermediate = null;
         for (int i = 1; i < composer.Registered.Count; i++)
         {
             string id = EffectComposer.PassId(i);
             switch (composer.At(i))
             {
                 case ShaderPass shader:
-                    input = CookComposerShader(shader, colors, cooker, buffers, input, id);
+                    if (composer.TargetExtent is { } extent)
+                        intermediate = CookComposerTarget(shader, colors, cooker, buffers, input, intermediate, id, extent, composer.Target!);
+                    else
+                        input = CookComposerShader(shader, colors, cooker, buffers, input, id);
                     break;
                 case UnrealBloomPass bloom:
                     input = PyramidBloomAuthoring.Add(colors, cooker, id, input, (float)bloom.threshold,
@@ -45,7 +53,42 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         return new(input, new Dictionary<string, float[]>(StringComparer.Ordinal)
         {
             [THREE.WebGLRenderer.ComposerOutputUniform] = [renderer.ComposerOutputEnabled ? 1f : 0f]
+        }, intermediate is null ? null : new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal)
+        {
+            ["composerTarget"] = ColorSampleBinding.Buffer(intermediate, composer.Target!.texture.SamplingFilter, composer.Target.texture.SamplingAddress)
         });
+    }
+
+    private RenderStorageBuffer CookComposerTarget(ShaderPass shader, ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker,
+        Dictionary<string, RenderStorageBuffer> buffers, RenderColor scene, RenderStorageBuffer? input, string id,
+        THREE.PostTargetExtent extent, THREE.WebGLRenderTarget target)
+    {
+        var material = shader.material;
+        var dest = PostTarget(colors, id, extent, target.type);
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var glsl = GlslInputs.ThreeQuad(graph, numerical: true);
+        glsl.QuantizeThreeColorTarget = target.type == THREE.UnsignedByteType;
+        material.BindValues(graph, glsl);
+        var source = input?.Sampler(graph, shader.textureID) ?? graph.ColorBuffer(shader.textureID);
+        source.ThreeTarget = true;
+        glsl.BindResource(shader.textureID, source);
+        foreach (var (name, texture) in material.Samplers)
+        {
+            if (name == shader.textureID) continue;
+            var sampler = graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true });
+            if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
+            glsl.BindResource(name, sampler);
+        }
+        var output = glsl.CompilePass(material.ThreeFragmentSource(screen: false), id + ".frag");
+        var program = dest.BuildGlslPass(graph, "threeComposerTarget", output);
+        var samplerState = target.texture;
+        var samples = program.Resources.ToDictionary(resource => resource.Name, resource =>
+            resource.Name != shader.textureID
+                ? ColorSampleBinding.DataTexture(buffers[renderer.TextureSource(material.Samplers[resource.Name]).Id])
+                : input is null ? ColorSampleBinding.Color(scene, samplerState.SamplingFilter, samplerState.SamplingAddress)
+                : ColorSampleBinding.Buffer(input, samplerState.SamplingFilter, samplerState.SamplingAddress), StringComparer.Ordinal);
+        colors.Compute(id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), samples);
+        return dest;
     }
 
     private RenderColor CookComposerShader(ShaderPass shader, ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker,
@@ -67,7 +110,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }
-        var rgba = glsl.CompilePass(material.ThreeFragmentSource(screen: false), id + ".frag");
+        var rgba = material.CompileThreePass(glsl, material.ThreeFragmentSource(screen: false), id);
         var program = graph.Build("threeComposerShader", GlslOutputs.Color(graph, rgba));
         var samples = program.Resources.ToDictionary(resource => resource.Name, resource =>
         {

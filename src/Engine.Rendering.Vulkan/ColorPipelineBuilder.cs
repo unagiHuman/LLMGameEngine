@@ -536,6 +536,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope,Format=h.Format,PreserveTaaOnValueChange=h.PreserveTaaOnValueChange}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture,MipFilter=b.MipFilter}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope,Format=h.Format,PreserveTaaOnValueChange=h.PreserveTaaOnValueChange}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture,MipFilter=b.MipFilter,PostRasterGlsl=b.PostRasterGlsl}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

@@ -78,7 +78,8 @@ public static partial class THREE
         internal (int Width, int Height, float[] Pixels) CookPixels()
         {
             var (width, height, bytes) = ReadImage();
-            RenderDeclarationBudget.Check(checked((long)width * height * 16));
+            RenderDeclarationBudget.Check(checked((long)width * height * 16),
+                this is CanvasTexture { image.InputBudget: { } canvasBudget } ? canvasBudget : RenderBudgetPolicy.DefaultInputBytes);
             var values = new float[bytes.Length];
             int row = width * 4;
             for (int y = 0; y < height; y++)

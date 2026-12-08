@@ -22,6 +22,8 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
     {var value=new RenderBufferExtent(0,0){RelativeLevel=level};value.Validate();return value;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int RelativeLevel {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool RoundRenderLevelDown { get; init; }
     /// <summary>Explicit row-atlas slice count; zero preserves the ordinary fixed extent contract.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int LayerRows {get;init;}
@@ -39,7 +41,9 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
     {
         Validate();if(Width!=0)return (Width,Height);
         if(width<1||height<1)throw new RenderContractException("RENDER_BUFFER_RENDER_EXTENT");
-        int scale=1<<RelativeLevel;return (width/scale+(width%scale==0?0:1),height/scale+(height%scale==0?0:1));
+        int scale=1<<RelativeLevel;
+        if (RoundRenderLevelDown) return (Math.Max(1, width / scale), Math.Max(1, height / scale));
+        return (width/scale+(width%scale==0?0:1),height/scale+(height%scale==0?0:1));
     }
     internal void Validate()
     {
@@ -61,6 +65,7 @@ public sealed record RenderBufferInspection(string Id,string Resource,RenderBuff
 }
 internal sealed record RenderStorageBufferDefinition(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage,RenderResourceLifetime Lifetime=RenderResourceLifetime.Retained,RenderBufferFormat Format=RenderBufferFormat.Rgba32Float)
 {
+    internal bool PostRasterGlsl { get; init; }
     internal RenderDataTextureDefinition? DataTexture { get; init; }
     internal TextureMipFilter MipFilter { get; init; }
     internal long Bytes(int width, int height)
@@ -95,6 +100,7 @@ public sealed class RenderStorageBuffer
     public RenderHistory? PreviousFrame { get; internal set; }
     internal string? PreviousFrameSampler { get; set; }
     internal bool IsDeclaredGlslTarget { get; set; }
+    internal bool PostRasterGlsl { get; set; }
     internal TextureFilter GlslPostFilter { get; set; } = TextureFilter.Nearest;
     internal TextureAddress GlslPostAddress { get; set; } = TextureAddress.Clamp;
     internal RenderStorageBuffer(ColorPipelineBuilder owner,string id,RenderBufferExtent extent,RenderBufferUsage usage,RenderResourceLifetime lifetime,RenderBufferFormat format)
@@ -217,7 +223,7 @@ public sealed partial class ColorPipelineBuilder
         OwnBuffer(output,RenderBufferUsage.StorageWrite);ArgumentNullException.ThrowIfNull(package);
         if(!Enum.IsDefined(updateMode))throw new RenderContractException("RENDER_COMPUTE_UPDATE_MODE");
         bool glsl = package.Program.IsGlslPass;
-        bool screen = glsl && output.Extent.Width == 0;
+        bool screen = glsl && (output.PostRasterGlsl || output.Extent.Width == 0);
         if (glsl)
         {
             RequireGlslTargetLayout(output);
@@ -239,12 +245,14 @@ public sealed partial class ColorPipelineBuilder
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
             s.RequireNumericLayout(r);
             s.RequirePostImageSampler(r.Name, PostImageSampling.Names(package.Program).Contains(r.Name, StringComparer.Ordinal));
-            if (screen && s.Kind != "storageBuffer" && s is not { Kind: "depth2D", DepthProducer: null }
+            if (screen && s.Kind != "storageBuffer" &&
+                !(output.PostRasterGlsl && s is { Kind: "colorBuffer", Producer: not null }) &&
+                s is not { Kind: "depth2D", DepthProducer: null }
                 && s.ForwardShadowLightId is null)
                 throw new RenderContractException("GLSL_SCREEN_TARGET_SAMPLE", "A GlslScreenTarget can read main depth, a named Forward sun, and numerical textures: " + r.Name + ".");
             if (glsl && !screen && s.Kind != "storageBuffer")
                 throw new RenderContractException("GLSL_PASS_SAMPLE_RESOURCE", "GLSL prepasses require a numerical target, data texture or own previous frame: " + r.Name + ".");
-            if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||pair.OtherResources().Contains(b.ResourceId,StringComparer.Ordinal)))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");if(glsl)OwnBuffer(b,RenderBufferUsage.StorageRead);else ReadBuffer(b,RenderBufferUsage.StorageRead);}
+            if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||pair.OtherResources().Contains(b.ResourceId,StringComparer.Ordinal)))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");if(glsl&&!output.PostRasterGlsl)OwnBuffer(b,RenderBufferUsage.StorageRead);else ReadBuffer(b,RenderBufferUsage.StorageRead);}
             OwnSurface(s);
             if(s.Producer is {} c)Own(c);if(s.DepthProducer is {} d&&d.Owner!=this||s.HistoryHandle is {} h&&h.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
             if(r.Semantic!=s.Semantic)throw new RenderContractException("COLOR_SAMPLE_SPACE");bindings.Add(r.Name,s);

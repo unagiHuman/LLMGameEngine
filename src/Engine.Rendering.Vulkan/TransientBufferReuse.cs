@@ -41,7 +41,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void PrepareTransientReuseProduct()
     {
-        if(_pipelinePaths?.ColorPipeline?.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient)!=true)return;
+        if(_pipelinePaths?.ColorPipeline?.Buffers.Any(CanAliasTransientBuffer)!=true)return;
         var asset=_pipelinePaths!.OwnedTransientValidation;
         // Old owned products did not contain the validator. They retain physical buffers, preserving their load/finite contract.
         if(asset is null&&(_pipelinePaths.TransientValidationCompute is not null||!string.IsNullOrEmpty(_pipelinePaths.EffectsCompute)))
@@ -50,12 +50,17 @@ public sealed unsafe partial class ForwardRenderer
         ValidateFiniteValidationMetadata(asset);
         _transientValidationAsset=asset;
     }
+
+    // The inline validator reads float32 words. Keep packed half outputs available
+    // through the explicit binary16 scan after the frame.
+    private static bool CanAliasTransientBuffer(RenderStorageBufferDefinition buffer)
+        => buffer.Lifetime == RenderResourceLifetime.FrameTransient && buffer.Format != RenderBufferFormat.Rgba16Float;
     private void ConfigureTransientBufferReuse()
     {
         if(_transientValidationAsset is not {} asset)return;
-        var definitions=_pipelinePaths!.ColorPipeline!.Buffers.Where(b=>b.Lifetime==RenderResourceLifetime.FrameTransient).ToArray();
+        var definitions=_pipelinePaths!.ColorPipeline!.Buffers.Where(CanAliasTransientBuffer).ToArray();
         var graphs=new[]{BuildPipelineGraph(),BuildPipelineGraph(!IsDeferred),BuildPipelineGraph(gpuOnly:true)};
-        var ids=FiniteOutputIds();
+        var ids=FiniteOutputIds().Where(id => !IsHalfTensor(id)).ToArray();
         var slots=new List<(NativeBuffer Buffer,List<string> Resources)>();
         foreach(var definition in definitions.OrderBy(d=>graphs[0].Lifetimes.Single(l=>l.ResourceId==d.Resource).FirstPass))
         {

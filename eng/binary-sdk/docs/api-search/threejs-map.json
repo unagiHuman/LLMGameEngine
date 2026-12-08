@@ -1628,16 +1628,10 @@
     {
       "category": "Geometry",
       "name": "vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute",
-      "engine": "ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute",
-      "difference": "Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。",
-      "example": "using System.Numerics;\nusing System.Linq;\nusing Engine.Rendering;\nvar mesh = ForwardGeometry.Quad(\"card\", 0);\nmesh = mesh with { VertexColors = Enumerable.Repeat(new Vector4(1,.5f,.2f,1), mesh.Vertices.Length).ToArray(),\n    VertexAttributes = [new ForwardAttribute(\"shift\", new Vector3[mesh.Vertices.Length])] };\nvar graph = new ShaderGraphBuilder();\nvar shift = graph.VertexAttribute<ShaderFloat3>(\"shift\");",
-      "refs": [
-        "P:Engine.Rendering.ForwardMesh.VertexColors",
-        "P:Engine.Rendering.ForwardMesh.VertexAttributes",
-        "P:Engine.Rendering.ForwardMaterial.VertexColors",
-        "T:Engine.Rendering.ForwardAttribute",
-        "M:Engine.Rendering.ShaderGraphBuilder.VertexAttribute``1(System.String)"
-      ],
+      "engine": "Engine.Three.THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes",
+      "difference": "Windows Forward。Float32Array の itemSize 1〜4、名前付き頂点属性は最大4本。normalized の float 値はそのまま使う。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。配列編集後は needsUpdate。",
+      "example": "using Engine.Three;\nvar plane = new THREE.PlaneGeometry();\nvar samples = new THREE.Float32Array(4);\nsamples[0] = 0.2;\nvar tint = new THREE.Float32BufferAttribute(samples, 1, normalized: true);\nplane.setAttribute(\"aTint\", tint);\ntint.array[1] = .8f;\ntint.needsUpdate = true;\nif (plane.getAttribute(\"aTint\")?.getX(1) < .79) throw new System.InvalidOperationException();",
+      "refs": ["T:Engine.Three.THREE.BufferGeometry","T:Engine.Three.THREE.Float32BufferAttribute","P:Engine.Rendering.ForwardMesh.VertexAttributes"],
       "searchTerms": [
         "setAttribute",
         "ColorAttribute",
@@ -1806,10 +1800,10 @@
     {
       "category": "Draw state",
       "name": "renderOrder",
-      "engine": "ForwardInstance.RenderOrder",
-      "difference": "Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。不透明バッチを手前から描く比較には ENGINE_GPU_PROFILE_COLOR_EXPERIMENT=front-to-back を使う。 [GPU 計測](render-performance.md#color-view-pipeline-statistics)。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, \"marker\") { RenderOrder = 10 };",
-      "refs": ["P:Engine.Rendering.ForwardInstance.RenderOrder"],
+      "engine": "Engine.Three.THREE.Object3D.renderOrder / ForwardInstance.RenderOrder",
+      "difference": "Windows Forward。不透明と半透明それぞれで小さい値から描く。既定値は0で、同値では従来の順序を使う。Group の優先度が先に効く。",
+      "example": "using Engine.Three;\nvar mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());\nvar scene = new THREE.Scene();\nscene.add(mesh);\nmesh.renderOrder = -2;\nif (mesh.renderOrder != -2) throw new System.InvalidOperationException();",
+      "refs": ["P:Engine.Three.THREE.Object3D.renderOrder","P:Engine.Rendering.ForwardInstance.RenderOrder"],
       "noEquivalent": false,
       "searchTerms": ["WebGLRenderer.sortObjects", "sortObjects", "opaque front-to-back"],
       "examplePath": "examples/forward-raster-state/README.md"
@@ -2928,13 +2922,10 @@
     {
       "category": "Post-processing",
       "name": "EffectComposer / half-size render target",
-      "engine": "ColorPipelineBuilder.GlslScreenTarget / RenderBufferExtent.RenderLevel",
-      "difference": "骨組みの PostModule.ConfigureTargets で宣言する。内部解像度に対する 1/2・1/4 に追従し、端数は各軸で切り上げる。CompilePass で書き、後続の Compute や CompilePost の数値 sampler で読む。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar half = targets.GlslScreenTarget(\"halfImage\", 1);\nvar quarter = targets.GlslScreenTarget(\"quarterImage\", 2);\nif (half.Extent.Resolve(801, 601) != (401, 301) || quarter.Extent.Resolve(801, 601) != (201, 151)) throw new System.InvalidOperationException();",
-      "refs": [
-        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslScreenTarget(System.String,System.Int32,Engine.Rendering.TextureFilter,Engine.Rendering.Vulkan.RenderBufferFormat)",
-        "M:Engine.Rendering.Vulkan.RenderBufferExtent.RenderLevel(System.Int32)"
-      ],
+      "engine": "Engine.Three.THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer",
+      "difference": "Windows Forward。主カメラの後に RGBA の HalfFloat・Float・UnsignedByte を使用できる。幅・高さを窓の1/2や1/4として記録し、リサイズ時も同じ比で setSize。端数は切り捨て、最小1。EffectComposer の第2引数は ShaderPass の作業用 target。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar window = THREE.window;\nvar target = new THREE.WebGLRenderTarget(window.innerWidth / 2, window.innerHeight / 2,\n    new() { type = THREE.HalfFloatType, depthBuffer = false, minFilter = THREE.LinearFilter });\nvar composer = new EffectComposer(renderer, target);\ncomposer.addPass(new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()));\ncomposer.addPass(new ShaderPass(new ShaderPassParameters\n{\n    fragmentShader = \"uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }\"\n}));\ncomposer.addPass(new OutputPass());\nrenderer.setAnimationLoop(() =>\n{\n    target.setSize(System.Math.Max(1, window.innerWidth / 2), System.Math.Max(1, window.innerHeight / 2));\n    composer.render();\n});\n_ = renderer.CaptureDraws();\nif (target.width != (int)window.innerWidth / 2) throw new System.InvalidOperationException();",
+      "refs": ["T:Engine.Three.THREE.FullScreenQuad","T:Engine.Three.THREE.WebGLRenderTarget","T:Engine.Three.Addons.EffectComposer"],
       "searchTerms": ["half resolution", "half-size render target", "quarter resolution"],
       "noEquivalent": false,
       "examplePath": "examples/skeleton-halfres-shafts/README.md"
@@ -3008,9 +2999,9 @@
       "category": "Three.js-style authoring",
       "name": "Matrix4.decompose / Matrix4.compose / Object3D.quaternion",
       "engine": "Engine.Three.THREE.Matrix4 / Quaternion",
-      "difference": "位置・回転・スケールを取り出し、再構成する。Object3D の Euler と Quaternion は連動する。",
-      "example": "var obj = new Engine.Three.THREE.Object3D();\nvar matrix = new Engine.Three.THREE.Matrix4().compose(obj.position, obj.quaternion, obj.scale);\nmatrix.decompose(obj.position, obj.quaternion, obj.scale);",
-      "refs": ["T:Engine.Three.THREE.Matrix4", "T:Engine.Three.THREE.Quaternion"],
+      "difference": "列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。",
+      "example": "using Engine.Three;\nvar translation = new THREE.Matrix4().makeTranslation(2, 3, 4);\nvar rotation = new THREE.Matrix4().makeRotationZ(System.Math.PI / 2);\nvar matrix = new THREE.Matrix4().multiplyMatrices(translation, rotation);\nvar point = new THREE.Vector3(1, 0, 0).applyMatrix4(matrix);\npoint.applyMatrix4(matrix.clone().invert());\nif (System.Math.Abs(point.x - 1) > 1e-5 || System.Math.Abs(point.y) > 1e-5)\n    throw new System.InvalidOperationException();",
+      "refs": ["T:Engine.Three.THREE.Matrix4","T:Engine.Three.THREE.Quaternion"],
       "searchTerms": ["setFromEuler", "setFromAxisAngle", "Quaternion.multiply"],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"

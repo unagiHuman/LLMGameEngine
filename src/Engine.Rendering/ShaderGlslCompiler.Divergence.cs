@@ -24,6 +24,7 @@ public sealed partial class ShaderGlslCompiler
             var writes = new HashSet<string>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal);
             var sites = new List<(Call Call, ShaderSampled2D? Resource)>();
+            var derivedInputs = new HashSet<string>(StringComparer.Ordinal);
             string? fallback = null;
             bool independent = true;
 
@@ -42,6 +43,11 @@ public sealed partial class ShaderGlslCompiler
             {
                 switch (expression)
                 {
+                    case Name input when ThreeControlFlow && (vertexEntry && input.Value.Text is
+                        "instanceMatrix" or "modelViewMatrix" or "normalMatrix" or "engineThreeWorldToLocal" or "engineThreeViewToWorld" ||
+                        passEntry && input.Value.Text is "uv" or "vUv"):
+                        derivedInputs.Add(input.Value.Text);
+                        break;
                     case Unary unary:
                         if (unary.Operator.Text is "++" or "--") Write(unary.Value);
                         InspectExpression(unary.Value);
@@ -78,7 +84,8 @@ public sealed partial class ShaderGlslCompiler
                             if (call.Arguments.Length == 1) AddSite(call, null);
                             break;
                         }
-                        if (name is not ("texture" or "texture2D") || call.Arguments.Length != 2) break;
+                        bool implicitSample = name is "texture" or "texture2D" || ThreeControlFlow && name == "textureCube";
+                        if (!implicitSample || call.Arguments.Length != 2) break;
                         if (call.Arguments[0] is not Name sampler)
                         {
                             fallback ??= "implicit LOD uses a sampler expression inside the region";
@@ -172,6 +179,10 @@ public sealed partial class ShaderGlslCompiler
                     "Compute derivatives before the branch and pass the results into its arms. For texture reads, use textureGrad with precomputed gradients, or textureLod with an explicit level.");
                 return false;
             }
+            // Lazy Three matrix and fullscreen UV bindings emit derived nodes. Resolve those used by this
+            // region in its parent scope, before the first branch can cache a derived value.
+            foreach (string name in derivedInputs)
+                if (globals.TryGetValue(name, out var input)) _ = input.Value;
             foreach (var (call, resource) in sites)
             {
                 if (hoistedFootprints.ContainsKey(call)) continue;
@@ -192,7 +203,7 @@ public sealed partial class ShaderGlslCompiler
         }
 
         private void NoteEagerControl(Statement statement, string reason, string hint)
-            => diagnostics.Add(PreferRuntimeBranches
+            => diagnostics.Add(PreferRuntimeBranches || ThreeControlFlow
                 ? new("SHADER_GLSL_CONTROL_EAGER", "warning", $"GLSL evaluates both paths because {reason}.",
                     Source: statement.Span, Actual: reason, Hint: hint)
                 : new("SHADER_GLSL_CONTROL_EAGER", "info", "GLSL control keeps eager evaluation.",

@@ -20,12 +20,13 @@ public static class BufferGeometryUtils
             if ((geometry.index is not null) != indexed ||
                 first.AttributeInputs.Count != geometry.AttributeInputs.Count ||
                 first.AttributeInputs.Any(pair => !geometry.AttributeInputs.TryGetValue(pair.Key, out var other) ||
-                    pair.Value.normalized != other.normalized))
+                    pair.Value.itemSize != other.itemSize || pair.Value.normalized != other.normalized))
                 throw BadGeometry("Use all indexed or all nonindexed geometries with matching attributes and normalization.");
             vertexCount = checked(vertexCount + geometry.attributes.position.count);
             elementCount = checked(elementCount + (geometry.index?.Count ?? geometry.attributes.position.count));
         }
-        RenderDeclarationBudget.Check(checked(64L * vertexCount + 8L * elementCount + (useGroups ? 32L * geometries.Count : 0)));
+        int customComponents = first.VertexAttributes.Sum(pair => pair.Value.itemSize);
+        RenderDeclarationBudget.Check(checked((64L + 8L * customComponents) * vertexCount + 8L * elementCount + (useGroups ? 32L * geometries.Count : 0)));
 
         var result = new BufferGeometry();
         foreach (var (name, attribute) in first.AttributeInputs)
@@ -70,23 +71,40 @@ public static class BufferGeometryUtils
         var position = geometry.attributes.position;
         var normal = geometry.attributes.normal;
         var uv = geometry.attributes.uv;
+        var custom = geometry.VertexAttributes.Select(pair => pair.Value).ToArray();
         var source = geometry.index;
         int elements = source?.Count ?? position.count;
-        RenderDeclarationBudget.Check(checked(8L * elements + 176L * Math.Min(position.count, elements)));
+        RenderDeclarationBudget.Check(checked(8L * elements + (176L + 8L * custom.Sum(a => a.itemSize)) * Math.Min(position.count, elements)));
         var index = new int[elements];
         var unique = new Dictionary<VertexKey, int>();
+        var collisions = new Dictionary<VertexKey, List<int>>();
         var vertices = new List<int>();
         for (int i = 0; i < index.Length; i++)
         {
             int vertex = source is null ? i : source[i];
+            var hash = new HashCode();
+            foreach (var attribute in custom)
+                for (int component = 0; component < attribute.itemSize; component++)
+                    hash.Add(Quantize(attribute, vertex, component));
             var key = new VertexKey(Quantize(position, vertex, 0), Quantize(position, vertex, 1), Quantize(position, vertex, 2),
                 Quantize(normal, vertex, 0), Quantize(normal, vertex, 1), Quantize(normal, vertex, 2),
-                Quantize(uv, vertex, 0), Quantize(uv, vertex, 1));
+                Quantize(uv, vertex, 0), Quantize(uv, vertex, 1), custom.Length == 0 ? 0 : hash.ToHashCode());
             if (!unique.TryGetValue(key, out int mapped))
             {
                 mapped = vertices.Count;
                 unique.Add(key, mapped);
                 vertices.Add(vertex);
+            }
+            else if (custom.Length != 0 && !SameCustom(vertices[mapped], vertex))
+            {
+                if (!collisions.TryGetValue(key, out var bucket)) collisions.Add(key, bucket = []);
+                mapped = bucket.Find(candidate => SameCustom(vertices[candidate], vertex));
+                if (mapped == 0) // Every collision candidate was added after the first unique vertex.
+                {
+                    mapped = vertices.Count;
+                    bucket.Add(mapped);
+                    vertices.Add(vertex);
+                }
             }
             index[i] = mapped;
         }
@@ -104,9 +122,17 @@ public static class BufferGeometryUtils
 
         double Quantize(Float32BufferAttribute? attribute, int vertex, int component) => attribute is null
             ? 0 : Math.Truncate(attribute.array[vertex * attribute.itemSize + component] / tolerance + .5);
+
+        bool SameCustom(int first, int second)
+        {
+            foreach (var attribute in custom)
+                for (int component = 0; component < attribute.itemSize; component++)
+                    if (Quantize(attribute, first, component) != Quantize(attribute, second, component)) return false;
+            return true;
+        }
     }
 
-    private readonly record struct VertexKey(double X, double Y, double Z, double Nx, double Ny, double Nz, double U, double V);
+    private readonly record struct VertexKey(double X, double Y, double Z, double Nx, double Ny, double Nz, double U, double V, int CustomHash);
 
     private static void Validate(BufferGeometry geometry)
     {

@@ -1,9 +1,12 @@
 using N = System.Numerics;
+using Engine.Rendering;
 
 namespace Engine.Three;
 
 public static partial class THREE
 {
+    public const int WebGLCoordinateSystem = 2000;
+    public const int WebGPUCoordinateSystem = 2001;
     // Keep the existing float math and packed GPU representations behind the number API.
     private static float ToFloat(double value) => (float)value;
     private static int FloorToInt(double value) => checked((int)Math.Floor(value));
@@ -102,10 +105,14 @@ public static partial class THREE
     {
         private readonly float[] storage = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
         public Elements elements { get; }
+        public bool isMatrix4 => true;
         internal N.Vector4 Column(int index) => new(storage[index * 4], storage[index * 4 + 1],
             storage[index * 4 + 2], storage[index * 4 + 3]);
 
         public Matrix4() => elements = new(storage);
+        public Matrix4(double n11, double n12, double n13, double n14, double n21, double n22, double n23, double n24,
+            double n31, double n32, double n33, double n34, double n41, double n42, double n43, double n44) : this()
+            => set(n11, n12, n13, n14, n21, n22, n23, n24, n31, n32, n33, n34, n41, n42, n43, n44);
 
         public sealed class Elements : IReadOnlyList<double>
         {
@@ -147,9 +154,132 @@ public static partial class THREE
         public Matrix4 identity() => set(N.Matrix4x4.Identity);
         public Matrix4 copy(Matrix4 m) => set(m.value);
         public Matrix4 clone() => new Matrix4().copy(this);
+        public Matrix4 makeTranslation(double x, double y, double z)
+            => set(N.Matrix4x4.CreateTranslation(ToFloat(x), ToFloat(y), ToFloat(z)));
+        public Matrix4 makeTranslation(Vector3 translation) => set(N.Matrix4x4.CreateTranslation(translation.value));
+        public Matrix4 makeRotationX(double radians) => set(N.Matrix4x4.CreateRotationX(ToFloat(radians)));
         public Matrix4 makeRotationY(double radians) => set(N.Matrix4x4.CreateRotationY(ToFloat(radians)));
+        public Matrix4 makeRotationZ(double radians) => set(N.Matrix4x4.CreateRotationZ(ToFloat(radians)));
+        public Matrix4 makeRotationAxis(Vector3 axis, double radians)
+            => set(N.Matrix4x4.CreateFromAxisAngle(axis.value, ToFloat(radians)));
+        public Matrix4 makeRotationFromEuler(Euler euler) => set(N.Matrix4x4.CreateFromQuaternion(euler.ToQuaternion()));
+        public Matrix4 makeRotationFromQuaternion(Quaternion quaternion) => set(N.Matrix4x4.CreateFromQuaternion(quaternion.value));
+        public Matrix4 makeScale(double x, double y, double z) => set(N.Matrix4x4.CreateScale(ToFloat(x), ToFloat(y), ToFloat(z)));
+        public Matrix4 makeShear(double xy, double xz, double yx, double yz, double zx, double zy)
+            => set(1, yx, zx, 0, xy, 1, zy, 0, xz, yz, 1, 0, 0, 0, 0, 1);
+        public Matrix4 makePerspective(double left, double right, double top, double bottom, double near, double far,
+            int coordinateSystem = WebGLCoordinateSystem, bool reversedDepth = false)
+        {
+            var (nearDepth, farDepth) = ClipDepths(coordinateSystem, reversedDepth);
+            double width = right - left, height = top - bottom, depth = far - near;
+            return set(2 * near / width, 0, (right + left) / width, 0,
+                0, 2 * near / height, (top + bottom) / height, 0,
+                0, 0, (near * nearDepth - far * farDepth) / depth, (nearDepth - farDepth) * near * far / depth,
+                0, 0, -1, 0);
+        }
+
+        public Matrix4 makeOrthographic(double left, double right, double top, double bottom, double near, double far,
+            int coordinateSystem = WebGLCoordinateSystem, bool reversedDepth = false)
+        {
+            var (nearDepth, farDepth) = ClipDepths(coordinateSystem, reversedDepth);
+            double width = right - left, height = top - bottom;
+            double scaleZ = (nearDepth - farDepth) / (far - near);
+            return set(2 / width, 0, 0, -(right + left) / width,
+                0, 2 / height, 0, -(top + bottom) / height,
+                0, 0, scaleZ, nearDepth + near * scaleZ,
+                0, 0, 0, 1);
+        }
+
+        private static (double Near, double Far) ClipDepths(int coordinateSystem, bool reversed)
+            => reversed ? (1, 0) : coordinateSystem switch
+            {
+                WebGLCoordinateSystem => (-1, 1),
+                WebGPUCoordinateSystem => (0, 1),
+                _ => throw new RenderContractException("THREE_MATRIX_COORDINATE_SYSTEM", "Use WebGLCoordinateSystem or WebGPUCoordinateSystem.")
+            };
         public Matrix4 multiply(Matrix4 m) => set(m.value * value);
         public Matrix4 premultiply(Matrix4 m) => set(value * m.value);
+        public Matrix4 multiplyMatrices(Matrix4 a, Matrix4 b) => set(b.value * a.value);
+        public Matrix4 multiplyScalar(double scalar) => set(value * ToFloat(scalar));
+        public Matrix4 transpose() => set(N.Matrix4x4.Transpose(value));
+        public Matrix4 invert() => set(N.Matrix4x4.Invert(value, out var inverse) ? inverse : default);
+        public double determinant() => value.GetDeterminant();
+        public double determinantAffine()
+        {
+            var matrix = value;
+            return N.Vector3.Dot(new(matrix.M11, matrix.M12, matrix.M13),
+                N.Vector3.Cross(new(matrix.M21, matrix.M22, matrix.M23), new(matrix.M31, matrix.M32, matrix.M33)));
+        }
+        public Matrix4 setPosition(double x, double y, double z)
+        {
+            (storage[12], storage[13], storage[14]) = (ToFloat(x), ToFloat(y), ToFloat(z));
+            return this;
+        }
+        public Matrix4 setPosition(Vector3 position) => setPosition(position.x, position.y, position.z);
+        public Matrix4 copyPosition(Matrix4 matrix) => setPosition(matrix.storage[12], matrix.storage[13], matrix.storage[14]);
+        public Matrix4 scale(Vector3 axes) => set(N.Matrix4x4.CreateScale(axes.value) * value);
+        public double getMaxScaleOnAxis()
+            => Math.Sqrt(Math.Max(Basis(0).LengthSquared(), Math.Max(Basis(1).LengthSquared(), Basis(2).LengthSquared())));
+        private N.Vector3 Basis(int column) => new(storage[column * 4], storage[column * 4 + 1], storage[column * 4 + 2]);
+        public Matrix4 extractBasis(Vector3 xAxis, Vector3 yAxis, Vector3 zAxis)
+        {
+            bool singular = determinantAffine() == 0;
+            xAxis.set(singular ? N.Vector3.UnitX : Basis(0));
+            yAxis.set(singular ? N.Vector3.UnitY : Basis(1));
+            zAxis.set(singular ? N.Vector3.UnitZ : Basis(2));
+            return this;
+        }
+        public Matrix4 makeBasis(Vector3 xAxis, Vector3 yAxis, Vector3 zAxis)
+            => SetBasis(xAxis.value, yAxis.value, zAxis.value, N.Matrix4x4.Identity);
+        public Matrix4 extractRotation(Matrix4 matrix)
+            => matrix.determinantAffine() == 0 ? identity() : SetBasis(N.Vector3.Normalize(matrix.Basis(0)),
+                N.Vector3.Normalize(matrix.Basis(1)), N.Vector3.Normalize(matrix.Basis(2)), N.Matrix4x4.Identity);
+
+        public Matrix4 lookAt(Vector3 eye, Vector3 target, Vector3 up)
+        {
+            var z = eye.value - target.value;
+            z = z == N.Vector3.Zero ? N.Vector3.UnitZ : N.Vector3.Normalize(z);
+            var x = N.Vector3.Cross(up.value, z);
+            if (x == N.Vector3.Zero)
+            {
+                // An up vector parallel to the view direction leaves roll underdetermined.
+                z = N.Vector3.Normalize(z + .0001f * (MathF.Abs(up.value.Z) == 1 ? N.Vector3.UnitX : N.Vector3.UnitZ));
+                x = N.Vector3.Cross(up.value, z);
+            }
+            x = x == N.Vector3.Zero ? x : N.Vector3.Normalize(x);
+            return SetBasis(x, N.Vector3.Cross(z, x), z, value);
+        }
+
+        private Matrix4 SetBasis(N.Vector3 x, N.Vector3 y, N.Vector3 z, N.Matrix4x4 rest)
+            => set(new N.Matrix4x4(x.X, x.Y, x.Z, rest.M14, y.X, y.Y, y.Z, rest.M24,
+                z.X, z.Y, z.Z, rest.M34, rest.M41, rest.M42, rest.M43, rest.M44));
+
+        public bool equals(Matrix4 matrix) => value == matrix.value;
+        public Matrix4 fromArray(IReadOnlyList<double> array, int offset = 0)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            if (offset < 0 || offset > array.Count - 16) throw new ArgumentOutOfRangeException(nameof(offset));
+            for (int i = 0; i < storage.Length; i++) storage[i] = ToFloat(array[offset + i]);
+            return this;
+        }
+
+        public Matrix4 fromArray(Float32Array array, int offset = 0)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            if (offset < 0 || offset > array.Length - 16) throw new ArgumentOutOfRangeException(nameof(offset));
+            array.Storage.AsSpan(offset, storage.Length).CopyTo(storage);
+            return this;
+        }
+
+        public double[] toArray(double[]? array = null, int offset = 0)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            array ??= new double[checked(offset + 16)];
+            if (offset > array.Length - 16) throw new ArgumentOutOfRangeException(nameof(offset));
+            for (int i = 0; i < storage.Length; i++) array[offset + i] = storage[i];
+            return array;
+        }
+
         public Matrix4 compose(Vector3 position, Quaternion quaternion, Vector3 scale)
             => set(Compose(position, quaternion, scale));
 

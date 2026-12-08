@@ -173,7 +173,8 @@ public static partial class THREE
         private bool hasGroupedTransparency;
 
         // Only a scene with a shadow-casting light needs the alternate descriptors.
-        private bool OmitShadowlessBinding => hasGroupedTransparency && acceptedForward.Lighting?.LocalShadows.Count is not > 0;
+        private bool OmitShadowlessBinding => (hasGroupedTransparency || hasNamedVertexAttributes) &&
+            acceptedForward.Lighting?.LocalShadows.Count is not > 0;
 
         private sealed record Batch(string Id, uint FirstObject, int ReservedObjects, Mesh Mesh, BufferGeometry Geometry, string GeometryId,
             N.Matrix4x4 ObjectWorld, bool FrustumCulled, bool CastShadow, bool ReceiveShadow, float Order,
@@ -262,8 +263,8 @@ public static partial class THREE
 
         private bool BatchCastShadow(Mesh mesh) => mesh.material is MeshColorMaterial && CastShadow(mesh);
         private bool BatchReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial || mesh.receiveShadow || OmitShadowlessBinding;
-        private static float BatchOrder(Mesh mesh, N.Matrix4x4 view)
-            => mesh.material is MeshStandardMaterial { Imported: not null } ? Order(mesh, view) : 0;
+        private float BatchOrder(Mesh mesh, N.Matrix4x4 view)
+            => renderOrders is not null || mesh.material is MeshStandardMaterial { Imported: not null } ? Order(mesh, view) : 0;
 
         private static bool BatchChanged(Batch entry, bool castShadow, bool receiveShadow, float order)
         {

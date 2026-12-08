@@ -279,8 +279,13 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             if (_activeTransmission) RecordTransmissionMaterials(input.Scene, target.Set, instances, ref draws);
-            RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
-            RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);
+            if (input.Scene.Camera.ThreeRenderOrder)
+                RecordThreeOrderedTransparency(input, target.Set, instances, ref draws, ref instanceDraws);
+            else
+            {
+                RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
+                RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);
+            }
         }
         finally { _recordTransparentDrawProfile = false; }
         RecordForwardUi(uiCount,ref draws);_vk.CmdEndRenderPass(_command);

@@ -135,7 +135,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Unavailable: lighting and material** | | | |
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-105) |
 | **Geometry** | | | |
-| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-106) |
+| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `Engine.Three.THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes` | Windows Forward。Float32Array の itemSize 1〜4、名前付き頂点属性は最大4本。normalized の float 値はそのまま使う。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。配列編集後は needsUpdate。 | [C#](#example-106) |
 | `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute / RenderSceneFrame.WithShadowInstanceMerging` | 毎フレーム位置が変わる行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更範囲を渡す。行列・線形 RGB・名前付きストリームを使える。既定は4,096個で、DeviceBudget は明示予算に従う。互換入口 Describe では draw.InstancedMesh でフレームごとに宣言できる。WithShadowInstanceMerging() は影マップごとに mesh・材質・面向きでまとめる。 | [C#](#example-107) |
 | `morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary` | `GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph` | glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。 | [C#](#example-108) |
 | `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-109) |
@@ -150,7 +150,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `SSR / SSRPass` | `ForwardScreenSpaceReflection.Add / SkeletonPostSettings.ScreenSpaceReflection` | 色・深度・法線・粗さから同じ視点で反射を探索し、HDR に加算。ReflectionOnly は反射の寄与だけ出す。Windows Forward。 | [C#](#example-116) |
 | **Draw state** | | | |
 | `depthWrite / depthTest / depthFunc / polygonOffset` | `ForwardRasterState.DepthWrite / DepthTest / DepthCompare / PolygonOffset` | Windows Forward。材質で深度比較と書き込みを選ぶ。深度テストが無効なら書き込みも停止する。 | [C#](#example-117) |
-| `renderOrder` | `ForwardInstance.RenderOrder` | Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。不透明バッチを手前から描く比較には ENGINE_GPU_PROFILE_COLOR_EXPERIMENT=front-to-back を使う。 [GPU 計測](render-performance.md#color-view-pipeline-statistics)。 | [C#](#example-118) |
+| `renderOrder` | `Engine.Three.THREE.Object3D.renderOrder / ForwardInstance.RenderOrder` | Windows Forward。不透明と半透明それぞれで小さい値から描く。既定値は0で、同値では従来の順序を使う。Group の優先度が先に効く。 | [C#](#example-118) |
 | `material.clippingPlanes / clipShadows / localClippingEnabled` | `ForwardMaterial.ClippingPlanes / ForwardMaterial.ClipShadows` | Windows Forward。world 空間の Plane（法線と定数。dot(normal, p) + D >= 0 の側を残す、THREE.Plane と同じ）を材質ごとに 8 枚まで。RenderSceneBuilder が frame を作る時に CPU で三角形を切るので、標準・PBR・GLSL の材質、追加ビュー・cube・影のどれにも同じ切り口が出る。localClippingEnabled は不要。影を落とす instance では ClipShadows = true が要る（false は MATERIAL_CLIPPING_SHADOW）。断面の内側を見せるには RasterState の Side = ForwardSide.Double。GPU で動く形（skinning・morph・GLSL の頂点 program）は MATERIAL_CLIPPING_DEFORMATION か MATERIAL_CLIPPING_VERTEX_PROGRAM で拒否し、GLSL では fragment の discard を案内する。形・位置・平面が変わると、その instance の形を切り直す。 | [C#](#example-119) |
 | `material.clipIntersection` | `ForwardMaterial.ClipIntersection` | Windows Forward。true では、材質の全ての平面の外側にある部分だけを消す（Three.js と同じ）。false（既定）は、どれか 1 枚の外側なら消す。 | [C#](#example-120) |
 | `renderer.clippingPlanes` | `RenderSceneBuilder.SetClippingPlanes` | Windows Forward。場面の全 mesh を切る world 空間の平面（8 枚まで）。骨組みでは draw.Builder.SetClippingPlanes。設定は次に設定し直すまで残る。Three.js は renderer.clippingPlanes で影の map を切らないが、この engine は形を切るので影も切れる。影を落とす instance があれば clipShadows: true でそれを選ぶ（無ければ SCENE_CLIPPING_SHADOW）。粒子・線・文字・UI は切らない。 | [C#](#example-121) |
@@ -257,7 +257,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Texture baking** | | | |
 | `render once to a render target / CanvasTexture / procedural texture bake / DataTexture + generateMipmaps` | `ColorPipelineBuilder.GlslTarget / Compute / StaticDataTexture / MaterialField` | GLSL は GlslTarget に Compute（WhenInputsChange）で焼き、数値バッファを MaterialField で名前付き材質へ渡す。CPU で作る場合は StaticDataTexture のキーに生成入力とアルゴリズム版を含める。両方とも TextureMipFilter.Linear で mip を作れる。標準は固定ターゲット一辺 512 まで。1024² の砂利と岩は骨組みで DeviceBudget を宣言する。 | [C#](#example-195) |
 | **Post-processing** | | | |
-| `EffectComposer / half-size render target` | `ColorPipelineBuilder.GlslScreenTarget / RenderBufferExtent.RenderLevel` | 骨組みの PostModule.ConfigureTargets で宣言する。内部解像度に対する 1/2・1/4 に追従し、端数は各軸で切り上げる。CompilePass で書き、後続の Compute や CompilePost の数値 sampler で読む。 | [C#](#example-196) |
+| `EffectComposer / half-size render target` | `Engine.Three.THREE.FullScreenQuad / WebGLRenderTarget / EffectComposer` | Windows Forward。主カメラの後に RGBA の HalfFloat・Float・UnsignedByte を使用できる。幅・高さを窓の1/2や1/4として記録し、リサイズ時も同じ比で setSize。端数は切り捨て、最小1。EffectComposer の第2引数は ShaderPass の作業用 target。 | [C#](#example-196) |
 | **Three.js-style authoring** | | | |
 | `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-197) |
 | `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-198) |
@@ -265,7 +265,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-200) |
 | `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-201) |
 | `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-202) |
-| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 位置・回転・スケールを取り出し、再構成する。Object3D の Euler と Quaternion は連動する。 | [C#](#example-203) |
+| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-203) |
 | `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-204) |
 | `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-205) |
 | `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-206) |
@@ -1574,14 +1574,15 @@ _ = g.BuildSurface("gold", glsl.CompileLitPhysicalMaterial("void main() { materi
 [ゲーム側の作例](../examples/vertex-streams/README.md)
 
 ```csharp
-using System.Numerics;
-using System.Linq;
-using Engine.Rendering;
-var mesh = ForwardGeometry.Quad("card", 0);
-mesh = mesh with { VertexColors = Enumerable.Repeat(new Vector4(1,.5f,.2f,1), mesh.Vertices.Length).ToArray(),
-    VertexAttributes = [new ForwardAttribute("shift", new Vector3[mesh.Vertices.Length])] };
-var graph = new ShaderGraphBuilder();
-var shift = graph.VertexAttribute<ShaderFloat3>("shift");
+using Engine.Three;
+var plane = new THREE.PlaneGeometry();
+var samples = new THREE.Float32Array(4);
+samples[0] = 0.2;
+var tint = new THREE.Float32BufferAttribute(samples, 1, normalized: true);
+plane.setAttribute("aTint", tint);
+tint.array[1] = .8f;
+tint.needsUpdate = true;
+if (plane.getAttribute("aTint")?.getX(1) < .79) throw new System.InvalidOperationException();
 ```
 
 ## Example 107
@@ -1730,9 +1731,12 @@ _ = new ForwardRasterState { DepthWrite = false, DepthTest = true, DepthCompare 
 [ゲーム側の作例](../examples/forward-raster-state/README.md)
 
 ```csharp
-using Engine.Rendering;
-using System.Numerics;
-_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, "marker") { RenderOrder = 10 };
+using Engine.Three;
+var mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+var scene = new THREE.Scene();
+scene.add(mesh);
+mesh.renderOrder = -2;
+if (mesh.renderOrder != -2) throw new System.InvalidOperationException();
 ```
 
 ## Example 119
@@ -2806,12 +2810,26 @@ targets.MaterialField("ground", "detail", baked, address: TextureAddress.Repeat)
 [ゲーム側の作例](../examples/skeleton-halfres-shafts/README.md)
 
 ```csharp
-using Engine.Rendering;
-using Engine.Rendering.Vulkan;
-var targets = new ColorPipelineBuilder();
-var half = targets.GlslScreenTarget("halfImage", 1);
-var quarter = targets.GlslScreenTarget("quarterImage", 2);
-if (half.Extent.Resolve(801, 601) != (401, 301) || quarter.Extent.Resolve(801, 601) != (201, 151)) throw new System.InvalidOperationException();
+using Engine.Three;
+using Engine.Three.Addons;
+var renderer = new THREE.WebGLRenderer();
+var window = THREE.window;
+var target = new THREE.WebGLRenderTarget(window.innerWidth / 2, window.innerHeight / 2,
+    new() { type = THREE.HalfFloatType, depthBuffer = false, minFilter = THREE.LinearFilter });
+var composer = new EffectComposer(renderer, target);
+composer.addPass(new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()));
+composer.addPass(new ShaderPass(new ShaderPassParameters
+{
+    fragmentShader = "uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }"
+}));
+composer.addPass(new OutputPass());
+renderer.setAnimationLoop(() =>
+{
+    target.setSize(System.Math.Max(1, window.innerWidth / 2), System.Math.Max(1, window.innerHeight / 2));
+    composer.render();
+});
+_ = renderer.CaptureDraws();
+if (target.width != (int)window.innerWidth / 2) throw new System.InvalidOperationException();
 ```
 
 ## Example 197
@@ -2896,9 +2914,14 @@ var anisotropy = renderer.capabilities.getMaxAnisotropy();
 [ゲーム側の作例](../docs/threejs-differences.md)
 
 ```csharp
-var obj = new Engine.Three.THREE.Object3D();
-var matrix = new Engine.Three.THREE.Matrix4().compose(obj.position, obj.quaternion, obj.scale);
-matrix.decompose(obj.position, obj.quaternion, obj.scale);
+using Engine.Three;
+var translation = new THREE.Matrix4().makeTranslation(2, 3, 4);
+var rotation = new THREE.Matrix4().makeRotationZ(System.Math.PI / 2);
+var matrix = new THREE.Matrix4().multiplyMatrices(translation, rotation);
+var point = new THREE.Vector3(1, 0, 0).applyMatrix4(matrix);
+point.applyMatrix4(matrix.clone().invert());
+if (System.Math.Abs(point.x - 1) > 1e-5 || System.Math.Abs(point.y) > 1e-5)
+    throw new System.InvalidOperationException();
 ```
 
 ## Example 204

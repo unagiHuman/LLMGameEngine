@@ -81,7 +81,7 @@ public sealed record SkeletonMaterialProgram(string Id, ShaderProgram Fragment, 
     /// <summary>Cook the Windows Forward lit GLSL color variant that orients normals for Back or Double raster sides.
     /// Also set the bound ForwardMaterial's RasterState.Side. Shadow faces are controlled by RasterState.ShadowSide.</summary>
     public bool CookFacingNormals { get; init; }
-    internal string? AuthorMaterialName { get; init; }
+    internal string? AuthorMaterialLabel { get; init; }
 }
 
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
@@ -415,15 +415,23 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             using var live = new RenderLiveCompiler(threeSceneFile is null ? [file] : [file, threeSceneFile], typeName, typeof(IShaderDevelopmentModule));
-            live.RequireStableSourceRead = profile == ShaderCookProfile.ProductParityIteration;
-            if (threeSceneFile is not null) live.SharedSceneModuleFile = file;
+            live.RequireStableSourceRead = profile == ShaderCookProfile.ProductParityIteration || threeSceneFile is not null;
+            if (threeSceneFile is not null)
+            {
+                live.SharedSceneModuleFile = file;
+                live.SharedSceneEntryFile = threeSceneFile;
+            }
 #if SHADER_DEVELOPMENT_WORKER
             live.IncrementalShaderParsing = true;
 #endif
             var cacheBudget = threeSceneFile is null ? null : ShaderCookCacheBudget.ForThreeScene();
+            var threeDataBudget = cacheBudget is null ? null : ThreeDataBudget.Resolve(cacheBudget, threeSceneFile!);
             if (cacheBudget is not null && Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1")
                 Console.WriteLine($"THREE_SHADER_COOK_BUDGET entries={cacheBudget.MemoryEntries} memoryBytes={cacheBudget.MemoryBytes} " +
                     $"entryBytes={cacheBudget.EntryBytes} fileBytes={cacheBudget.FileBytes}. {cacheBudget.ThreeDeviceSummary}");
+            if (threeDataBudget is not null)
+                Console.WriteLine($"THREE_DATA_BUDGET inputBytes={threeDataBudget.InputBytes} canvasBytes={threeDataBudget.InputBytes} " +
+                    $"storageBytes={ThreeDataBudget.StorageBytes(threeDataBudget)} nativeBytes={threeDataBudget.NativeBytes}");
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
                 cacheBudget, profile)
             {
@@ -454,6 +462,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
+                    using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget);
                     var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
@@ -622,17 +631,28 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     // CookMaterial adds variants only for lit GLSL. The renderer keeps the
                     // original variant for scenes without additional Forward lights.
                     var raster = declaration.CookFacingNormals ? new ForwardRasterState { Side = ForwardSide.Double } : default;
-                    var cooked = cooker.CookMaterial(declaration.Fragment, raster, sceneLighting: true, localShadows: true,
-                        vertex: declaration.Vertex, cancellation: cancellation, screenData: false,
-                        authorMaterial: string.IsNullOrWhiteSpace(declaration.AuthorMaterialName)
-                            ? $"material '{declaration.Id}' in ThreeScene.cs"
-                            : $"material '{declaration.AuthorMaterialName}' ({declaration.Id}) in ThreeScene.cs");
+                    string? label = declaration.AuthorMaterialLabel;
+                    MaterialCookProduct cooked;
+                    try
+                    {
+                        cooked = cooker.CookMaterial(declaration.Fragment, raster, sceneLighting: true, localShadows: true,
+                            vertex: declaration.Vertex, cancellation: cancellation, screenData: false,
+                            authorMaterial: label ?? $"material '{declaration.Id}' in ThreeScene.cs");
+                    }
+                    catch (ShaderBuildException error) when (label is not null && error.Diagnostic.Code.StartsWith("SHADER_GLSL_", StringComparison.Ordinal))
+                    {
+                        throw new ShaderBuildException(error.Diagnostic with { Message = $"{label}: {error.Diagnostic.Message}" });
+                    }
                     var package = cooked.Package;
                     if (ShadowDepthNotice(package, declaration.Id) is { } namedNotice) diagnostics.Add(namedNotice);
-                    diagnostics.AddRange(declaration.Fragment.AuthoringWarnings.Where(d => d.Code == "SHADER_GLSL_CONTROL_EAGER" && d.Severity == "warning")
-                        .Distinct().Select(d => AuthoringWarning(d, file)));
-                    if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(declaration.Id + "/fragment", fragmentControl);
-                    if (cooked.VertexGlslControl is { } vertexControl) control.TryAdd(declaration.Id + "/vertex", vertexControl);
+                    var warnings = declaration.Fragment.AuthoringWarnings;
+                    if (label is not null && declaration.Vertex is { } vertexWithWarnings)
+                        warnings = [.. warnings, .. vertexWithWarnings.AuthoringWarnings];
+                    diagnostics.AddRange(warnings.Where(d => d.Code == "SHADER_GLSL_CONTROL_EAGER" && d.Severity == "warning")
+                        .Distinct().Select(d => AuthoringWarning(label is null ? d : d with { Message = $"{label}: {d.Message}" }, file)));
+                    string subject = label ?? declaration.Id;
+                    if (cooked.FragmentGlslControl is { } fragmentControl) control.TryAdd(subject + "/fragment", fragmentControl);
+                    if (cooked.VertexGlslControl is { } vertexControl) control.TryAdd(subject + "/vertex", vertexControl);
 #if SHADER_DEVELOPMENT_WORKER
                     package = package.WithDevelopmentSource(declaration.Fragment, declaration.Vertex);
 #endif
@@ -781,7 +801,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
                 NormalizeLocation(origin?.File ?? location?.GetFileName(),file),
                 origin?.Line ?? location?.GetFileLineNumber() ?? 0,
-                origin?.Column ?? location?.GetFileColumnNumber() ?? 0) { Hint = shader?.Hint ?? contract?.Hint };
+                origin?.Column ?? location?.GetFileColumnNumber() ?? 0)
+            {
+                Hint = shader?.Hint ?? contract?.Hint ?? (threeSceneFile is not null && contract?.Code == "DEVICE_BUDGET_INPUT"
+                    ? Engine.Three.THREE.DataBudgetHint : null)
+            };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
         finally { cooker.ObserveGlslControl = null; }
