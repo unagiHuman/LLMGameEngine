@@ -55,7 +55,7 @@ public sealed unsafe partial class ForwardRenderer
         string id=_immutableColorSamplerMetadata.Register(pass.Id,immutable,bytes);
         _colorUniformValues.Add(pass.Id,pass.Uniforms.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal));
         if(_colorUniformIds.Contains(id))return;
-        var buffer=Buffer((ulong)bytes.Length,BufferUsageFlags.StorageBufferBit);
+        var buffer=Buffer((ulong)bytes.Length,BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit);
         // One dictionary entry, one native owner and one actual Graph resource per canonical ID.
         _pipelineBuffers.Add(id,buffer);_colorUniformIds.Add(id);Write(buffer,bytes);
     }

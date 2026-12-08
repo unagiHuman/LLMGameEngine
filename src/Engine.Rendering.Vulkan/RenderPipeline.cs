@@ -665,7 +665,8 @@ public sealed unsafe partial class ForwardRenderer
         WritePipelineUi(input.Ui);
         WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         WriteForwardPostShadows();
-        WriteRenderViewPostParameters(input.Scene.Views);
+        var localViewPost = RecordingLocalFrame ? PrepareLocalRenderViewPost(input.Scene.Views) : [];
+        if (!RecordingLocalFrame) WriteRenderViewPostParameters(input.Scene.Views);
         ProfileMark("pipeline-post-uniforms");
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
         if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
@@ -683,6 +684,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var postQueries = sharedSlot?.SharedPipelineQueries ?? default;
         if (postQueries.Handle == 0) postQueries = _pipelineQueries;
+        RecordLocalRenderViewPost(localViewPost);
         if(inlineTaaReset)RecordTaaAppearanceReset();
         RecordDataTextureCopies(postQueries);
         if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdResetQueryPool(_command,postQueries,0,checked((uint)graph.Passes.Length*2));

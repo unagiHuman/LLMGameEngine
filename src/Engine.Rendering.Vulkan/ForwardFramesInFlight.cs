@@ -32,6 +32,7 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, NativeBuffer> RenderViewPostBuffers = new(StringComparer.Ordinal);
         internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
         internal readonly Dictionary<string,MeshTarget> PreviousMeshes = new(StringComparer.Ordinal);
         internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots,memoryDelta,maximumUploadBytes);
@@ -416,6 +417,7 @@ public sealed unsafe partial class ForwardRenderer
             if (slot.Upload is { } upload) Free(upload);
             if (slot.OverlayVertices is { } overlay) Free(overlay);
             foreach (var receipt in slot.GeometryReceipts.Values) Free(receipt);
+            foreach (var buffer in slot.RenderViewPostBuffers.Values) Free(buffer);
             if (_forwardLightTargets.Remove(slot, out var lights)) FreeForwardLightTarget(lights);
             if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
             if(slot.TimingQueries.Handle!=0){_vk.DestroyQueryPool(_device,slot.TimingQueries,null);Destroyed();}
