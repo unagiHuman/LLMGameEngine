@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -10,6 +11,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly bool _traceLocalFrameFallbacks =
         Environment.GetEnvironmentVariable("ENGINE_LOCAL_FRAME_FALLBACKS") == "1";
     private string? _lastLocalFrameFallbackTrace;
+    private long _localFrameRequest, _localFenceWaitCount, _localFenceWaitTicks;
+    private readonly Dictionary<string, (long Count, long Ticks, long Requested, long Waited)> _localFenceWaits = new(StringComparer.Ordinal);
     private bool RecordingLocalFrame => _recordingGpuFrame?.Local == true;
     private bool HasLocalSlots => _gpuFrames.Count != 0 && _gpuFrames[0].Local;
 
@@ -81,6 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         var snapshot = scene.BorrowForRendering();
         long preparationStarted = FrameTimingClock();
         _preparingLocalFrame = true;
+        _localFrameRequest = sequence;
         _localRecordingRejected = false;
         try
         {
@@ -110,6 +114,7 @@ public sealed unsafe partial class ForwardRenderer
         finally
         {
             _preparingLocalFrame = false;
+            _localFrameRequest = 0;
             _renderViewProgramBindings = null;
             _sharedPreparationSkip = null;
         }
@@ -133,27 +138,45 @@ public sealed unsafe partial class ForwardRenderer
 
     internal long LocalFrameTimingClock() => FrameTimingClock();
 
+    private void RecordLocalFenceWait(string reason, long ticks, long requested, long waited)
+    {
+        var previous = _localFenceWaits.GetValueOrDefault(reason);
+        _localFenceWaits[reason] = (previous.Count + 1, previous.Ticks + ticks, requested, waited);
+        _localFenceWaitCount++;
+        _localFenceWaitTicks += ticks;
+    }
+
     internal LocalFramePacingObservation InspectLocalFramePacing(int limit, string? fallback)
     {
         CheckOwner();
-        return new(limit, fallback, _gpuFramesSubmitted, _gpuFramesPeak, _gpuFrameWaits, _temporalResetDrains);
+        return new(limit, fallback, _gpuFramesSubmitted, _gpuFramesPeak, _localFenceWaitCount, _temporalResetDrains)
+        {
+            OwnerFenceWaitMilliseconds = _localFenceWaitTicks * 1000d / Stopwatch.Frequency,
+            OwnerFenceWaitReasons = _localFenceWaits.Count == 0 ? null : _localFenceWaits.Select(entry =>
+                new LocalFrameFenceWaitObservation(entry.Key, entry.Value.Count, entry.Value.Ticks * 1000d / Stopwatch.Frequency,
+                    entry.Value.Requested == 0 ? null : entry.Value.Requested, entry.Value.Waited)).ToArray()
+        };
     }
 
     internal void TraceLocalFramePacing(int limit, string? fallback)
     {
         if (!_traceLocalFrameFallbacks) return;
         var pacing = InspectLocalFramePacing(limit, fallback);
+        string reasons = pacing.OwnerFenceWaitReasons is null ? "none" :
+            string.Join(',', pacing.OwnerFenceWaitReasons.Select(wait => FormattableString.Invariant(
+                $"{wait.Reason}/{wait.Count}/{wait.Milliseconds:F3}ms/request={wait.LastRequestingSequence?.ToString() ?? "none"}/waited={wait.LastWaitedSequence}")));
         Console.WriteLine($"RENDER_LOCAL_FRAME_PACING max={pacing.MaxFramesInFlight} fallback={pacing.FallbackReason ?? "none"} " +
             $"submitted={pacing.SubmittedFrames} peakPending={pacing.PeakPendingFrames} " +
-            $"ownerFenceWaits={pacing.OwnerFenceWaits} temporalResetDrains={pacing.TemporalResetDrains}");
+            FormattableString.Invariant($"ownerFenceWaits={pacing.OwnerFenceWaits} ownerFenceWaitMs={pacing.OwnerFenceWaitMilliseconds:F3} ") +
+            $"ownerFenceWaitReasons={reasons} temporalResetDrains={pacing.TemporalResetDrains}");
     }
 
     internal void RecordLocalFrameFallback(string? reason) => _lastSharedPreparationSkip = reason;
 
-    internal SharedGpuFrame CompleteLocalFrame(Task<RenderFrameCompletion> completion)
+    internal SharedGpuFrame CompleteLocalFrame(Task<RenderFrameCompletion> completion, string reason, long requestingSequence)
     {
         CheckOwner();
-        if (!completion.IsCompleted) WaitForOldestGpuFrame();
+        if (!completion.IsCompleted) WaitForOldestGpuFrame(reason, requestingSequence);
         return completion.GetAwaiter().GetResult().Frame;
     }
 

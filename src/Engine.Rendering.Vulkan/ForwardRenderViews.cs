@@ -603,7 +603,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RestoreLocalRenderViewBindings()
     {
-        DrainBeforeSceneSnapshotChange();
+        DrainBeforeSceneSnapshotChange("view-image-bindings");
         RestoreRenderViewProgramImages();
     }
 
