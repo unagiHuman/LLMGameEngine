@@ -33,8 +33,7 @@ public static partial class MaterialShaderAuthoring
         ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");ValidateMaterial(program,vertex,checkLink);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
         foreach(var field in fields){var v=values[field.Name];if(v.Length!=ShaderTypes.Components(field.Type)||v.Any(x=>!float.IsFinite(x))||field.Type==ShaderValueType.Bool&&v[0] is not(0 or 1))throw new RenderContractException("MATERIAL_UNIFORM_TYPE");}
-        ValidateOutputFogValues(program, values);
-        ValidateClassicLightingValues(program, values, textures);
+        ValidateAuthorUniformValues(program, values, textures);
         var resources=TextureResources(program);
         if(MaterialLighting.RequiresLights(program)!=(binding.Lighting is not null))throw new RenderContractException("MATERIAL_LIGHTING_BINDING");
         var shadowResources=ShadowResources(program);var shadows=binding.Shadows;
@@ -75,6 +74,13 @@ public static partial class MaterialShaderAuthoring
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
             throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
         foreach(var field in fieldBindings.Values)field.Validate(binding.FieldExtentBudget);
+    }
+
+    internal static void ValidateAuthorUniformValues(ShaderProgram program, IReadOnlyDictionary<string, float[]> values,
+        IReadOnlyDictionary<string, Texture2DAsset> textures)
+    {
+        ValidateOutputFogValues(program, values);
+        ValidateClassicLightingValues(program, values, textures);
     }
 
     internal static RenderContractException ShadowBindingFailure(ShaderProgram program, string sampler, string detail, string hint)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -179,7 +180,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private void FreeRasterVariants(Pipeline basePipeline)
     {
-        if (!_rasterRecipes.Remove(basePipeline.Handle) || _rasterVariants.Count == 0) return;
+        if (!_rasterRecipes.Remove(basePipeline.Handle)) return;
+        _rasterRecipeRevision++;
+        if (_rasterVariants.Count == 0) return;
         foreach (var key in _rasterVariants.Keys.Where(key => key.BasePipeline == basePipeline.Handle).ToArray())
         {
             FreePipeline(_rasterVariants[key]);
@@ -236,9 +239,26 @@ public sealed unsafe partial class ForwardRenderer
         return requests.ToArray();
     }
 
-    private void PrepareForwardRasterPipelines(ForwardFrameInput input, ForwardRasterRequest[]? prepared = null)
+    private sealed record PreparedPipelineRaster(ForwardScene Scene, SharedPreparationDependencies Dependencies,
+        long MaterialRevision, long RecipeRevision, bool Shadows, bool LocalShadows);
+    private PreparedPipelineRaster? _preparedPipelineRaster;
+    private long _rasterRecipeRevision;
+
+    private void PrepareForwardRasterPipelines(ForwardFrameInput input, ForwardRasterRequest[]? prepared = null, bool owned = false)
     {
+        long setupStarted = BeginPipelineDetailProfile();
         var scene = input.Scene;
+        var dependencies = owned && CanReusePipelineConfiguration(scene) ? PipelineConfigurationDependencies(input) : null;
+        bool localShadows = _activeLocalShadows is not null;
+        if (dependencies is not null && _preparedPipelineRaster is { } cached &&
+            cached.MaterialRevision == _materialCacheRevision && cached.RecipeRevision == _rasterRecipeRevision &&
+            cached.Shadows == input.ShadowEnabled && cached.LocalShadows == localShadows &&
+            dependencies.Matches(cached.Dependencies) && SamePipelineDeclarations(cached.Scene, scene) &&
+            SamePipelineRows(cached.Scene, scene, raster: true))
+        {
+            if (!ReferenceEquals(cached.Scene, scene)) _preparedPipelineRaster = cached with { Scene = scene };
+            return;
+        }
         var views = scene.Views;
         var cube = views?.CubeCapture;
         bool capturesCube = cube is not null && WillCaptureCube(cube);
@@ -247,18 +267,39 @@ public sealed unsafe partial class ForwardRenderer
         if (!separateSamples && !reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
         var previous = _rasterVariants.Keys.ToHashSet();
+        long setupEnd = setupStarted == 0 ? 0 : Stopwatch.GetTimestamp();
+        ProfilePipelineDetail("raster-prepare-setup", setupEnd - setupStarted);
+        long requestTicks = 0, variantTicks = 0;
         try
         {
             if (prepared is not null)
             {
                 foreach (var request in prepared)
                     PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
+                if (setupEnd != 0) variantTicks = Stopwatch.GetTimestamp() - setupEnd;
             }
             else
             {
+                var unique = dependencies is not null ? new HashSet<ForwardRasterRequest>() : null;
                 foreach (var instance in scene.Instances)
-                    PrepareForwardRasterPipeline(input, RasterRequest(scene, instance, separateSamples, capturesCube), reverse, separateSamples);
+                {
+                    long start = setupStarted == 0 ? 0 : Stopwatch.GetTimestamp();
+                    var request = RasterRequest(scene, instance, separateSamples, capturesCube);
+                    long variant = start == 0 ? 0 : Stopwatch.GetTimestamp();
+                    if (unique?.Add(request) != false)
+                        PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
+                    if (start != 0)
+                    {
+                        requestTicks += variant - start;
+                        variantTicks += Stopwatch.GetTimestamp() - variant;
+                    }
+                }
             }
+            ProfilePipelineDetail("raster-prepare-requests", requestTicks);
+            ProfilePipelineDetail("raster-prepare-variants", variantTicks);
+            if (dependencies is not null)
+                _preparedPipelineRaster = new(scene, dependencies, _materialCacheRevision, _rasterRecipeRevision,
+                    input.ShadowEnabled, localShadows);
         }
         catch
         {

@@ -42,6 +42,10 @@ Use the [static instances skeleton example](../examples/retained-instances/READM
 
 In `game-three`, initialize an `InstancedMesh` before its first draw. After the first draw, set `instanceMatrix.needsUpdate = true` to submit edits made with `setMatrixAt` or through the matrix array. Changing `count` or scene visibility updates which instances are drawn. When the renderer can prove that the retained rows and view selection are unchanged, it keeps the packed instance data and the main and offscreen selections. A moving camera reruns visibility for the affected view and can gather the same packed transforms in the new draw order.
 
+On Windows Vulkan Forward, owned frames can reuse validated material, view, and capacity declarations. A typed author uniform update keeps its declared layout and updates the numeric buffer. A transform update keeps the raster preparation when it preserves the draw assignment and winding. Changing materials, view attachments, resources, or the device budget runs the applicable checks again. The renderer reuses the compiled graph's pass and barrier plan and continues to record commands for the current visible rows and attachments.
+
+Set `ENGINE_GPU_PROFILE_VIEWS=1` with GPU profiling to see the request and variant costs inside raster preparation and the setup, barrier, and pass costs inside command recording. For repository verification, set [`ENGINE_GPU_PROFILE_FULL_VALIDATION=1`](render-diagnostics.md#engine_gpu_profile_full_validation) before launching the process.
+
 ## Shadow map cost
 
 <!-- Search terms: shadow performance; shadow map; cascaded shadows; shadow casters; pcf -->

@@ -17,6 +17,8 @@ public static partial class THREE
         private readonly Dictionary<CanvasTexture, (int Width, int Height, int Version)> canvasLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
         private RenderViewPostInput[] postViewInputs = [];
+        private RenderViewMaterialInput[]? contractMaterialInputs;
+        private RenderViewPostInput[]? contractPostInputs;
         private RenderViews? views;
         private DrawPlan? viewPlan;
         private RenderView2D[] offscreenViews = [];
@@ -351,6 +353,11 @@ public static partial class THREE
             var cube = SceneCube();
             bool dirty = previousViews is null || previousViews.CubeCapture != cube || previousViews.MainLayers != mainLayers || previousViews.RetainInactiveViews != retainInactiveViews ||
                 layersChanged && !previousViews.InstanceLayers.SequenceEqual(instanceLayers);
+            // Membership and sampler routes are owned by the active draw plan. A new
+            // camera pose can keep the contract, even though the draw needs a fresh view.
+            bool contractChanged = dirty || cube is not null || !ReferenceEquals(viewPlan, activePlan) ||
+                !ReferenceEquals(contractMaterialInputs, materialViewInputs) ||
+                !ReferenceEquals(contractPostInputs, postViewInputs);
             for (int i = 0; i < mainDraw; i++)
             {
                 var draw = commands[i];
@@ -371,6 +378,11 @@ public static partial class THREE
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
                         ExcludeReaders: true) { DepthOnly = depthOnly };
+                    contractChanged |= previous is null || previous.Id != id || previous.Extent != extent ||
+                        previous.Layers != layers || previous.DepthOnly != depthOnly || previous.ColorFormat != format ||
+                        previous.RetainDepth != (layout.Depth is not null) ||
+                        (previous.Camera.ThreeCamera is null) != (cameraValue.ThreeCamera is null) ||
+                        previous.Camera.JitterPixels != cameraValue.JitterPixels;
                     dirty = true;
                 }
                 else offscreenViews[count] = previous;
@@ -379,10 +391,13 @@ public static partial class THREE
             if (dirty || (previousViews?.Views.Count ?? 0) != count)
                 views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null
                     ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
-                        mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs)
+                        mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs,
+                        !contractChanged && previousViews?.Views.Count == count ? previousViews.ContractIdentity : null)
                     : null;
             else views = previousViews;
             viewPlan = activePlan;
+            contractMaterialInputs = materialViewInputs;
+            contractPostInputs = postViewInputs;
             activePlan.ViewCache = activePlan.LayerCache is not null ? views : null;
             layersChanged = false;
             return views;

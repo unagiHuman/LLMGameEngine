@@ -100,7 +100,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if(candidate.Kind=="texture")
             {
-                oldMaterial=_materials[candidate.StableId];var material=prepared.Scene.Materials.Single(m=>m.Id==candidate.StableId);candidateMaterial=CreateReloadMaterial(material);_materials[candidate.StableId]=candidateMaterial;
+                oldMaterial=_materials[candidate.StableId];var material=prepared.Scene.Materials.Single(m=>m.Id==candidate.StableId);candidateMaterial=CreateReloadMaterial(material);_materials[candidate.StableId]=candidateMaterial;_materialCacheRevision++;
             }
             else
             {

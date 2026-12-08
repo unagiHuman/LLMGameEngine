@@ -214,6 +214,15 @@ public sealed unsafe partial class ForwardRenderer
         long now=Stopwatch.GetTimestamp();_gpuProfilePhases.Add(new(name,GpuProfileOutput.Milliseconds(_gpuProfileCursor,now))
             { EndQpc = _gpuProfileTimeline ? now : 0 });_gpuProfileCursor=now;
     }
+
+    private long BeginPipelineDetailProfile() =>
+        _gpuProfileActive && ProfileViewTimings ? Stopwatch.GetTimestamp() : 0;
+
+    private void ProfilePipelineDetail(string name, long ticks)
+    {
+        if (_gpuProfileActive && ProfileViewTimings)
+            _gpuProfilePhases.Add(new(name, GpuProfileOutput.Milliseconds(0, ticks)));
+    }
     private void ProfileGpuPasses(CompiledRenderGraph graph,double[] cpu,QueryPool pool)
     {
         if(!_gpuProfileActive)return;

@@ -37,10 +37,16 @@ public sealed partial class AuthorShaderComposition
             float[] values = [environment?.Lighting.SpecularCube.MipCount ?? 1, environment?.Intensity ?? 0, environment?.WorldToEnvironmentYaw ?? 0];
             for (int i = 0; i < SceneEnvironmentUniforms.Length; i++)
                 if (uniforms.ContainsKey(SceneEnvironmentUniforms[i])) uniforms[SceneEnvironmentUniforms[i]] = [values[i]];
-            var cubes = new Dictionary<string, TextureCubeAsset>(Binding.Cubes, StringComparer.Ordinal);
-            if (cubes.ContainsKey(SceneEnvironmentCubes[0])) cubes[SceneEnvironmentCubes[0]] = environment?.Lighting.DiffuseCube ?? EmptySceneCube.Value;
-            if (cubes.ContainsKey(SceneEnvironmentCubes[1])) cubes[SceneEnvironmentCubes[1]] = environment?.Lighting.SpecularCube ?? EmptySceneCube.Value;
-            environmentBinding = new(Binding.ProgramId, uniforms, Binding.Textures, Binding.Lighting, cubes, Binding.Shadows, Binding.Fields, Binding.DeviceBudget);
+            if (environmentBinding is not null && Equals(lastEnvironment, environment) &&
+                ReferenceEquals(environmentBase?.AuthorUniformLayout, Binding.AuthorUniformLayout))
+                environmentBinding = environmentBinding.WithAuthorUniforms(uniforms);
+            else
+            {
+                var cubes = new Dictionary<string, TextureCubeAsset>(Binding.Cubes, StringComparer.Ordinal);
+                if (cubes.ContainsKey(SceneEnvironmentCubes[0])) cubes[SceneEnvironmentCubes[0]] = environment?.Lighting.DiffuseCube ?? EmptySceneCube.Value;
+                if (cubes.ContainsKey(SceneEnvironmentCubes[1])) cubes[SceneEnvironmentCubes[1]] = environment?.Lighting.SpecularCube ?? EmptySceneCube.Value;
+                environmentBinding = new(Binding.ProgramId, uniforms, Binding.Textures, Binding.Lighting, cubes, Binding.Shadows, Binding.Fields, Binding.DeviceBudget);
+            }
             environmentBase = Binding;
             lastEnvironment = environment;
             return environmentBinding;
@@ -228,7 +234,10 @@ public sealed partial class AuthorShaderComposition
                 bound[i] = previous;
                 continue;
             }
-            var binding = sourceBinding.WithSceneTextures(material.ProgramBinding);
+            var binding = memo?.Material?.ProgramBinding is { } previousBinding &&
+                ReferenceEquals(memo.SourceBinding?.AuthorUniformLayout, sourceBinding.AuthorUniformLayout)
+                ? previousBinding.WithAuthorUniforms(sourceBinding)
+                : sourceBinding.WithSceneTextures(material.ProgramBinding);
             var resolved = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = binding };
             if (memo is not null)
             {
