@@ -500,24 +500,36 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler
 #endif
-                , program: stage == "vertex" ? vertex : fragment, spirvPostprocessed: spirvPostprocessed, subject: subject);
+                , program: stage == "vertex" ? vertex : name is "shadow-fragment" or "color-depth" ? fragment.ThreeShadowCoverage ?? fragment : fragment,
+                spirvPostprocessed: spirvPostprocessed, subject: subject);
             return new(name, entry, stage, HashFile(binary), HashFile(Path.Combine(output,name+".reflection.json")));
         }
         MaterialShaderProduct? shadowFragment = null;
         string? shadowVertexPath = null;
+        string? shadowSourcePath = null;
+        var coverage = fragment.ThreeShadowCoverage ?? fragment;
+        string shadowSource = source;
+        if (!ReferenceEquals(coverage, fragment))
+        {
+            shadowSource = MaterialShaderPackage.EagerCoverageSource(fragment, vertex, fixedSource, hdrSource, shadowDepth, source);
+            CheckSource("shadow.compile.slang", shadowSource);
+            shadowSourcePath = Path.Combine(output, "shadow.compile.slang");
+            File.WriteAllText(shadowSourcePath, shadowSource, new UTF8Encoding(false));
+            shadowVertexPath = shadowSourcePath;
+        }
         if (shadowDepth != ShadowDepthMode.Legacy)
         {
-            string? shadowFragmentPath = null;
+            string? shadowFragmentPath = shadowSourcePath;
             if (shadowDepth == ShadowDepthMode.CoverageProjectedMip)
             {
-                string shadowMip = MaterialShaderAuthoring.ShadowDepthMipSource(source, fragment, vertex);
+                string shadowMip = MaterialShaderAuthoring.ShadowDepthMipSource(shadowSource, coverage, vertex);
                 CheckSource("shadow-fragment.compile.slang", shadowMip);
                 shadowFragmentPath = Path.Combine(output, "shadow-fragment.compile.slang");
                 File.WriteAllText(shadowFragmentPath, shadowMip, new UTF8Encoding(false));
             }
             shadowFragment = CompileEntry(("shadow-fragment", "maskedShadowFragmentMain", "fragment"), shadowFragmentPath);
             var inputs = SpirvAsset.Read(Path.Combine(output, "shadow-fragment.spv"), 4, maximum).RasterLocations(inputs: true);
-            string shadowVertex = MaterialShaderAuthoring.ShadowDepthVertexSource(source, inputs, vertex);
+            string shadowVertex = MaterialShaderAuthoring.ShadowDepthVertexSource(shadowSource, inputs, vertex);
             CheckSource("shadow-vertex.compile.slang", shadowVertex);
             shadowVertexPath = Path.Combine(output, "shadow-vertex.compile.slang");
             File.WriteAllText(shadowVertexPath, shadowVertex, new UTF8Encoding(false));
@@ -587,12 +599,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             AddEntries(1, _ =>
             {
                 string binary=Path.Combine(output,"shadow-fragment.spv"),reflection=Path.Combine(output,"shadow-fragment.reflection.json");
-                Compile(compiler,sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
+                Compile(compiler,shadowSourcePath ?? sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
                     (log,line)=>new("MATERIAL_COMPILER","error",log,Hint:"masked shadow; line="+line),reflection,compilerStarted,compilerCompleted,reflectionEncoding,maximum,profile
 #if SHADER_DEVELOPMENT_WORKER
                     ,developmentCompiler
 #endif
-                    , program: fragment, subject: subject);
+                    , program: coverage, subject: subject);
                 return new("shadow-fragment","maskedShadowFragmentMain","fragment",HashFile(binary),HashFile(reflection));
             });
         }
@@ -627,7 +639,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string? colorDepthHash = null;
         if (colorDepth)
         {
-            string depthSource = MaterialShaderAuthoring.WrapColorDepthCoverage(source, fragment);
+            string depthSource = MaterialShaderAuthoring.WrapColorDepthCoverage(shadowSource, coverage);
             CheckSource("color-depth.slang", depthSource);
             string depthPath = Path.Combine(output, "color-depth.slang");
             File.WriteAllText(depthPath, depthSource, new UTF8Encoding(false));

@@ -179,7 +179,9 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    public int IrSchemaVersion => ThreeShadowCoverage is not null ? ThreeCutoutSchema : SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    internal const int ThreeCutoutSchema = 58;
+    internal ShaderProgram? ThreeShadowCoverage { get; }
     public bool UsesGlslRuntimeControl => nodes.Any(ShaderGlslControl.IsOperation)
         || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslControl.IsOperation));
     public bool UsesGlslTypedNumeric => nodes.Any(ShaderGlslTypedNumeric.IsOperation)
@@ -282,7 +284,8 @@ public sealed class ShaderProgram
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
-        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null,bool usesGlslPostView=false,NumericTextureLayout numericTarget=default)
+        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null,bool usesGlslPostView=false,NumericTextureLayout numericTarget=default,
+        ShaderProgram? threeShadowCoverage = null)
     {
         if(glslTranslucentSource is not null&&(stage!=ShaderStage.Fragment||surfaceOutputs is null||surfaceOutputs.Temporal is not null||
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
@@ -350,8 +353,32 @@ public sealed class ShaderProgram
             OutputSemantic != ShaderSemantic.LinearColor || !RenderViewInputs.RequiresView(this)))
             throw ShaderErrors.Fail("SHADER_GLSL_POST_VIEW", "GLSL post view inputs require a Color output using current view coordinates.");
         UsesGlslPostView = usesGlslPostView;
+        if (threeShadowCoverage is { } coverage && (!CanPairThreeCutout(coverage) || !UsesGlslRuntimeControl))
+            throw ShaderErrors.Fail("SHADER_GLSL_CUTOUT_PAIR", "Color and shadow cutout programs must use the same material bindings and compatible fragment outputs.");
+        ThreeShadowCoverage = threeShadowCoverage;
         CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
+
+    internal bool CanPairThreeCutout(ShaderProgram coverage) =>
+        coverage.ThreeShadowCoverage is null && UsesDeviceMaterialAbi && coverage.UsesDeviceMaterialAbi &&
+        ThreeVertexInputs.IsThreeProgram(this) && ThreeVertexInputs.IsThreeProgram(coverage) &&
+        MaterialShaderAuthoring.IsGlslDiscard(this) && MaterialShaderAuthoring.IsGlslDiscard(coverage) &&
+        SurfaceOutputs is { Raster: null, Physical: null, Temporal: null, FragmentDepth: null } &&
+        coverage.SurfaceOutputs is { Raster: null, Physical: null, Temporal: null, FragmentDepth: null } &&
+        EntryPoint == coverage.EntryPoint && NumericChecks == coverage.NumericChecks &&
+        resources.SequenceEqual(coverage.resources) &&
+        parameters.Where(p => p.Kind == "uniform").SequenceEqual(coverage.parameters.Where(p => p.Kind == "uniform")) &&
+        glslVaryings.Select(v => (v.Name, v.Type, v.Flat)).SequenceEqual(coverage.glslVaryings.Select(v => (v.Name, v.Type, v.Flat))) &&
+        !coverage.nodes.Any(n => ShaderGlslControl.IsOperation(n) && n.Name == "discard-coverage");
+
+    internal ShaderProgram WithThreeShadowCoverage(ShaderProgram? coverage, ShaderDiagnostic? notice = null)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs,
+            componentDeclarations: HasComponentAuthoringMetadata ? componentDeclarations : null,
+            capacity: Capacity, inputBudgetBytes: InputBudgetBytes, usesDeviceMaterialAbi: UsesDeviceMaterialAbi,
+            authoringWarnings: notice is null ? authoringWarnings :
+                [.. authoringWarnings.Where(d => !ShaderAuthoringInspection.IsEager(d)), notice],
+            numericChecks: NumericChecks, graphFunctions: graphFunctions, glslVaryings: glslVaryings,
+            threeShadowCoverage: coverage);
     public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
     // Used only for an already-built fixed convenience recipe when it is attached to
     // an explicitly budgeted scene. The typed declaration and authoring receipts are retained.
@@ -365,7 +392,8 @@ public sealed class ShaderProgram
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
             HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks, string? developmentCheckedFunction = null)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget,
+            threeShadowCoverage: ThreeShadowCoverage?.WithNumericChecks(checks, developmentCheckedFunction))
         { DevelopmentCheckedFunction = developmentCheckedFunction };
 
     internal ShaderProgram WithNumericTextures(ShaderResourceBinding[] bindings, NumericTextureLayout target)

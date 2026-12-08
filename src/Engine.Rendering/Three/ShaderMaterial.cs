@@ -348,26 +348,11 @@ public static partial class THREE
                 shaders = program;
                 return program;
             }
-            var fragmentGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var vertexGraph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-            var fragment = new ShaderGlslCompiler(fragmentGraph) { ThreeControlFlow = true };
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
             vertex.ThreeControlFlow = true;
-            Material.BindValues(fragmentGraph, fragment);
-            foreach (var (name, texture) in Material.Samplers)
-            {
-                if (texture is CubeRenderTargetTexture)
-                {
-                    fragment.BindCube(name, fragmentGraph.TextureCube(name));
-                    continue;
-                }
-                var sampler = Sample ?? throw new RenderContractException("THREE_SAMPLER_PRODUCER",
-                    $"Capture ShaderMaterial '{Id}' through its WebGLRenderer before cooking a texture sampler.");
-                fragment.BindResource(name, sampler(name, fragmentGraph));
-            }
 
-            BindCamera(fragmentGraph, fragment);
             var view = BindCamera(vertexGraph, vertex);
             vertex.EnableThreeInstanceBuiltins = Instanced is not null;
             vertex.BindThreeObjectMatrices(view);
@@ -387,16 +372,53 @@ public static partial class THREE
                 }
                 var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, stage));
                 stage = Id + ".frag";
-                if (ScreenOutput is { } display)
-                    display.BindMaterialOutput(fragmentGraph, fragment, Material.toneMapped, PerViewCamera);
                 var fragmentSource = Material.ThreeFragmentSource(ScreenOutput.HasValue);
                 bool translucent = Material.UsesTranslucentProgram;
-                var rgba = translucent
-                    ? fragment.CompileTranslucentMaterial(fragmentSource, stage, cookedVertex)
-                    : fragment.CompileMaterial(fragmentSource, stage, cookedVertex);
-                var surface = translucent ? GlslOutputs.TranslucentMaterial(fragmentGraph, rgba) : GlslOutputs.Material(fragmentGraph, rgba);
                 var entry = Material.CaptureBlend() is null ? Id : MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(Id);
-                var cookedFragment = fragmentGraph.BuildSurface(entry, surface, deviceMaterialAbi: true);
+                ShaderProgram CookFragment(bool cutoutColor)
+                {
+                    var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
+                    var fragment = new ShaderGlslCompiler(graph) { ThreeControlFlow = true, ThreeCutoutColor = cutoutColor };
+                    Material.BindValues(graph, fragment);
+                    foreach (var (name, texture) in Material.Samplers)
+                    {
+                        if (texture is CubeRenderTargetTexture) fragment.BindCube(name, graph.TextureCube(name));
+                        else
+                        {
+                            var sampler = Sample ?? throw new RenderContractException("THREE_SAMPLER_PRODUCER",
+                                $"Capture ShaderMaterial '{Id}' through its WebGLRenderer before cooking a texture sampler.");
+                            fragment.BindResource(name, sampler(name, graph));
+                        }
+                    }
+                    BindCamera(graph, fragment);
+                    if (ScreenOutput is { } display)
+                        display.BindMaterialOutput(graph, fragment, Material.toneMapped, PerViewCamera);
+                    var rgba = translucent ? fragment.CompileTranslucentMaterial(fragmentSource, stage, cookedVertex)
+                        : fragment.CompileMaterial(fragmentSource, stage, cookedVertex);
+                    var surface = translucent ? GlslOutputs.TranslucentMaterial(graph, rgba) : GlslOutputs.Material(graph, rgba);
+                    return graph.BuildSurface(entry, surface, deviceMaterialAbi: true);
+                }
+
+                var cookedFragment = CookFragment(cutoutColor: false);
+                if (MaterialShaderAuthoring.IsGlslDiscard(cookedFragment) && cookedFragment.SurfaceOutputs?.Raster is null)
+                {
+                    ShaderProgram EagerColor(string reason, ShaderSourceSpan? source) =>
+                        cookedFragment.WithThreeShadowCoverage(null, new("SHADER_GLSL_CONTROL_EAGER", "warning",
+                            $"GLSL retains eager evaluation in the color pass because {reason}.",
+                            Source: source ?? new(stage, 1, 1), Actual: reason + " in the color pass"));
+                    try
+                    {
+                        var color = CookFragment(cutoutColor: true);
+                        if (color.IrSha256 == cookedFragment.IrSha256) cookedFragment = color;
+                        else if (color.UsesGlslRuntimeControl && color.CanPairThreeCutout(cookedFragment))
+                            cookedFragment = color.WithThreeShadowCoverage(cookedFragment);
+                        else cookedFragment = EagerColor("the color and shadow interfaces could not be paired", null);
+                    }
+                    catch (ShaderBuildException error)
+                    {
+                        cookedFragment = EagerColor(error.Diagnostic.Message, error.Diagnostic.Source);
+                    }
+                }
                 shaders = (cookedFragment, cookedVertex);
                 return shaders.Value;
             }

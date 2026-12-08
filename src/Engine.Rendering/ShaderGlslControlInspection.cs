@@ -28,7 +28,7 @@ public static partial class ShaderAuthoringInspection
             foreach (var node in nodes)
             {
                 if (!ShaderGlslControl.IsOperation(node)) continue;
-                if (node.Name == "if") branches++;
+                if (node.Name is "if" or "discard-coverage") branches++;
                 if (node.Name == "loop") loops++;
             }
         }
@@ -47,7 +47,7 @@ public static partial class ShaderAuthoringInspection
     internal const string GlslPreference = nameof(ShaderGlslCompiler.PreferRuntimeBranches);
     internal static bool IsEager(ShaderDiagnostic diagnostic) => diagnostic.Code == "SHADER_GLSL_CONTROL_EAGER";
     internal static bool IsControlDiagnostic(ShaderDiagnostic diagnostic)
-        => IsEager(diagnostic) || diagnostic.Code == "SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE";
+        => IsEager(diagnostic) || diagnostic.Code is "SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE" or "SHADER_GLSL_DISCARD_DEFERRED";
 }
 
 public sealed partial class ShaderGraphBuilder

@@ -217,7 +217,9 @@ public sealed class MaterialShaderPackage
             if (!MaterialShaderAuthoring.CanCookColorDepthCoverage(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             byte[] depthSource = ReadOwned(Path.Combine(folder, "color-depth.slang"), productLimit);
             if (HashOwned("color-depth.slang", depthSource) != depthHash ||
-                verifiedRectAreaLights is null && Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(Encoding.UTF8.GetString(source), fragment))
+                verifiedRectAreaLights is null && Encoding.UTF8.GetString(depthSource) != MaterialShaderAuthoring.WrapColorDepthCoverage(
+                    EagerCoverageSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource),
+                        m.ShadowDepth, Encoding.UTF8.GetString(source)), fragment.ThreeShadowCoverage ?? fragment))
                 throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
             expected = [.. expected, ("color-depth", "colorDepthCoverageMain", "fragment", 4u)];
         }
@@ -232,7 +234,8 @@ public sealed class MaterialShaderPackage
             bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
             if (verifiedRectAreaLights is null)
                 MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
-                    ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex,
+                    ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText,
+                    name is "shadow" or "shadow-fragment" or "color-depth" ? fragment.ThreeShadowCoverage ?? fragment : fragment, vertex,
                     m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
@@ -266,6 +269,8 @@ public sealed class MaterialShaderPackage
     {
         string raw = MaterialShaderAuthoring.Wrap(fragment, vertex, forward, hdr);
         bool masked = manifest.MaskedShadowVersion == 1;
+        if (fragment.ThreeShadowCoverage is not null)
+            return masked && actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth);
         if (manifest.ShadowDepth != ShadowDepthMode.Legacy)
             return actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth) ||
                 ThreeVertexInputs.IsThreeProgram(fragment) &&
@@ -279,6 +284,8 @@ public sealed class MaterialShaderPackage
         ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy, bool threeCamera = true)
     {
         if (!masked) return IndependentTextureSampling.UpgradeMaterialSource(raw);
+        if (fragment.ThreeShadowCoverage is not null)
+            return IndependentTextureSampling.UpgradeMaterialSource(raw) + "\n// ShadowDepth " + shadowDepth + "\n";
         if (shadowDepth != ShadowDepthMode.Legacy)
             return IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapShadowDepth(raw, fragment, threeCamera))
                 + "\n// ShadowDepth " + shadowDepth + "\n";
@@ -291,6 +298,12 @@ public sealed class MaterialShaderPackage
         }
         return IndependentTextureSampling.UpgradeMaterialSource(legacy);
     }
+
+    internal static string EagerCoverageSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr,
+        ShadowDepthMode shadowDepth, string materialSource) =>
+        fragment.ThreeShadowCoverage is { } coverage
+            ? CookedMaterialSource(coverage, vertex, MaterialShaderAuthoring.Wrap(coverage, vertex, forward, hdr), true, shadowDepth)
+            : materialSource;
     private static string MaterialSource(MaterialShaderManifest m,string source)=>m.TextureSamplingVersion==2?IndependentTextureSampling.UpgradeMaterialSource(source):source;
     internal static string FacingSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr)
         => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, forward, hdr));

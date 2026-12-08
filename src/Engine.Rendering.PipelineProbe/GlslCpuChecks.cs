@@ -1,6 +1,7 @@
 using System.Numerics;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+using Engine.Three;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -146,6 +147,36 @@ internal static partial class Program
                 fallback.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_CONTROL_EAGER", Severity: "warning", Source.Line: > 0, Hint: not null } && d.Actual!.Contains("derivative")) &&
                 optInCutout.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_CONTROL_EAGER", Severity: "warning", Hint: not null } && d.Actual!.Contains("discard")),
                 "a prior operand can be hoisted, and derivative and cutout fallbacks warn with a source and a hint");
+
+            THREE.ThreeMaterialProgram Cutout(string body) => new THREE.ThreeMaterialRecipe("cutout",
+                new THREE.ShaderMaterial(new()
+                {
+                    vertexShader = "varying vec2 tex; void main() { tex = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+                    fragmentShader = "varying vec2 tex; void main() { " + body + " }"
+                })).Cook();
+            var colorCutout = Cutout("if (tex.x < 0.25) discard; float x = 0.0; if (tex.y > 0.5) x = dFdx(tex.x); gl_FragColor = vec4(x, x, x, 1.0);");
+            var restoredCutout = ShaderProgram.ParseJson(colorCutout.Fragment.CanonicalJson);
+            var colorSlang = ShaderCompiler.GenerateMaterialFragment(restoredCutout, colorCutout.Vertex,
+                MaterialShaderAuthoring.AbiFor(restoredCutout, colorCutout.Vertex)).GeneratedSource;
+            int kill = colorSlang.IndexOf(") discard;", StringComparison.Ordinal);
+            int footprint = colorSlang.IndexOf("ddx(", StringComparison.Ordinal);
+            Check("three-glsl-cutout-color-and-shadow", restoredCutout.IrSha256 == colorCutout.Fragment.IrSha256 &&
+                restoredCutout.ThreeShadowCoverage is { UsesGlslRuntimeControl: false } eagerCoverage &&
+                eagerCoverage.IrSha256 == colorCutout.Fragment.ThreeShadowCoverage!.IrSha256 &&
+                ShaderAuthoringInspection.InspectGlslControl(colorCutout.Fragment) is { Branches: >= 2, Eager: 0 } &&
+                footprint >= 0 && footprint < kill,
+                "the color and eager shadow survive round trip and the quad footprint precedes the early cutout");
+            var deferredCutout = Cutout("if (tex.x < 0.25) discard; float x = 0.0; if (tex.y > 0.5) { float t = tex.x * 2.0; x = dFdx(t); } gl_FragColor = vec4(x, x, x, 1.0);");
+            Check("three-glsl-cutout-defers-unsafe-derivative", !deferredCutout.Fragment.UsesGlslRuntimeControl &&
+                deferredCutout.Fragment.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_DISCARD_DEFERRED", Source.Line: > 0, Hint: not null }),
+                "a branch-local derivative keeps the color cutoff at the end and reports its source");
+            RenderContractException? rejectedCutout = null;
+            try { _ = Cutout("if (dFdx(tex.x) > 0.0) discard; gl_FragColor = vec4(1.0);"); }
+            catch (RenderContractException error) { rejectedCutout = error; }
+            Check("three-glsl-cutout-validates-shadow-predicate",
+                rejectedCutout is { Code: "THREE_SHADER_GLSL", Hint: not null } &&
+                rejectedCutout.Message.Contains("screen-space derivative", StringComparison.Ordinal),
+                "a derivative used by the coverage predicate is still rejected");
 
             var nestedCalls=Material("varying vec2 vUv;float inner(float x){if(x<0.0)return -x;return x+1.0;}float outer(float x){return inner(x)+inner(x-2.0);}void main(){gl_FragColor=vec4(outer(vUv.x),outer(vUv.y),0.0,1.0);}",out _);
             Check("glsl-nested-calls-values",Eval(nestedCalls,-1,3)==new Vector4(4,6,0,1),"multiple nested calls keep their own arguments and masked returns");

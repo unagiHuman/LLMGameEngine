@@ -12,21 +12,53 @@ public sealed partial class ShaderGlslCompiler
 
         // A footprint is shared by the quad. To move it ahead of a branch, prove that its operands
         // are visible there and remain unchanged throughout the entire region, including its loops.
-        private bool TryPrepareRegion(Statement statement, out List<Call> prepared)
+        private bool TryPrepareRegion(Statement statement, out List<Call> prepared, bool beforeCutout = false)
         {
             prepared = [];
-            if (unit.HasDiscard)
+            if (unit.HasDiscard && !cutoutColorTail)
             {
-                NoteEagerControl(statement, "discard coverage must remain available to the masked shadow shader",
-                    "Use eager control in the cutout material, or move expensive shading into a separate opaque material without discard.");
+                if (!ThreeCutoutColor)
+                    NoteEagerControl(statement, "discard coverage must remain available to the masked shadow shader",
+                        "Use eager control in the cutout material, or move expensive shading into a separate opaque material without discard.");
+                else if (statement is not If { Yes: var arm, No: null } || !IsPlainDiscard(arm))
+                    NoteEagerControl(statement, "the branch precedes the last discard in the color pass and may affect cutout coverage",
+                        "Move shading that does not affect coverage after the last discard.");
                 return false;
             }
             var writes = new HashSet<string>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal);
-            var sites = new List<(Call Call, ShaderSampled2D? Resource)>();
+            var sites = new List<(Call Call, ShaderSampled2D? Resource, bool Unconditional)>();
             var derivedInputs = new HashSet<string>(StringComparer.Ordinal);
             string? fallback = null;
+            ShaderSourceSpan? fallbackSource = null;
             bool independent = true;
+            bool unconditional = true;
+
+            void RejectFootprint(string reason, ShaderSourceSpan source)
+            {
+                if (fallback is not null) return;
+                fallback = reason;
+                fallbackSource = source;
+            }
+
+            void ConditionalPart(Action inspect)
+            {
+                bool previous = unconditional;
+                unconditional = false;
+                inspect();
+                unconditional = previous;
+            }
+
+            void InspectSequence(Statement[] children)
+            {
+                bool previous = unconditional;
+                foreach (var child in children)
+                {
+                    InspectStatement(child);
+                    if (beforeCutout && ContainsReturn(child)) unconditional = false;
+                }
+                unconditional = previous;
+            }
 
             static string? TargetName(Expression target) => target switch
             {
@@ -55,9 +87,15 @@ public sealed partial class ShaderGlslCompiler
                     case Postfix postfix:
                         Write(postfix.Value); InspectExpression(postfix.Value); break;
                     case Binary binary:
-                        InspectExpression(binary.Left); InspectExpression(binary.Right); break;
+                        InspectExpression(binary.Left);
+                        if (beforeCutout && binary.Operator.Text is "&&" or "||")
+                            ConditionalPart(() => InspectExpression(binary.Right));
+                        else InspectExpression(binary.Right);
+                        break;
                     case Conditional conditional:
-                        InspectExpression(conditional.Condition); InspectExpression(conditional.Yes); InspectExpression(conditional.No); break;
+                        InspectExpression(conditional.Condition);
+                        ConditionalPart(() => { InspectExpression(conditional.Yes); InspectExpression(conditional.No); });
+                        break;
                     case Member member:
                         InspectExpression(member.Target); break;
                     case Subscript subscript:
@@ -78,7 +116,13 @@ public sealed partial class ShaderGlslCompiler
                             }
                             break;
                         }
-                        if (!materialFragment || hoistedFootprints.ContainsKey(call)) break;
+                        if (!materialFragment || hoistedFootprints.ContainsKey(call) || preCutoutValues.ContainsKey(call)) break;
+                        if (beforeCutout && name is "textureNoTile" or "triplanarNoTile" or "aastep" or
+                            "textureProj" or "textureOffset" or "textureGather")
+                        {
+                            RejectFootprint("a called operation needs implicit derivatives at its original position", call.Span);
+                            break;
+                        }
                         if (name is "dFdx" or "dFdy" or "fwidth")
                         {
                             if (call.Arguments.Length == 1) AddSite(call, null);
@@ -88,7 +132,7 @@ public sealed partial class ShaderGlslCompiler
                         if (!implicitSample || call.Arguments.Length != 2) break;
                         if (call.Arguments[0] is not Name sampler)
                         {
-                            fallback ??= "implicit LOD uses a sampler expression inside the region";
+                            RejectFootprint("implicit LOD uses a sampler expression inside the region", call.Span);
                             break;
                         }
                         // A helper parameter has no stable binding in the caller. Declared module
@@ -96,7 +140,7 @@ public sealed partial class ShaderGlslCompiler
                         var slot = (independent ? FindLocal(sampler.Value.Text) : null) ?? globals.GetValueOrDefault(sampler.Value.Text);
                         if (slot is null)
                         {
-                            fallback ??= "implicit LOD is evaluated with a helper parameter";
+                            RejectFootprint("implicit LOD is evaluated with a helper parameter", call.Span);
                             break;
                         }
                         if (slot.Type == "samplerCube") AddSite(call, null);
@@ -109,18 +153,18 @@ public sealed partial class ShaderGlslCompiler
             }
             void AddSite(Call call, ShaderSampled2D? resource)
             {
-                if (!independent) fallback ??= "the derivative is evaluated in a called function";
-                else sites.Add((call, resource));
+                if (!independent) RejectFootprint("the derivative is evaluated in a called function", call.Span);
+                else sites.Add((call, resource, unconditional));
             }
             void InspectStatement(Statement child)
             {
                 switch (child)
                 {
                     case Block block:
-                        foreach (var item in block.Statements) InspectStatement(item);
+                        InspectSequence(block.Statements);
                         break;
                     case Sequence sequence:
-                        foreach (var item in sequence.Statements) InspectStatement(item);
+                        InspectSequence(sequence.Statements);
                         break;
                     case Variable variable:
                         writes.Add(variable.Identifier.Text);
@@ -131,14 +175,18 @@ public sealed partial class ShaderGlslCompiler
                     case ExpressionStatement expression:
                         InspectExpression(expression.Value); break;
                     case If branch:
-                        InspectExpression(branch.Condition); InspectStatement(branch.Yes);
-                        if (branch.No is { } other) InspectStatement(other);
+                        InspectExpression(branch.Condition);
+                        ConditionalPart(() => { InspectStatement(branch.Yes); if (branch.No is { } other) InspectStatement(other); });
                         break;
                     case For loop:
-                        InspectStatement(loop.Initial); InspectExpression(loop.Condition);
-                        InspectStatement(loop.Increment); InspectStatement(loop.Body); break;
+                        ConditionalPart(() => {
+                            InspectStatement(loop.Initial); InspectExpression(loop.Condition);
+                            InspectStatement(loop.Increment); InspectStatement(loop.Body);
+                        });
+                        break;
                     case While loop:
-                        InspectExpression(loop.Condition); InspectStatement(loop.Body); break;
+                        ConditionalPart(() => { InspectExpression(loop.Condition); InspectStatement(loop.Body); });
+                        break;
                     case Jump { Value: { } value }:
                         InspectExpression(value); break;
                 }
@@ -162,7 +210,7 @@ public sealed partial class ShaderGlslCompiler
             // materials changed rendered pixels when these branches moved their footprints or became
             // eager. Keep their established evaluation, including the original derivative position.
             // This is limited to branches selected by the previous compiler, not new GLSL control.
-            if (!PreferRuntimeBranches && litMaterial && statement is If branch && WasRuntimeSampleBranch(branch) &&
+            if (!beforeCutout && !PreferRuntimeBranches && litMaterial && statement is If branch && WasRuntimeSampleBranch(branch) &&
                 (sites.Count != 0 || fallback is not null))
             {
                 diagnostics.Add(new("SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE", "info",
@@ -170,22 +218,35 @@ public sealed partial class ShaderGlslCompiler
                     Source: statement.Span));
                 return true;
             }
-            if (sites.Count != 0 && (runtimeConstructionDepth != 0 || loopDepth != 0 ||
-                sites.Any(site => !Available(Coordinate(site.Call)))))
-                fallback ??= "the derivative operand is only available inside non-uniform control flow";
+            if (sites.FirstOrDefault(site => runtimeConstructionDepth != 0 || loopDepth != 0 ||
+                !Available(Coordinate(site.Call))).Call is { } unavailable)
+                RejectFootprint("the derivative operand is only available inside non-uniform control flow", unavailable.Span);
             if (fallback is not null)
             {
-                NoteEagerControl(statement, fallback,
-                    "Compute derivatives before the branch and pass the results into its arms. For texture reads, use textureGrad with precomputed gradients, or textureLod with an explicit level.");
+                if (beforeCutout)
+                    diagnostics.Add(new("SHADER_GLSL_DISCARD_DEFERRED", "warning",
+                        $"The color pass defers discard because {fallback}.",
+                        Source: fallbackSource ?? statement.Span, Actual: fallback,
+                        Hint: "Compute derivatives before discard or use textureGrad with precomputed gradients or textureLod."));
+                else
+                    NoteEagerControl(statement, cutoutColorTail ? $"{fallback} in the color pass" : fallback,
+                        "Compute derivatives before the branch and pass the results into its arms. For texture reads, use textureGrad with precomputed gradients, or textureLod with an explicit level.");
                 return false;
             }
             // Lazy Three matrix and fullscreen UV bindings emit derived nodes. Resolve those used by this
             // region in its parent scope, before the first branch can cache a derived value.
             foreach (string name in derivedInputs)
                 if (globals.TryGetValue(name, out var input)) _ = input.Value;
-            foreach (var (call, resource) in sites)
+            foreach (var (call, resource, isUnconditional) in sites)
             {
-                if (hoistedFootprints.ContainsKey(call)) continue;
+                if (hoistedFootprints.ContainsKey(call) || preCutoutValues.ContainsKey(call)) continue;
+                // Keep the hardware's implicit filtering for a straight-line image read.
+                // Numerical textures already have an explicit footprint and can sample later.
+                if (beforeCutout && isUnconditional && resource?.Binding.Kind != "storageBuffer")
+                {
+                    preCutoutValues.Add(call, Evaluate(call, True));
+                    continue;
+                }
                 var coordinate = Evaluate(Coordinate(call), True);
                 if (coordinate.Type is not ("float" or "vec2" or "vec3" or "vec4"))
                     throw TypeError(call.Span, "Derivative requires a float or a floating-point vector.", coordinate.Type);
