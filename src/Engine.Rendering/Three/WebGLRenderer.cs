@@ -97,7 +97,7 @@ public static partial class THREE
                 {
                     if (lastViewport != viewport)
                     {
-                        foreach (var resize in resizeListeners) resize();
+                        sceneWindow.DispatchResize();
                         lastViewport = viewport;
                     }
                     animation(milliseconds);

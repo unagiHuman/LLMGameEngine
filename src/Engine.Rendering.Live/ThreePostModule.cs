@@ -12,7 +12,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private THREE.WebGLRenderer renderer => capturedRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>();
     private IReadOnlyList<THREE.ThreeDraw> Draws => renderer.CaptureDraws();
     private THREE.ThreeDraw Final => Draws[^1];
-    public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
+    public RenderBudgetPolicy RenderBudget { get; } = THREE.CurrentDataBudget ??
+        new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
     public bool EnableFxaa => !renderer.HasComposer && (renderer.Antialias ?? true);
     public RenderHdrColorFormat HdrColor => renderer.HasComposer ? RenderHdrColorFormat.Rgba16Float :
         Draws[renderer.MainDrawIndex].Target?.type switch
@@ -78,6 +79,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
 
     public SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker)
     {
+        if (THREE.CurrentDataBudget is { } dataBudget)
+            colors.StorageBudget(ThreeDataBudget.StorageBytes(dataBudget));
         var buffers = new Dictionary<string, RenderStorageBuffer>(StringComparer.Ordinal);
         var images = new Dictionary<string, RenderColor>(StringComparer.Ordinal);
         foreach (var source in renderer.CaptureTextures())

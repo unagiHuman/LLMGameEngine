@@ -14,7 +14,7 @@ public sealed record GameWindowOptions(string Title = "LLMGameEngine", int Width
 }
 
 /// <summary>One owner-thread Win32 window and focused input adapter. Rendering and game update remain caller-owned.</summary>
-public sealed unsafe class GameWindow : IDisposable
+public sealed unsafe partial class GameWindow : IDisposable
 {
     private static readonly ConcurrentDictionary<nint, GameWindow> windows = new();
     private readonly int owner = Environment.CurrentManagedThreadId;
@@ -35,6 +35,10 @@ public sealed unsafe class GameWindow : IDisposable
     private readonly List<PointerSample> pointerEvents = [];
     private long pointerSequence;
     private bool pointerOverflow, releasingCapture;
+    /// <summary>Owner-thread native pointer messages, in dispatch order.</summary>
+    public event Action<PointerSample>? PresentationPointer;
+    /// <summary>Owner-thread wheel messages in Windows wheel units.</summary>
+    public event Action<int>? PresentationWheel;
     public long DroppedPointerSamples { get; private set; }
     public PointerSample[] TakePointerEvents()
     {
@@ -43,8 +47,9 @@ public sealed unsafe class GameWindow : IDisposable
     private void Pointer(PointerEventKind kind, Vector2 position, PointerButton button = PointerButton.Primary, PointerKey? key = null)
     {
         long next = ++pointerSequence;
-        if (pointerOverflow) { DroppedPointerSamples++; return; }
         var sample = new PointerSample(next, key ?? new(InputSource.Mouse, "mouse0"), kind, position, button, Width, Height);
+        PresentationPointer?.Invoke(sample);
+        if (pointerOverflow) { DroppedPointerSamples++; return; }
         if (pointerEvents.Count >= 4096)
         {
             DroppedPointerSamples += pointerEvents.Count + 1; pointerEvents.Clear(); pointerOverflow = true;
@@ -135,7 +140,12 @@ public sealed unsafe class GameWindow : IDisposable
         if (message == 0x215 || message == 0x1f) { if (!releasingCapture) EndMouse(); return false; }
         if (message is 0x100 or 0x101 or 0x104 or 0x105)
         {
-            if (focused) Sample(InputSource.Keyboard, "keyboard0", KeyName((int)key), message is 0x100 or 0x104 ? 1 : 0);
+            if (focused)
+            {
+                bool down = message is 0x100 or 0x104;
+                Sample(InputSource.Keyboard, "keyboard0", KeyName((int)key), down ? 1 : 0);
+                PresentKeyboard((int)key, (uint)(nuint)parameter, down);
+            }
             // Leave system keys (including Alt-F4) to DefWindowProc.
             return message is 0x100 or 0x101;
         }
@@ -159,7 +169,13 @@ public sealed unsafe class GameWindow : IDisposable
                 if (focused) Pointer(down ? PointerEventKind.Down : PointerEventKind.Up, new(x,y), bit == 1 ? PointerButton.Primary : bit == 2 ? PointerButton.Secondary : PointerButton.Middle);
                 if (mouseButtons == 0) EndMouse(false); return true;
             }
-            if (focused && message == 0x20a) { Sample(InputSource.Mouse, "mouse0", "wheel", (short)((ulong)key >> 16)); return true; }
+            if (focused && message == 0x20a)
+            {
+                int delta = (short)((ulong)key >> 16);
+                Sample(InputSource.Mouse, "mouse0", "wheel", delta);
+                if (delta != 0) PresentationWheel?.Invoke(delta);
+                return true;
+            }
         }
         if (message is 0x246 or 0x245 or 0x247)
         {

@@ -46,11 +46,25 @@ function Test-DevLogicSource([string]$path) {
 }
 $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
 $threeSceneFile='AuthorShaders/ThreeScene.cs'
+function Test-DevThreeSource([string]$path) {
+    $path.StartsWith('AuthorShaders/',[StringComparison]::OrdinalIgnoreCase) -and
+        $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase)
+}
 function Get-DevShaderInputHash($inputs,[string]$path){
     $hash=[string]$inputs[$path]
     if($path -cin $shaderFiles -and $inputs.ContainsKey($threeSceneFile)){
-        $bytes=[Convert]::FromHexString($hash+[string]$inputs[$threeSceneFile])
-        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+        $extra=[string[]]@($inputs.Keys | Where-Object { $_ -ine $threeSceneFile -and (Test-DevThreeSource $_) })
+        [Array]::Sort($extra,[StringComparer]::Ordinal)
+        $digest=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+        try {
+            $digest.AppendData([Convert]::FromHexString($hash+[string]$inputs[$threeSceneFile]))
+            foreach($source in $extra){
+                $name=[Text.Encoding]::UTF8.GetBytes($source.Substring('AuthorShaders/'.Length))
+                $digest.AppendData([Security.Cryptography.SHA256]::HashData($name))
+                $digest.AppendData([Convert]::FromHexString([string]$inputs[$source]))
+            }
+            return [Convert]::ToHexString($digest.GetHashAndReset())
+        }finally{$digest.Dispose()}
     }
     return $hash
 }
@@ -877,11 +891,12 @@ try{
             $threeImages=@(if($script:active.shaderEnabled -and $next.ContainsKey($threeSceneFile)){
                 $changed | Where-Object {$_ -match '^assets/.+\.(png|jpe?g)$'}
             })
+            $threeSourceChanges=@($changed | Where-Object {Test-DevThreeSource $_})
             # A cooked model changes the retained hierarchy, not only its shader
             # fields. Prepare and present a private generation before retiring it.
             if($script:active.shaderEnabled -and ($accepted.ContainsKey($threeSceneFile) -or $next.ContainsKey($threeSceneFile))){
                 $threeModels=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr)$'})
-                if($threeModels.Count -and @($changed | Where-Object {$_ -like 'assets/*' -or $_ -ceq $threeSceneFile -or $shaderFiles -ccontains $_}).Count){
+                if($threeModels.Count -and @($changed | Where-Object {$_ -like 'assets/*' -or $threeSourceChanges -ccontains $_ -or $shaderFiles -ccontains $_}).Count){
                     $forceProcess=$true
                     $fallbackReason='GAME_DEV_THREE_ASSET_TIER3: prepare a new owned glTF/HDR scene generation.'
                 }
@@ -918,7 +933,8 @@ try{
             $changedShaders=@($shaderFiles|Where-Object {$changed -ccontains $_})
             if($threeImages.Count){$changedShaders=@($shaderFiles)}
             $changedLogic=@($changed|Where-Object {Test-DevLogicSource $_})
-            if($changed -ccontains $threeSceneFile -and $script:active.shaderEnabled){
+            if($threeSourceChanges.Count -and $script:active.shaderEnabled -and
+                ($accepted.ContainsKey($threeSceneFile) -or $next.ContainsKey($threeSceneFile))){
                 if($accepted.ContainsKey($threeSceneFile) -and $next.ContainsKey($threeSceneFile)){
                     $changedShaders=@($shaderFiles)
                 }else{

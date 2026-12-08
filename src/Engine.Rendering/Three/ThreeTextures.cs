@@ -99,7 +99,17 @@ public static partial class THREE
             if (width <= 0 || height <= 0 || (long)width * height > int.MaxValue / 4 ||
                 (bytes?.Length ?? floats?.Length ?? halves?.Length) != (long)components * width * height)
                 throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", $"DataTexture needs width × height × {components} components.");
-            RenderDeclarationBudget.Check(checked((long)width * height * 16));
+            long uploadBytes = checked((long)width * height * 16);
+            if (CurrentDataBudget is { } budget && resourceRegistration is { } resources)
+            {
+                long total = checked(resources.DataTextureBytes + uploadBytes);
+                if (total > budget.InputBytes)
+                    throw new RenderContractException("DEVICE_BUDGET_INPUT",
+                        $"Three DataTexture uploads require {total} bytes; input budget is {budget.InputBytes} bytes. {DataBudgetHint}")
+                        { Hint = DataBudgetHint };
+                resources.DataTextureBytes = total;
+            }
+            else RenderDeclarationBudget.Check(uploadBytes);
             (this.bytes, this.floats, this.halves, this.width, this.height, this.format, this.type) =
                 (bytes, floats, halves, width, height, format, type);
             minFilter = magFilter = NearestFilter;

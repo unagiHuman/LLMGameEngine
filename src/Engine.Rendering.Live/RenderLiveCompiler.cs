@@ -82,6 +82,11 @@ public sealed partial class RenderLiveCompiler : IDisposable
     public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
     internal bool RequireStableSourceRead { get; set; }
     internal string? SharedSceneModuleFile { get; set; }
+    internal string? SharedSceneEntryFile { get; set; }
+
+    private string[] CurrentSourcePaths() => SharedSceneEntryFile is { } scene
+        ? [SharedSceneModuleFile!, ..ThreeShaderSources.Companions(scene)]
+        : sourcePaths;
 
     internal CSharpCompilation GetCompiledSource(string sourceSha256)
     {
@@ -101,7 +106,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             int total = 0;
-            var input = sourcePaths.Select(path =>
+            var input = CurrentSourcePaths().Select(path =>
             {
                 var source = ReadSource(path);
                 total = checked(total + source.Bytes.Length);
@@ -127,7 +132,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
             try
             {
                 int totalSourceBytes=0;
-                var input = sourcePaths.Select(path=>
+                var input = CurrentSourcePaths().Select(path=>
                 {
                     var source=ReadSource(path);
                     totalSourceBytes=checked(totalSourceBytes+source.Bytes.Length);
@@ -140,16 +145,26 @@ public sealed partial class RenderLiveCompiler : IDisposable
                 if (RequireStableSourceRead)
                 {
                     if (input.Length == 1) rawSha256 = Convert.ToHexString(SHA256.HashData(input[0].Bytes));
-                    else if (SharedSceneModuleFile is { } module && input.Length == 2)
+                    else if (SharedSceneModuleFile is { } module && SharedSceneEntryFile is { } scene)
                     {
-                        int api = StringComparer.OrdinalIgnoreCase.Equals(input[0].Path, module) ? 0 : 1;
-                        rawSha256 = ThreeShaderSources.Hash(input[api].Bytes, input[1 - api].Bytes);
+                        var bytes = input.ToDictionary(item => item.Path, item => item.Bytes, StringComparer.OrdinalIgnoreCase);
+                        rawSha256 = ThreeShaderSources.Hash(module, scene, input.Skip(1).Select(item => item.Path),
+                            path => SHA256.HashData(bytes[path]));
                     }
                 }
                 inputMilliseconds = clock.Elapsed.TotalMilliseconds;
                 bool reused = emission?.SourceSha256 == sourceSha256;
                 if (!reused)
                 {
+                    if (SharedSceneEntryFile is not null)
+                    {
+                        var active = input.Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        foreach (string removed in sources.Keys.Where(path => !active.Contains(path)).ToArray())
+                        {
+                            compilation = compilation!.RemoveSyntaxTrees(sources[removed].Tree);
+                            sources.Remove(removed);
+                        }
+                    }
                     foreach (var file in input)
                     {
                         if (sources.TryGetValue(file.Path, out var prior) && prior.Bytes.AsSpan().SequenceEqual(file.Bytes)) continue;

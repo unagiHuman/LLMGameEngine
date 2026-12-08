@@ -16,6 +16,7 @@ public sealed record ShaderCookCacheBudget
     internal bool IsThreeScene { get; init; }
     internal bool HasThreeDevice { get; init; }
     internal string? ThreeDeviceSummary { get; init; }
+    internal ulong ThreeAvailableBytes { get; init; }
 
     /// <summary>Select a bounded Cook budget for a game-three scene from the default Forward Vulkan adapter.</summary>
     public static ShaderCookCacheBudget ForThreeScene()
@@ -51,6 +52,7 @@ public sealed record ShaderCookCacheBudget
         {
             IsThreeScene = true,
             HasThreeDevice = true,
+            ThreeAvailableBytes = available,
             ThreeDeviceSummary = $"{adapter.Value.Name}: {available} device-local bytes available " +
                 $"({(adapter.Value.Memory.HasMemoryBudget ? "VK_EXT_memory_budget" : "heap size")})."
         };

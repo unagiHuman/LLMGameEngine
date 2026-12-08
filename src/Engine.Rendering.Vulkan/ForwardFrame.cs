@@ -626,7 +626,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var threeSequence = input.Scene.Camera.ThreeSequence;
         if (threeSequence is not null && (UsesTransparentLoadPass || _activeSceneReadColor || _activeSceneReadDepth ||
-            UseColorDepthPrepass(input, outputViewport: false) || input.Scene.EnvironmentBackground is not null))
+            !input.ThreeDepthPrepass && UseColorDepthPrepass(input, outputViewport: false) || input.Scene.EnvironmentBackground is not null))
             throw new RenderContractException("THREE_TARGET_LOAD_PIPELINE",
                 "Ordered Three scene draws require inline Forward color and depth without a separate depth or transparent pass.");
         _boundForwardShadowSets = default;
@@ -661,6 +661,8 @@ public sealed unsafe partial class ForwardRenderer
         _materialProgramsDrawnForward.Clear();
         if (threeSequence is not null)
         {
+            if (input.ThreeDepthPrepass && CanColorDepthPrepass(input, outputViewport is not null))
+                ReportThreeDepthPrepassSkip("ordered scene passes", "explicit Three draw and attachment order");
             RecordThreeScenePasses(input, frame, instances, threeSequence, ref draws, ref instanceDraws);
             RecordForwardUi(uiCount, ref draws);
             _vk.CmdEndRenderPass(_command);
@@ -679,7 +681,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         var depthPhase = ColorDepthPhase.Disabled;
         bool mainWork = RecordingGpuWork && _recordingRenderView is null && !_recordingCubeFace && outputViewport is null;
-        if (UseColorDepthPrepass(input, outputViewport is not null))
+        bool threeDepth = input.ThreeDepthPrepass && CanColorDepthPrepass(input, outputViewport is not null);
+        if (!input.ThreeDepthPrepass && UseColorDepthPrepass(input, outputViewport is not null))
         {
             // The enclosing view timestamp includes both phases. Resetting a new
             // timestamp query here would be inside the render pass.
@@ -691,7 +694,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
         int opaqueWork = mainWork ? BeginGpuWork("main-opaque") : -1;
-        RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws,depthPhase);
+        if (threeDepth) RecordThreeDepthOpaque(input, target, instances, ref draws, ref instanceDraws);
+        else RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws,depthPhase);
         if (mainWork) EndGpuWork("main-opaque", opaqueWork);
         if (statistics >= 0) _vk.CmdEndQuery(_command, _colorStatisticsPool, (uint)statistics);
         if (opaqueWidth != width || opaqueHeight != height) Viewport(width, height);
@@ -776,14 +780,30 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+    private static bool HasForwardRenderOrder(ForwardScene scene, ForwardMaterialBlend blend)
+        => scene.Instances.Any(instance =>
+            (instance.RenderOrder != 0 &&
+                (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
+                 !scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied)) ||
+            (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null));
+
+    private int ForwardMaterialInstances(ForwardFrameInput input, List<ForwardInstance> instances, int index)
+    {
+        var first = instances[index];
+        var material = input.Scene.Materials[first.MaterialIndex];
+        bool mirrored = UsesMirroredFaces(material, first);
+        int end = index + 1;
+        if (input.Instanced)
+            while (end < ForwardGeometryVisibleCount && instances[end].MeshIndex == first.MeshIndex &&
+                instances[end].MaterialIndex == first.MaterialIndex && UsesMirroredFaces(material, instances[end]) == mirrored &&
+                instances[end].ReceiveShadow == first.ReceiveShadow) end++;
+        return end - index;
+    }
+
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
-        bool hasRenderOrder = input.Scene.Instances.Any(instance =>
-            (instance.RenderOrder != 0 &&
-                (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
-                 !input.Scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied)) ||
-            (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null));
+        bool hasRenderOrder = HasForwardRenderOrder(input.Scene, blend);
         bool namedAuthorOrder = _materialProgramLibrary is { IsAuthorComposition: true };
         if (blend == ForwardMaterialBlend.Premultiplied && (namedAuthorOrder || hasRenderOrder))
         {
@@ -810,8 +830,7 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<ForwardGeometryVisibleCount;)
         {
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
-            bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
-            int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored&&instances[i+count].ReceiveShadow==instances[i].ReceiveShadow)count++;
+            int count = ForwardMaterialInstances(input, instances, i);
             if(authoredMaterial.Blend!=blend||authoredMaterial.PbrMaps?.UsesTransmission==true){i+=count;continue;}
             DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws, depthPhase: depthPhase);
             if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;

@@ -619,8 +619,12 @@ public sealed class RenderSceneFrame
         ? this : new(this, input with { ColorShadowPcfRadiusLimit = radius });
 
     /// <summary>Use a depth prepass on eligible Windows Vulkan Forward main-view geometry.</summary>
-    public RenderSceneFrame WithDepthPrepass(bool enabled = true) => input.DepthPrepass == enabled
-        ? this : new(this, input with { DepthPrepass = enabled });
+    public RenderSceneFrame WithDepthPrepass(bool enabled = true) => WithDepthPrepass(enabled, threeScene: false);
+
+    /// <summary>Use the ordered LessOrEqual prepass for opaque Three scene draws.</summary>
+    public RenderSceneFrame WithDepthPrepass(bool enabled, bool threeScene) =>
+        input.DepthPrepass == enabled && input.ThreeDepthPrepass == (enabled && threeScene) ? this
+            : new(this, input with { DepthPrepass = enabled, ThreeDepthPrepass = enabled && threeScene });
 
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)

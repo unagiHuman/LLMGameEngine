@@ -10,6 +10,8 @@ public static partial class THREE
 
     public sealed class Window(double innerWidth, double innerHeight)
     {
+        private readonly EventListeners<KeyboardEvent> keyboard = new();
+        private readonly List<Action> resizeListeners = [];
         public double innerWidth { get; private set; } = innerWidth;
         public double innerHeight { get; private set; } = innerHeight;
         public double devicePixelRatio => 1;
@@ -24,9 +26,37 @@ public static partial class THREE
         public void addEventListener(string type, Action callback)
         {
             ArgumentNullException.ThrowIfNull(callback);
-            if (type != "resize" || resizeRegistration is null)
-                throw ThreeContract.Unsupported($"window.addEventListener('{type}')", "Register resize callbacks while creating ThreeScene.");
-            resizeRegistration.Add(callback);
+            if (type != "resize") throw ThreeContract.Unsupported($"window event '{type}'", "Use resize.");
+            if (!resizeListeners.Contains(callback)) resizeListeners.Add(callback);
+        }
+
+        public void removeEventListener(string type, Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            if (type != "resize") throw ThreeContract.Unsupported($"window event '{type}'", "Use resize.");
+            resizeListeners.Remove(callback);
+        }
+
+        public void addEventListener(string type, Action<KeyboardEvent> callback)
+            => keyboard.Add(KeyboardType(type), callback);
+        public void removeEventListener(string type, Action<KeyboardEvent> callback)
+            => keyboard.Remove(KeyboardType(type), callback);
+
+        private static string KeyboardType(string type) => type is "keydown" or "keyup"
+            ? type : throw ThreeContract.Unsupported($"window event '{type}'", "Use keydown or keyup.");
+
+        internal void DispatchResize()
+        {
+            foreach (var callback in resizeListeners.ToArray())
+                if (resizeListeners.Contains(callback)) callback();
+        }
+
+        internal void DispatchKeyboard(bool down, KeyboardEvent input)
+        {
+            var previous = currentWindow;
+            currentWindow = this;
+            try { keyboard.Dispatch(down ? "keydown" : "keyup", input); }
+            finally { currentWindow = previous; }
         }
     }
 
@@ -41,8 +71,23 @@ public static partial class THREE
     [ThreadStatic] private static Window? currentWindow;
     [ThreadStatic] private static Window? fallbackWindow;
     [ThreadStatic] private static bool inAnimationCallback;
-    [ThreadStatic] private static List<Action>? resizeRegistration;
     [ThreadStatic] private static CreatedResources? resourceRegistration;
+    [ThreadStatic] internal static Engine.Rendering.RenderBudgetPolicy? CurrentDataBudget;
+    internal const string DataBudgetHint =
+        "Reduce the Three scene's texture data, or set skeleton-three-data-budget.txt to a higher whole MiB value within the device limit and rebuild or restart.";
+
+    internal static DataBudgetScope UseDataBudget(Engine.Rendering.RenderBudgetPolicy? budget) => new(budget);
+
+    internal readonly struct DataBudgetScope : IDisposable
+    {
+        private readonly Engine.Rendering.RenderBudgetPolicy? previous;
+        internal DataBudgetScope(Engine.Rendering.RenderBudgetPolicy? budget)
+        {
+            previous = CurrentDataBudget;
+            CurrentDataBudget = budget;
+        }
+        public void Dispose() => CurrentDataBudget = previous;
+    }
 
     private sealed class CreatedResources
     {
@@ -53,6 +98,7 @@ public static partial class THREE
         internal readonly List<DataTexture> Textures = [];
         internal readonly List<ImageTexture> Images = [];
         internal readonly List<HDRTexture> Environments = [];
+        internal long DataTextureBytes;
     }
 
     /// <summary>Host window context for scene creation and callbacks. Cook uses 1280 × 720 and an empty query.</summary>
@@ -65,7 +111,6 @@ public static partial class THREE
 
     public sealed partial class WebGLRenderer
     {
-        private IReadOnlyList<Action> resizeListeners = [];
         private (int innerWidth, int innerHeight) lastViewport = (1280, 720);
         private CreatedResources? createdResources;
         private string? requestedView;
@@ -92,6 +137,9 @@ public static partial class THREE
                 throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");
         }
 
+        /// <summary>Deliver a focused desktop key event to this scene's window.</summary>
+        public void DispatchKeyboard(bool down, KeyboardEvent input) => sceneWindow.DispatchKeyboard(down, input);
+
         /// <summary>Set the host's view for the next animation callback. An empty view clears the query.</summary>
         public void SetCaptureView(string? captureView)
         {
@@ -108,14 +156,17 @@ public static partial class THREE
 
         /// <summary>Create an author scene with the host's initial requested view.</summary>
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView) where TScene : IScene
+            => CreateScene<TScene>(assets, captureView, CurrentDataBudget);
+
+        /// <summary>Create a scene with the texture declaration policy recorded by the game Cook.</summary>
+        public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView,
+            Engine.Rendering.RenderBudgetPolicy? dataBudget) where TScene : IScene
         {
-            var previous = resizeRegistration;
+            using var declarationBudget = UseDataBudget(dataBudget);
             var previousResources = resourceRegistration;
             var previousAssets = productAssets;
             var previousWindow = currentWindow;
-            var listeners = new List<Action>();
             var resources = new CreatedResources();
-            resizeRegistration = listeners;
             resourceRegistration = resources;
             productAssets = assets;
             try
@@ -126,16 +177,15 @@ public static partial class THREE
                 };
                 currentWindow = sceneWindow;
                 var renderer = TScene.Create();
-                renderer.resizeListeners = listeners.ToArray();
                 renderer.createdResources = resources;
                 renderer.requestedView = captureView;
                 sceneWindow.SetExtent(renderer.viewport.innerWidth, renderer.viewport.innerHeight);
                 renderer.sceneWindow = sceneWindow;
+                renderer.domElement.SceneWindow = sceneWindow;
                 return renderer;
             }
             finally
             {
-                resizeRegistration = previous;
                 resourceRegistration = previousResources;
                 productAssets = previousAssets;
                 currentWindow = previousWindow;

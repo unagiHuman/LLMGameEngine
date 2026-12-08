@@ -1,4 +1,5 @@
 using Engine.Rendering;
+using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
@@ -8,35 +9,113 @@ public sealed unsafe partial class ForwardRenderer
         GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DEPTH_PREPASS_VIEWS") == "1";
     private bool _reportedDepthPrepassFallback;
+    private readonly HashSet<(string Material, string Reason)> _reportedThreeDepthPrepassSkips = [];
+
+    private bool CanColorDepthPrepass(ForwardFrameInput input, bool outputViewport) =>
+        input.DepthPrepass && !IsDeferred && !UsesForwardSurfaceData && !outputViewport && !_recordingCubeFace &&
+        (_recordingRenderView is null || _profileDepthPrepassViews) &&
+        (!_gpuProfileActive || _profileColorExperiment is null);
 
     private bool UseColorDepthPrepass(ForwardFrameInput input, bool outputViewport)
     {
-        if (!input.DepthPrepass || IsDeferred || UsesForwardSurfaceData || outputViewport || _recordingCubeFace ||
-            _recordingRenderView is not null && !_profileDepthPrepassViews ||
-            _gpuProfileActive && _profileColorExperiment is not null)
-            return false;
-
+        if (!CanColorDepthPrepass(input, outputViewport)) return false;
         // An opaque draw with custom depth ordering or a missing coverage program can
         // affect other draws, so fall back for the entire opaque queue.
         foreach (var material in input.Scene.Materials)
         {
             if (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true) continue;
-            var raster = material.RasterState;
-            if (raster.DepthTest == false || raster.DepthWrite == false || raster.DepthCompare != ForwardDepthCompare.Less)
-                return ReportDepthPrepassFallback(material.Id, "custom depth state");
-            if (raster.StencilWrite || raster.ColorWrite == false)
-                return ReportDepthPrepassFallback(material.Id, "stencil writes or disabled color writes");
-            if (material.AlphaCutoff is not null)
-                return ReportDepthPrepassFallback(material.Id, "standard alpha cutoff");
-            var program = _materials[material.Id].Program;
-            var package = program?.Package ?? _defaultMaterialPackage;
-            if (package?.Fragment.SurfaceOutputs?.FragmentDepth is not null)
-                return ReportDepthPrepassFallback(material.Id, "authored fragment depth");
-            if (package is not null && MaterialShaderAuthoring.IsMasked(package.Fragment) &&
-                (program is null || package.ColorDepthAsset is null || raster.UsesFacingNormals))
-                return ReportDepthPrepassFallback(material.Id, "cutout without compatible depth coverage");
+            if (ColorDepthPrepassRejection(material, ForwardDepthCompare.Less) is { } reason)
+                return ReportDepthPrepassFallback(material.Id, reason);
         }
         return true;
+    }
+
+    private string? ColorDepthPrepassRejection(ForwardMaterial material, ForwardDepthCompare compare)
+    {
+        var raster = material.RasterState;
+        if (raster.DepthTest == false || raster.DepthWrite == false || raster.DepthCompare != compare)
+            return "custom depth state";
+        if (raster.StencilWrite || raster.ColorWrite == false) return "stencil writes or disabled color writes";
+        if (material.AlphaCutoff is not null) return "standard alpha cutoff";
+        var program = _materials[material.Id].Program;
+        var package = program?.Package ?? _defaultMaterialPackage;
+        if (package?.Fragment.SurfaceOutputs?.FragmentDepth is not null) return "authored fragment depth";
+        if (package is not null && MaterialShaderAuthoring.IsMasked(package.Fragment) &&
+            (program is null || package.ColorDepthAsset is null || raster.UsesFacingNormals))
+            return "cutout without compatible depth coverage";
+        return null;
+    }
+
+    private void ReportThreeDepthPrepassSkip(string material, string reason)
+    {
+        if (_reportedThreeDepthPrepassSkips.Add((material, reason)))
+            Console.WriteLine($"THREE_DEPTH_PREPASS_SKIPPED: '{material}' uses the original opaque draw ({reason}).");
+    }
+
+    private readonly List<(int Index, int Count, bool Prepass)> _threeOpaqueDraws = [];
+    private readonly Dictionary<int, bool> _threeDepthEligible = [];
+
+    private void RecordThreeDepthOpaque(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
+        ref int draws, ref int instanceDraws)
+    {
+        // Ineligible draws split the sorted queue. Prepass each intervening run
+        // independently so an unusual depth/color/stencil write keeps its position.
+        _threeOpaqueDraws.Clear();
+        _threeDepthEligible.Clear();
+        var scene = input.Scene;
+        void Add(int index, int count)
+        {
+            int materialIndex = instances[index].MaterialIndex;
+            var material = scene.Materials[materialIndex];
+            if (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true) return;
+            if (!_threeDepthEligible.TryGetValue(materialIndex, out bool eligible))
+            {
+                var reason = material.RasterState.ColorBlend is null
+                    ? ColorDepthPrepassRejection(material, ForwardDepthCompare.LessOrEqual) : "explicit color blending";
+                if (reason is null && material.RasterState.AlphaToCoverage &&
+                    _materials[material.Id].Program?.Package.ColorDepthAsset is null)
+                    reason = "alpha-to-coverage without a depth coverage shader";
+                eligible = reason is null;
+                _threeDepthEligible.Add(materialIndex, eligible);
+                if (reason is not null) ReportThreeDepthPrepassSkip(material.Id, reason);
+            }
+            _threeOpaqueDraws.Add((index, count, eligible));
+        }
+
+        if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
+            foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount).OrderBy(i => instances[i].RenderOrder))
+                Add(index, 1);
+        else
+            for (int i = 0; i < ForwardGeometryVisibleCount;)
+            {
+                int count = ForwardMaterialInstances(input, instances, i);
+                Add(i, count);
+                i += count;
+            }
+
+        for (int start = 0; start < _threeOpaqueDraws.Count;)
+        {
+            int end = start + 1;
+            bool prepass = _threeOpaqueDraws[start].Prepass;
+            if (prepass)
+            {
+                while (end < _threeOpaqueDraws.Count && _threeOpaqueDraws[end].Prepass) end++;
+                RecordRun(start, end, ColorDepthPhase.Prepass, ref draws, ref instanceDraws);
+            }
+            RecordRun(start, end, prepass ? ColorDepthPhase.Equal : ColorDepthPhase.Disabled, ref draws, ref instanceDraws);
+            start = end;
+        }
+
+        void RecordRun(int start, int end, ColorDepthPhase phase, ref int runDraws, ref int runInstances)
+        {
+            Pipeline pipeline = default;
+            for (int i = start; i < end; i++)
+            {
+                var (index, count, _) = _threeOpaqueDraws[i];
+                DrawForwardMaterial(scene, target.Set, instances[index], index, count, ref pipeline, ref runDraws, depthPhase: phase);
+                if (count > 1) runInstances += HasTwoFaceDraws(scene.Materials[instances[index].MaterialIndex]) ? 2 : 1;
+            }
+        }
     }
 
     private bool ReportDepthPrepassFallback(string material, string reason)
