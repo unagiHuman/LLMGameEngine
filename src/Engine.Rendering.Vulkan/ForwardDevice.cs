@@ -180,6 +180,7 @@ public sealed unsafe partial class ForwardRenderer
             isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget,
             features:_independentBlendEnabled&&_hdrBlendSupported?transparentTemporalSupported?["forward-additive-hdr-v1","forward-premultiplied-hdr-v1",MaterialShaderAuthoring.TransparentTemporalCapability]:["forward-additive-hdr-v1","forward-premultiplied-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported).WithDeviceFacts(_deviceLimits,QueryDeviceMemory())
             .WithTextureAnisotropy(textureAnisotropy ? selectedProperties.Limits.MaxSamplerAnisotropy : 1);
+        Capabilities.StageThreeViewColors = StageThreeViewColors;
     }
 
 

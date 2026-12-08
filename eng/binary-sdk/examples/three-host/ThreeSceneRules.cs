@@ -34,6 +34,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         renderer.capabilities.SetDeviceLimits(capabilities.MaxTextureAnisotropy,
             limits.MaxImageDimension2D, limits.MaxImageDimensionCube,
             Math.Min(limits.MaxPerStageDescriptorSamplers, limits.MaxPerStageDescriptorSampledImages), limits.MaxVertexInputAttributes);
+        capabilities.BindThreeViewColors(renderer);
         device = capabilities;
     }
 
