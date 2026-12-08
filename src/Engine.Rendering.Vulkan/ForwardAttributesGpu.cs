@@ -196,7 +196,7 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureAttributeStorage(int bytes)
     {
         if (bytes == 0 || _attributeStorage is { } storage && storage.Bytes >= (ulong)bytes) return;
-        DrainGpuFrames();
+        DrainGpuFrames("attribute-buffer-growth");
         CreateAttributeFrameLayout();
         var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit);
         try
