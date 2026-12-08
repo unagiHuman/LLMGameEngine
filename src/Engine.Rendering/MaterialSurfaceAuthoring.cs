@@ -121,8 +121,17 @@ public static partial class MaterialShaderAuthoring
         "f0","one","f","diffuse","specular","linear","mapped","local","world"
     };
 
-    private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false,bool transcendental=false)
+    private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false,bool transcendental=false,bool threeGpu=false)
     {
+        if (threeGpu)
+            return """
+                static bool _engineSurfaceInvalid;
+                bool _engineSurfaceFinite(float v){return true;}
+                bool _engineSurfaceFinite(float2 v){return true;}
+                bool _engineSurfaceFinite(float3 v){return true;}
+                bool _engineSurfaceFinite(float4 v){return true;}
+                bool _engineSurfaceValid(_engineSurface s){return true;}
+                """ + "\n";
         var text=new StringBuilder("""
         static bool _engineSurfaceInvalid;
         bool _engineSurfaceFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;}
@@ -274,7 +283,7 @@ public static partial class MaterialShaderAuthoring
             _=>ThreeVertexInputs.CameraArgument(p)??GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
         const string defaultInvalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
-        bool taggedFault = fragment.HasGlslTranslucentMaterial || fragment.DevelopmentCheckedFunction is not null;
+        bool taggedFault = !fragment.UsesThreeGpuMath && (fragment.HasGlslTranslucentMaterial || fragment.DevelopmentCheckedFunction is not null);
         string invalid=taggedFault
             ?defaultInvalid.Replace("asfloat(uint4(0x7fc00000u))",ShaderGlslTranslucentChecks.FragmentColor(fragment),StringComparison.Ordinal)
             :defaultInvalid;
@@ -301,10 +310,11 @@ public static partial class MaterialShaderAuthoring
             invalid = invalid.Replace("return invalid;", clear + "return invalid;", StringComparison.Ordinal);
             vertexInvalid = vertexInvalid.Replace("return invalid;", clear + "return invalid;", StringComparison.Ordinal);
         }
-        string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":writesDepth
-            ? "!isfinite(_engineAuthoredSurface.deviceDepth)||_engineAuthoredSurface.deviceDepth<0||_engineAuthoredSurface.deviceDepth>1||" : "";
+        string invalidSurface=fragment.HasGlslTranslucentMaterial&&!fragment.UsesThreeGpuMath?"_engineTranslucentFault!=0u||":writesDepth
+            ? (fragment.UsesThreeGpuMath ? "" : "!isfinite(_engineAuthoredSurface.deviceDepth)||") +
+              "_engineAuthoredSurface.deviceDepth<0||_engineAuthoredSurface.deviceDepth>1||" : "";
         if(taggedFault&&!fragment.HasGlslTranslucentMaterial)invalidSurface="_engineTranslucentFault!=0u||"+invalidSurface;
-        if (raster is not null)
+        if (raster is not null && !fragment.UsesThreeGpuMath)
             invalidSurface += string.Concat(raster.Select((_, index) => $"!_engineSurfaceFinite(_engineAuthoredSurface.raster{index})||"));
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
@@ -351,6 +361,7 @@ public static partial class MaterialShaderAuthoring
             string output=hdr&&(IsStraightAlpha(fragment)||HasUnmultipliedForwardOutput(fragment))?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
             string cutout = IsMasked(fragment) ? " if(_engineAuthoredSurface.baseColor.w<.5)discard;\n" : "";
             if (hdr && alphaToCoverage) { cutout = ""; output = AlphaToCoverageOutput; }
+            if (hdr && fragment.UsesThreeGpuMath) output = output.Replace("max(linear,0)", "linear", StringComparison.Ordinal);
             if (writesDepth)
             {
                 if (hdr) output += "o.depth=_engineAuthoredSurface.deviceDepth;";
@@ -409,7 +420,7 @@ public static partial class MaterialShaderAuthoring
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
-        string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
+        string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks,fragment.UsesThreeGpuMath)+forward;
         if (alphaToCoverage) result = "[[vk::constant_id(0)]] const bool _engineMultisampleCoverage = false;\n" + result;
         if(fixedHdrSource is not null)
         {

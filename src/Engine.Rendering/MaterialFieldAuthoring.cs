@@ -53,7 +53,7 @@ public static partial class MaterialShaderAuthoring
         var combined = new SortedDictionary<string,ShaderResourceBinding>(StringComparer.Ordinal);
         foreach (var field in fields.Concat(FieldResources(vertex)))
         {
-            if (combined.TryGetValue(field.Name, out var previous) && previous.NumericTexture != field.NumericTexture)
+            if (combined.TryGetValue(field.Name, out var previous) && previous != field)
                 throw new RenderContractException("SHADER_NUMERIC_TEXTURE_BINDING", $"Sampler '{field.Name}' must use the same format and mip filter in both stages.");
             combined[field.Name] = field;
         }
@@ -75,6 +75,11 @@ public static partial class MaterialShaderAuthoring
         for(int index=0;index<fields.Length;index++)
         {
             string resource="_engineMaterialField"+index,metadata="_engineMaterialParameters.values["+((vertex is null?FieldMetadataSlot(program):FieldMetadataSlot(program,vertex))+index)+"]",name=fields[index].Name;
+            if (fields[index].ThreeSampler is not null)
+            {
+                ThreeHardwareSampling.Append(text, fields[index], resource, $"{FieldBinding(program, index)},2", fragment: true);
+                continue;
+            }
             if (fields[index].NumericTexture.IsExtended)
             {
                 text.AppendLine($"[[vk::binding({FieldBinding(program,index)},2)]] StructuredBuffer<{NumericTextureShaderSource.ElementType(fields[index].NumericTexture)}> {resource};");

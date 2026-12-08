@@ -56,9 +56,10 @@ public static partial class MaterialShaderAuthoring
         if(!vertex.HasGlslVertex)return source;
         const string outputEnd="uint objectId:TEXCOORD4; };";
         var declarations=new StringBuilder(outputEnd[..^3]);
-        declarations.Append(CultureInfo.InvariantCulture,
-            $" [[vk::location({ShaderGlslVaryings.StatusLocation})]] noperspective float4 _engineVertexStatus:TEXCOORD5;");
-        var writes=new StringBuilder("o._engineVertexStatus=_engineVertexFaultVarying(_engineVertex.fault);");
+        if (!vertex.UsesThreeGpuMath)
+            declarations.Append(CultureInfo.InvariantCulture,
+                $" [[vk::location({ShaderGlslVaryings.StatusLocation})]] noperspective float4 _engineVertexStatus:TEXCOORD5;");
+        var writes=new StringBuilder(vertex.UsesThreeGpuMath ? "" : "o._engineVertexStatus=_engineVertexFaultVarying(_engineVertex.fault);");
         var outputs=vertex.GlslVaryings;
         var inputs=fragment.GlslVaryingData;
         for(int i=0;i<inputs.Length;i++)
@@ -69,8 +70,9 @@ public static partial class MaterialShaderAuthoring
             string interpolation = varying.Flat ? "nointerpolation " : "";
             declarations.Append(CultureInfo.InvariantCulture,
                 $" [[vk::location({ShaderGlslVaryings.FirstLocation+i})]] {interpolation}{type} _engineVarying{i}:TEXCOORD{6+i};");
-            writes.Append(CultureInfo.InvariantCulture,
-                $"o._engineVarying{i}=_engineVertex.fault==0u?_engineVertex.varying{field}:{type}(0);");
+            writes.Append(vertex.UsesThreeGpuMath
+                ? FormattableString.Invariant($"o._engineVarying{i}=_engineVertex.varying{field};")
+                : FormattableString.Invariant($"o._engineVarying{i}=_engineVertex.fault==0u?_engineVertex.varying{field}:{type}(0);"));
         }
         declarations.Append(" };");
         source=ReplaceGlslVertexTemplate(source,outputEnd,declarations.ToString());
@@ -87,12 +89,12 @@ public static partial class MaterialShaderAuthoring
     }
 
     private static string GlslVertexLocal(ShaderProgram vertex,string call)
-        =>vertex.HasGlslVertex?call.Replace("float4 local=_engineVertex.position;",
+        =>vertex.HasGlslVertex&&!vertex.UsesThreeGpuMath?call.Replace("float4 local=_engineVertex.position;",
             ShaderGlslVertexChecks.DisplacementAudit(vertex)+
             "if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}float4 local=_engineVertex.position;",StringComparison.Ordinal):call;
 
     private static string GlslVertexInvalidFragment(ShaderProgram vertex)
-        =>vertex.HasGlslVertex?
+        =>vertex.HasGlslVertex&&!vertex.UsesThreeGpuMath?
             "if(i._engineVertexStatus.x>0){FragmentOutput invalid;invalid.color=_engineVertexInvalidColor(i._engineVertexStatus);invalid.objectId=i.objectId;return invalid;}\n ":"";
 
     private static string GlslVertexFragmentBody(string source,string entry,ShaderProgram vertex)

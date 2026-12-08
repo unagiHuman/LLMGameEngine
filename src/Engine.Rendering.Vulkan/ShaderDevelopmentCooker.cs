@@ -424,7 +424,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         Own();
         var fragment = original.DevelopmentFragment ?? original.Fragment;
         var vertex = original.DevelopmentVertex ?? original.Vertex;
-        if ((stage == ShaderStage.Vertex ? vertex : fragment).NumericChecks != ShaderNumericChecks.FinalOutput)
+        if (!(stage == ShaderStage.Vertex ? vertex : fragment).CanDiagnoseGlslResult)
             throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_UNAVAILABLE");
         if (stage == ShaderStage.Vertex) vertex = vertex.WithNumericChecks(ShaderNumericChecks.PerNode, function ?? "");
         else fragment = fragment.WithNumericChecks(ShaderNumericChecks.PerNode, function ?? "");

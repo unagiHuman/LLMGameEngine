@@ -47,7 +47,8 @@ public sealed partial class ShaderGlslCompiler
             var rejected = Boolean(discarded, at);
             // Linked varyings are registered after main. Coverage() still validates the
             // whole predicate then, including every input sampled by the shadow pass.
-            if (discarded.Constant is null && graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
+            if (graph.NumericChecks != ShaderNumericChecks.ThreeGpu && discarded.Constant is null &&
+                graph.GlslDiscardOperandsFinite(discarded.Expression, at) is { } finite)
                 rejected = ShaderGlslArithmetic.From(graph.And(discarded.Expression, finite, at));
             Control("discard-coverage", at, rejected);
         }

@@ -33,6 +33,8 @@ public sealed record ShaderParameter(string Name, ShaderValueType Type, ShaderSe
 public sealed record ShaderResourceBinding(string Name, string Kind, ShaderValueType Type, ShaderSemantic Semantic)
 {
     internal NumericTextureLayout NumericTexture { get; init; }
+    internal ThreeImageSampler? ThreeSampler { get; init; }
+    internal bool HasTexelLevel => NumericTexture.IsExtended || ThreeSampler is not null;
 }
 public sealed record ShaderNativeParameter(string Name, ShaderValueType Type, ShaderSemantic Semantic = ShaderSemantic.None);
 
@@ -181,12 +183,15 @@ public sealed class ShaderProgram
     public bool UsesDeviceMaterialAbi {get;}
     public int IrSchemaVersion => ThreeShadowCoverage is not null ? ThreeCutoutSchema : SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
     internal const int ThreeCutoutSchema = 58;
+    internal bool UsesThreeGpuMath => NumericChecks == ShaderNumericChecks.ThreeGpu;
+    internal bool UsesThreeNumericPolicy => NumericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic;
+    internal bool CanDiagnoseGlslResult => NumericChecks is ShaderNumericChecks.FinalOutput or ShaderNumericChecks.ThreeDiagnostic;
     internal ShaderProgram? ThreeShadowCoverage { get; }
     public bool UsesGlslRuntimeControl => nodes.Any(ShaderGlslControl.IsOperation)
         || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslControl.IsOperation));
     public bool UsesGlslTypedNumeric => nodes.Any(ShaderGlslTypedNumeric.IsOperation)
         || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslTypedNumeric.IsOperation));
-    internal int LegacyIrSchemaVersion => UsesImplicitImageSampling ? 52 : UsesGlslFragmentDerivatives ? 51 : UsesFragmentDerivatives ? 50 : UsesNumericTextures ? 49 : UsesGlslPostView ? ShaderGlslPostView.Schema : UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    internal int LegacyIrSchemaVersion => UsesImplicitImageSampling ? 52 : UsesGlslFragmentDerivatives ? 51 : UsesFragmentDerivatives ? 50 : UsesNumericTextures ? 49 : UsesGlslPostView ? ShaderGlslPostView.Schema : UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks!=ShaderNumericChecks.PerNode?38:BudgetSchemaVersion;
     public bool UsesNumericTextures => NumericTarget.IsExtended || resources.Any(resource => resource.NumericTexture.IsExtended);
     internal NumericTextureLayout NumericTarget { get; }
     internal bool UsesImplicitImageSampling => nodes.Any(node => node.Operation == ShaderOperation.SampleImageImplicit);
@@ -291,11 +296,13 @@ public sealed class ShaderProgram
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
             throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
         GlslTranslucentSource=glslTranslucentSource;
-        if(!Enum.IsDefined(numericChecks) || numericChecks == ShaderNumericChecks.FinalOutput &&
+        if(!Enum.IsDefined(numericChecks) || numericChecks != ShaderNumericChecks.PerNode &&
             glslTranslucentSource is null &&
             !(stage == ShaderStage.Compute && surfaceOutputs is null && computePairOutputs is null
                 || stage == ShaderStage.Vertex && glslVertexSource is not null && surfaceOutputs is null
-                || stage == ShaderStage.Fragment && surfaceOutputs is { Temporal: null } && MaterialShaderAuthoring.IsGlslOpaqueEntry(entry)))
+                || stage == ShaderStage.Fragment && surfaceOutputs is { Temporal: null } &&
+                   (MaterialShaderAuthoring.IsGlslOpaqueEntry(entry) ||
+                    numericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic && MaterialShaderAuthoring.IsMaskedEntry(entry))))
             throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
         NumericChecks=numericChecks;
         if(!Enum.IsDefined(colorOutputEncoding))throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");

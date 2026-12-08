@@ -122,9 +122,13 @@ public sealed class PostShaderPackage
             for(int i=0;i<resourceCount;i++)
             {
                 var p=motion||identityExtra!=0||shadowExtra!=0||cube||imageSamplers.Length!=0?parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+i):parameters[5+i];var b=p.GetProperty("binding");var t=p.GetProperty("type");var r=resources![i];
-                if(!color||p.GetProperty("name").GetString()!="sampleResource"+i||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=5+i||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!=(r.Kind=="textureCube"?"textureCube":r.Kind is "colorBuffer" or "storageBuffer"||RenderSurfaceSampling.IsBufferResource(r.Kind)?"structuredBuffer":"texture2D"))throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
+                bool combined = r.ThreeSampler is not null;
+                string shape = combined ? "texture2D" : r.Kind == "textureCube" ? "textureCube"
+                    : r.Kind is "colorBuffer" or "storageBuffer" || RenderSurfaceSampling.IsBufferResource(r.Kind) ? "structuredBuffer" : "texture2D";
+                if(!color||p.GetProperty("name").GetString()!="sampleResource"+i||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=5+i||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!=shape||
+                    combined && (!t.TryGetProperty("combined", out var flag) || !flag.GetBoolean())) throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
                 if(t.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("COLOR_SAMPLE_ACCESS");
-                if(r.NumericTexture.HalfFloat) Scalar(t.GetProperty("resultType"),"uint32");
+                if(!combined && r.NumericTexture.HalfFloat) Scalar(t.GetProperty("resultType"),"uint32");
                 else if(r.NumericTexture.IsExtended||r.Kind is "texture2D" or "textureCube"||RenderSurfaceSampling.IsSurfaceResource(r.Kind)||(r.Kind is "colorBuffer" or "storageBuffer")&&t.GetProperty("resultType").GetProperty("kind").GetString()=="vector"){var v=t.GetProperty("resultType");if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4)throw new RenderContractException("COLOR_SAMPLE_TYPE");Scalar(v.GetProperty("elementType"),"float32");}
                 else Scalar(t.GetProperty("resultType"),r.Kind==RenderMotionSampling.Kind?"uint32":"float32");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");

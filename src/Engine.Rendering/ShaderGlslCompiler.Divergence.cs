@@ -146,7 +146,8 @@ public sealed partial class ShaderGlslCompiler
                         if (slot.Type == "samplerCube") AddSite(call, null);
                         else if (slot.Type == "sampler2D" &&
                             slot.Value.Resource is { } resource &&
-                            (resource.Binding.Kind == "texture2D" || resource.Binding.NumericTexture.MipFilter != TextureMipFilter.None))
+                            (resource.Binding.Kind == "texture2D" || resource.Binding.NumericTexture.MipFilter != TextureMipFilter.None ||
+                             resource.Binding.ThreeSampler is { } native && native.Sampler.MinFilter != native.Sampler.MagFilter))
                             AddSite(call, resource);
                         break;
                 }
@@ -242,7 +243,8 @@ public sealed partial class ShaderGlslCompiler
                 if (hoistedFootprints.ContainsKey(call) || preCutoutValues.ContainsKey(call)) continue;
                 // Keep the hardware's implicit filtering for a straight-line image read.
                 // Numerical textures already have an explicit footprint and can sample later.
-                if (beforeCutout && isUnconditional && resource?.Binding.Kind != "storageBuffer")
+                bool numericalBuffer = resource?.Binding is { Kind: "storageBuffer", ThreeSampler: null };
+                if (beforeCutout && isUnconditional && !numericalBuffer)
                 {
                     preCutoutValues.Add(call, Evaluate(call, True));
                     continue;
@@ -250,10 +252,10 @@ public sealed partial class ShaderGlslCompiler
                 var coordinate = Evaluate(Coordinate(call), True);
                 if (coordinate.Type is not ("float" or "vec2" or "vec3" or "vec4"))
                     throw TypeError(call.Span, "Derivative requires a float or a floating-point vector.", coordinate.Type);
-                if (resource?.Binding.Kind == "storageBuffer")
+                if (numericalBuffer)
                 {
                     var uv = math.As<ShaderFloat2>(coordinate.Number, call.Span);
-                    hoistedFootprints.Add(call, new(coordinate, default, default, graph.TextureFootprintLod(resource, uv, call.Span)));
+                    hoistedFootprints.Add(call, new(coordinate, default, default, graph.TextureFootprintLod(resource!, uv, call.Span)));
                 }
                 else
                     hoistedFootprints.Add(call, new(coordinate, Derivative(coordinate, true, call.Span),

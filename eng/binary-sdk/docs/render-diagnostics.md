@@ -984,6 +984,12 @@ The GLSL parser or lowering pass rejected the indicated syntax, numeric signatur
 
 `THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` identifies a branch that still evaluates both paths. In a Three cutout material, the location and reason refer to the color pass. `SHADER_GLSL_DISCARD_DEFERRED` identifies color shading that needs a derivative or an implicit mip footprint the compiler cannot move ahead of the final cutout. Move that calculation before `discard`, or use `textureGrad` with gradients computed before `discard` or `textureLod`. Shadow coverage keeps its separate cutout checks.
 
+### Three GLSL nonfinite output
+
+Set `ENGINE_THREE_GLSL_CHECK_NONFINITE=1` before cooking a test product or starting its development session. Render the same view and tick that produced the bad value. The development marker reports the output and pixel, and the material recheck can resolve the GLSL source and node. Add `ENGINE_DEV_NONFINITE=reject` when testing strict rejection. Normal Three Cook uses GPU arithmetic for authored mesh and visual post GLSL. Fixed numerical passes use their existing checks.
+
+`THREE_IMAGE_FORMAT` reports the Vulkan format and required sampling features. Use a device that supports the requested format and filtering, or select a texture format and sampler supported by the target. `THREE_IMAGE_UPLOAD_REQUIRED` identifies a sampler without the matching cooked texture in the current renderer.
+
 Fix: Use the source location in the diagnostic. Match the declared types and signatures, initialize all reachable outputs, use supported includes and bounded control flow, then compile the isolated expression or pass again.
 
 API: `Engine.Rendering.ShaderGlslCompiler`

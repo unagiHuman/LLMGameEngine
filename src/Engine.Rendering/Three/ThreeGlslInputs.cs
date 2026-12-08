@@ -1,7 +1,16 @@
 namespace Engine.Rendering;
 
+internal static class ThreeGlslMath
+{
+    internal static bool CheckNonfinite => Environment.GetEnvironmentVariable("ENGINE_THREE_GLSL_CHECK_NONFINITE") == "1";
+
+    internal static ShaderGraphBuilder Graph() =>
+        new(ShaderCapacity.DeviceBudget, CheckNonfinite ? ShaderNumericChecks.ThreeDiagnostic : ShaderNumericChecks.ThreeGpu) { ThreeAuthoredGlsl = true };
+}
+
 public sealed partial class ShaderGraphBuilder
 {
+    internal bool ThreeAuthoredGlsl { get; init; }
     private ShaderExpr<ShaderFloat2>? threeFullscreenUv;
     private ShaderExpr<ShaderFloat2> threeHostUv;
 
@@ -32,7 +41,7 @@ public sealed partial class ShaderGlslCompiler
     {
         var zero = graph.Constant(0f);
         var red = graph.Vector4(graph.Component(rgba, 0), zero, zero, graph.Constant(1f), source);
-        return graph.Select(graph.GlslFinite(rgba.NodeId, source), red, rgba, source);
+        return graph.NumericChecks == ShaderNumericChecks.ThreeGpu ? red : graph.Select(graph.GlslFinite(rgba.NodeId, source), red, rgba, source);
     }
 
     private ShaderExpr<ShaderFloat4> StoreThreeUnorm(ShaderExpr<ShaderFloat4> rgba, ShaderSourceSpan source)
@@ -40,8 +49,9 @@ public sealed partial class ShaderGlslCompiler
         var scale = graph.Constant(new System.Numerics.Vector4(255), source: source);
         var half = graph.Constant(new System.Numerics.Vector4(.5f), source: source);
         var packed = graph.Floor(graph.Add(graph.Multiply(graph.Saturate(rgba, source), scale, source), half, source), source);
-        // Keep non-finite outputs visible to the existing GLSL final-value check.
-        return graph.Select(graph.GlslFinite(rgba.NodeId, source), graph.Divide(packed, scale, source), rgba, source);
+        var quantized = graph.Divide(packed, scale, source);
+        // Keep non-finite outputs visible to the diagnostic Cook.
+        return graph.NumericChecks == ShaderNumericChecks.ThreeGpu ? quantized : graph.Select(graph.GlslFinite(rgba.NodeId, source), quantized, rgba, source);
     }
 
     internal void BindThreeObjectMatrices(ShaderExpr<ShaderFloat4>[] view)

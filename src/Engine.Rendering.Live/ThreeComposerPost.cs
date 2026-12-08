@@ -10,7 +10,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
     private ShaderProgram ComposerOutput()
     {
         var target = renderer.CookedComposer!.Target;
-        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var graph = ThreeGlslMath.Graph();
         var glsl = GlslInputs.Post(graph);
         if (target is not null)
             glsl.BindResource("composerTarget", graph.StorageBuffer("composerTarget", TextureMipFilter.None, target.type == THREE.HalfFloatType));
@@ -75,7 +75,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         foreach (var (name, texture) in material.Samplers)
         {
             if (name == shader.textureID) continue;
-            var sampler = graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true });
+            var sampler = graph.ThreeUploadedImage(name, texture);
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }
@@ -95,7 +95,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         Dictionary<string, RenderStorageBuffer> buffers, RenderColor input, string id)
     {
         var material = shader.material;
-        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var graph = ThreeGlslMath.Graph();
         var glsl = new ShaderGlslCompiler(graph);
         glsl.BindDeferred("uv", graph.ThreeFullscreenUv);
         glsl.BindDeferred("vUv", graph.ThreeFullscreenUv);
@@ -106,7 +106,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         foreach (var (name, texture) in material.Samplers)
         {
             if (name == shader.textureID) continue;
-            var sampler = graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true });
+            var sampler = graph.ThreeUploadedImage(name, texture);
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }

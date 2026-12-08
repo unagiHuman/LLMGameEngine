@@ -128,6 +128,32 @@ internal static class ShaderJson
         writer.WriteString("mipFilter", layout.MipFilter.ToString());
         writer.WriteEndObject();
     }
+
+    private static void WriteThreeSampler(Utf8JsonWriter writer, ThreeImageSampler image)
+    {
+        var sampler = image.Sampler;
+        writer.WriteStartObject("threeSampler");
+        writer.WriteString("storage", image.Storage.ToString());
+        writer.WriteString("min", sampler.MinFilter.ToString());
+        writer.WriteString("mag", sampler.MagFilter.ToString());
+        writer.WriteString("mip", sampler.MipFilter.ToString());
+        writer.WriteString("wrapU", sampler.WrapU.ToString());
+        writer.WriteString("wrapV", sampler.WrapV.ToString());
+        writer.WriteNumber("anisotropy", sampler.Anisotropy);
+        if (image.FlipRows) writer.WriteBoolean("flipRows", true);
+        writer.WriteEndObject();
+    }
+
+    private static ThreeImageSampler ReadThreeSampler(JsonElement item)
+    {
+        bool flip = item.TryGetProperty("flipRows", out var rows);
+        Keys(item, flip ? ["storage", "min", "mag", "mip", "wrapU", "wrapV", "anisotropy", "flipRows"]
+            : ["storage", "min", "mag", "mip", "wrapU", "wrapV", "anisotropy"]);
+        var sampler = new TextureSampler(EnumValue<TextureFilter>(item, "min"), EnumValue<TextureFilter>(item, "mag"),
+            EnumValue<TextureMipFilter>(item, "mip"), EnumValue<TextureWrap>(item, "wrapU"), EnumValue<TextureWrap>(item, "wrapV"))
+            { Anisotropy = item.GetProperty("anisotropy").GetInt32() };
+        return new(sampler, EnumValue<ThreeImageStorage>(item, "storage"), flip && rows.GetBoolean());
+    }
     private static NumericTextureLayout ReadNumericLayout(JsonElement value)
     {
         Keys(value, "halfFloat", "mipFilter");
@@ -254,7 +280,7 @@ internal static class ShaderJson
 
     private static string WriteLegacy(ShaderProgram program)
     {
-        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput&&!program.HasGlslVertex&&!program.HasGlslTranslucentMaterial ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+        string core = program.NumericChecks!=ShaderNumericChecks.PerNode&&!program.HasGlslVertex&&!program.HasGlslTranslucentMaterial&&(!program.UsesThreeNumericPolicy||!program.HasMaterialVertexInterface) ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks",program.NumericChecks.ToString());writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
         if (program.GraphFunctionData.Count == 0) return core;
         return Json(writer =>
         {
@@ -293,7 +319,9 @@ internal static class ShaderJson
             foreach (var resource in program.ResourceData)
             {
                 writer.WriteStartObject(); writer.WriteString("name", resource.Name); writer.WriteString("kind", resource.Kind);
-                writer.WriteString("type", resource.Type.ToString()); writer.WriteString("semantic", resource.Semantic.ToString()); writer.WriteEndObject();
+                writer.WriteString("type", resource.Type.ToString()); writer.WriteString("semantic", resource.Semantic.ToString());
+                if (resource.ThreeSampler is { } image) WriteThreeSampler(writer, image);
+                writer.WriteEndObject();
             }
             writer.WriteEndArray();
         }
@@ -585,10 +613,11 @@ internal static class ShaderJson
             if(schema==38)
             {
                 Keys(root,"schemaVersion","numericChecks","program");
-                if(String(root,"numericChecks")!="FinalOutput" || capacity!=ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid numeric checks envelope.");
+                var checks = EnumValue<ShaderNumericChecks>(root,"numericChecks");
+                if(checks == ShaderNumericChecks.PerNode || capacity!=ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid numeric checks envelope.");
                 var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,deviceMaterialAbi,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
                 if(inner.NumericChecks!=ShaderNumericChecks.PerNode) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Duplicate numeric checks envelope.");
-                return inner.WithNumericChecks(ShaderNumericChecks.FinalOutput);
+                return inner.WithNumericChecks(checks);
             }
             if(schema==37)
             {
@@ -694,10 +723,14 @@ internal static class ShaderJson
                 var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12 or 19 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36?0:1, capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumResources);
                 foreach (var item in resourceArray.EnumerateArray())
                 {
-                    Keys(item, "name", "kind", "type", "semantic");
+                    bool hasThreeSampler = item.TryGetProperty("threeSampler", out var threeSampler);
+                    Keys(item, hasThreeSampler ? ["name", "kind", "type", "semantic", "threeSampler"] : ["name", "kind", "type", "semantic"]);
                     var resource = new ShaderResourceBinding(String(item, "name"), String(item, "kind"),
                         EnumValue<ShaderValueType>(item, "type"), EnumValue<ShaderSemantic>(item, "semantic"))
-                    { NumericTexture = numericSamplers?.GetValueOrDefault(String(item,"name")) ?? default };
+                    {
+                        NumericTexture = numericSamplers?.GetValueOrDefault(String(item,"name")) ?? default,
+                        ThreeSampler = hasThreeSampler ? ReadThreeSampler(threeSampler) : null
+                    };
                     if (resource.NumericTexture.IsExtended && resource.Kind != "storageBuffer")
                         throw ShaderErrors.Fail("SHADER_NUMERIC_TEXTURE_LAYOUT", "Only storageBuffer accepts an extended numerical layout.", actual:resource.Name);
                     ShaderValidation.Resource(resource);

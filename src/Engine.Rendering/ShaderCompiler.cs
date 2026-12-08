@@ -71,12 +71,12 @@ public static class ShaderCompiler
             string requestedBindingAbi=bindingAbi;
             bindingAbi=ComputeShaderAuthoring.WithoutPackedBuffers(bindingAbi);
             bool paired = program.ComputePairOutputs is not null;
-            bool finalOnly = program.NumericChecks == ShaderNumericChecks.FinalOutput;
+            bool finalOnly = program.NumericChecks != ShaderNumericChecks.PerNode;
             bool structuredControl = program.UsesConditionalRegions || program.UsesFoldRanges;
             bool glslVertex=program.HasGlslVertex;
             bool glslTranslucent=program.HasGlslTranslucentMaterial;
             string? checkedFunction = program.DevelopmentCheckedFunction;
-            bool glslRaster=glslVertex||glslTranslucent||checkedFunction is not null;
+            bool glslRaster=!program.UsesThreeGpuMath && (glslVertex||glslTranslucent||checkedFunction is not null);
             string faultPrefix=glslVertex?"_engineVertex":"_engineTranslucent";
             var discarded=glslVertex&&!structuredControl?ShaderGlslVertexChecks.DiscardedNodes(program,usedVaryings):[];
             bool UsedVarying(ShaderGlslVarying varying)=>varying.NodeId is not null&&(usedVaryings is null||usedVaryings.Contains(varying.Name));
@@ -196,7 +196,7 @@ public static class ShaderCompiler
                 ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
                 if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
-                    lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.NumericTexture.IsExtended ? "float lod" : "")});");
+                    lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.HasTexelLevel ? "float lod" : "")});");
                 var implicitImage = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == resource.Name);
                 if (implicitImage is not null)
                 {
@@ -222,7 +222,7 @@ public static class ShaderCompiler
                 }
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
                 if(texel is not null)
-                {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel{(resource.NumericTexture.IsExtended ? ", float lod" : "")});");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
+                {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel{(resource.HasTexelLevel ? ", float lod" : "")});");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
                 var identity=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleSurfaceIdentity&&node.Name==resource.Name);
                 if(identity is not null)
                 {lines.Add($"float4 _engineSurfaceIdentity_{resource.Name}(float2 uv);");map.Add(new(lines.Count,lines.Count,identity.Id,identity.Source));}
@@ -253,8 +253,8 @@ public static class ShaderCompiler
                 map.Add(new(lines.Count, lines.Count, call?.Id, function.Source ?? call?.Source ?? new("<native-expression>", Symbol: function.Name)));
             }
             bool graphLocalCheck = program.RequiresGraphFunctionChecks && !storageCompute && !surface && !colorMathGuard;
-            if(glslVertex)ShaderGlslVertexChecks.EmitHelpers(lines,program);
-            if(glslTranslucent || checkedFunction is not null && !glslVertex)ShaderGlslTranslucentChecks.EmitHelpers(lines,program);
+            if(glslVertex&&!program.UsesThreeGpuMath)ShaderGlslVertexChecks.EmitHelpers(lines,program);
+            if(!program.UsesThreeGpuMath && (glslTranslucent || checkedFunction is not null && !glslVertex))ShaderGlslTranslucentChecks.EmitHelpers(lines,program);
             if (graphLocalCheck&&!glslVertex)
             {
                 lines.Add("static bool _engineGraphInvalid;");
@@ -300,7 +300,7 @@ public static class ShaderCompiler
                     string expression = Expression(node,divideHelper);
                     expression=glslRaster&&checkBody&&ShaderTypes.Numeric(node.Type)?
                         ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1,faultPrefix, checkedFunction is not null):CheckedGraph(expression,node.Type,node.Id);
-                    lines.Add($"    {((finalOnly||glslRaster) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
+                    lines.Add($"    {(!program.UsesThreeGpuMath && (finalOnly||glslRaster) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                     map.Add(new(start, lines.Count, node.Id, node.Source));
                 }
                 if (!functionScope.UsesFoldRanges && !functionScope.UsesConditionalRegions)
@@ -444,7 +444,7 @@ public static class ShaderCompiler
                 if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
                 if(glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)&&node.Operation is not ShaderOperation.Constant)
                     expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1,faultPrefix, checkedFunction is not null);
-                string precision=(finalOnly||glslRaster)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
+                string precision=!program.UsesThreeGpuMath && (finalOnly||glslRaster)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
                 lines.Add($"    {precision}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
@@ -558,12 +558,12 @@ public static class ShaderCompiler
                 if(!glslVertex)lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position=_engineN{program.OutputNodeId};_engineVertexOutput.normal=_engineN{vertexNormal};return _engineVertexOutput;");
                 else
                 {
-                    string CheckedRoot(int id)=>FormattableString.Invariant($"_engineVertexChecked(_engineN{id},{id+1}u)");
+                    string CheckedRoot(int id)=>program.UsesThreeGpuMath ? $"_engineN{id}" : FormattableString.Invariant($"_engineVertexChecked(_engineN{id},{id+1}u)");
                     lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position={CheckedRoot(program.OutputNodeId)};_engineVertexOutput.normal={CheckedRoot(vertexNormal)};");
                     for(int i=0;i<vertexVaryings.Length;i++)
                         if(UsedVarying(vertexVaryings[i]))
                             lines.Add(FormattableString.Invariant($"    _engineVertexOutput.varying{i}={CheckedRoot(vertexVaryings[i].NodeId!.Value)};"));
-                    lines.Add("    _engineVertexOutput.fault=_engineVertexFault;return _engineVertexOutput;");
+                    lines.Add("    _engineVertexOutput.fault="+(program.UsesThreeGpuMath ? "0u" : "_engineVertexFault")+";return _engineVertexOutput;");
                 }
             }
             else if(program.ComputePairOutputs is {} pair)
@@ -573,7 +573,7 @@ public static class ShaderCompiler
                     (structuredControl ? $"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{output.NodeId})" : $"_engineN{output.NodeId}") + ";");
                 lines.Add("    _engineComputePair _engineComputePairResult; " + string.Concat(assignments) + "return _engineComputePairResult;");
             }
-            else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
+            else if(finalOnly && !program.UsesThreeGpuMath)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return {(graphLocalCheck ? "(_engineWhenInvalid||_engineGraphInvalid)" : "_engineWhenInvalid")}?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":graphLocalCheck?$"    return _engineGraphInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
             if(outlineLarge && !program.UsesGlslRuntimeControl)
@@ -726,7 +726,9 @@ internal static class ShaderValidation
         {
             if (PostImageSampling.IsNative(node) && (program.Stage != ShaderStage.Compute || RenderGBufferSampling.RequiresGBuffer(program)))
                 throw ShaderErrors.Fail("SHADER_POST_TEXTURE2D_STAGE", "PostTexture2D requires a Color or ordinary Compute pass.", node);
-            if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+            if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null) &&
+                !(node.Arguments.Length == 3 && program.Stage is ShaderStage.Compute or ShaderStage.Vertex && node.Name is { } imageName &&
+                  resources.GetValueOrDefault(imageName)?.ThreeSampler is not null))
                 throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Implicit image sampling requires a rasterized material fragment.", node);
             if (node.Operation == ShaderOperation.SampleCube && node.Values is [1f]
                 && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
@@ -980,7 +982,7 @@ internal static class ShaderValidation
             case ShaderOperation.BufferExtent:
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
                     &&extentResource.Kind=="storageBuffer"&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
-                Count(resources![node.Name!].NumericTexture.IsExtended ? 1 : 0);
+                Count(resources![node.Name!].HasTexelLevel ? 1 : 0);
                 if (node.Arguments.Length == 1)
                     Require(A(0).Type == ShaderValueType.Float && A(0).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 break;
@@ -1013,7 +1015,7 @@ internal static class ShaderValidation
             case ShaderOperation.SampleBufferTexel:
                 if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var texelResource))
                     throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED","A raw texel load refers to an undeclared resource.",node,actual:node.Name);
-                Count(texelResource.NumericTexture.IsExtended ? 2 : 1);
+                Count(texelResource.HasTexelLevel ? 2 : 1);
                 if (node.Arguments.Length == 2)
                     Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 Require(texelResource.Kind=="storageBuffer"&&texelResource.Type==ShaderValueType.Float4&&texelResource.Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
@@ -1022,7 +1024,7 @@ internal static class ShaderValidation
                 bool imageFootprint = node.Arguments.Length == 3;
                 Count(imageFootprint ? 3 : 1);
                 Require(node.Name is not null && resources is not null && resources.TryGetValue(node.Name, out var image)
-                    && image.Kind == "texture2D" && node.Type == image.Type && node.Semantic == image.Semantic, "SHADER_RESOURCE_TYPE");
+                    && (image.Kind == "texture2D" || image.ThreeSampler is not null) && node.Type == image.Type && node.Semantic == image.Semantic, "SHADER_RESOURCE_TYPE");
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None);
                 if (imageFootprint) Require(A(1).Type == ShaderValueType.Float2 && A(2).Type == ShaderValueType.Float2 &&
                     A(1).Semantic == ShaderSemantic.None && A(2).Semantic == ShaderSemantic.None);
@@ -1136,6 +1138,14 @@ internal static class ShaderValidation
             _ => false
         };
         if (!valid) throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The resource kind, sample type and meaning do not agree.", actual: resource.Kind + "/" + resource.Type + "/" + resource.Semantic);
+        if (resource.ThreeSampler is { } sampler)
+        {
+            sampler.Sampler.Validate();
+            if (resource.Kind != "storageBuffer" || !Enum.IsDefined(sampler.Storage) ||
+                (sampler.Storage == ThreeImageStorage.R16Float) != resource.NumericTexture.HalfFloat ||
+                sampler.Sampler.MipFilter != TextureMipFilter.None && resource.NumericTexture.MipFilter == TextureMipFilter.None)
+                throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The Three image sampler must match its uploaded numerical storage layout.", actual: resource.Name);
+        }
     }
     internal static void Native(ShaderNativeFunction function)
     {
