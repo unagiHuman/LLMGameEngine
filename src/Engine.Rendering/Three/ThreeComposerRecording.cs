@@ -10,6 +10,7 @@ public static partial class THREE
     {
         private EffectComposer? composer;
         private bool[]? composerSelection;
+        private TextureLayout? composerTargetLayout;
 
         internal bool HasComposer => composer is not null;
         internal EffectComposer? CookedComposer { get { CapturePrograms(); return composer; } }
@@ -54,7 +55,12 @@ public static partial class THREE
             if (commands.Count != 0 || activeTarget is not null || owner != composer)
                 throw new RenderContractException("THREE_COMPOSER_ORDER", "Render the EffectComposer once per frame. It owns the main scene and final output.");
             var selection = owner.Select(viewport, frozen);
-            if (frozen) ValidateComposerValues(selection);
+            if (frozen)
+            {
+                if (owner.Target is { } target && (target.texture.Layout != composerTargetLayout || target.depthTexture is not null))
+                    throw new RenderContractException("THREE_COMPOSER_TARGET", "Keep the cooked render target sampler and color-only layout.");
+                ValidateComposerValues(selection);
+            }
             var scene = (RenderPass)owner.At(0);
             AddDraw(scene.scene, scene.camera, null);
             composerSelection = selection;
@@ -65,6 +71,13 @@ public static partial class THREE
             if (composer is null) return;
             CheckComposerDraws();
             composer.ValidateRegistration();
+            if (composer.Target is { } target)
+            {
+                if (createdResources is { } resources && !resources.Targets.Contains(target))
+                    throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create the EffectComposer render target inside ThreeScene.Create().");
+                composer.FreezeTarget(viewport);
+                composerTargetLayout = target.texture.Layout;
+            }
             ValidateComposerValues(selection: null);
             foreach (var shader in composer.Registered.OfType<ShaderPass>())
                 foreach (var (name, texture) in shader.material.Samplers)

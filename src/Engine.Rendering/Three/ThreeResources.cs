@@ -22,8 +22,11 @@ public static partial class THREE
         private RenderView2D[] offscreenViews = [];
         private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
         private readonly HashSet<ShaderMaterial> cookedQuads = [];
+        private readonly Dictionary<WebGLRenderTarget, PostTargetExtent> postTargets = new();
         private ThreeColorRecipe[] optionalColors = [];
         private bool retainInactiveViews;
+        internal PostTargetExtent? ColorTargetExtent(WebGLRenderTarget? target)
+            => target is not null && postTargets.TryGetValue(target, out var extent) ? extent : null;
 
         private void RegisterCookResources()
         {
@@ -44,7 +47,8 @@ public static partial class THREE
             if (createdResources is not { } resources) return;
             int index = 0;
             foreach (var target in resources.Targets)
-                if (cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
+                if (target != composer?.Target &&
+                    cookedTargets.TryAdd(target, (Name("threeTarget", (uint)index++), TargetLayout.Capture(target))))
                     usesOffscreenCameras = retainInactiveViews = true;
             var formats = resources.Targets.Where(target => target.format != RedFormat).Select(target => target.type).Distinct().Where(type => type != HalfFloatType).ToArray();
             var variants = new List<ThreeColorRecipe>();
@@ -77,15 +81,16 @@ public static partial class THREE
 
         private void FreezeResources()
         {
+            postTargets.Clear();
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
                 if (draw.LoadsTarget || draw.Target is not { } target) continue;
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
-                if (kind == SourceKind.ColorPass && (target.type == HalfFloatType || target.texture.generateMipmaps))
-                    throw ThreeContract.Unsupported(draw.Label + " Color pass target",
-                        "A fullscreen pass after the main camera uses a window-sized UnsignedByteType or FloatType target without mipmaps.");
+                if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
+                    (draw.Layout!.Value.Width, draw.Layout.Value.Height) != viewport))
+                    postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
                 sources.Add(target.texture, new(draw.Id, kind, target.texture, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
@@ -125,6 +130,9 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers)
                 {
                     var source = RequireSource(texture, name);
+                    if (ColorTargetExtent(draw.Target) is not null && source.Kind == SourceKind.View)
+                        throw new RenderContractException("THREE_COLOR_TARGET_SAMPLER",
+                            $"{draw.Id}/{name}: a reduced or HalfFloat post target reads data textures, prior post targets, or the main target.");
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);

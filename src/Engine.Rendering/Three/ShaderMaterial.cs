@@ -255,11 +255,11 @@ public static partial class THREE
             return result;
         }
 
-        internal ForwardMaterial Forward(string id, bool instanceAttributes = false)
+        internal ForwardMaterial Forward(string id, bool attributeOffsets = false)
             => new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE.ShaderMaterial")
         {
             CullWithVertexDisplacement = displacementBound.HasValue,
-            UsePremultipliedAttributeOffsets = instanceAttributes && UsesTranslucentProgram,
+            UsePremultipliedAttributeOffsets = attributeOffsets && UsesTranslucentProgram,
             RasterState = new()
             {
                 Side = side switch { Side.FrontSide => ForwardSide.Front, Side.BackSide => ForwardSide.Back, _ => ForwardSide.Double },
@@ -299,6 +299,24 @@ public static partial class THREE
         internal ThreeForwardMaterial.Values InitialForwardValues { get; set; }
         public bool CookFacingNormals => Standard?.Material is MeshLitMaterial;
         private (ShaderProgram Fragment, ShaderProgram Vertex)? shaders;
+        private MaterialAttribute[]? vertexAttributeLayout;
+
+        private MaterialAttribute[] VertexAttributeLayout()
+            => vertexAttributeLayout ??= Standard is not null ||
+                (!Material.vertexShader.Contains("attribute", StringComparison.Ordinal) &&
+                 !System.Text.RegularExpressions.Regex.IsMatch(Material.vertexShader, @"\bin\s+(?:float|vec[234])\b"))
+                ? [] : MaterialAttributeInputs.For((SharedProgram ?? this).CookShaders().Vertex).Where(attribute => !attribute.PerInstance).ToArray();
+
+        internal bool UsesVertexAttributes => VertexAttributeLayout().Length != 0;
+
+        internal void CheckVertexAttributes(BufferGeometry geometry)
+        {
+            foreach (var input in VertexAttributeLayout())
+                if (geometry.getAttribute(input.Name) is not { } stream || stream is InstancedBufferAttribute ||
+                    BufferGeometry.AttributeType(stream.itemSize) != input.Type)
+                    throw new RenderContractException("THREE_ATTRIBUTE_LAYOUT",
+                        $"ShaderMaterial '{Id}' expects a vertex attribute '{input.Name}' of type {input.Type}.");
+        }
 
         public ThreeMaterialProgram Cook()
         {

@@ -703,19 +703,24 @@ public sealed unsafe partial class ForwardRenderer
         EndGpuProfileDetail(environmentTiming);
         if(!UsesTransparentLoadPass&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
-            RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
-            RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);
-            if(input.Scene.Materials.Any(m=>RenderSceneTransparency.IsSorted(m.Blend)))
+            if (input.Scene.Camera.ThreeRenderOrder)
+                RecordThreeOrderedTransparency(input, frame, instances, ref draws, ref instanceDraws);
+            else
             {
-            // A mixed alpha/additive queue must retain depth order across material and mesh IDs.
-            var visible=instances.Take(ForwardGeometryVisibleCount).ToDictionary(i=>i.ObjectId);
-            foreach(var instance in RenderSceneTransparency.Sort(input.Scene))
-            {
-                if(!visible.ContainsKey(instance.ObjectId))continue;
-                int index=instances.FindIndex(i=>i.ObjectId==instance.ObjectId);
-                Pipeline currentPipeline = default;
-                DrawForwardMaterial(input.Scene, frame, instance, index, 1, ref currentPipeline, ref draws, recordProgram: false);
-            }
+                RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
+                RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Additive,ref draws,ref instanceDraws);
+                if(input.Scene.Materials.Any(m=>RenderSceneTransparency.IsSorted(m.Blend)))
+                {
+                    // A mixed alpha/additive queue must retain depth order across material and mesh IDs.
+                    var visible=instances.Take(ForwardGeometryVisibleCount).ToDictionary(i=>i.ObjectId);
+                    foreach(var instance in RenderSceneTransparency.Sort(input.Scene))
+                    {
+                        if(!visible.ContainsKey(instance.ObjectId))continue;
+                        int index=instances.FindIndex(i=>i.ObjectId==instance.ObjectId);
+                        Pipeline currentPipeline = default;
+                        DrawForwardMaterial(input.Scene, frame, instance, index, 1, ref currentPipeline, ref draws, recordProgram: false);
+                    }
+                }
             }
             int uiTiming = _recordMainDrawProfile && uiCount > 0 ? BeginGpuProfileDetail("main-inline-ui") : -1;
             RecordForwardUi(uiCount,ref draws);
@@ -740,6 +745,15 @@ public sealed unsafe partial class ForwardRenderer
         foreach (uint mask in sequence.Masks)
         {
             Pipeline current = default;
+            if (scene.Camera.ThreeRenderOrder)
+            {
+                foreach (int index in Enumerable.Range(0, visible).Where(i => sequence.Includes(mask, instances[i]) &&
+                    scene.Materials[instances[i].MaterialIndex].Blend == ForwardMaterialBlend.Opaque)
+                    .OrderBy(i => instances[i].RenderOrder))
+                    DrawForwardMaterial(scene, frame, instances[index], index, 1, ref current, ref draws);
+                RecordThreeOrderedTransparency(input, frame, instances, ref draws, ref instanceDraws, sequence, mask);
+                continue;
+            }
             _orderedPremultiplied.Clear();
             for (int i = 0; i < visible;)
             {
@@ -749,7 +763,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (material.Blend != ForwardMaterialBlend.Opaque)
                 {
                     var batch = instance.TransparentBatch;
-                    _orderedPremultiplied.Add((i++, TransparentDepth(scene.Camera, batch?.SortPosition ?? instance.World.Translation),
+                    _orderedPremultiplied.Add((i++, 0, 0, TransparentDepth(scene.Camera, batch?.SortPosition ?? instance.World.Translation),
                         batch?.FirstObjectId ?? instance.ObjectId, instance.ObjectId));
                     continue;
                 }
@@ -776,10 +790,70 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+    private void RecordThreeOrderedTransparency(ForwardFrameInput input, DescriptorSet frame, List<ForwardInstance> instances,
+        ref int draws, ref int instanceDraws, ThreeRasterSequence? sequence = null, uint mask = 0)
+    {
+        var scene = input.Scene;
+        _orderedPremultiplied.Clear();
+        _transparentBatchDeclarations.Clear();
+        bool namedAuthorOrder = sequence is null && _materialProgramLibrary is { IsAuthorComposition: true };
+        var declarations = namedAuthorOrder
+            ? scene.Instances.Select((instance, index) => (instance.ObjectId, Index: index))
+                .ToDictionary(entry => entry.ObjectId, entry => entry.Index)
+            : null;
+        for (int i = 0; i < ForwardGeometryVisibleCount; i++)
+        {
+            var instance = instances[i];
+            if (sequence is not null && !sequence.Includes(mask, instance)) continue;
+            var material = scene.Materials[instance.MaterialIndex];
+            if (material.Blend == ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true) continue;
+            var batch = instance.TransparentBatch;
+            int queue = 0;
+            double depth;
+            if (sequence is not null || batch is not null)
+                depth = TransparentDepth(scene.Camera, batch?.SortPosition ?? instance.World.Translation);
+            else if (RenderSceneTransparency.IsSorted(material.Blend))
+            {
+                queue = 2;
+                depth = -RenderSceneTransparency.Depth(scene, instance);
+            }
+            else if (!instance.BatchInstance && material.RasterState.SortBackToFront)
+            {
+                var center = MeshClipBounds(scene.Meshes[instance.MeshIndex])?.Center ?? new(0, 0, 0, 1);
+                var world = Vector4.Transform(center, instance.World);
+                depth = TransparentDepth(scene.Camera, new(world.X, world.Y, world.Z));
+            }
+            else
+            {
+                queue = material.Blend == ForwardMaterialBlend.Additive ? 1 : 0;
+                depth = 0;
+            }
+            long declaration;
+            if (sequence is not null || queue == 2) declaration = batch?.FirstObjectId ?? instance.ObjectId;
+            else
+            {
+                int index = queue == 0 && declarations is not null ? declarations[instance.ObjectId] : i;
+                if (batch is not null)
+                {
+                    _transparentBatchDeclarations.TryAdd(batch.FirstObjectId, index);
+                    index = _transparentBatchDeclarations[batch.FirstObjectId];
+                }
+                declaration = index;
+            }
+            _orderedPremultiplied.Add((i, instance.RenderOrder, queue, depth, declaration, instance.ObjectId));
+        }
+        SortTransparentQueue();
+        Pipeline current = default;
+        DrawTransparentQueue(input, frame, instances, namedAuthorOrder: false, mergeAuthorRows: false,
+            ref current, ref draws, ref instanceDraws);
+    }
+
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
-        bool hasRenderOrder = input.Scene.Instances.Any(instance =>
+        bool hasRenderOrder = input.Scene.Camera.ThreeRenderOrder
+            ? input.Scene.Instances.Any(instance => instance.RenderOrder != 0 && input.Scene.Materials[instance.MaterialIndex].Blend == blend)
+            : input.Scene.Instances.Any(instance =>
             (instance.RenderOrder != 0 &&
                 (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
                  !input.Scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied)) ||
@@ -868,14 +942,18 @@ public sealed unsafe partial class ForwardRenderer
     }
     private readonly Dictionary<uint, int> _premultipliedOffsets = [];
     private readonly Dictionary<uint, int> _transparentBatchDeclarations = [];
-    private readonly List<(int Offset, float Priority, long Declaration, uint ObjectId)> _orderedPremultiplied = [];
+    private readonly List<(int Offset, float RenderOrder, int Queue, double Priority, long Declaration, uint ObjectId)> _orderedPremultiplied = [];
 
     private static float TransparentDepth(ForwardCamera camera, Vector3 position)
         => Vector3.Dot(position - camera.Eye, camera.ViewDirection);
 
     private void SortTransparentQueue() => _orderedPremultiplied.Sort(static (a, b) =>
     {
-        int order = a.Priority.CompareTo(b.Priority);
+        int order = a.RenderOrder.CompareTo(b.RenderOrder);
+        if (order != 0) return order;
+        order = a.Queue.CompareTo(b.Queue);
+        if (order != 0) return order;
+        order = a.Priority.CompareTo(b.Priority);
         if (order != 0) return order;
         order = a.Declaration.CompareTo(b.Declaration);
         return order != 0 ? order : a.ObjectId.CompareTo(b.ObjectId);
@@ -948,7 +1026,7 @@ public sealed unsafe partial class ForwardRenderer
             previousDeclaration = declaration;
             previousObjectId = instance.ObjectId;
             previousBatch = instance.TransparentBatch;
-            _orderedPremultiplied.Add((offset, order, declaration, instance.ObjectId));
+            _orderedPremultiplied.Add((offset, 0, 0, order, declaration, instance.ObjectId));
         }
         if (sort) SortTransparentQueue();
 
@@ -994,7 +1072,8 @@ public sealed unsafe partial class ForwardRenderer
                 }
             }
             if (namedAuthorOrder) current = default;
-            DrawForwardMaterial(scene, frame, first, start.Offset, count, ref current, ref draws);
+            DrawForwardMaterial(scene, frame, first, start.Offset, count, ref current, ref draws,
+                recordProgram: !scene.Camera.ThreeRenderOrder || !RenderSceneTransparency.IsSorted(material.Blend));
             if (count > 1) instanceDraws++;
             i += count;
         }

@@ -169,6 +169,7 @@ public static partial class THREE
         {
             var draw = commands[index];
             var camera = usesOffscreenCameras ? PerViewCamera(draw) : draw.RenderCamera!;
+            if (renderOrders is not null) camera = camera with { ThreeRenderOrder = true };
             if (draw.Target is null && CompensateScreen)
                 camera = camera with { ThreeDisplay = usesOffscreenCameras,
                     ClearColor = camera.ClearColor is { } color ? ScreenClear(color) : null };

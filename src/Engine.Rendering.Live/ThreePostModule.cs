@@ -123,6 +123,17 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         foreach (var draw in Draws.Skip(renderer.MainDrawIndex + 1).SkipLast(1))
         {
             if (draw.Material is not { } material) continue;
+            if (renderer.ColorTargetExtent(draw.Target) is { } extent)
+            {
+                var dest = PostTarget(colors, draw.Id, extent, draw.Target!.type);
+                var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+                var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true), draw);
+                var compute = dest.BuildGlslPass(graph, draw.Id, output);
+                colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
+                    material.InitialValues(compute), Samples(material, compute));
+                buffers.Add(draw.Id, dest);
+                continue;
+            }
             var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear);
             input = colors.Shader(draw.Id, input, cooker.Cook(program, RenderShaderKind.Color).Package,
                 material.InitialValues(program), samples: Samples(material, program));
@@ -159,14 +170,21 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 {
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
                     THREE.SourceKind.NumericTarget => ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
+                    THREE.SourceKind.ColorPass when buffers.TryGetValue(source.Id, out var buffer) =>
+                        ColorSampleBinding.Buffer(buffer, texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.View => ColorSampleBinding.RenderViewInput(source.Plane, texture.SamplingFilter),
-                    THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => ColorSampleBinding.Depth(colors.SceneDepth),
+                    THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => program.IsGlslPass
+                        ? ColorSampleBinding.Depth() : ColorSampleBinding.Depth(colors.SceneDepth),
                     _ => ColorSampleBinding.Color(images[source.Id], texture.SamplingFilter, texture.SamplingAddress)
                 });
             }
             return samples;
         }
     }
+
+    private static RenderStorageBuffer PostTarget(ColorPipelineBuilder colors, string id, THREE.PostTargetExtent extent, THREE.TextureType type)
+        => colors.GlslPostTarget(id, new RenderBufferExtent(extent.Width, extent.Height) { RelativeLevel = extent.RenderLevel },
+            type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
 
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding, THREE.TextureType? targetType = null)
     {
@@ -189,6 +207,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
                 THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
                     ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
+                THREE.SourceKind.ColorPass when texture is THREE.RenderTargetTexture color && renderer.ColorTargetExtent(color.Target) is not null =>
+                    graph.StorageBuffer(name, TextureMipFilter.None, color.Target.type == THREE.HalfFloatType),
                 THREE.SourceKind.View => graph.PostTexture2D(name,
                     source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor),
                 THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => graph.Depth2D(name),

@@ -61,7 +61,7 @@ public sealed partial class ColorPipelineBuilder
     {
         if (output.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
             throw new RenderContractException("GLSL_TARGET_FORMAT", "GLSL targets use RGBA32F or RGBA16F.");
-        if (output.Extent.LayerRows != 0 || (output.Extent.Width == 0
+        if (output.Extent.LayerRows != 0 || (output.PostRasterGlsl || output.Extent.Width == 0
             ? output.Lifetime != RenderResourceLifetime.FrameTransient : output.Lifetime != RenderResourceLifetime.Retained))
             throw new RenderContractException("GLSL_TARGET_LAYOUT", "Use a fixed retained GlslTarget or a frame-transient GlslScreenTarget.");
     }
@@ -79,6 +79,16 @@ public sealed partial class ColorPipelineBuilder
             RenderResourceLifetime.FrameTransient, format, numericTexture: true);
         output.IsDeclaredGlslTarget = true;
         output.GlslPostFilter = filter;
+        return output;
+    }
+
+    // A post-raster GLSL pass can also use a fixed destination or match a floor-divided viewport.
+    internal RenderStorageBuffer GlslPostTarget(string id, RenderBufferExtent extent, RenderBufferFormat format)
+    {
+        var output = DeclareStorageBuffer(id, extent with { RoundRenderLevelDown = extent.Width == 0 },
+            RenderBufferUsage.All, RenderResourceLifetime.FrameTransient, format, numericTexture: true);
+        output.PostRasterGlsl = output.IsDeclaredGlslTarget = true;
+        RequireGlslTargetLayout(output);
         return output;
     }
 
@@ -183,6 +193,7 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlySet<string> GlslPrepassIds => glslPrepassIds;
     internal bool UsesGlslPasses => glslPrepassIds.Count != 0 || UsesGlslScreenPasses;
     internal bool UsesGlslScreenPasses { get; private set; }
+    internal bool UsesOrderedGlslPostPasses => buffers.Any(buffer => buffer.PostRasterGlsl);
 
     internal void ValidateGlslScreenTarget(string target, RenderMsaaSamples msaa, bool deferred)
     {
@@ -198,8 +209,10 @@ public sealed partial class ColorPipelinePlan
 
     private (ColorPassDefinition[] Passes, HashSet<string> Prepasses) OrderGlslPasses(ColorPassDefinition[] definitions)
     {
-        var shaders = definitions.Where(p => p.Shader?.Program.IsGlslPass == true).ToArray();
+        var ordered = buffers.Where(buffer => buffer.PostRasterGlsl).Select(buffer => buffer.Resource).ToHashSet(StringComparer.Ordinal);
+        var shaders = definitions.Where(p => p.Shader?.Program.IsGlslPass == true && !ordered.Contains(p.Output)).ToArray();
         var prepasses = new HashSet<string>(StringComparer.Ordinal);
+        UsesGlslScreenPasses = ordered.Count != 0;
         if (shaders.Length == 0) return (definitions, prepasses);
 
         var graphResources = new Dictionary<string, GraphResource>(StringComparer.Ordinal);
@@ -207,7 +220,7 @@ public sealed partial class ColorPipelinePlan
             .ToDictionary(pair => pair.resource, pair => pair.pass, StringComparer.Ordinal);
         var screenPasses = buffers.Where(buffer => buffer.Extent.Width == 0 && producers.ContainsKey(buffer.Resource))
             .Select(buffer => producers[buffer.Resource].Id).ToHashSet(StringComparer.Ordinal);
-        UsesGlslScreenPasses = screenPasses.Count != 0;
+        UsesGlslScreenPasses |= screenPasses.Count != 0;
         var dataTextures = buffers.Where(b => b.DataTexture is not null).Select(b => b.Resource).ToHashSet(StringComparer.Ordinal);
         var graphPasses = new List<GraphPass>(shaders.Length);
         foreach (var pass in shaders)

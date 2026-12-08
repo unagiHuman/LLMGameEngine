@@ -102,7 +102,7 @@ public static partial class THREE
         }
     }
 
-    /// <summary>Indexed or nonindexed triangle geometry with position, normal and uv attributes.</summary>
+    /// <summary>Indexed or nonindexed triangle geometry with built-in and named float vertex attributes.</summary>
     public class BufferGeometry
     {
         private readonly Dictionary<string, Float32BufferAttribute> inputs = new(StringComparer.Ordinal);
@@ -149,6 +149,14 @@ public static partial class THREE
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
+        internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv";
+        internal IEnumerable<KeyValuePair<string, Float32BufferAttribute>> VertexAttributes
+            => inputs.Where(pair => !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
+        internal int VertexAttributeCount { get; private set; }
+        internal static ShaderValueType AttributeType(int size) => size switch
+        {
+            1 => ShaderValueType.Float, 2 => ShaderValueType.Float2, 3 => ShaderValueType.Float3, _ => ShaderValueType.Float4
+        };
         private uint[]? indices;
         private IReadOnlyList<int>? indexView;
         public IReadOnlyList<int>? index
@@ -178,6 +186,8 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(attribute);
             if (attribute is InstancedBufferAttribute)
             {
+                if (inputs.TryGetValue(name, out var existing) && existing is not InstancedBufferAttribute && !IsBuiltInAttribute(name))
+                    throw new RenderContractException("THREE_ATTRIBUTE_RATE", $"'{name}' is already a vertex attribute.");
                 if (this is InstancedBufferGeometry)
                 {
                     if (!inputs.ContainsKey(name) && InstanceAttributes.Count() >= ForwardInstance.MaximumInstanceAttributes)
@@ -200,9 +210,32 @@ public static partial class THREE
             {
                 "position" or "normal" => 3,
                 "uv" => 2,
-                _ => throw ThreeContract.Unsupported($"BufferGeometry.setAttribute('{name}')", "Use position, normal or uv in P0.")
+                _ => 0
             };
-            if (attribute.itemSize != expected)
+            if (expected == 0)
+            {
+                if (importedMesh is not null)
+                    throw new RenderContractException("THREE_ATTRIBUTE_IMPORTED", "Add custom attributes to author-created BufferGeometry.");
+                try { ForwardAttribute.ValidateName(name); }
+                catch (RenderContractException error) { throw new RenderContractException("THREE_ATTRIBUTE_NAME", error.Message); }
+                if (name is "color" or "instanceMatrix" or "instanceColor")
+                    throw new RenderContractException("THREE_ATTRIBUTE_NAME", $"'{name}' is reserved by the Three shader interface.");
+                if (attribute.itemSize is < 1 or > 4)
+                    throw new RenderContractException("THREE_ATTRIBUTE_SIZE", $"BufferGeometry '{name}' requires itemSize 1 through 4.");
+                if (inputs.TryGetValue(name, out var existing))
+                {
+                    if (existing is InstancedBufferAttribute)
+                        throw new RenderContractException("THREE_ATTRIBUTE_RATE", $"'{name}' is already an instance attribute.");
+                }
+                else
+                {
+                    if (VertexAttributeCount >= ForwardMesh.MaximumVertexAttributes)
+                        throw new RenderContractException("THREE_ATTRIBUTE_CAPACITY",
+                            $"BufferGeometry supports {ForwardMesh.MaximumVertexAttributes} custom vertex attributes. Cannot add '{name}'.");
+                    VertexAttributeCount++;
+                }
+            }
+            else if (attribute.itemSize != expected)
                 throw new RenderContractException("THREE_ATTRIBUTE_SIZE", $"BufferGeometry {name} requires itemSize {expected}.");
             inputs[name] = attribute;
             Revision++;
@@ -323,6 +356,8 @@ public static partial class THREE
                     "BufferGeometry requires one normal per position. Call computeVertexNormals() or setAttribute('normal', …). If present, uv must also match.");
             int count = positions.count;
             RenderSceneBudget.Mesh(count, indices?.Length ?? count, budget, id);
+            if (VertexAttributeCount != 0)
+                budget.ValidateInput(checked(count * (32L + VertexAttributeCount * 16L) + (indices?.Length ?? count) * 4L));
             var triangles = Triangles(count);
             var generated = normals is null ? ComputeNormals(positions, triangles) : null;
             var vertices = new ForwardVertex[count];
@@ -331,7 +366,30 @@ public static partial class THREE
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
             hash.AppendData(MemoryMarshal.AsBytes(triangles.AsSpan()));
-            return new(new ForwardMesh(id, vertices, triangles, Convert.ToHexStringLower(hash.GetHashAndReset()), "THREE.BufferGeometry"));
+            var mesh = new ForwardMesh(id, vertices, triangles, "", "THREE.BufferGeometry");
+            if (VertexAttributeCount != 0)
+            {
+                mesh = mesh with { VertexAttributes = VertexAttributes.Select(pair => PackAttribute(pair.Key, pair.Value, count)).ToArray() };
+                mesh.AppendVertexStreamsToHash(hash);
+            }
+            return new(mesh with { AssetSha256 = Convert.ToHexStringLower(hash.GetHashAndReset()) });
+        }
+
+        private static ForwardAttribute PackAttribute(string name, Float32BufferAttribute attribute, int count)
+        {
+            if (attribute.count != count)
+                throw new RenderContractException("THREE_ATTRIBUTE_COUNT",
+                    $"BufferGeometry '{name}' has {attribute.count} items for {count} positions.");
+            // Float attributes are passed through unchanged, including normalized Float32Array values.
+            var values = new N.Vector4[count];
+            for (int i = 0; i < count; i++)
+            {
+                var packed = attribute.Packed(i);
+                if (!RenderMath.Finite(packed))
+                    throw new RenderContractException("THREE_ATTRIBUTE_VALUE", $"BufferGeometry '{name}' item {i} must be finite.");
+                values[i] = packed;
+            }
+            return ForwardAttribute.Restore(name, AttributeType(attribute.itemSize), values);
         }
 
         internal void BuildFaces(params (N.Vector3 Normal, N.Vector3 U, N.Vector3 V, float Depth, float Width, float Height, int X, int Y)[] faces)

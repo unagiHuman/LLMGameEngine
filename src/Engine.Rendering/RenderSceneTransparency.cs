@@ -30,7 +30,7 @@ public static class RenderSceneTransparency
         });
         return rows.Select(r=>r.Instance).ToArray();
     }
-    private static double Depth(ForwardScene scene,ForwardInstance instance)
+    internal static double Depth(ForwardScene scene,ForwardInstance instance)
     {
         var vertices=scene.Meshes[instance.MeshIndex].Vertices;
         var min=vertices[0].Position;var max=min;
