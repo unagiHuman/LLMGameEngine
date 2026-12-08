@@ -10,6 +10,7 @@ public sealed class RenderDeviceCapabilities
 {
     private readonly string[] implementations;
     private readonly string[] features;
+    internal Func<IReadOnlyList<Engine.Three.THREE.WebGLRenderer.ViewColorAttachment>, Action?>? StageThreeViewColors { get; set; }
     public RenderDeviceLimits? Limits {get;private set;}
     public RenderDeviceMemory? Memory {get;private set;}
     public string Backend { get; }
@@ -83,6 +84,13 @@ public sealed class RenderDeviceCapabilities
         return this;
     }
     public bool Supports(string implementation) => Array.BinarySearch(implementations, implementation, StringComparer.Ordinal) >= 0;
+
+    /// <summary>Allow the Three scene adapter to stage color attachments on this live device before accepting a sampler switch.</summary>
+    public void BindThreeViewColors(Engine.Three.THREE.WebGLRenderer renderer)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        renderer.StageColorAttachments = StageThreeViewColors;
+    }
 
     private string[] CompatibleImplementations()
     {

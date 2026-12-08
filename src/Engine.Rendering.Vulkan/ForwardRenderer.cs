@@ -513,21 +513,22 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             throw;
         }
     }
-    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit)
+    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit,bool recoverable=false)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TargetAllocation);
 #endif
         if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)}、cube={cube}");
+        void CheckImage(Result result, string operation) { if (recoverable) CandidateCheck(result, operation); else Check(result, operation); }
         var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:arrayLayers,BarrierAspect=HasStencil(format)?ImageAspectFlags.DepthBit|ImageAspectFlags.StencilBit:aspect};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=samples,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         try
         {
-            Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
+            CheckImage(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
-            Check(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
-            var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();image.AttachmentView=image.View;
-            if(HasStencil(format)){view.SubresourceRange.AspectMask=image.BarrierAspect;Check(_vk.CreateImageView(_device,in view,null,out image.AttachmentView),"CreateAttachmentView");Created();}
+            CheckImage(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckImage(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
+            var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};CheckImage(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();image.AttachmentView=image.View;
+            if(HasStencil(format)){view.SubresourceRange.AspectMask=image.BarrierAspect;CheckImage(_vk.CreateImageView(_device,in view,null,out image.AttachmentView),"CreateAttachmentView");Created();}
             return image;
         }
         catch

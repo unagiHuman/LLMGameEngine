@@ -152,7 +152,7 @@ Set `ENGINE_GPU_PROFILE_DIRECTORY` and `ENGINE_GPU_PROFILE_COLOR_STATISTICS=1` f
 
 Use `ENGINE_GPU_PROFILE_VIEWS=1` for normal timing. Each `view-publication/<id>` interval covers the post-raster image transitions and format conversion, when needed, inside `view-offscreen-<id>`. In separate runs use `ENGINE_GPU_PROFILE_DRAWS=1` and sum the `main-draw`, `view-draw` or `transparent-draw` intervals for each material/program per frame. Draw timings serialize GPU work and can change the result.
 
-Three light targets with a `depthTexture` and an offscreen `OrthographicCamera` automatically omit the color and object ID attachments when Cook rules out color reads. Check `THREE_TARGET_COLOR` in the development diagnostics to see which target qualifies. A possible color sampler switch or feedback read retains color. `depthOnly = true` requires the depth-only path and diagnoses a direct color binding.
+Three light targets with a `depthTexture` and an offscreen `OrthographicCamera` can start without color and object ID attachments. An actual color sampler switch enables those attachments on the next draw of the target, including a producer drawn before the reader in that same frame. An initial binding to `target.texture` keeps color from the start. Check `THREE_TARGET_COLOR` in development diagnostics for the decision and the first feedback read's one-pixel default when no color image is available. `depthOnly = true` requires the depth-only path and diagnoses a direct color binding.
 
 With a profiling output directory, `ENGINE_GPU_PROFILE_COLOR_EXPERIMENT` selects one diagnostic intervention per process.
 
