@@ -140,9 +140,6 @@ public static partial class THREE
                 foreach (var (name, texture) in material.Samplers)
                 {
                     var source = RequireSource(texture, name);
-                    if (ColorTargetExtent(draw.Target) is not null && source.Kind == SourceKind.View)
-                        throw new RenderContractException("THREE_COLOR_TARGET_SAMPLER",
-                            $"{draw.Id}/{name}: a reduced or HalfFloat post target reads data textures, prior post targets, or the main target.");
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);

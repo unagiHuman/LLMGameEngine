@@ -244,11 +244,12 @@ public static partial class THREE
                 bool b => new ThreeUniformValue(ShaderValueType.Bool, new(b ? 1 : 0, 0, 0, 0)),
                 Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v.value, 0, 0)),
                 Vector3 v => new ThreeUniformValue(ShaderValueType.Float3, new(v.value, 0)),
+                Vector4 v => new ThreeUniformValue(ShaderValueType.Float4, v.value),
                 Color c => new ThreeUniformValue(ShaderValueType.Float3, new(c.value, 0)),
                 N.Vector2 v => new ThreeUniformValue(ShaderValueType.Float2, new(v, 0, 0)),
                 N.Vector4 v => new ThreeUniformValue(ShaderValueType.Float4, v),
                 _ => throw ThreeContract.Unsupported($"ShaderMaterial.uniforms['{name}'].value ({uniform?.rawValue?.GetType().Name ?? "null"})",
-                    "Use a scalar, bool, Vector2, Vector3, Matrix4, Color or System.Numerics.Vector2 or Vector4.")
+                    "Use a scalar, bool, THREE.Vector2, THREE.Vector3, THREE.Vector4, Matrix4, Color, System.Numerics.Vector2 or System.Numerics.Vector4.")
             };
             if (!RenderMath.Finite(result.Value))
                 throw new RenderContractException("THREE_SHADER_UNIFORM_VALUE", $"ShaderMaterial.uniforms['{name}'].value must be finite.");
