@@ -42,8 +42,11 @@ public static class ShaderCompiler
         => GenerateCore(fragment, null, bindingAbi, null, vertex.UsesGlslVertexFields, shadowAlpha);
 
     internal static ShaderBuildResult GenerateMaterialVertex(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
-        =>GenerateCore(vertex,null,bindingAbi,vertex.HasGlslVertex?
-            fragment.GlslVaryings.Select(v=>v.Name).ToHashSet(StringComparer.Ordinal):null);
+    {
+        var used = vertex.HasGlslVertex ? fragment.GlslVaryings.Select(v => v.Name).ToHashSet(StringComparer.Ordinal) : null;
+        if (ThreeVertexInputs.ClipOutputIndex(vertex) >= 0) used!.Add(ShaderGlslCompiler.ThreeClipOutput);
+        return GenerateCore(vertex, null, bindingAbi, used);
+    }
 
     private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings,bool linkedVertexFields=false,
         int? shadowAlpha = null)
@@ -786,6 +789,10 @@ internal static class ShaderValidation
         foreach(var varying in program.GlslVaryingData)
         {
             bool vertexProgram=program.HasGlslVertex;
+            if (varying.Name == ShaderGlslCompiler.ThreeClipOutput &&
+                (!vertexProgram || !program.UsesThreeNumericPolicy || program.DisplacementBound.HasValue ||
+                    varying.Flat || varying.Type != ShaderValueType.Float4 || varying.NodeId is null))
+                throw ShaderErrors.Fail("SHADER_GLSL_VARYING_INTERFACE", "Invalid Three clip-space output.", source: varying.Source);
             if(!ShaderTypes.Identifier(varying.Name)||
                ShaderGlslVaryings.BoundName(varying.Name)&&!(ThreeVertexInputs.IsThreeProgram(program)&&ThreeVertexInputs.OrdinaryVarying(varying.Name))||
                !varyingNames.Add(varying.Name)||

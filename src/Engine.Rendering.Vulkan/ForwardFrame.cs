@@ -15,9 +15,11 @@ public sealed unsafe partial class ForwardRenderer
 {
     private readonly byte[] _uniformBytes; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
     private uint ColorFrameBytes => (uint)_uniformBytes.Length;
-    private uint ShadowlessColorFrameBytes => ColorFrameBytes == ForwardLayout.ThreeColorFrameBytes ? ColorFrameBytes : ForwardLayout.FrameBytes;
+    private uint ShadowlessColorFrameBytes => ColorFrameBytes >= ForwardLayout.ThreeColorFrameBytes ? ColorFrameBytes : ForwardLayout.FrameBytes;
     private static bool UsesThreeColorFrame(MaterialShaderPackage package) =>
         MaterialShaderAuthoring.LinksThreeColorVertex(package.Fragment, package.Vertex);
+    private static bool UsesThreeRasterFrame(MaterialShaderPackage package) =>
+        MaterialShaderAuthoring.UsesThreeRasterFrame(package.Fragment, package.Vertex);
     private ForwardClipBounds? MeshClipBounds(ForwardMesh mesh)
         => _meshes.TryGetValue(mesh.Id, out var target) ? target.ClipBounds : null;
     private void EnsureMesh(ForwardMesh mesh, bool immutableSnapshot = false)
@@ -232,10 +234,10 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteUniform(ForwardFrameInput input,uint shadowSize)
     {
-        PackFrameUniform(input, shadowSize, _uniformBytes);
+        PackFrameUniform(input, shadowSize, _uniformBytes, _renderWidth, _renderHeight);
         UploadFrameUniform(_uniformBytes);
     }
-    private static void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes)
+    private static void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes, uint width, uint height)
     {
         // Bytes 208..223 (render view values) exist only in colour-pass frames; shadow frames copy the first 208.
         var c = input.Scene.Camera;
@@ -252,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
             data[23] = offset.Y;
             data[27] = 1;
         }
-        if (bytes.Length == ForwardLayout.ThreeColorFrameBytes)
+        if (bytes.Length >= ForwardLayout.ThreeColorFrameBytes)
         {
             var view = c.ThreeCamera?.View ?? c.LightViewProjection;
             view.M14 = view.M24 = view.M34 = 0;
@@ -260,6 +262,9 @@ public sealed unsafe partial class ForwardRenderer
                 0, 0, data[54], data[27] - 1, data[19], data[23], data[55], data[27]);
             Matrix(data, ForwardLayout.ViewFrameBytes / sizeof(float), view * projection);
         }
+        if (bytes.Length == ForwardLayout.ThreeRasterFrameBytes)
+            Vector(data, ForwardLayout.ThreeColorFrameBytes / sizeof(float),
+                new(height, 2 * c.JitterPixels.X / width, 2 * c.JitterPixels.Y / height, 0));
         // Perspective Three screen passes use the negative flag. Existing shaders
         // only test for a positive orthographic flag, and the frame layout stays fixed.
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:c.ThreeDisplay?-1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));

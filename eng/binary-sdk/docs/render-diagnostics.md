@@ -1008,7 +1008,10 @@ API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [glsl-shader](../examples/glsl-shader/README.md)
 
-Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_CUTOUT_PAIR, SHADER_GLSL_DISCARD_DEFERRED, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE, SHADER_GLSL_VERTEX_POSITION_FORM, THREE_SHADER_GLSL
+Codes: SHADER_GLSL_AGGREGATE_BOUND, SHADER_GLSL_BRANCH_RUNTIME, SHADER_GLSL_CONTROL_EAGER, SHADER_GLSL_CONTROL_IR, SHADER_GLSL_CONTROL_LEGACY_DERIVATIVE, SHADER_GLSL_CUTOUT_PAIR, SHADER_GLSL_DISCARD_DEFERRED, SHADER_GLSL_INCLUDE, SHADER_GLSL_INCLUDE_SYMBOL, SHADER_GLSL_STRUCT, SHADER_GLSL_TYPED_NUMERIC_SIGNATURE, SHADER_GLSL_VERTEX_POSITION_FORM, SHADER_GLSL_VERTEX_CLIP_BOUND, THREE_SHADER_GLSL
+
+- In Three `ShaderMaterial`, `gl_Position` is the built-in WebGL clip-space output. Assign it with a `vec4`, including on every reachable path that emits a vertex. Remove any declaration of the built-in name. The separate local-space `GlslInputs.Vertex` entry accepts `transformed` and `objectNormal` and retains its direct projection shorthand.
+- `SHADER_GLSL_VERTEX_CLIP_BOUND` means that the material specifies a local `displacementBound` together with a general clip position. An arbitrary projection supplies no local displacement for the engine to check. Omit the bound and set `mesh.frustumCulled = false` when the original bounds could hide visible geometry, or use the direct affine form to keep the local displacement contract.
 
 ## Shader graph input diagnostics
 

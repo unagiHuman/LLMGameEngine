@@ -5,6 +5,7 @@ namespace Engine.Rendering;
 /// <summary>Pointwise color programs for composable GPU passes. Bindings are supplied by the public color plan.</summary>
 public static partial class ColorShaderAuthoring
 {
+    internal const string ThreeFullscreenCoordinate = "float4(float(tid.x)+.5,float(p.outHeight-1-tid.y)+.5,0,1)";
     public const string BindingAbi = "engine-color-64-v1";
     public const string SampledBindingAbi = "engine-sampled-color-64-v1";
     public const string ViewBindingAbi = "engine-view-color-64-v1";
@@ -75,6 +76,7 @@ public static partial class ColorShaderAuthoring
                     "color" or "auxColor" => p.Type == ShaderValueType.Float4 && Color(p.Semantic),
                     "depth" => p.Type == ShaderValueType.Float && p.Semantic == ShaderSemantic.None,
                     "uv" => p.Type == ShaderValueType.Float2 && p.Semantic == ShaderSemantic.None,
+                    ShaderProgram.GlslPassFragCoordinate => program.UsesThreeNumericPolicy && p.Type == ShaderValueType.Float4 && p.Semantic == ShaderSemantic.None,
                     RenderViewInputs.WorldPositionInput => p.Type == ShaderValueType.Float3 && p.Semantic == ShaderSemantic.WorldPosition,
                     RenderViewInputs.ViewDepthInput or RenderViewInputs.CameraDistanceInput => p.Type == ShaderValueType.Float && p.Semantic == ShaderSemantic.None,
                     RenderViewInputs.SurfaceValidInput => p.Type == ShaderValueType.Bool && p.Semantic == ShaderSemantic.None,
@@ -109,7 +111,8 @@ public static partial class ColorShaderAuthoring
             offset += size;
             return size == 1 ? value : "float" + size + "(" + value + ")";
         }
-        string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
+        string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) :
+            p.Name == ShaderProgram.GlslPassFragCoordinate ? ThreeFullscreenCoordinate : p.Name));
         bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
         if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth);
         // The generated function remains first so its SourceMap lines keep their original positions.

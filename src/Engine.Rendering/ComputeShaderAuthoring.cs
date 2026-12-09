@@ -108,7 +108,7 @@ public static class ComputeShaderAuthoring
             : program.IsGlslPass ? parameter.Name switch
             {
                 ShaderProgram.GlslPassRowCoordinate => "float4(float2(tid.xy)+.5,0,1)",
-                "glslPassFragCoord" => "float4(float(tid.x)+.5,float(p.outHeight-1-tid.y)+.5,0,1)",
+                ShaderProgram.GlslPassFragCoordinate => ColorShaderAuthoring.ThreeFullscreenCoordinate,
                 "glslResolution" => "float2(p.outWidth,p.outHeight)",
                 _ => parameter.Name
             } : parameter.Name;
