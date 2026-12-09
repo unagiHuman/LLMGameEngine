@@ -180,7 +180,12 @@ public static partial class THREE
             N.Matrix4x4 ObjectWorld, bool FrustumCulled, bool CastShadow, bool ReceiveShadow, float Order,
             int MatrixVersion, int ColorVersion, int GeometryVersion, int GeometryPositionVersion,
             N.Matrix4x4[] LocalRows, N.Matrix4x4[] Worlds, N.Vector3[] Colors, AttributeSnapshot[] Attributes,
-            TransparentInstanceBatch? TransparentDraw);
+            TransparentInstanceBatch? TransparentDraw)
+        {
+            /// <summary>Drawn rows. An InstancedMesh whose count changed keeps all capacity rows registered and
+            /// collapses the rows past count, so later count changes patch transforms instead of the row set.</summary>
+            internal int Drawn { get; init; } = Worlds.Length;
+        }
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
 
@@ -283,7 +288,7 @@ public static partial class THREE
         {
             var mesh = entry.Mesh;
             var instanced = mesh as InstancedMesh;
-            return mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Worlds.Length || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
+            return mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Drawn || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
                 castShadow != entry.CastShadow || receiveShadow != entry.ReceiveShadow || order != entry.Order ||
                 (instanced?.instanceMatrix.Version ?? -1) != entry.MatrixVersion || (instanced?.ColorVersion ?? -1) != entry.ColorVersion ||
                 mesh.geometry.Revision != entry.GeometryVersion ||
@@ -310,6 +315,10 @@ public static partial class THREE
                 return previous;
 
             int count = BatchCount(mesh);
+            // After the first count change, an InstancedMesh keeps its capacity rows (see Batch.Drawn).
+            bool collapse = instanced is not null && previous is not null &&
+                (previous.Worlds.Length != previous.Drawn || count != previous.Drawn);
+            int rows = collapse ? instanced!.Capacity : count;
             if (instanced is null) budget.ValidateInput(checked((long)count * (256 + attributes.Length * 32L)));
             int reserved = previous?.ReservedObjects ?? 0;
             bool newId = previous is null || count > reserved;
@@ -320,12 +329,12 @@ public static partial class THREE
                 nextObjectId = checked(nextObjectId + (uint)reserved);
             }
             string id = newId ? Name("threeBatch", first) : previous!.Id;
-            bool resize = previous is null || count != previous.Worlds.Length;
+            bool resize = previous is null || rows != previous.Worlds.Length;
             int matrixVersion = instanced?.instanceMatrix.Version ?? -1;
             bool newLocalRows = previous is null || matrixVersion != previous.MatrixVersion;
             var localRows = newLocalRows ? (instanced is null ? [] : instanced.LocalRows.ToArray()) : previous!.LocalRows;
-            bool matrices = resize || newLocalRows || mesh.World != previous!.ObjectWorld;
-            var worlds = matrices ? BuildWorlds(mesh, count, localRows) : previous!.Worlds;
+            bool matrices = resize || newLocalRows || mesh.World != previous!.ObjectWorld || count != previous.Drawn;
+            var worlds = matrices ? BuildWorlds(mesh, count, localRows, rows) : previous!.Worlds;
             var transparentDraw = previous?.TransparentDraw;
             if (UsesGroupedTransparency(mesh))
             {
@@ -336,7 +345,7 @@ public static partial class THREE
             }
             int colorVersion = instanced?.ColorVersion ?? -1;
             var colors = resize || previous!.ColorVersion != colorVersion
-                ? Enumerable.Range(0, count).Select(row => instanced?.ColorAt(row) ?? N.Vector3.One).ToArray()
+                ? Enumerable.Range(0, rows).Select(row => instanced?.ColorAt(row) ?? N.Vector3.One).ToArray()
                 : previous.Colors;
             var streams = attributes.Select((pair, i) =>
             {
@@ -345,12 +354,12 @@ public static partial class THREE
                     throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_COUNT", $"'{name}' has {attribute.count} values for {count} instances.");
                 var prior = previous is not null && i < previous.Attributes.Length ? previous.Attributes[i] : null;
                 if (!resize && prior?.Data.Name == name && prior.Source == attribute && prior.Version == attribute.Version) return prior;
-                var values = new N.Vector4[count];
-                for (int row = 0; row < values.Length; row++) values[row] = attribute.Packed(row);
+                var values = new N.Vector4[rows];
+                for (int row = 0; row < Math.Min(rows, attribute.count); row++) values[row] = attribute.Packed(row);
                 return new AttributeSnapshot(attribute, attribute.Version, ForwardAttribute.Restore(name, attribute.Type, values));
             }).ToArray();
 
-            if (resize || previous!.GeometryId != geometry || previous.FrustumCulled != mesh.frustumCulled)
+            if (newId || previous!.GeometryId != geometry || previous.FrustumCulled != mesh.frustumCulled)
             {
                 if (previous is not null) RemoveBatch(builder, previous);
                 if (worlds.Length > 0)
@@ -359,10 +368,14 @@ public static partial class THREE
             }
             else
             {
-                if (matrices) PatchWorlds(builder, id, previous.Worlds, worlds);
+                // A count change within the reserved rows keeps the drawn prefix: only the rows past the
+                // smaller count are removed or added, so the other rows keep their registration.
+                int before = previous.Worlds.Length, kept = Math.Min(before, worlds.Length);
+                for (int row = kept; row < before; row++) builder.RemoveInstance(RowId(id, row));
+                if (matrices) PatchWorlds(builder, id, previous.Worlds.AsSpan(0, kept), worlds.AsSpan(0, kept));
                 if (castShadow != previous.CastShadow || receiveShadow != previous.ReceiveShadow || order != previous.Order ||
                     transparentDraw != previous.TransparentDraw)
-                    for (int row = 0; row < worlds.Length; row++)
+                    for (int row = 0; row < kept; row++)
                     {
                         string rowId = RowId(id, row);
                         if (castShadow != previous.CastShadow) builder.SetCastShadow(rowId, castShadow);
@@ -372,7 +385,7 @@ public static partial class THREE
                     }
                 if (colors != previous.Colors || !streams.SequenceEqual(previous.Attributes))
                 {
-                    for (int row = 0; row < worlds.Length; row++)
+                    for (int row = 0; row < kept; row++)
                     {
                         if (colors[row] == previous.Colors[row] && SameAttributes(streams, previous.Attributes, row))
                             continue;
@@ -380,9 +393,17 @@ public static partial class THREE
                         builder.SetThreeBatchValues(RowId(id, row), colors[row], values);
                     }
                 }
+                if (worlds.Length > before)
+                {
+                    int added = worlds.Length - before;
+                    var tail = streams.Select(s => ForwardAttribute.Restore(s.Data.Name, s.Data.Type,
+                        Enumerable.Range(before, added).Select(row => row < s.Source.count ? s.Source.Packed(row) : default).ToArray())).ToArray();
+                    builder.AddInstances(id, geometry, recipe.Id, worlds.AsSpan(before), first, colors.AsSpan(before), tail,
+                        castShadow, order, mesh.frustumCulled, receiveShadow, transparentDraw, firstRow: before);
+                }
             }
             return new(id, first, reserved, mesh, mesh.geometry, geometry, mesh.World, mesh.frustumCulled, castShadow, receiveShadow, order, matrixVersion,
-                colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw);
+                colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw) { Drawn = count };
         }
 
         private static N.Vector3 BatchSortPosition(Mesh mesh, ReadOnlySpan<N.Matrix4x4> localRows, bool boundsChanged)
@@ -420,14 +441,19 @@ public static partial class THREE
                 throw new RenderContractException("THREE_INSTANCE_SORT_BOUNDS", "Transparent instance bounds must have a finite world center.");
             return world;
         }
-        private static N.Matrix4x4[] BuildWorlds(Mesh mesh, int count, N.Matrix4x4[] local)
+        private static N.Matrix4x4[] BuildWorlds(Mesh mesh, int count, N.Matrix4x4[] local, int rows)
         {
-            var result = new N.Matrix4x4[count];
+            var result = new N.Matrix4x4[rows];
             if (mesh is InstancedMesh)
-                for (int i = 0; i < result.Length; i++) result[i] = local[i] * mesh.World;
-            else Array.Fill(result, mesh.World);
+                for (int i = 0; i < count; i++) result[i] = local[i] * mesh.World;
+            else Array.Fill(result, mesh.World, 0, count);
+            // Rows past count stay registered with a zero-area transform at the mesh origin: the rasterizer
+            // covers no sample with them, and the transform stays invertible for the retained-scene checks.
+            if (rows > count) Array.Fill(result, CollapsedRow * mesh.World, count, rows - count);
             return result;
         }
+
+        private static readonly N.Matrix4x4 CollapsedRow = N.Matrix4x4.CreateScale(1e-6f);
 
         private static bool SameAttributes(AttributeSnapshot[] first, AttributeSnapshot[] second, int row)
         {
@@ -436,7 +462,7 @@ public static partial class THREE
             return true;
         }
 
-        private static void PatchWorlds(RenderSceneBuilder builder, string id, N.Matrix4x4[] before, N.Matrix4x4[] after)
+        private static void PatchWorlds(RenderSceneBuilder builder, string id, ReadOnlySpan<N.Matrix4x4> before, ReadOnlySpan<N.Matrix4x4> after)
         {
             int row = 0;
             while (row < after.Length)
@@ -444,7 +470,7 @@ public static partial class THREE
                 if (before[row] == after[row]) { row++; continue; }
                 int first = row++;
                 while (row < after.Length && before[row] != after[row]) row++;
-                builder.SetInstanceTransforms(id, first, after.AsSpan(first, row - first));
+                builder.SetInstanceTransforms(id, first, after.Slice(first, row - first));
             }
         }
 

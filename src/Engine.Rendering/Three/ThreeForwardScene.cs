@@ -402,12 +402,19 @@ public static partial class THREE
 
         private bool CastShadow(Mesh mesh) => mesh is not (Points or Sprite) && mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
 
-        private bool ReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial
+        /// <summary>A per-render material instance casts no shadow: the mesh's own instance already does.</summary>
+        private bool CastShadow(InstanceRegistration entry) => !entry.Swap && CastShadow(entry.Mesh);
+
+        private bool ReceiveShadow(InstanceRegistration entry) => ReceiveShadow(entry.Mesh, entry.Material);
+
+        private bool ReceiveShadow(Mesh mesh) => ReceiveShadow(mesh, mesh.material);
+
+        private bool ReceiveShadow(Mesh mesh, Material material) => material is ShaderMaterial
             ? hasShaderBatches || hasNamedVertexAttributes || usesOffscreenCameras || OmitShadowlessBinding
             : mesh.receiveShadow || OmitShadowlessBinding;
 
         private void SetPoseFlags(InstanceRegistration entry)
             => (entry.FrustumCulled, entry.CastShadow, entry.ReceiveShadow) =
-                (entry.Mesh.frustumCulled, CastShadow(entry.Mesh), ReceiveShadow(entry.Mesh));
+                (entry.Mesh.frustumCulled, CastShadow(entry), ReceiveShadow(entry));
     }
 }

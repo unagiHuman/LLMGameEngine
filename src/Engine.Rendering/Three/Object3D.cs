@@ -210,8 +210,9 @@ public static partial class THREE
                 ArgumentNullException.ThrowIfNull(value);
                 if (assignedMaterial == value) return;
                 if (!assignedMaterial.visible || !value.visible) Interlocked.Increment(ref materialSelectionRevision);
+                var previous = assignedMaterial;
                 assignedMaterial = value;
-                MaterialAssignments.Note(this);
+                MaterialAssignments.Note(this, previous);
             }
         }
     }

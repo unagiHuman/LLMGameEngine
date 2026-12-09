@@ -35,6 +35,8 @@ public static partial class THREE
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
+        /// <summary>Meshes drawn with the material they had at this render, when it differs from the frame's last assignment.</summary>
+        internal Dictionary<Mesh, Material>? Materials { get; init; }
         internal TargetLayout? Layout { get; init; }
         /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
         internal Texture[]? QuadSamplers { get; init; }
@@ -146,7 +148,6 @@ public static partial class THREE
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
             if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
-            CheckMaterialAssignments();
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
             bool drawn = commands.Any(draw => draw.Target == activeTarget);
@@ -199,7 +200,7 @@ public static partial class THREE
                 };
             }
             commands.Add(draw);
-            MaterialAssignments.Begin();
+            MaterialAssignments.Begin(commands.Count);
             clearRequested = false;
             depthClearRequested = false;
         }

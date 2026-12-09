@@ -61,7 +61,7 @@ public static partial class THREE
         private static bool SameSelection(ThreeDraw first, ThreeDraw second)
             => first.Scene == second.Scene && (first.Hidden is { } hidden
                 ? second.Hidden is { } other && hidden.SetEquals(other)
-                : second.Hidden is null);
+                : second.Hidden is null) && SameMaterials(first.Materials, second.Materials);
 
         private ThreeDraw? layerCubeSelection;
 
@@ -92,7 +92,7 @@ public static partial class THREE
                 return;
             }
 
-            bool hasHidden = commands.Any(draw => draw.Hidden is not null) || acceptedCube?.Selection.Hidden is not null;
+            bool hasHidden = commands.Any(draw => draw.Hidden is not null || draw.Materials is not null) || acceptedCube?.Selection.Hidden is not null;
             // Reuse the Scene masks when visibility is unmodified. Otherwise assign one bit
             // per distinct draw selection so the same scene can have different visible objects.
             var selections = new List<ThreeDraw>();
@@ -127,13 +127,22 @@ public static partial class THREE
                     if (node is not Mesh) continue;
                     uint mask = hasHidden ? 0 : sceneLayers[root];
                     for (int i = 0; i < selections.Count; i++)
-                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true) mask |= 1u << i;
+                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true &&
+                            selections[i].Materials?.ContainsKey((Mesh)node) != true) mask |= 1u << i;
                     if (node is Mesh batch && IsBatch(batch))
                     {
                         var entry = batches[batch];
                         for (uint i = 0; i < entry.Worlds.Length; i++) layers.Add(entry.FirstObject + i, mask);
                     }
                     else if (node is Mesh mesh) layers.Add(instances[mesh].ObjectId, mask);
+                }
+                foreach (var ((mesh, material), entry) in swapInstances)
+                {
+                    uint mask = 0;
+                    for (int i = 0; i < selections.Count; i++)
+                        if (selections[i].Materials is { } materials && materials.TryGetValue(mesh, out var used) && used == material)
+                            mask |= 1u << i;
+                    layers.Add(entry.ObjectId, mask);
                 }
             }
             instanceLayers = layers.Select(row => new RenderViewInstanceLayers(row.Key, row.Value)).ToArray();

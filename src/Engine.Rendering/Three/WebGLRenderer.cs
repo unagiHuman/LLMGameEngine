@@ -67,6 +67,8 @@ public static partial class THREE
             internal bool FrustumCulled { get; set; }
             internal bool CastShadow { get; set; }
             internal bool ReceiveShadow { get; set; }
+            /// <summary>Draws the mesh with a material it had at an earlier render of the frame.</summary>
+            internal bool Swap { get; init; }
             internal bool Matches(Mesh mesh, BufferGeometry geometry) => ReferenceEquals(Geometry, geometry) && ReferenceEquals(Material, mesh.material);
         }
 
@@ -119,6 +121,7 @@ public static partial class THREE
                         lastViewport = viewport;
                     }
                     animation(milliseconds);
+                    ResolveMaterialSwaps();
                 }
                 finally
                 {
@@ -297,9 +300,11 @@ public static partial class THREE
                             : recipe.Material.Forward(recipe.Id, attributeOffsets: recipe.InstanceAttributes.Count != 0 || recipe.UsesVertexAttributes));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
+                CommitSwapInstances();
             }
             catch
             {
+                nextSwapInstances = null;
                 geometries = oldGeometry;
                 instances = oldInstances;
                 batches = oldBatches;
@@ -337,8 +342,21 @@ public static partial class THREE
                 var world = DrawWorld(mesh);
                 float order = Order(mesh, view);
                 if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled ||
-                    entry.CastShadow != CastShadow(mesh) || entry.ReceiveShadow != ReceiveShadow(mesh))
+                    entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
                     poseUpdates.Add((entry, world, order));
+            }
+            if (swapInstances.Count != 0 || commands.Any(static draw => draw.Materials is not null))
+            {
+                if (SwapInstancesChanged()) topologyChanged = true;
+                else
+                    foreach (var entry in swapInstances.Values)
+                    {
+                        var world = DrawWorld(entry.Mesh);
+                        float order = Order(entry.Mesh, view, entry.Material);
+                        if (entry.World != world || entry.Order != order || entry.FrustumCulled != entry.Mesh.frustumCulled ||
+                            entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
+                            poseUpdates.Add((entry, world, order));
+                    }
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
             bool batchChanged = batches.Values.Any(entry => BatchChanged(entry,
@@ -351,8 +369,17 @@ public static partial class THREE
                 Dictionary<Mesh, InstanceRegistration>? nextInstances = null;
                 Dictionary<Mesh, Batch>? nextBatches = null;
                 retiredGeometryIds = [];
-                ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
+                try
+                {
+                    ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
+                }
+                catch
+                {
+                    nextSwapInstances = null;
+                    throw;
+                }
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
+                CommitSwapInstances();
                 foreach (var retired in retiredGeometryIds) freeGeometryIds.Enqueue(retired);
                 retiredGeometryIds = null;
                 RefreshLayers();
@@ -391,7 +418,8 @@ public static partial class THREE
                 {
                     bool membershipChanged = nextBatches.Any(pair => pair.Value.Worlds.Length != batches[pair.Key].Worlds.Length);
                     batches = nextBatches;
-                    if (membershipChanged) RefreshLayers();
+                    // Rows only carry view layers when a frame selects visibility per draw or scene.
+                    if (membershipChanged && useInstanceLayers) RefreshLayers();
                 }
                 foreach (var (entry, world, order) in poseUpdates)
                 {
@@ -519,6 +547,7 @@ public static partial class THREE
             }
             foreach (var (mesh, prior) in instances)
                 if (!nextInstances.ContainsKey(mesh)) candidate.RemoveInstance(prior.Id);
+            ApplySwapInstances(candidate, view, nextGeometry);
             foreach (var (mesh, prior) in batches)
                 if (!nextBatches.ContainsKey(mesh)) RemoveBatch(candidate, prior);
             foreach (var (geometry, prior) in geometries)
@@ -549,17 +578,19 @@ public static partial class THREE
                 entry => (float)(Array.BinarySearch(sorted, entry.Value) - baseline));
         }
 
-        private float Order(Mesh mesh, N.Matrix4x4 view)
+        private float Order(Mesh mesh, N.Matrix4x4 view) => Order(mesh, view, mesh.material);
+
+        private float Order(Mesh mesh, N.Matrix4x4 view, Material material)
             => renderOrders is { } orders ? orders[mesh] :
-                mesh.material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
+                material.UsesTranslucentProgram ? N.Vector3.Transform(mesh.World.Translation, view).Z : 0;
 
         private void ApplyPose(RenderSceneBuilder candidate, InstanceRegistration entry, N.Matrix4x4 world, float order)
         {
             if (world != entry.World) candidate.SetTransform(entry.Id, world);
             if (order != entry.Order) candidate.SetThreeRenderOrder(entry.Id, order);
             if (entry.FrustumCulled != entry.Mesh.frustumCulled) candidate.SetThreeFrustumCulling(entry.Id, entry.Mesh.frustumCulled);
-            if (entry.CastShadow != CastShadow(entry.Mesh)) candidate.SetCastShadow(entry.Id, CastShadow(entry.Mesh));
-            if (entry.ReceiveShadow != ReceiveShadow(entry.Mesh)) candidate.SetThreeReceiveShadow(entry.Id, ReceiveShadow(entry.Mesh));
+            if (entry.CastShadow != CastShadow(entry)) candidate.SetCastShadow(entry.Id, CastShadow(entry));
+            if (entry.ReceiveShadow != ReceiveShadow(entry)) candidate.SetThreeReceiveShadow(entry.Id, ReceiveShadow(entry));
         }
 
         private static void ApplyEdit(RenderSceneBuilder builder, Action<RenderSceneBuilder> edit)
