@@ -401,13 +401,20 @@ public static partial class THREE
                 else offscreenViews[count] = previous;
                 count++;
             }
+            List<RenderOutputView>? overlays = null;
+            for (int i = mainDraw + 1; i < commands.Count; i++)
+                if (commands[i].Overlay)
+                    (overlays ??= []).Add(new(declaration[i].Id, DrawCamera(i), new(0, 0, viewport.innerWidth, viewport.innerHeight),
+                        Layers: useInstanceLayers ? drawLayers[i] : uint.MaxValue) { Overlay = true });
             if (dirty || (previousViews?.Views.Count ?? 0) != count)
-                views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null
+                views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null || overlays is not null
                     ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
                         mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs,
                         !contractChanged && previousViews?.Views.Count == count ? previousViews.ContractIdentity : null)
                     : null;
             else views = previousViews;
+            if (overlays is not null && views is not null && !views.OutputViews.SequenceEqual(overlays))
+                views = views.WithOutputViews(overlays);
             viewPlan = activePlan;
             contractMaterialInputs = materialViewInputs;
             contractPostInputs = postViewInputs;

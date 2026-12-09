@@ -28,6 +28,9 @@ public readonly record struct RenderViewportRect(int X, int Y, int Width, int He
 public sealed record RenderOutputView(string Id, ForwardCamera Camera, RenderViewportRect Viewport,
     RenderViewportRect? Scissor = null, uint Layers = uint.MaxValue)
 {
+    /// <summary>Keep the main color and clear depth before drawing (Three overlay after clearDepth()).</summary>
+    internal bool Overlay { get; init; }
+
     internal void Validate()
     {
         RenderLight.ValidateId(Id);
