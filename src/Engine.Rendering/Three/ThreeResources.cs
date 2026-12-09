@@ -54,6 +54,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create WebGLRenderTarget inside ThreeScene.Create().");
                 cookedTargets.TryAdd(target, (draw.Id, draw.Layout!.Value));
             }
+            DetectPingPongs();
             if (createdResources is not { } resources) return;
             int index = 0;
             foreach (var target in resources.Targets)
@@ -82,6 +83,27 @@ public static partial class THREE
             return sources.Values.ToArray();
         }
 
+        /// <summary>The producer that <paramref name="reader"/> samples: the latest earlier write of the texture's target in the frame.</summary>
+        public ThreeTextureSource TextureSource(Texture texture, ThreeDraw reader)
+        {
+            var first = TextureSource(texture);
+            int index = Array.FindIndex(declaration, draw => draw.Id == reader.Id);
+            return index < 0 ? first : LatestWrite(declaration, index, texture, first);
+        }
+
+        private static ThreeTextureSource LatestWrite(IReadOnlyList<ThreeDraw> draws, int reader, Texture texture, ThreeTextureSource first)
+        {
+            if (first.Plane != RenderViewPlane.Color || first.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
+                texture is not RenderTargetTexture color) return first;
+            for (int j = Math.Min(reader, draws.Count) - 1; j >= 0; j--)
+            {
+                var draw = draws[j];
+                if (draw.Target != color.Target || draw.LoadsTarget) continue;
+                return draw.Scene is not null || draw.Id == first.Id ? first : first with { Id = draw.Id, Kind = SourceKind.ColorPass };
+            }
+            return first;
+        }
+
         public ThreeTextureSource TextureSource(Texture texture)
         {
             CapturePrograms();
@@ -92,10 +114,13 @@ public static partial class THREE
         private void FreezeResources()
         {
             postTargets.Clear();
+            var written = new HashSet<WebGLRenderTarget>();
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
                 if (draw.LoadsTarget || draw.Target is not { } target) continue;
+                // A later fullscreen write of the same target (a → b → a) is resolved per reader by LatestWrite.
+                if (!written.Add(target)) continue;
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
                 if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
@@ -105,6 +130,7 @@ public static partial class THREE
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
+            ClassifyPreviousReads();
             var readers = new List<RenderViewMaterialInput>();
             var cubeReaders = new List<RenderCubeMaterialInput>();
             int fieldBindings = 0;
@@ -146,15 +172,18 @@ public static partial class THREE
                     throw ThreeContract.Unsupported(draw.Label + " numeric target order", "Draw fixed-size fullscreen targets before scene cameras.");
                 foreach (var (name, texture) in material.Samplers)
                 {
-                    var source = RequireSource(texture, name);
+                    var source = LatestWrite(declaration, i, texture, RequireSource(texture, name));
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
-                    if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i)
+                    // A numerical draw reads the previous frame of a target written later in the frame (ThreePingPong).
+                    if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i && !(numerical && previousReads.ContainsKey((draw.Id, name))))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", numerical && source.Kind == SourceKind.NumericTarget
-                            ? $"{draw.Id}/{name} reads {source.Id} before it is drawn. A previous-frame read of another target is not supported: the engine keeps a numeric target's previous frame only for the draw that writes that same target (GLSL_PASS_HISTORY_OWNER)."
+                            ? $"{draw.Id}/{name} reads {source.Id}, the target this draw writes (a feedback loop)."
                             : $"{draw.Id}/{name} reads {source.Id} before it is produced.")
-                        { Hint = "Draw the target before reading it in the same frame, or keep the state in one target and read it with the seed-then-step order within a frame." };
+                        { Hint = numerical && source.Kind == SourceKind.NumericTarget
+                            ? "Write to another WebGLRenderTarget and read this one, or swap two targets each frame ([prev, dst] = [dst, prev])."
+                            : "Draw the target before reading it in the same frame." };
                     if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
                             "Render numerical targets before the scene and read only DataTexture or an earlier numerical target.");

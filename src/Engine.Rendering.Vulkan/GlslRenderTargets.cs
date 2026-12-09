@@ -240,9 +240,12 @@ public sealed partial class ColorPipelinePlan
                     continue; // The final render graph owns dependencies on main depth and the Forward shadow maps.
                 if (sample.HistoryHandle is {} history)
                 {
+                    // 2026-12-09 (user decision): a GLSL pass may read the previous frame of any retained GLSL target
+                    // written by a GLSL pass of this plan, not only its own. StoreHistory keeps format and extent equal.
                     if (history.ColorSpace != ShaderSemantic.None || !histories.Any(h => h.Resource == resource
-                        && (pass.Writes(h.Source) || IsOwnedStepChain(shaders, pass, sampleName, sample, h))))
-                        throw new RenderContractException("GLSL_PASS_HISTORY_OWNER", "A GLSL pass can sample only the NumericHistory stored from its own target.");
+                        && (pass.Writes(h.Source) || IsOwnedStepChain(shaders, pass, sampleName, sample, h)
+                            || shaders.Any(writer => writer.Writes(h.Source) && !screenPasses.Contains(writer.Id)))))
+                        throw new RenderContractException("GLSL_PASS_HISTORY_OWNER", "A GLSL pass can sample only the NumericHistory stored from a fixed GLSL target written in the same plan.");
                     graphResources.TryAdd(resource, new(resource, "buffer", "float32", true, null) { InitialAccess = "transfer-write" });
                 }
                 else if (dataTextures.Contains(resource))
