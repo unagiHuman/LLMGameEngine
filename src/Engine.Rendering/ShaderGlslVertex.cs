@@ -26,7 +26,7 @@ public sealed partial class ShaderGlslCompiler
 
         internal LinkedVaryings(ShaderGlslCompiler compiler,Unit unit,ShaderProgram vertex,Dictionary<string,Bound> fragmentBindings)
         {
-            this.compiler=compiler;outputs=vertex.GlslVaryings;
+            this.compiler=compiler;outputs=vertex.GlslVaryings.Where(v => v.Name != ThreeClipOutput).ToArray();
             vertexParameterNames=vertex.Parameters.Select(p=>p.Name).ToHashSet(StringComparer.Ordinal);
             Inputs=new(fragmentBindings,StringComparer.Ordinal);
             foreach(var output in outputs)
@@ -88,14 +88,23 @@ public sealed partial class ShaderGlslCompiler
     private static ShaderBuildException VertexResourceError(ShaderSourceSpan source,string name)
         => ShaderErrors.Fail("SHADER_GLSL_VERTEX_RESOURCE",VertexResourceHint,source:source,actual:name);
 
-    // The legacy route accepts matrix names only in the standard clip-position expression.
-    private static Unit PrepareVertex(Unit unit, bool threeBuiltins, bool threeInstances)
+    private const string VertexPositionForm = "SHADER_GLSL_VERTEX_POSITION_FORM";
+    internal const string ThreeClipOutput = "gl_Position";
+
+    // Keep the established local-position lowering for the direct affine shorthand.
+    // Any use that observes the clip vector needs the authored homogeneous output.
+    private static Unit PrepareVertex(Unit unit, bool threeBuiltins, bool threeInstances, bool useDefaultVertex, bool clipOutput = false)
     {
         const string hint="Assign transformed and objectNormal in local space, or use gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0). Read world position in the fragment as vWorldPosition.";
-        bool Forbidden(string name)=>name == "gl_Position" ||
+        bool Forbidden(string name)=>(!clipOutput && name == ThreeClipOutput) ||
             !threeBuiltins && name is "projectionMatrix" or "modelViewMatrix" or "modelMatrix" or "viewMatrix" or "normalMatrix";
-        ShaderBuildException Reject(Token token)=>new(ShaderErrors.Diagnostic("SHADER_GLSL_VERTEX_POSITION_FORM","Unsupported vertex position or matrix use.",source:token.Span,actual:token.Text,
-            hint:threeBuiltins ? "Assign gl_Position once as projectionMatrix * viewMatrix * worldPosition, or projectionMatrix * modelViewMatrix * vec4(localPosition, 1.0). Use a vec4 for affine intermediate positions and instanceMatrix only on an InstancedMesh." : hint));
+        ShaderBuildException Reject(Token token)=>new(ShaderErrors.Diagnostic(VertexPositionForm,
+            clipOutput ? "gl_Position is a built-in vec4 output and cannot be redeclared." : "Unsupported vertex position or matrix use.",
+            source:token.Span,actual:token.Text,hint:clipOutput ? null : hint));
+        void CheckDeclaration(Token token)
+        {
+            if (Forbidden(token.Text) || token.Text == ThreeClipOutput) throw Reject(token);
+        }
         void ExpressionCheck(Expression e)
         {
             switch(e)
@@ -106,7 +115,7 @@ public sealed partial class ShaderGlslCompiler
                 case Binary b:ExpressionCheck(b.Left);ExpressionCheck(b.Right);break;
                 case Conditional c:ExpressionCheck(c.Condition);ExpressionCheck(c.Yes);ExpressionCheck(c.No);break;
                 case Call c:
-                    if(Forbidden(c.Identifier.Text))throw Reject(c.Identifier);
+                    CheckDeclaration(c.Identifier);
                     if(c.Identifier.Text is "textureProj" or "textureOffset" or "textureGather")
                         throw VertexResourceError(c.Span,c.Identifier.Text);
                     foreach(var a in c.Arguments)ExpressionCheck(a);break;
@@ -115,6 +124,7 @@ public sealed partial class ShaderGlslCompiler
             }
         }
         int assignments=0;
+        bool shadowsMatrix = false;
         Statement Rewrite(Statement s,bool entry,bool topLevel=false)
         {
             switch(s)
@@ -122,7 +132,9 @@ public sealed partial class ShaderGlslCompiler
                 case Block b:return b with{Statements=b.Statements.Select(x=>Rewrite(x,entry)).ToArray()};
                 case Sequence q:return q with{Statements=q.Statements.Select(x=>Rewrite(x,entry,topLevel)).ToArray()};
                 case Variable v:
-                    if(Forbidden(v.Identifier.Text))throw Reject(v.Identifier);
+                    CheckDeclaration(v.Identifier);
+                    if (entry && topLevel && v.Identifier.Text is "projectionMatrix" or "modelViewMatrix" or "instanceMatrix")
+                        shadowsMatrix = true;
                     if(v.Initial is not null)ExpressionCheck(v.Initial);
                     if(entry&&topLevel&&v.Identifier.Text is "transformed" or "objectNormal")
                     {
@@ -131,26 +143,17 @@ public sealed partial class ShaderGlslCompiler
                         return new Assignment(new Token("=",v.Span),new Name(v.Identifier),v.Initial);
                     }
                     return v;
-                case Assignment a when a.Target is Name {Value.Text:"gl_Position"} name:
-                    if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*"} product)
+                case Assignment a when !clipOutput && a.Target is Name {Value.Text:ThreeClipOutput} name:
+                    if(!entry||(threeBuiltins&&(!topLevel||shadowsMatrix))||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*"} product)
                         throw Reject(name.Value);
-                    if (threeBuiltins && ThreeWorldProduct(product) is { } world)
-                    {
-                        ExpressionCheck(world);
-                        var local = new Binary(product.Operator,
-                            new Name(new Token("engineThreeWorldToLocal", name.Span)), world);
-                        return a with
-                        {
-                            Target = new Name(new Token("transformed", name.Span)),
-                            Value = new Member(new Token("xyz", name.Span), local)
-                        };
-                    }
                     var left = product.Left;
                     var right = product.Right;
                     if (threeInstances && left is Binary { Operator.Text: "*", Right: Name { Value.Text: "instanceMatrix" } } instancedLeft)
                         left = instancedLeft.Left;
                     else if (threeInstances && right is Binary { Operator.Text: "*", Left: Name { Value.Text: "instanceMatrix" } } instancedRight)
                         right = instancedRight.Right;
+                    else if (threeInstances && !useDefaultVertex)
+                        throw Reject(name.Value);
                     if (left is Binary { Operator.Text: "*", Left: Name { Value.Text: "projectionMatrix" }, Right: Name { Value.Text: "modelViewMatrix" } } &&
                         right is Call { Identifier.Text: "vec4", Arguments.Length: 2 } vec && vec.Arguments[1] is Literal one &&
                         one.Value.Text.TrimEnd('f','F') == "1.0")
@@ -158,21 +161,7 @@ public sealed partial class ShaderGlslCompiler
                         ExpressionCheck(vec.Arguments[0]);
                         return a with { Target = new Name(new Token("transformed", name.Span)), Value = vec.Arguments[0] };
                     }
-                    if (!threeBuiltins || StripLeadingMatrix(product, "projectionMatrix") is not { } viewPosition)
-                        throw Reject(name.Value);
-                    ExpressionCheck(viewPosition);
-                    var worldPosition = StripLeadingMatrix(viewPosition, "viewMatrix") ??
-                        (StripLeadingMatrix(viewPosition, "modelViewMatrix") is { } objectPosition
-                            ? MatrixProduct("modelMatrix", objectPosition)
-                            : MatrixProduct("engineThreeViewToWorld", viewPosition));
-                    return a with
-                    {
-                        Target = new Name(new Token("transformed", name.Span)),
-                        Value = new Member(new Token("xyz", name.Span), MatrixProduct("engineThreeWorldToLocal", worldPosition))
-                    };
-
-                    Expression MatrixProduct(string matrix, Expression point) =>
-                        new Binary(product.Operator, new Name(new Token(matrix, name.Span)), point);
+                    throw Reject(name.Value);
                 case Assignment a:ExpressionCheck(a.Target);ExpressionCheck(a.Value);return a;
                 case ExpressionStatement e:ExpressionCheck(e.Value);return e;
                 case If i:ExpressionCheck(i.Condition);return i with{Yes=Rewrite(i.Yes,entry),No=i.No is null?null:Rewrite(i.No,entry)};
@@ -183,32 +172,17 @@ public sealed partial class ShaderGlslCompiler
             }
         }
 
-        static Expression? StripLeadingMatrix(Expression expression, string matrix)
-        {
-            if (expression is not Binary { Operator.Text: "*" } product) return null;
-            if (product.Left is Name name && name.Value.Text == matrix) return product.Right;
-            return StripLeadingMatrix(product.Left, matrix) is { } left ? product with { Left = left } : null;
-        }
-
-        static Expression? ThreeWorldProduct(Binary product)
-        {
-            if (product.Left is Binary { Operator.Text: "*", Left: Name { Value.Text: "projectionMatrix" },
-                    Right: Name { Value.Text: "viewMatrix" } }) return product.Right;
-            if (product.Left is Binary { Operator.Text: "*" } left && ThreeWorldProduct(left) is { } prefix)
-                return product with { Left = prefix };
-            return null;
-        }
         foreach(var d in unit.Declarations)
         {
-            if(Forbidden(d.Identifier.Text))throw Reject(d.Identifier);
+            CheckDeclaration(d.Identifier);
             if(d.Qualifier.Text=="uniform"&&d.Type.Text=="sampler2D"&&VertexSceneInput(d.Identifier.Text))
                 throw VertexResourceError(d.Identifier.Span,d.Identifier.Text);
             if(d.Initial is not null)ExpressionCheck(d.Initial);
         }
         return unit with{Functions=unit.Functions.Select(f=>
         {
-            if(Forbidden(f.Identifier.Text))throw Reject(f.Identifier);
-            foreach(var p in f.Parameters)if(Forbidden(p.Identifier.Text))throw Reject(p.Identifier);
+            CheckDeclaration(f.Identifier);
+            foreach(var p in f.Parameters)CheckDeclaration(p.Identifier);
             bool entry=f.Identifier.Text=="main";
             return f with{Body=f.Body with{Statements=f.Body.Statements.Select(s=>Rewrite(s,entry,true)).ToArray()}};
         }).ToArray()};

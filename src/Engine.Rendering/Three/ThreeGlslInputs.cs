@@ -32,6 +32,7 @@ public sealed partial class ShaderGlslCompiler
 {
     internal bool EnableThreeVertexBuiltins { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
+    internal bool UseDefaultThreeVertex { get; set; }
     internal bool RedThreeColorTarget { get; set; }
     internal bool QuantizeThreeColorTarget { get; set; }
     internal Func<string, ShaderExpr<ShaderFloat3>, ShaderExpr<ShaderFloat3>>? ThreeColorChunk { get; set; }
@@ -141,7 +142,15 @@ internal static class ThreeVertexInputs
 
     internal static bool IsThreeProgram(ShaderProgram program)
         => program.Parameters.Any(p => p.Name == "engineThreeView0" && p.Kind == "uniform" && p.Type == ShaderValueType.Float4
-            || CameraArgument(p) is not null || Argument(p) is not null);
+            || CameraArgument(p) is not null || Argument(p) is not null) || ClipOutputIndex(program) >= 0;
+
+    internal static int ClipOutputIndex(ShaderProgram vertex)
+    {
+        var varyings = vertex.GlslVaryingData;
+        for (int i = 0; i < varyings.Length; i++)
+            if (varyings[i].Name == ShaderGlslCompiler.ThreeClipOutput) return i;
+        return -1;
+    }
 
     internal static bool OrdinaryVarying(string name) => name is "vUv" or "vNormal" or "vWorldPosition" or "vViewDirection";
 

@@ -224,6 +224,8 @@ public static partial class THREE
             => !CustomVertexShader || Regex.Replace(vertexShader, @"\s+", "") ==
                 "varyingvec2vUv;voidmain(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}";
 
+        internal float FullscreenDepth => CustomVertexShader && UsesFullscreenVertex() ? .5f : 0f;
+
         internal ThreeUniformValue Read(string name, ShaderValueType expected)
         {
             if (!uniforms.TryGetValue(name, out var uniform))
@@ -352,6 +354,7 @@ public static partial class THREE
             var vertexGraph = ThreeGlslMath.Graph();
             var vertex = GlslInputs.Vertex(vertexGraph, vertexGraph.Constant(0f));
             vertex.EnableThreeVertexBuiltins = true;
+            vertex.UseDefaultThreeVertex = !Material.CustomVertexShader;
             vertex.ThreeControlFlow = true;
 
             var view = BindCamera(vertexGraph, vertex);
@@ -384,6 +387,7 @@ public static partial class THREE
                 {
                     var graph = ThreeGlslMath.Graph();
                     var fragment = new ShaderGlslCompiler(graph) { ThreeControlFlow = true, ThreeCutoutColor = cutoutColor };
+                    fragment.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(MaterialShaderAuthoring.ThreeFragCoord, ShaderSemantic.None));
                     Material.BindValues(graph, fragment);
                     foreach (var (name, texture) in Material.Samplers)
                     {

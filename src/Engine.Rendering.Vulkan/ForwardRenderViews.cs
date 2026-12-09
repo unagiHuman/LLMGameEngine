@@ -886,7 +886,10 @@ public sealed unsafe partial class ForwardRenderer
     private void UploadOffscreenView(RenderViewTarget target, uint shadowSize, InstancePackingSnapshot? packed)
     {
         Span<byte> uniform = stackalloc byte[_uniformBytes.Length];
-        PackFrameUniform(target.Input!, shadowSize, uniform);
+        // A scissored output view still uses the whole framebuffer's window origin.
+        uint width = target.Key.OutputOnly ? _renderWidth : (uint)target.Key.Width;
+        uint height = target.Key.OutputOnly ? _renderHeight : (uint)target.Key.Height;
+        PackFrameUniform(target.Input!, shadowSize, uniform, width, height);
         Write(target.Uniform!, uniform);
         if (target.ShadowlessFrame?.Uniform is { } shadowless)
         {

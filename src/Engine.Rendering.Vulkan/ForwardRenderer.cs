@@ -229,7 +229,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _defaultMaterialPackage=paths.MaterialPackage;
         bool threeColorVertex = paths.MaterialPrograms?.Programs.Values.Any(UsesThreeColorFrame) == true ||
             paths.MaterialPackage is { } defaultPackage && UsesThreeColorFrame(defaultPackage);
-        _uniformBytes = new byte[threeColorVertex ? ForwardLayout.ThreeColorFrameBytes : ForwardLayout.ViewFrameBytes];
+        bool threeRaster = paths.MaterialPrograms?.Programs.Values.Any(UsesThreeRasterFrame) == true ||
+            paths.MaterialPackage is { } rasterPackage && UsesThreeRasterFrame(rasterPackage);
+        _uniformBytes = new byte[threeRaster ? ForwardLayout.ThreeRasterFrameBytes :
+            threeColorVertex ? ForwardLayout.ThreeColorFrameBytes : ForwardLayout.ViewFrameBytes];
         _uploadedFrameUniform = new byte[_uniformBytes.Length];
         if (_defaultMaterialPackage is { } defaultLit && MaterialShaderAuthoring.IsGlslLit(defaultLit.Fragment))
             throw new RenderContractException("MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED", "Register the lit surface as a named material in the Forward plan.");

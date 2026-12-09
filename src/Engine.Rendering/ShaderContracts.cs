@@ -205,11 +205,12 @@ public sealed class ShaderProgram
     public bool IsGlslPass => GlslPassSource is not null;
     internal ShaderSourceSpan? GlslPassSource { get; }
     internal const string GlslPassRowCoordinate = "glslPassRowCoord";
+    internal const string GlslPassFragCoordinate = "glslPassFragCoord";
     internal bool UsesGlslPassRowCoordinates => IsGlslPass && nodes.Any(n=>n.Operation==ShaderOperation.Input&&n.Name==GlslPassRowCoordinate);
     internal bool UsesGlslVertexFields => HasGlslVertex && resources.Length!=0;
     internal static bool IsGlslPassDispatchInput(ShaderParameter p) => p.Kind == "input" &&
         p.Semantic == ShaderSemantic.None && (p.Name, p.Type) is
-        ("uv", ShaderValueType.Float2) or ("glslPassFragCoord" or GlslPassRowCoordinate, ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
+        ("uv", ShaderValueType.Float2) or (GlslPassFragCoordinate or GlslPassRowCoordinate, ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }

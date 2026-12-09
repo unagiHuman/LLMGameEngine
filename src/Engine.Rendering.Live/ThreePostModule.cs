@@ -103,7 +103,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var dest = colors.GlslTarget(draw.Id, target.width, target.height, texture.SamplingFilter, texture.SamplingAddress,
                 texture.SamplingMip, target.type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-            var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true), draw);
+            var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, depth: draw.Material!.FullscreenDepth), draw);
             var program = dest.BuildGlslPass(graph, draw.Id, rgba);
             colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(material, program));
             buffers.Add(draw.Id, dest);
@@ -131,7 +131,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             {
                 var dest = PostTarget(colors, draw.Id, extent, draw.Target!.type);
                 var graph = ThreeGlslMath.Graph();
-                var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true), draw);
+                var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, depth: draw.Material!.FullscreenDepth), draw);
                 var compute = dest.BuildGlslPass(graph, draw.Id, output);
                 colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
                     material.InitialValues(compute), Samples(material, compute));
@@ -193,7 +193,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding, THREE.TextureType? targetType = null)
     {
         var graph = ThreeGlslMath.Graph();
-        var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false), draw,
+        var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, depth: draw.Material!.FullscreenDepth), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
