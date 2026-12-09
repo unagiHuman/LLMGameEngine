@@ -34,6 +34,8 @@ public static partial class THREE
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
         internal TargetLayout? Layout { get; init; }
+        /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
+        internal Texture[]? QuadSamplers { get; init; }
         internal string Label => (Scene is null ? "quad" : "render(scene, camera)") +
             (Layout is { } layout ? $" → target {layout.Width}×{layout.Height}" : " → screen");
     }
@@ -181,6 +183,7 @@ public static partial class THREE
         {
             quad.material.CheckAlive();
             AddDraw(null, null, quad.material);
+            SnapshotQuadSamplers(quad.material);
         }
 
         public IReadOnlyList<ThreeDraw> CaptureDraws()

@@ -54,6 +54,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create WebGLRenderTarget inside ThreeScene.Create().");
                 cookedTargets.TryAdd(target, (draw.Id, draw.Layout!.Value));
             }
+            DetectPingPongs();
             if (createdResources is not { } resources) return;
             int index = 0;
             foreach (var target in resources.Targets)
@@ -129,6 +130,7 @@ public static partial class THREE
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
+            ClassifyPreviousReads();
             var readers = new List<RenderViewMaterialInput>();
             var cubeReaders = new List<RenderCubeMaterialInput>();
             int fieldBindings = 0;
@@ -174,11 +176,14 @@ public static partial class THREE
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
-                    if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i)
+                    // A numerical draw reads the previous frame of a target written later in the frame (ThreePingPong).
+                    if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i && !(numerical && previousReads.ContainsKey((draw.Id, name))))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", numerical && source.Kind == SourceKind.NumericTarget
-                            ? $"{draw.Id}/{name} reads {source.Id} before it is drawn. A previous-frame read of another target is not supported: the engine keeps a numeric target's previous frame only for the draw that writes that same target (GLSL_PASS_HISTORY_OWNER)."
+                            ? $"{draw.Id}/{name} reads {source.Id}, the target this draw writes (a feedback loop)."
                             : $"{draw.Id}/{name} reads {source.Id} before it is produced.")
-                        { Hint = "Draw the target before reading it in the same frame, or keep the state in one target and read it with the seed-then-step order within a frame." };
+                        { Hint = numerical && source.Kind == SourceKind.NumericTarget
+                            ? "Write to another WebGLRenderTarget and read this one, or swap two targets each frame ([prev, dst] = [dst, prev])."
+                            : "Draw the target before reading it in the same frame." };
                     if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
                             "Render numerical targets before the scene and read only DataTexture or an earlier numerical target.");

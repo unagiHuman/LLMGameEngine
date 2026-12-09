@@ -96,18 +96,32 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                     image.SamplingMip, image.FieldFilter, image.FieldAddress));
             }
 
+        // Numerical targets whose previous frame another draw reads (ping-pong) are declared first, with a NumericHistory
+        // stored after the frame. A cold history (first frame, new dev session) reads 0, like a new WebGL texture.
+        var previousWriters = renderer.PreviousFrameWriters;
+        var histories = new Dictionary<string, RenderHistory>(StringComparer.Ordinal);
+        if (previousWriters.Count != 0)
+            foreach (var draw in Draws.Take(renderer.MainDrawIndex))
+                if (draw.Material is not null && draw.Target is { } target)
+                {
+                    var dest = NumericTarget(draw.Id, target);
+                    buffers.Add(draw.Id, dest);
+                    if (!previousWriters.Contains(draw.Id)) continue;
+                    var history = colors.NumericHistory(draw.Id + "-prev", dest.Extent);
+                    history.Format = dest.Format;
+                    histories.Add(draw.Id, history);
+                }
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {
             if (draw.Material is not { } material || draw.Target is not { } target) continue;
-            var texture = target.texture;
-            var dest = colors.GlslTarget(draw.Id, target.width, target.height, texture.SamplingFilter, texture.SamplingAddress,
-                texture.SamplingMip, target.type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
+            var dest = previousWriters.Count != 0 ? buffers[draw.Id] : NumericTarget(draw.Id, target);
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw);
             var program = dest.BuildGlslPass(graph, draw.Id, rgba);
             colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(draw, program));
-            buffers.Add(draw.Id, dest);
+            if (previousWriters.Count == 0) buffers.Add(draw.Id, dest);
         }
+        foreach (var (id, history) in histories) colors.StoreHistory(history, buffers[id]);
 
         foreach (var recipe in renderer.CapturePrograms())
             foreach (var (name, texture) in recipe.Material.Samplers)
@@ -163,12 +177,24 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var finalProgram = BuildShader();
         return new(input, final.InitialValues(finalProgram), Samples(Final, finalProgram));
 
+        RenderStorageBuffer NumericTarget(string id, THREE.WebGLRenderTarget target)
+        {
+            var texture = target.texture;
+            return colors.GlslTarget(id, target.width, target.height, texture.SamplingFilter, texture.SamplingAddress,
+                texture.SamplingMip, target.type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
+        }
+
         Dictionary<string, ColorSampleBinding> Samples(THREE.ThreeDraw draw, ShaderProgram program)
         {
             var samples = new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal);
             foreach (var resource in program.Resources)
             {
                 var texture = draw.Material!.Samplers[resource.Name];
+                if (renderer.PreviousFrameWriter(draw, resource.Name) is { } writer)
+                {
+                    samples.Add(resource.Name, ColorSampleBinding.NumericHistory(histories[writer], texture.SamplingFilter, texture.SamplingAddress));
+                    continue;
+                }
                 var source = renderer.TextureSource(texture, draw);
                 samples.Add(resource.Name, source.Kind switch
                 {

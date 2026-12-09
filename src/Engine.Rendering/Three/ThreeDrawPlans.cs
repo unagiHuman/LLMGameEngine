@@ -50,7 +50,7 @@ public static partial class THREE
             var color = composer is not null ? ComposerSchedule() : optionalColors.Length == 0 ? null
                 : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
             activePlan = MakeDrawPlan(declaration, mainDraw, groupEnds, sceneLayers,
-                samplerSlots.Select(slot => SamplerState.Capture(slot.Texture)).ToArray(), materialViewInputs, postViewInputs, color);
+                samplerSlots.Select(slot => SamplerState.Capture(CanonTexture(slot.Texture))).ToArray(), materialViewInputs, postViewInputs, color);
             drawPlans.AddFirst(activePlan);
             drawPlanBytes = activePlan.Bytes;
             CheckFrameValues();
@@ -80,14 +80,14 @@ public static partial class THREE
             {
                 var draw = commands[i];
                 var expected = plan.Draws[i];
-                if (draw.Target != expected.Target || draw.Scene != expected.Scene || draw.SceneCamera != expected.SceneCamera ||
+                if (CanonTarget(draw.Target) != CanonTarget(expected.Target) || draw.Scene != expected.Scene || draw.SceneCamera != expected.SceneCamera ||
                     draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Layout != expected.Layout)
                     return false;
             }
             for (int i = 0; i < samplerSlots.Length; i++)
             {
                 var (material, name, _) = samplerSlots[i];
-                if (SamplerState.Capture(material.SamplerValue(name)) != plan.Samplers[i]) return false;
+                if (SamplerState.Capture(CanonTexture(material.SamplerValue(name))) != plan.Samplers[i]) return false;
             }
             return true;
         }
@@ -111,11 +111,13 @@ public static partial class THREE
                 if (ReadScreenBackground(commands) != ScreenBackground)
                     throw new RenderContractException("THREE_BACKGROUND_CHANGED", "Set Scene.background's Texture in Create() and Cook the scene.");
                 CheckResourceLayouts();
+                var acceptSwap = CheckPingPongs();
                 if (Matches(activePlan))
                 {
                     CheckFrameValues();
                     CheckSceneChanges();
                     acceptedForward = PrepareForwardFrame();
+                    acceptSwap?.Invoke();
                     return true;
                 }
 
@@ -183,6 +185,7 @@ public static partial class THREE
                 RefreshLayers(membershipChanged: newRoots, switchedPlan: true);
                 acceptedForward = candidateForward;
                 AcceptViewColorPromotions(next, promotions);
+                acceptSwap?.Invoke();
                 return true;
             }
             catch (RenderContractException error)
@@ -317,11 +320,11 @@ public static partial class THREE
             {
                 var (material, name, original) = samplerSlots[i];
                 var texture = material.SamplerValue(name);
-                samplers[i] = SamplerState.Capture(texture);
+                samplers[i] = SamplerState.Capture(CanonTexture(texture));
                 var source = sources[original];
                 if (source.Kind == SourceKind.View)
                     _ = RequireCompatibleView(original, texture, name);
-                else if (texture != original && (source.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
+                else if (CanonTexture(texture) != CanonTexture(original) && (source.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
                     source.Plane != RenderViewPlane.Color || texture is not RenderTargetTexture || texture.Layout != original.Layout))
                     throw IncompatibleSampler(name);
             }
@@ -403,7 +406,7 @@ public static partial class THREE
                 var draw = draws[i];
                 if (draw.Material is null) continue;
                 while (expected < cookMain && cookDraws[expected].Material is null) expected++;
-                if (expected == cookMain || draw.Material != cookDraws[expected].Material || draw.Target != cookDraws[expected].Target)
+                if (expected == cookMain || draw.Material != cookDraws[expected].Material || CanonTarget(draw.Target) != CanonTarget(cookDraws[expected].Target))
                     throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
                 if (draw.Layout != cookDraws[expected].Layout)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
