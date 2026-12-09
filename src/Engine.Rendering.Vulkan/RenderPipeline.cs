@@ -77,16 +77,16 @@ public sealed unsafe partial class ForwardRenderer
         ValidateMaterialFieldDeclarations();
         PrepareTransientReuseProduct();
         CreateMotionState();
-        _pipelineOutput=Image((uint)s.OutputWidth,(uint)s.OutputHeight,Format.R8G8B8A8Unorm,ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit|(_overlayShaderPaths is not null?ImageUsageFlags.ColorAttachmentBit:0),ImageAspectFlags.ColorBit,mutableSrgb:_overlayShaderPaths is not null);
+        if (!_gpuPresentation || IsDeferred || _legacyOutputSharedCopy) EnsurePipelineOutput();
         _pipelineUi=Buffer((ulong)_pipelineUiBytes.Length,BufferUsageFlags.StorageBufferBit);
         if (!_gpuPresentation && !CompactDeferredAllocations) EnsurePipelineReadbackCapacity();
         string last="extracted";if(_pipelinePaths!.ColorPipeline?.Deferred is {} deferred){CreateDeferredPipeline(deferred);BindDirectDeferredGuide();CreatePremultipliedLayer();}else AddEffect("extract-pass","dummy",last,0);
         if(_pipelinePaths!.ColorPipeline is {} plan)
         {
             CreateColorHistories(plan);
-            var textureLayouts = ThreeDataImageLayouts(plan, _materialProgramLibrary);
-            CreateDataTextures(plan, textureLayouts);
-            CreateThreeDataImages(textureLayouts);
+            var textureBindings = CollectThreeTextureBindings(plan, _materialProgramLibrary);
+            CreateDataTextures(plan, textureBindings);
+            CreateThreeDataImages(textureBindings.Layouts);
             bool displayExtent = false;
             foreach(var pass in plan.Passes)
             {
@@ -99,7 +99,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (displayExtent) _displayExtentPasses.Add(pass.Id);
                 if(pass.Kind=="image"){CreateAuthoredImage(pass);continue;}
                 AddEffect(pass.Id,display ? DisplayHdrBuffer : pass.Input,pass.Output,pass.Kind switch{"premultiplied-layer" or "sorted-alpha-layer"=>15u,"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output),
-                    allowCopyDestination: pass.Kind == "shader" && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear);
+                    allowCopyDestination: pass.Kind == "shader" && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear,
+                    authorOutput: pass.Shader is not null);
                 _effectSteps[^1]=_effectSteps[^1] with{Custom=pass};
                 if(pass.ComputePair is {} pair)foreach(string resource in pair.OtherResources())AllocateEffectBuffer(resource,6,4,plan.Buffers.Single(b=>b.Resource==resource));
                 if(pass.Shader is not null)
@@ -246,19 +247,19 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
     private void AddEffect(string id,string input,string output,uint mode,int channels=4,FsrcnnLayer? layer=null,RenderStorageBufferDefinition? buffer=null,
-        bool allowCopyDestination=false)
+        bool allowCopyDestination=false, bool authorOutput=false)
     {
         var s=_pipelineSettings!;if(!_pipelineBuffers.ContainsKey(input)){if(input!="dummy"||mode!=0 && !(mode==6&&buffer is not null))throw new RenderContractException("COLOR_PLAN_INPUT");var placeholder=Buffer(16,BufferUsageFlags.StorageBufferBit);_pipelineBuffers.Add(input,placeholder);Write(placeholder,new byte[16]);}
-        AllocateEffectBuffer(output,mode,channels,buffer,_displayExtentPasses.Contains(id),allowCopyDestination);_effectSteps.Add(new(id,input,output,mode,layer));
+        AllocateEffectBuffer(output,mode,channels,buffer,_displayExtentPasses.Contains(id),allowCopyDestination,authorOutput);_effectSteps.Add(new(id,input,output,mode,layer));
     }
     private void AllocateEffectBuffer(string output,uint mode,int channels,RenderStorageBufferDefinition? buffer,bool displayExtent=false,
-        bool allowCopyDestination=false)
+        bool allowCopyDestination=false, bool authorOutput=false)
     {
         var s=_pipelineSettings!;
         bool outputExtent=displayExtent || mode is 4 or 5 or 12;ulong bytes=outputExtent?(ulong)s.OutputWidth*(uint)s.OutputHeight*(uint)channels*4:(ulong)s.RenderWidth*(uint)s.RenderHeight*(uint)channels*4;
         var usage=BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit;
         if(mode==15||allowCopyDestination)usage|=BufferUsageFlags.TransferDstBit;
-        if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=mode==8?(ulong)extent.Width*(uint)extent.Height*(uint)channels*4:(ulong)buffer.Bytes(s.RenderWidth,s.RenderHeight);usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
+        if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=mode==8?(ulong)extent.Width*(uint)extent.Height*(uint)channels*4:(ulong)buffer.Bytes(s.RenderWidth,s.RenderHeight);usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;ValidateEffectBufferDeviceLimits(extent,bytes);}
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&CanAliasTransientBuffer(buffer);
         var retained = buffer is { Extent.Width: > 0, Lifetime: RenderResourceLifetime.Retained }
             ? BorrowResizeBuffer(output, bytes) : null;
@@ -266,10 +267,18 @@ public sealed unsafe partial class ForwardRenderer
         if (!transient && buffer is { PostRasterGlsl: true } && buffer.Resource == output)
             retained ??= BorrowDevelopmentPostScratch([output], bytes);
 #endif
-        var kind = buffer is null ? RenderMemoryKind.EngineTargets : buffer.DataTexture is null
-            ? RenderMemoryKind.AuthorTargets : RenderMemoryKind.AuthorTextures;
+        var kind = buffer?.DataTexture is not null ? RenderMemoryKind.AuthorTextures
+            : buffer is not null || authorOutput ? RenderMemoryKind.AuthorTargets : RenderMemoryKind.EngineTargets;
         _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } :
             Buffer(bytes, usage, BufferMemoryRole.GpuStorage, memoryKind: kind)));
+    }
+    private void ValidateEffectBufferDeviceLimits((int Width, int Height) extent, ulong bytes)
+    {
+        _vk.GetPhysicalDeviceProperties(_physical, out var properties);
+        if (bytes > properties.Limits.MaxStorageBufferRange ||
+            (extent.Width + 7) / 8 > properties.Limits.MaxComputeWorkGroupCount[0] ||
+            (extent.Height + 7) / 8 > properties.Limits.MaxComputeWorkGroupCount[1])
+            throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");
     }
     private Pipeline ComputePipeline(SpirvAsset asset,PipelineLayout layout)
     {
@@ -301,6 +310,9 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var item in _pipelineBuffers.Where(pair=>pair.Key!="dummy"))resources.Add(_dataTexturesByResource.ContainsKey(item.Key)
             ?new GraphResource(item.Key,"buffer","float32",true,null){InitialAccess="transfer-write"}
             :new(item.Key,"buffer",item.Key=="packed"?"uint32":"float32",_colorUniformIds.Contains(item.Key)||_historyBufferIds.Contains(item.Key),null){InitialAccess=_colorUniformIds.Contains(item.Key)?"host-write":_colorHistories.Values.Any(h=>h.Resource==item.Key)?"transfer-write":_historyBufferIds.Contains(item.Key)?"compute-read":"undefined"});
+        foreach (var (id, texture) in _dataTexturesByResource)
+            if (texture.Destination is null)
+                resources.Add(new(id, "buffer", "float32", true, null) { InitialAccess = "transfer-write" });
         if(IsDeferred){int index=resources.FindIndex(r=>r.Id=="extracted");resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
         foreach(var output in _deferredOutputDefinitions.Values){int index=resources.FindIndex(r=>r.Id==output.ResourceId);resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
         foreach(var layer in _deferredLayers.Values){int index=resources.FindIndex(r=>r.Id==layer.Definition.ColorResourceId);resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
@@ -749,6 +761,14 @@ public sealed unsafe partial class ForwardRenderer
         long commandSetup = BeginPipelineDetailProfile();
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
         var recordingPlan = GetPipelineRecordingPlan(graph);
+        // Ordinary GPU1 presentation already packs into the shared slot. Create a
+        // local image only when readback, an image overlay or a copy path needs it.
+        bool directSharedOutput = !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
+            (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
+            publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineSettings.OutputWidth &&
+            sharedOutput.Connection.Height == _pipelineSettings.OutputHeight;
+        if (!directSharedOutput) EnsurePipelineOutput();
+        if (_recordingGpuFrame is null) RetireDataTextureUploads();
         if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
         else
         {
@@ -792,12 +812,6 @@ public sealed unsafe partial class ForwardRenderer
 #endif
         BeginTransientValidation();
         BeginDevelopmentNonfinite();
-        // The shared slot has the same RGBA8 UNORM texel layout. No local output image is
-        // needed by this GPU1 path when the frame has no image overlay or retained metadata.
-        bool directSharedOutput = !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
-            (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
-            publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineOutput!.Width &&
-            sharedOutput.Connection.Height == _pipelineOutput.Height;
         BeginGpuIntervalPasses();
         ProfilePipelineDetail("graph-record-setup", commandSetup == 0 ? 0 : Stopwatch.GetTimestamp() - commandSetup);
         long barrierTicks = 0, drawTicks = 0, otherPassTicks = 0;
@@ -920,7 +934,7 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     try
                     {
-                        RetireInitialDataTextureStaging();
+                        RetireDataTextureUploads();
                         ValidateGeometryResult();
                         CommitViewInspections();
                         CommitAcceptedFrame();
@@ -938,7 +952,7 @@ public sealed unsafe partial class ForwardRenderer
             Wait();split.Completed=true;
         }
         // Both normal Post and shared Post/copy have completed their owner Fence here.
-        RetireInitialDataTextureStaging();
+        RetireDataTextureUploads();
         ValidateGeometryResult();
         CommitViewInspections();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);
@@ -1115,6 +1129,16 @@ public sealed unsafe partial class ForwardRenderer
         var copy = new BufferImageCopy { ImageSubresource = new(ImageAspectFlags.ColorBit,0,0,1), ImageExtent = new(width,height,1) };
         _vk.CmdCopyBufferToImage(_command, packed.Handle, output, ImageLayout.TransferDstOptimal, 1, in copy);
     }
+    private void EnsurePipelineOutput()
+    {
+        var settings = _pipelineSettings!;
+        _pipelineOutput ??= Image((uint)settings.OutputWidth, (uint)settings.OutputHeight, Format.R8G8B8A8Unorm,
+            ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit |
+                (_overlayShaderPaths is not null ? ImageUsageFlags.ColorAttachmentBit : 0),
+            ImageAspectFlags.ColorBit, mutableSrgb: _overlayShaderPaths is not null,
+            recoverable: HasLocalSlots, memoryKind: RenderMemoryKind.EngineTargets);
+    }
+
     private void EnsurePipelineReadbackCapacity()
     {
         ulong bytes=checked((ulong)_pipelineSettings!.OutputWidth*(uint)_pipelineSettings.OutputHeight*4);
@@ -1153,6 +1177,16 @@ public sealed unsafe partial class ForwardRenderer
         Own();
         string resource = id == "scaled" ? _nativeSizeOutputPackInput ?? id : id;
         if(_pipelinePaths?.ColorPipeline?.Buffers.Any(b=>b.Resource==resource&&b.Lifetime==RenderResourceLifetime.FrameTransient)==true)throw new RenderContractException("PIPELINE_RESOURCE_TRANSIENT: "+id);
+        if (_dataTexturesByResource.GetValueOrDefault(resource) is { Destination: null } texture)
+        {
+            if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
+            Wait();
+            // An image-only declaration still has an exact CPU numeric payload for diagnostics.
+            _pipelineTensorReadbackObservation = new([], 0, _submitted, _completed);
+            return texture.SubmittedEncoded is { } encoded
+                ? DecodeColorTensor(encoded, IsHalfTensor(resource))
+                : texture.SubmittedValues!.ToArray();
+        }
         if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.TryGetValue(resource,out var source))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
         return ReadColorTensor(source,id);
@@ -1230,9 +1264,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         var staging = CopyColorTensorToStaging(source, id);
         byte[] bytes = ReadPipelineBuffer(staging, checked((int)source.Bytes));
-        if (IsHalfTensor(id))
+        return DecodeColorTensor(bytes, IsHalfTensor(id));
+    }
+    private static float[] DecodeColorTensor(ReadOnlySpan<byte> bytes, bool half)
+    {
+        if (half)
         {
-            var packed = MemoryMarshal.Cast<byte,Half>(bytes.AsSpan());
+            var packed = MemoryMarshal.Cast<byte,Half>(bytes);
             var result = new float[packed.Length];
             for (int i = 0; i < result.Length; i++) result[i] = (float)packed[i];
             return result;
@@ -1255,6 +1293,10 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void ApplyPipelineBarrier(GraphBarrier b,ShadowTarget shadow,NativeBuffer? preparedUi=null)
     {
+        // Three image uploads already transition the real sampled subresources in
+        // RecordThreeImageCopies. Keep the logical DataTexture edge in graph receipts.
+        if (_threeDataImages.Count != 0 &&
+            _dataTexturesByResource.GetValueOrDefault(b.ResourceId) is { Destination: null }) return;
         if(ApplyPremultipliedLayerBarrier(b))return;
         if(ApplyDeferredGuideBarrier(b))return;
         if(ApplyDirectionalShadowBarrier(b))return;

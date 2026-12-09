@@ -27,7 +27,6 @@ public sealed unsafe partial class ForwardRenderer
         internal bool SharedOutputRecorded;
         internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
-        internal NativeBuffer?[] DataTextureStaging = [];
         internal UiOverlayObservation? OverlayObservation;
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
@@ -90,7 +89,6 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "FrameCommand");
             var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
             Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
-            slot.DataTextureStaging = local ? new NativeBuffer?[_dataTextures.Length] : CreateDataTextureStaging();
             CreateGpuFrameTiming(slot);
             if(_pipelineSettings is not null)CreateGpuFrameDescriptors(slot);
             if(_overlayVertices is not null)slot.OverlayVertices=Buffer(_overlayVertices.Bytes,BufferUsageFlags.VertexBufferBit);
@@ -429,8 +427,6 @@ public sealed unsafe partial class ForwardRenderer
             _retiredGpuUploadAppends+=uploads.Appends;_retiredGpuUploadReuses+=uploads.Reuses;
             _retiredGpuUploadGrowths+=uploads.Growths;_retiredGpuUploadCopiedBytes+=uploads.CopiedBytes;
             slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
-            foreach (var staging in slot.DataTextureStaging)
-                if (staging is not null) Free(staging);
             if (slot.Upload is { } upload) Free(upload);
             if (slot.OverlayVertices is { } overlay) Free(overlay);
             foreach (var receipt in slot.GeometryReceipts.Values) Free(receipt);

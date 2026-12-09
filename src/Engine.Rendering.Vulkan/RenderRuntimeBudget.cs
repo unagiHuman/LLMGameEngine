@@ -156,6 +156,9 @@ public sealed unsafe partial class ForwardRenderer
     private void RetireManagedFrameScratch()
     {
         _instanceBytes = _uiBytes = _pipelineUiBytes = _overlayBytes = [];
+#if SHADER_DEVELOPMENT_WORKER
+        _developmentAttributePackingOrder = [];
+#endif
         if (_managedFrameScratchBytes == 0) return;
         BudgetHostStagingDelta(-_managedFrameScratchBytes);
         _managedFrameScratchBytes = 0;

@@ -111,7 +111,7 @@ public sealed unsafe partial class ForwardRenderer
         return donor._instances;
     }
 
-    private NativeBuffer? BorrowDevelopmentDataTexture(RenderStorageBufferDefinition declaration,
+    private DataTextureGpu? BorrowDevelopmentDataTexture(RenderStorageBufferDefinition declaration, bool needsBuffer,
         (string Resource, ThreeImageSampler Layout)[] layouts)
     {
         if (_resizeCandidate || _developmentDonor?._dataTexturesByResource.GetValueOrDefault(declaration.Resource) is not { } previous ||
@@ -127,13 +127,18 @@ public sealed unsafe partial class ForwardRenderer
             data.Filter != old.Filter || data.Address != old.Address || data.ContentSha256 != old.ContentSha256 ||
             previous.Generation != 1 && !(data.Encoded is { } encoded ? encoded.AsSpan().SequenceEqual(previous.Encoded)
                 : data.Payload.SequenceEqual(MemoryMarshal.AsBytes(previous.Values.AsSpan()))) ||
-            !previous.Images.Select(item => item.Layout).ToHashSet().SetEquals(layouts.Where(item =>
-                item.Resource == declaration.Resource).Select(item => item.Layout)) ||
-            !_developmentBorrowedBuffers.Add(previous.Destination))
+            (previous.Destination is not null) != needsBuffer ||
+            !previous.Images.Keys.ToHashSet().SetEquals(layouts.Where(item =>
+                item.Resource == declaration.Resource).Select(item => (item.Layout.Storage, item.Layout.FlipRows))) ||
+            previous.Destination is { } buffer && !_developmentBorrowedBuffers.Add(buffer))
             return null;
         _developmentReusedDataTextures++;
-        return previous.Destination;
+        return previous;
     }
+
+    private bool BorrowsDataTexture(DataTextureGpu texture) =>
+        (texture.Destination is { } buffer && _developmentBorrowedBuffers.Contains(buffer)) ||
+        texture.Images.Values.Any(image => _developmentBorrowedImages.Contains(image.Image));
 
     // A Describe call can update a previously unchanged texture during a
     // trial. Give that trial private storage and keep the accepted bytes intact.
@@ -142,24 +147,37 @@ public sealed unsafe partial class ForwardRenderer
         const ImageUsageFlags textureUsage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit;
         var usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit;
         if ((texture.Declaration.Usage & RenderBufferUsage.VertexRead) != 0) usage |= BufferUsageFlags.VertexBufferBit;
-        var destination = Buffer(texture.Destination.Bytes, usage, BufferMemoryRole.GpuStorage,
-            memoryKind: RenderMemoryKind.AuthorTextures);
-        var replacements = new ThreeDataImage[texture.Images.Count];
-        for (int i = 0; i < replacements.Length; i++)
+        var previousBuffer = texture.Destination;
+        var destination = previousBuffer is null ? null : Buffer(previousBuffer.Bytes, usage,
+            BufferMemoryRole.GpuStorage, memoryKind: RenderMemoryKind.AuthorTextures);
+        var replacements = new List<(ThreeDataImage Storage, NativeImage Image)>();
+        try
         {
-            var source = texture.Images[i].Image;
-            var image = source.Image;
-            replacements[i] = source with { Image = Image(image.Width, image.Height, image.Format, textureUsage, image.Aspect, image.MipLevels) };
+            foreach (var source in texture.Images.Values)
+            {
+                var image = source.Image;
+                replacements.Add((source, Image(image.Width, image.Height, image.Format, textureUsage, image.Aspect, image.MipLevels)));
+            }
+        }
+        catch
+        {
+            if (!_poisoned)
+            {
+                if (destination is not null) Free(destination);
+                foreach (var (_, image) in replacements) Free(image);
+            }
+            throw;
         }
 
-        Free(texture.Destination);
-        texture.Destination = _pipelineBuffers[texture.Declaration.Resource] = destination;
-        for (int i = 0; i < replacements.Length; i++)
+        if (previousBuffer is not null)
         {
-            var (layout, previous) = texture.Images[i];
-            Free(previous.Image);
-            texture.Images[i] = (layout, replacements[i]);
-            _threeDataImages[(texture.Declaration.Resource, layout)] = replacements[i];
+            Free(previousBuffer);
+            texture.Destination = _pipelineBuffers[texture.Declaration.Resource] = destination!;
+        }
+        foreach (var (source, image) in replacements)
+        {
+            Free(source.Image);
+            source.Image = image;
         }
         texture.SubmittedGeneration = 0;
         _developmentReusedDataTextures--;
