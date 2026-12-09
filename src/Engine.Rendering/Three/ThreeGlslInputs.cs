@@ -31,6 +31,7 @@ public sealed partial class ShaderGraphBuilder
 public sealed partial class ShaderGlslCompiler
 {
     internal bool EnableThreeVertexBuiltins { get; set; }
+    internal bool EnableThreeChunks { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
     internal bool UseDefaultThreeVertex { get; set; }
     internal bool RedThreeColorTarget { get; set; }

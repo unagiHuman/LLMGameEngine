@@ -94,9 +94,8 @@ public static partial class THREE
                 };
             return new(id, N.Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "THREE." + Material.GetType().Name)
             {
-                // Instanced Three materials bind their named programs in the host.
-                // Until then, declare the same placeholder blend as ShaderMaterial.
-                Blend = transparent && !instanceColor ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque,
+                // Like ShaderMaterial, bind the blend together with the named
+                // program before submitting the scene to Forward.
                 RasterState = raster,
                 EnvironmentIntensity = values.EnvironmentIntensity
             };

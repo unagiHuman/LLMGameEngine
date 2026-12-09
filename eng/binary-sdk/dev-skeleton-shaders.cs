@@ -78,6 +78,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             acceptedPost = initialPost;
             try { composition = CreateComposition(initialMaterial, initialPost); }
             catch (RenderContractException error) { throw new ShaderDevelopmentRejectedException(ContractFailure(error, materialFile)); }
+            if (initialPost.ThreeAddonInputs is { } inputs)
+            {
+                using var receipt = File.Create(Path.Combine(work, "three-addon-inputs.json"));
+                using var writer = new System.Text.Json.Utf8JsonWriter(receipt);
+                writer.WriteStartObject();
+                foreach (var (file, sha256) in inputs) writer.WriteString(file, sha256);
+                writer.WriteEndObject();
+            }
             passId = composition.PostPassId;
             paths = composition.Forward;
             DevelopmentStartupTiming.Mark("shader-modules-ready");
@@ -331,8 +339,15 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 VerifyPreparedSource(postPrepared, postHash);
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
-                if (nextPost.ThreeAssets is not null || acceptedPost.ThreeAssets is not null)
-                    return Finish(false, true, "GAME_DEV_THREE_ASSET_TIER3: prepare a new owned glTF/HDR scene generation.");
+                if (!nextPost.MatchesThreeAddonInputs(nextMaterial))
+                    return Reject(new("THREE_ASSET_SOURCE_CHANGED", "Error",
+                        "glTF or HDR input changed during Cook; retry with stable files.", threeSceneFile, 0, 0));
+                if (!SameThreeAssets(nextPost, acceptedPost))
+                    return Finish(false, true, "GAME_DEV_THREE_ASSET_TIER3: the scene uses a different glTF/HDR asset or content.");
+                // The live scene still uses the accepted decoded assets. Drop the
+                // equivalent candidate copy after comparing the input hashes.
+                if (!ReferenceEquals(nextPost.ThreeAssets, acceptedPost.ThreeAssets))
+                    nextPost = nextPost with { ThreeAssets = acceptedPost.ThreeAssets };
                 if (nextPost.RequiresSkeletonScreenData && nextMaterial.Material is { HasScreenData: false })
                 {
                     if (materialHash is null)
@@ -523,6 +538,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         if (prepared is not null && !StringComparer.OrdinalIgnoreCase.Equals(prepared.SourceBytesSha256, expected))
             throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED", Path.GetFileName(prepared.File));
+    }
+
+    private static bool SameThreeAssets(ShaderDevelopmentResult candidate, ShaderDevelopmentResult accepted)
+    {
+        if (!candidate.MatchesThreeAddonInputs(accepted)) return false;
+        var previous = accepted.ThreeAssets?.SourcePaths;
+        return previous is null ? candidate.ThreeAssets is null :
+            candidate.ThreeAssets is { } assets && previous.ToHashSet(StringComparer.Ordinal).SetEquals(assets.SourcePaths);
     }
 
     private bool TryReplaceTone(ForwardRenderer renderer, AuthorShaderComposition next)

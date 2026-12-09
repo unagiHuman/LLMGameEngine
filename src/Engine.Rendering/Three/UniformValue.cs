@@ -34,7 +34,13 @@ public static partial class THREE
         public static implicit operator UniformValue(Vector2? value) => From(value);
         public static implicit operator UniformValue(Vector3? value) => From(value);
         public static implicit operator UniformValue(Vector4? value) => From(value);
+        public static implicit operator UniformValue(Matrix3? value) => From(value);
         public static implicit operator UniformValue(Matrix4? value) => From(value);
+        public static implicit operator UniformValue(float[]? value) => From(value);
+        public static implicit operator UniformValue(Vector2[]? value) => From(value);
+        public static implicit operator UniformValue(Vector3[]? value) => From(value);
+        public static implicit operator UniformValue(Vector4[]? value) => From(value);
+        public static implicit operator UniformValue(Matrix4[]? value) => From(value);
         public static implicit operator UniformValue(Color? value) => From(value);
         public static implicit operator UniformValue(Texture? value) => From(value);
         public static implicit operator UniformValue(N.Vector2 value) => new(value);
@@ -47,6 +53,7 @@ public static partial class THREE
         public static explicit operator Vector2(UniformValue value) => value.Require<Vector2>("conversion");
         public static explicit operator Vector3(UniformValue value) => value.Require<Vector3>("conversion");
         public static explicit operator Vector4(UniformValue value) => value.Require<Vector4>("conversion");
+        public static explicit operator Matrix3(UniformValue value) => value.Require<Matrix3>("conversion");
         public static explicit operator Matrix4(UniformValue value) => value.Require<Matrix4>("conversion");
         public static explicit operator Color(UniformValue value) => value.Require<Color>("conversion");
         public static explicit operator Texture(UniformValue value) => value.Require<Texture>("conversion");
