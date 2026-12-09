@@ -400,6 +400,10 @@ public static partial class THREE
                     var rgba = translucent ? fragment.CompileTranslucentMaterial(fragmentSource, stage, cookedVertex)
                         : fragment.CompileMaterial(fragmentSource, stage, cookedVertex);
                     var surface = translucent ? GlslOutputs.TranslucentMaterial(graph, rgba) : GlslOutputs.Material(graph, rgba);
+                    // ShaderMaterial supplies its own lighting. The Three cameras use no fixed
+                    // Forward light, so keep exposure and coverage without evaluating GGX and PCF.
+                    if (graph.NumericChecks == ShaderNumericChecks.ThreeGpu)
+                        surface = surface with { LightingRadiance = graph.Constant(N.Vector3.Zero, ShaderSemantic.LinearColor) };
                     return graph.BuildSurface(entry, surface, deviceMaterialAbi: true);
                 }
 

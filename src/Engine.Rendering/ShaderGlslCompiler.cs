@@ -188,7 +188,7 @@ public sealed partial class ShaderGlslCompiler
         ValidateVolumeDeclarations(parsed);
         var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
-        { KeepLegacyControl = KeepLegacyControlForTest, ThreeControlFlow = ThreeControlFlow };
+        { KeepLegacyControl = KeepLegacyControlForTest, ThreeControlFlow = ThreeControlFlow, ThreeInstancedVertex = EnableThreeInstanceBuiltins };
         try
         {
             var result = lower.RunVertex(module, EnableThreeVertexBuiltins);
@@ -1249,13 +1249,15 @@ public sealed partial class ShaderGlslCompiler
         {
             if (runtimeConstructionDepth != 0 || NeedsRuntime(loop, loopDepth)) return ExecuteRequiredRuntimeLoop(loop, mask);
             if (!LegacyBounds(loop, out var initial, out int start, out int end)) return ExecuteRequiredRuntimeLoop(loop, mask);
+            long count = Math.Max(0L, (long)end - start);
+            if (!KeepLegacyControl && !forceUnrollForTest && eagerControlDepth == 0 && loopDepth == 0 &&
+                TryThreeFixedSampleLoop(loop, initial.Identifier.Text, count, mask, out var compact)) return compact;
             if (!KeepLegacyControl && !forceUnrollForTest && eagerControlDepth == 0 && loopDepth == 0 &&
                 (ContainsLoopExit(loop.Body) || ContainsReturn(loop.Body)) &&
                 TryRuntimeRegion(loop, mask, out var runtime)) return runtime;
             loopDepth++;
             try
             {
-                long count=Math.Max(0L,(long)end-start);
                 int loopStart=graph.NodeCount; bool wasFolded=false; string reason=libraryBody?"SDK library bounded loop":!post?"Material stage":forceUnrollForTest?"forced unrolling for test":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
                 Push();try
                 {
@@ -1507,6 +1509,13 @@ public sealed partial class ShaderGlslCompiler
             }
             var matrix=left.Columns is not null?left:right;var vector=left.Columns is not null?right:left;int width=matrix.Columns!.Length;
             var v=Numeric(vector,at);if(math.Width(v)!=width)throw TypeError(at,"Matrix and vector dimensions differ.");
+            if (graph.NumericChecks == ShaderNumericChecks.ThreeGpu && ShaderTypes.Numeric(v.Type))
+            {
+                var columns = matrix.Columns.Select(column => Numeric(column, at)).ToArray();
+                if (columns.Append(v).All(value => graph.Node(value.Node.NodeId).Semantic == ShaderSemantic.None))
+                    return new("vec" + width, graph.GlslNumeric(left.Columns is not null ? "matrixTimesVector" : "vectorTimesMatrix",
+                        v.Type, at, [v, .. columns]));
+            }
             var elements=new List<ShaderGlslArithmetic.Value>();
             for(int row=0;row<width;row++)
             {
@@ -1611,6 +1620,10 @@ public sealed partial class ShaderGlslCompiler
                         return TypedExpression("negate", operand.Number.Type, unary.Span, operand);
                     return new(operand.Type,math.Unary(unary.Operator.Text,Numeric(operand,unary.Span),unary.Span));
                 case Postfix postfix: return Increment(postfix.Operator, postfix.Value, postfix:true);
+                case Binary { Operator.Text: "*" } product when graph.NumericChecks == ShaderNumericChecks.ThreeGpu &&
+                    (ThreeWorldWidth(product.Left, product.Right) != 0 || product.Left is Binary { Operator.Text: "*" } ||
+                     product.Right is Binary { Operator.Text: "*" } rhs && ThreeWorldWidth(product.Left, rhs.Left) != 0):
+                    return EvaluateThreeProduct(product);
                 case Binary binary:
                     var left = Evaluate(binary.Left);
                     if (expressionEffects && binary.Operator.Text is "&&" or "||" && MayWrite(binary.Right))
@@ -1634,6 +1647,64 @@ public sealed partial class ShaderGlslCompiler
                 case Call call:return Invoke(call);
                 default:throw Error("SHADER_GLSL_SYNTAX",expression.Span,"Unknown expression.");
             }
+        }
+
+        internal bool ThreeInstancedVertex { get; init; }
+
+        private int ThreeWorldWidth(Expression model, Expression instance)
+        {
+            if (!ThreeInstancedVertex || FindLocal("modelMatrix") is not null || FindLocal("instanceMatrix") is not null)
+                return 0;
+            if (model is Name { Value.Text: "modelMatrix" } && instance is Name { Value.Text: "instanceMatrix" }) return 4;
+            // Both source matrices are affine, so their upper-left 3x3 blocks compose independently.
+            static bool LinearBlock(Expression expression, string binding) =>
+                expression is Call { Identifier.Text: "mat3", Arguments: [Name name] } && name.Value.Text == binding;
+            return !functions.ContainsKey("mat3") && LinearBlock(model, "modelMatrix") && LinearBlock(instance, "instanceMatrix") ? 3 : 0;
+        }
+
+        private Data ThreeWorldMatrix(int width) => new("mat" + width, default, Enumerable.Range(0, width).Select(i =>
+        {
+            var column = graph.ReuseInput<ShaderFloat4>("engineThreeModel" + i, ShaderSemantic.None);
+            return width == 4 ? new Data("vec4", ShaderGlslArithmetic.From(column))
+                : new Data("vec3", ShaderGlslArithmetic.From(graph.Rgb(column)));
+        }).ToArray());
+
+        private Data EvaluateThreeProduct(Binary product)
+        {
+            // The Forward stream already carries modelMatrix * instanceMatrix in world space.
+            // Reading that matrix directly avoids reconstructing instanceMatrix via the batch inverse.
+            int width = ThreeWorldWidth(product.Left, product.Right);
+            if (width != 0) return ThreeWorldMatrix(width);
+            if (product.Right is Binary { Operator.Text: "*" } rhs && (width = ThreeWorldWidth(product.Left, rhs.Left)) != 0)
+                return NumericBinary("*", ThreeWorldMatrix(width), Evaluate(rhs.Right), product.Span);
+
+            var prefix = (Binary)product.Left;
+            width = ThreeWorldWidth(prefix.Left, prefix.Right);
+            if (width != 0) return NumericBinary("*", ThreeWorldMatrix(width), Evaluate(product.Right), product.Span);
+
+            var first = Evaluate(prefix.Left);
+            if (vertexEntry && first.Type == "mat4" && prefix.Right is Name { Value.Text: "modelViewMatrix" } viewModel &&
+                FindLocal(viewModel.Value.Text) is null)
+            {
+                var point = Evaluate(product.Right);
+                if (point.Type == "vec4")
+                {
+                    // The built-in modelViewMatrix is view * model. Applying the two matrices
+                    // to the point lets the compiler share the authored world-position calculation.
+                    var model = LookupGlobal(new Token("modelMatrix", prefix.Span)).Value;
+                    var view = LookupGlobal(new Token("viewMatrix", prefix.Span)).Value;
+                    return NumericBinary("*", first, NumericBinary("*", view,
+                        NumericBinary("*", model, point, product.Span), product.Span), prefix.Span);
+                }
+                return NumericBinary("*", NumericBinary("*", first, ReadName(viewModel.Value), prefix.Span), point, product.Span);
+            }
+            var second = Evaluate(prefix.Right);
+            var last = Evaluate(product.Right);
+            // Matrix-vector association keeps the original operand evaluation order. It avoids
+            // forming every column of an intermediate matrix that is used only by one vector.
+            if (MatrixType(first.Type) && first.Type == second.Type && last.Type == "vec" + first.Type[^1])
+                return NumericBinary("*", first, NumericBinary("*", second, last, product.Span), prefix.Span);
+            return NumericBinary("*", NumericBinary("*", first, second, prefix.Span), last, product.Span);
         }
 
         private bool MayWrite(Expression expression) => expression switch

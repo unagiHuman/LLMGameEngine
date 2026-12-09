@@ -29,7 +29,7 @@ public static partial class ShaderAuthoringInspection
             {
                 if (!ShaderGlslControl.IsOperation(node)) continue;
                 if (node.Name is "if" or "discard-coverage") branches++;
-                if (node.Name == "loop") loops++;
+                if (node.Name is "loop" or "fixed-loop") loops++;
             }
         }
         Count(program.NodeData);

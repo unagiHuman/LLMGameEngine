@@ -156,6 +156,7 @@ public static class ShaderEvaluator
             }
             else result = node.Operation switch
             {
+                ShaderOperation.GlslTypedNumeric when ShaderGlslTypedNumeric.IsVisualFloat(node.Name) => ShaderGlslTypedNumeric.EvaluateVisualFloat(node, activeNodes, values),
                 ShaderOperation.GlslTypedNumeric when invocation is not null => ShaderGlslTypedNumeric.EvaluateControlInteger(node, activeNodes, values),
                 ShaderOperation.GlslTypedNumeric => throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC", "Use GPU Capture to evaluate typed GLSL numerical operations.", node),
                 ShaderOperation.Constant => Constant(node),

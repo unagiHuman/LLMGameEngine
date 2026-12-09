@@ -103,4 +103,31 @@ public static partial class MaterialShaderAuthoring
         string start="FragmentOutput "+entry+"(VertexOutput i)\n{\n ";
         return ReplaceGlslVertexTemplate(source,start,start+GlslVertexInvalidFragment(vertex));
     }
+
+    internal static bool LinksThreeColorVertex(ShaderProgram fragment, ShaderProgram vertex) =>
+        fragment.UsesThreeGpuMath && vertex.UsesThreeGpuMath && vertex.HasGlslVertex &&
+        fragment.SurfaceOutputs?.LightingRadiance is not null;
+
+    internal static string ThreeColorVertexSource(string source, IReadOnlySet<uint> locations)
+    {
+        // The shared wrapper still supplies the shadow and screen-data entries. The
+        // regular color vertex exports only the union read by its compiled fragments.
+        string linked = ReplaceGlslVertexTemplate(source,
+            "[shader(\"vertex\")]\nVertexOutput vertexMain(VertexInput i)",
+            "\nVertexOutput _engineThreeColorVertexValues(VertexInput i)");
+        linked = ReplaceGlslVertexTemplate(linked, "return p.x*rows[0]+p.y*rows[1]+p.z*rows[2]+p.w*rows[3];",
+            "return mul(p,float4x4(rows[0],rows[1],rows[2],rows[3]));");
+        // The authored matrix expression uses the same constructor. Slang can share
+        // its world transform with the clip position when both consume the same point.
+        linked = linked.Replace("float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;",
+            "float4 world=mul(local,float4x4(i.m0,i.m1,i.m2,i.m3));", StringComparison.Ordinal);
+        var text = new StringBuilder(linked);
+        text.AppendLine("struct _engineThreeColorVertexOutput { float4 position:SV_Position;");
+        string copies = AppendLinkedVertexOutputs(source, locations, text, "MATERIAL_THREE_VERTEX_INTERFACE");
+        return text.AppendLine("};")
+            .AppendLine("[shader(\"vertex\")] _engineThreeColorVertexOutput vertexMain(VertexInput i){")
+            .AppendLine("VertexOutput values=_engineThreeColorVertexValues(i); _engineThreeColorVertexOutput result;")
+            .AppendLine("result.position=values.position;")
+            .Append(copies).AppendLine("return result;}").ToString();
+    }
 }

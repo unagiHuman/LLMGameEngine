@@ -257,6 +257,11 @@ public sealed class MaterialShaderPackage
         if (m.ShadowDepth != ShadowDepthMode.Legacy &&
             !assets["shadow"].RasterLocations(inputs: false).SetEquals(assets["shadow-fragment"].RasterLocations(inputs: true)))
             throw new RenderContractException("MATERIAL_SHADOW_VERTEX_INTERFACE");
+        if (MaterialShaderAuthoring.LinksThreeColorVertex(fragment, vertex) &&
+            !assets["vertex"].RasterLocations(inputs: false).SetEquals(expected
+                .Where(product => product.Item3 == "fragment" && product.Item1 != "shadow-fragment")
+                .SelectMany(product => assets[product.Item1].RasterLocations(inputs: true))))
+            throw new RenderContractException("MATERIAL_THREE_VERTEX_INTERFACE");
         return new(path,m,fragment,vertex,assets,reflection,owned) { HasRectAreaLights = hasRectArea };
 
         ShaderProgram ReadIr(byte[] bytes) => checkedHashes is null
