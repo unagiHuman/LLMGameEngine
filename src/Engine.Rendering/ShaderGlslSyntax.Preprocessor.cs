@@ -2,7 +2,7 @@ namespace Engine.Rendering;
 
 internal static partial class ShaderGlslSyntax
 {
-    private sealed class Preprocessor(string file, bool vertex, bool allowInclude)
+    private sealed class Preprocessor(string file, bool vertex, bool allowInclude, bool three)
     {
         private sealed record Macro(string[]? Parameters, Token[] Replacement);
         private sealed record Expansion(string Name, Expansion? Parent, int Depth);
@@ -14,6 +14,12 @@ internal static partial class ShaderGlslSyntax
         private int expansionSteps;
 
         private bool Active => sections.Count == 0 || sections.Peek().Active;
+
+        internal static bool IsInclude(string source)
+        {
+            var (command, body) = SplitIdentifier(source);
+            return command == "include" && body.TrimStart().StartsWith('<');
+        }
 
         internal static bool ExtendedDirective(string source)
         {
@@ -88,12 +94,37 @@ internal static partial class ShaderGlslSyntax
                 case "include" when allowInclude:
                     const string supported = "\"" + ShaderGlslLibrary.Path + "\"";
                     argument = argument.Split("//", 2, StringSplitOptions.None)[0].Trim();
+                    if (three && argument.StartsWith('<'))
+                    {
+                        if (argument != "<common>")
+                            throw Error("SHADER_GLSL_INCLUDE", new(argument, span), $"Three GLSL chunk {argument} is unsupported.",
+                                "Use <common> or supply your own GLSL definitions.");
+                        IncludeThreeCommon(at);
+                        return;
+                    }
                     if (argument != supported)
                         throw Error("SHADER_GLSL_INCLUDE", new(argument, span), "Unknown GLSL include.", "Available include: " + supported);
                     Emit(new(ShaderGlslLibrary.Path, span));
                     return;
                 default: throw UnsupportedError(at);
             }
+        }
+
+        private void IncludeThreeCommon(Token at)
+        {
+            Define("PI 3.141592653589793", at);
+            Define("PI2 (2.0 * PI)", at);
+            Define("PI_HALF (0.5 * PI)", at);
+            Define("RECIPROCAL_PI (1.0 / PI)", at);
+            Define("RECIPROCAL_PI2 (1.0 / PI2)", at);
+            Define("EPSILON 0.000001", at);
+            if (!macros.ContainsKey("saturate")) Define("saturate(x) clamp(x, 0.0, 1.0)", at);
+            const string powers = """
+                float pow2(float n) { return n * n; }
+                float pow3(float n) { return pow2(n) * n; }
+                float pow4(float n) { return pow2(pow2(n)); }
+                """;
+            foreach (var token in Tokens(powers, at)) Emit(token);
         }
 
         private void Define(string argument, Token at)

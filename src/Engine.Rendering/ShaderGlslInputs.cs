@@ -7,12 +7,19 @@ public static class GlslInputs
 {
     /// <summary>Bind local mesh attributes on demand and the caller's material clock.</summary>
     public static ShaderGlslCompiler Vertex(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time)
+        => VertexCore(graph, time, bindClock: true);
+
+    internal static ShaderGlslCompiler ThreeVertex(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time,
+        Three.THREE.Uniforms uniforms) => VertexCore(graph, time, bindClock: !uniforms.ContainsKey("time"));
+
+    private static ShaderGlslCompiler VertexCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, bool bindClock)
     {
         ArgumentNullException.ThrowIfNull(graph);graph.DeferVertexClock(time);var compiler=new ShaderGlslCompiler(graph);
         compiler.BindDeferred("position",()=>graph.ReuseInput<ShaderFloat3>("position",ShaderSemantic.None));
         compiler.BindDeferred("normal",()=>graph.ReuseInput<ShaderFloat3>("normal",ShaderSemantic.None));
         compiler.BindDeferred("uv",()=>graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None));
-        compiler.Bind("time",time);return compiler;
+        if (bindClock) compiler.Bind("time", time);
+        return compiler;
     }
     /// <summary>Bind the skeleton's runtime clock, output size and SceneColor on demand.
     /// Unused inputs are not declared in the resulting program.</summary>
@@ -23,15 +30,17 @@ public static class GlslInputs
     public static ShaderGlslCompiler ScreenPost(ShaderGraphBuilder graph, bool displayColor = false)
         => PostCore(graph, true, displayColor);
 
-    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth)
+    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth, Three.THREE.Uniforms uniforms)
     {
-        var compiler = numerical ? PassCore(graph, null, three: true) : PostCore(graph, false, false, three: true);
+        var compiler = numerical ? PassCore(graph, null, uniforms) : PostCore(graph, false, false, uniforms);
         BindThreeFullscreenFragCoord(graph, compiler, depth);
         return compiler;
     }
 
     internal static void BindThreeFullscreenFragCoord(ShaderGraphBuilder graph, ShaderGlslCompiler compiler, float depth)
     {
+        compiler.EnableThreeChunks = true;
+        compiler.BindDeferred("gl_FrontFacing", () => graph.Constant(true));
         compiler.BindDeferred("gl_FragCoord", () =>
         {
             var coordinate = graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassFragCoordinate, ShaderSemantic.None);
@@ -40,7 +49,7 @@ public static class GlslInputs
         });
     }
 
-    private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor, bool three = false)
+    private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor, Three.THREE.Uniforms? uniforms = null)
     {
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         ShaderExpr<ShaderFloat2>? uv=null,extent=null,coord=null,resolution=null;
@@ -51,13 +60,18 @@ public static class GlslInputs
         ShaderExpr<ShaderFloat2> Coord()=>coord??=graph.Vector2(graph.Multiply(graph.Component(Uv(),0),graph.Component(Extent(),0)),graph.Multiply(graph.Subtract(graph.Constant(1f),graph.Component(Uv(),1)),graph.Component(Extent(),1)));
         ShaderExpr<ShaderFloat3> Resolution3()=>resolution3??=graph.Vector3(graph.Component(Extent(),0),graph.Component(Extent(),1),graph.Constant(1f));
         ShaderExpr<ShaderFloat2> Resolution()=>resolution??=Extent();
-        Func<ShaderExpr<ShaderFloat2>> varying = three ? graph.ThreeFullscreenUv : Uv;
-        compiler.BindDeferred("uv",varying);compiler.BindDeferred("vUv",varying);compiler.BindDeferred("fragCoord",Coord);
-        compiler.BindDeferred("resolution",Resolution);compiler.BindDeferred("iResolution",Resolution3);
-        compiler.BindDeferred("time",Time);compiler.BindDeferred("iTime",Time);
-        compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor",
-            displayColor ? ShaderSemantic.SrgbColor : ShaderSemantic.LinearColor));
-        BindPostView(graph, compiler);
+        Func<ShaderExpr<ShaderFloat2>> varying = uniforms is null ? Uv : graph.ThreeFullscreenUv;
+        compiler.BindDeferred("uv", varying);
+        if (uniforms?.ContainsKey("vUv") != true) compiler.BindDeferred("vUv", varying);
+        if (uniforms?.ContainsKey("fragCoord") != true) compiler.BindDeferred("fragCoord", Coord);
+        if (uniforms?.ContainsKey("resolution") != true) compiler.BindDeferred("resolution", Resolution);
+        if (uniforms?.ContainsKey("iResolution") != true) compiler.BindDeferred("iResolution", Resolution3);
+        if (uniforms?.ContainsKey("time") != true) compiler.BindDeferred("time", Time);
+        if (uniforms?.ContainsKey("iTime") != true) compiler.BindDeferred("iTime", Time);
+        if (uniforms?.ContainsKey("iChannel0") != true)
+            compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor",
+                displayColor ? ShaderSemantic.SrgbColor : ShaderSemantic.LinearColor));
+        BindPostView(graph, compiler, uniforms);
         if (screenPost)
         {
             ShaderSampled2D? normal = null, motion = null, history = null;
@@ -71,18 +85,24 @@ public static class GlslInputs
     }
     /// <summary>Bind fullscreen texel centers, dispatch dimensions and the live glslTime uniform on demand.</summary>
     public static ShaderGlslCompiler Pass(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time = null)
-        => PassCore(graph, time, three: false);
+        => PassCore(graph, time);
 
-    private static ShaderGlslCompiler PassCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time, bool three)
+    private static ShaderGlslCompiler PassCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time, Three.THREE.Uniforms? uniforms = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var compiler = new ShaderGlslCompiler(graph);
-        compiler.BindDeferred<ShaderFloat2>("vUv", three ? graph.ThreeFullscreenUv : () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
+        bool three = uniforms is not null;
+        if (uniforms?.ContainsKey("vUv") != true)
+            compiler.BindDeferred<ShaderFloat2>("vUv", three ? graph.ThreeFullscreenUv : () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
         if (three) compiler.BindDeferred("uv", graph.ThreeFullscreenUv);
         if (!three) compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
-        compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
-        if (time is {} clock) compiler.Bind("glslTime", clock);
-        else compiler.BindDeferred("glslTime", () => graph.Uniform<ShaderFloat>("glslTime"));
+        if (uniforms?.ContainsKey("glslResolution") != true)
+            compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
+        if (uniforms?.ContainsKey("glslTime") != true)
+        {
+            if (time is {} clock) compiler.Bind("glslTime", clock);
+            else compiler.BindDeferred("glslTime", () => graph.Uniform<ShaderFloat>("glslTime"));
+        }
         return compiler;
     }
 
@@ -168,13 +188,17 @@ public static class GlslInputs
         return compiler;
     }
 
-    private static void BindPostView(ShaderGraphBuilder graph, ShaderGlslCompiler compiler)
+    private static void BindPostView(ShaderGraphBuilder graph, ShaderGlslCompiler compiler, Three.THREE.Uniforms? uniforms = null)
     {
         ShaderSampled2D? depth = null;
-        compiler.BindPostViewDepth(() => depth ??= graph.Depth2D(ShaderGlslPostView.DepthResource));
-        compiler.BindPostView("vViewDepth", () => graph.ReuseInput<ShaderFloat>(RenderViewInputs.ViewDepthInput, ShaderSemantic.None));
-        compiler.BindPostView("vWorldPosition", () => graph.ReuseInput<ShaderFloat3>(RenderViewInputs.WorldPositionInput, ShaderSemantic.WorldPosition));
-        compiler.BindPostView("vSurfaceValid", () => graph.ReuseInput<ShaderBool>(RenderViewInputs.SurfaceValidInput, ShaderSemantic.None));
+        if (uniforms?.ContainsKey("sceneDepth") != true)
+            compiler.BindPostViewDepth(() => depth ??= graph.Depth2D(ShaderGlslPostView.DepthResource));
+        if (uniforms?.ContainsKey("vViewDepth") != true)
+            compiler.BindPostView("vViewDepth", () => graph.ReuseInput<ShaderFloat>(RenderViewInputs.ViewDepthInput, ShaderSemantic.None));
+        if (uniforms?.ContainsKey("vWorldPosition") != true)
+            compiler.BindPostView("vWorldPosition", () => graph.ReuseInput<ShaderFloat3>(RenderViewInputs.WorldPositionInput, ShaderSemantic.WorldPosition));
+        if (uniforms?.ContainsKey("vSurfaceValid") != true)
+            compiler.BindPostView("vSurfaceValid", () => graph.ReuseInput<ShaderBool>(RenderViewInputs.SurfaceValidInput, ShaderSemantic.None));
         compiler.BindPostView("cameraPosition", () => RenderViewShader.Eye(graph));
     }
 }

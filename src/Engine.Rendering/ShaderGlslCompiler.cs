@@ -182,7 +182,7 @@ public sealed partial class ShaderGlslCompiler
     {
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
         if (displacementBound is { } bound) ValidateDisplacementBound(bound,new(module,1,1));
-        var parsed = ShaderGlslSyntax.Parse(source, module, true);
+        var parsed = ShaderGlslSyntax.Parse(source, module, true, three: graph.ThreeAuthoredGlsl);
         if (parsed.FragmentDepthSource is { } depth) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
@@ -237,7 +237,7 @@ public sealed partial class ShaderGlslCompiler
         ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false,int outputLimit=1,bool physical=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
-        var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
+        var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null,three:graph.ThreeAuthoredGlsl||EnableThreeChunks);
         if (unit.FragmentDepthSource is { } depth && (pass || post || translucent)) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(unit, materialFragment: !post && !pass);
         ValidateVolumeDeclarations(unit);
@@ -477,6 +477,17 @@ public sealed partial class ShaderGlslCompiler
         private ShaderBuildException Error(string code,ShaderSourceSpan at,string message,string? actual=null,string? hint=null)
             =>new(ShaderErrors.Diagnostic(code,message,source:at,actual:actual,hint:hint));
         private ShaderBuildException TypeError(ShaderSourceSpan at,string message,string? actual=null)=>Error("SHADER_GLSL_TYPE",at,message,actual);
+        private void CheckBoundDeclaration(Declaration declaration, string suppliedType)
+        {
+            string type = declaration.Type.Text;
+            if (suppliedType == type) return;
+            if ((graph.ThreeAuthoredGlsl || ThreeControlFlow) && ArrayType(type, out _, out int declared) &&
+                ArrayType(suppliedType, out _, out int supplied) && declared != supplied)
+                throw Error("THREE_SHADER_UNIFORM_ARRAY_LENGTH", declaration.Identifier.Span,
+                    $"Uniform '{declaration.Identifier.Text}' declares {type}, but the C# value supplies {suppliedType}.",
+                    declaration.Identifier.Text);
+            throw TypeError(declaration.Type.Span, "GLSL declaration and bound input type differ.", type + " / " + suppliedType);
+        }
         private ShaderBuildException Unknown(Token at,IEnumerable<string>? candidates=null)
         {
             var names=(candidates??globals.Keys.Concat(scopes.SelectMany(s=>s.Keys)).Concat(functions.Keys)).Distinct(StringComparer.Ordinal)
@@ -854,7 +865,7 @@ public sealed partial class ShaderGlslCompiler
                     if(VertexSceneInput(declaration.Identifier.Text))throw VertexResourceError(declaration.Identifier.Span,declaration.Identifier.Text);
                     throw Unknown(declaration.Identifier,globals.Keys);
                 }
-                if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
+                CheckBoundDeclaration(declaration, bound.Type);
             }
             if(!functions.TryGetValue("main",out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.","main");
             if(function.Type.Text!="void"||function.Parameters.Length!=0)throw TypeError(function.Identifier.Span,"Vertex main must be void main().");
@@ -944,7 +955,7 @@ public sealed partial class ShaderGlslCompiler
                     if (lit && IsLitField(declaration.Identifier.Text))
                         throw TypeError(declaration.Identifier.Span, "Assign the built-in material field without declaring it again.", declaration.Identifier.Text);
                     if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))throw Unknown(declaration.Identifier,globals.Keys);
-                    if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
+                    CheckBoundDeclaration(declaration, bound.Type);
                 }
                 string entry=post?"mainImage":"main";
                 if(!functions.TryGetValue(entry,out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.",entry,"Define "+entry+" with the documented signature.");

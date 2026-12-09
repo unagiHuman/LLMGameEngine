@@ -13,6 +13,9 @@ public sealed record RenderMaterialFieldObservation(string ProgramId,string Samp
     /// <summary>Height of each contiguous row-atlas slice.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int SliceHeight {get;init;}
+    /// <summary>Native image used by a Three sampler. Buffer fields report the buffer handle.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong Image {get;init;}
 }
 
 public sealed unsafe partial class ForwardRenderer
@@ -58,9 +61,14 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(_pipelinePaths?.ColorPipeline is not {} plan)return [];
         return plan.MaterialInputs.Select(input=>
         {
-            var buffer=_pipelineBuffers[input.ResourceId];
+            var package=_materialProgramLibrary!.Package(input.ProgramId);
+            var field=MaterialShaderAuthoring.FieldResources(package.Fragment,package.Vertex).Single(resource=>resource.Name==input.SampleName);
+            var buffer=field.ThreeSampler is null ? _pipelineBuffers[input.ResourceId] : null;
+            var image=field.ThreeSampler is { } sampler ? _threeDataImages[(input.ResourceId,sampler)].Storage.Image : null;
+            var bytes=plan.Buffers.Single(b=>b.Resource==input.ResourceId).Bytes(input.Width,input.Height);
             return new RenderMaterialFieldObservation(input.ProgramId,input.SampleName,input.ResourceId,input.Width,input.Height,
-                input.Filter.ToString(),input.Address.ToString(),buffer.Handle.Handle,buffer.Bytes,_completed){LayerRows=input.LayerRows,SliceHeight=input.SliceHeight};
+                input.Filter.ToString(),input.Address.ToString(),buffer?.Handle.Handle??0,checked((ulong)bytes),_completed)
+                {LayerRows=input.LayerRows,SliceHeight=input.SliceHeight,Image=image?.Handle.Handle??0};
         }).ToArray();
     }
 
@@ -79,7 +87,10 @@ public sealed unsafe partial class ForwardRenderer
                 ||field.LayerRows!=declared.LayerRows||field.SliceHeight!=declared.SliceHeight)
                 throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH: "+binding.ProgramId+"/"+resource.Name);
             var data=plan.Buffers.Single(b=>b.Resource==field.ResourceId);
-            if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)data.Bytes(field.Width,field.Height)))
+            bool matches = resource.ThreeSampler is { } sampler
+                ? HasThreeDataImage(field.ResourceId, sampler, field.Width, field.Height, data.MipFilter)
+                : _pipelineBuffers.TryGetValue(field.ResourceId,out var buffer) && buffer.Bytes==checked((ulong)data.Bytes(field.Width,field.Height));
+            if(!matches)
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);
         }
     }

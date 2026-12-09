@@ -31,6 +31,13 @@ public sealed partial class ShaderGlslCompiler
         AddAggregateBinding(name, $"mat{size}", $"vec{size}", columns);
     }
 
+    internal void BindMatrix4Array(string name, ShaderExpr<ShaderFloat4>[][] matrices)
+    {
+        ValidateAggregateName(name);
+        var elements = matrices.Select(columns => new Bound("mat4", null, Elements: BoundElements("vec4", columns))).ToArray();
+        AddAggregateBinding(name, FormattableString.Invariant($"mat4[{elements.Length}]"), elements);
+    }
+
     /// <summary>Bind an author uniform matrix as independently validated float vector columns.
     /// A mat4 named transform uses transform0 through transform3 in the pass's uniform dictionary.</summary>
     public void BindUniformMatrix(string name, int size)
@@ -80,14 +87,26 @@ public sealed partial class ShaderGlslCompiler
 
     private void AddAggregateBinding<T>(string name, string type, string elementType, ShaderExpr<T>[] elements) where T : struct
     {
-        if (!ShaderTypes.Identifier(name)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);
-        var parts = elements.Select(element =>
+        ValidateAggregateName(name);
+        AddAggregateBinding(name, type, BoundElements(elementType, elements));
+    }
+
+    private Bound[] BoundElements<T>(string elementType, ShaderExpr<T>[] elements) where T : struct
+        => elements.Select(element =>
         {
             if (!ReferenceEquals(element.Builder, graph)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Binding belongs to another graph.");
             var value = ShaderValue.From(element);
             return new Bound(elementType, () => value);
         }).ToArray();
-        if (!bindings.TryAdd(name, new(type, null, Elements: parts)))
+
+    private static void ValidateAggregateName(string name)
+    {
+        if (!ShaderTypes.Identifier(name)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);
+    }
+
+    private void AddAggregateBinding(string name, string type, Bound[] elements)
+    {
+        if (!bindings.TryAdd(name, new(type, null, Elements: elements)))
             throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
     }
 

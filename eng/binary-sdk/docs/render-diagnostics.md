@@ -8,6 +8,10 @@ The allocation would exceed the application's native limit. The message includes
 
 For a Windows skeleton session, `dev-game.ps1 stats` shows current native bytes, host staging and the largest categories. With `-Json`, `memory.NativeBreakdown` and `memory.OtherOwnerNativeBreakdown` show all nonzero categories. With `ENGINE_BUILD_TIMING=1`, a tier 2 candidate's `hostTiming.candidateMemory` includes its high-water mark for the application budget, including reservations and both owners. `ForwardRenderer.InspectResourceBudget()` returns the same runtime accounting for an owned renderer. Use `ColorPipelinePlan.InspectResourceBudget()` for individual logical declarations and storage checks.
 
+`AuthorTargets` includes authored GLSL pass outputs at full resolution as well as explicitly sized targets. `EngineTargets` includes the main raster attachments and the display conversion buffers. Shader-visible instance and vertex attribute storage belongs to `GeometryAndInstances` even when it is CPU mapped. `Staging` and `FrameCopies` show retained host-visible buffers and resources in flight, including texture transfers until their fences complete. The output surfaces shared with the presenter belong to `FrameCopies`.
+
+`ForwardRenderer.InspectMaterialFields()` reports the bound `Image` handle for a Three image sampler and the bound `Buffer` handle for a numerical field.
+
 Compare bytes before resizing a target or when trimming textures. The explicit allocation totals include image footprint overhead where the format has a known logical size. Vulkan descriptor pools, driver allocations and swapchain images have implementation-defined sizes. Windows GPU process counters include allocations beyond this ledger. Imported presentation memory is charged once, at the producer allocation.
 
 ## SKELETON_GRASS_POPULATION_COUNT
@@ -1003,6 +1007,10 @@ Codes: SHADER_GLSL_DISCARD_SCOPE, SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DE
 The GLSL parser or lowering pass rejected the indicated syntax, numeric signature, aggregate or control-flow expression.
 
 `THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` identifies a branch that still evaluates both paths. In a Three cutout material, the location and reason refer to the color pass. `SHADER_GLSL_DISCARD_DEFERRED` identifies color shading that needs a derivative or an implicit mip footprint the compiler cannot move ahead of the final cutout. Move that calculation before `discard`, or use `textureGrad` with gradients computed before `discard` or `textureLod`. Shadow coverage keeps its separate cutout checks.
+
+`THREE_SHADER_UNIFORM_ARRAY_LENGTH` identifies the uniform and the declared and supplied sizes. Use a C# array with the declared length, between 1 and 16 elements. `THREE_SHADER_DEFINE` identifies an invalid define key or a multiline replacement. With `THREE_SHADER_DEFINES_CHANGED`, apply the new definitions in the scene declaration and run a development update or Cook. For `SHADER_GLSL_INCLUDE`, check the chunk name in the diagnostic. Three supports the definitions listed under [Defines and chunks](threejs-differences.md).
+
+`GAME_DEV_THREE_ASSET_TIER3` indicates a change to the scene's glTF/HDR inputs or their contents. If a loaded file changed, the development log includes its path. The new process prepares its own cooked scene before taking over.
 
 ### Three GLSL nonfinite output
 
