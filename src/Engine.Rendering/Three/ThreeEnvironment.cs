@@ -35,10 +35,17 @@ public static partial class THREE
             texture.mapping = EquirectangularReflectionMapping;
             return new(texture);
         }
+        public PMREMDataResult fromEquirectangular(DataTexture texture)
+        {
+            ArgumentNullException.ThrowIfNull(texture);
+            texture.mapping = EquirectangularReflectionMapping;
+            return new(texture);
+        }
         public void dispose() { }
     }
 
     public sealed record PMREMResult(HDRTexture texture);
+    public sealed record PMREMDataResult(DataTexture texture);
 
     public sealed partial class Scene
     {
@@ -49,10 +56,11 @@ public static partial class THREE
     }
 
     private readonly record struct ThreeEnvironment(ForwardEnvironment? Lighting, ForwardEnvironmentBackground? Background,
-        float? MaterialEnvironmentIntensity = null);
+        float? MaterialEnvironmentIntensity = null, bool MaterialCube = false);
 
     public sealed partial class WebGLRenderer
     {
+        private readonly Dictionary<DataTexture, (int Version, bool Flip, string ColorSpace, EnvironmentLighting Lighting)> dataEnvironments = new();
         public ForwardEnvironment? SceneEnvironment => acceptedForward.Environment.Lighting;
         public ForwardEnvironmentBackground? SceneEnvironmentBackground => acceptedForward.Environment.Background;
 
@@ -63,33 +71,21 @@ public static partial class THREE
                 foreach (var root in sceneLayers.Keys)
                     if (root != scene && (root.environment is not null || root.background is HDRTexture))
                         throw UnsupportedProperty("Distinct HDR environments in WebGLRenderer.render scenes", "Share one Scene across these views.");
-            CubeRenderTargetTexture? materialCube = null;
+            bool materialCube = false;
             foreach (var recipe in forwardRecipeOrder)
             {
-                var map = recipe.Standard!.EnvironmentMap;
-                if (map is null || map == materialCube) continue;
-                if (map is not CubeRenderTargetTexture cube)
-                    throw new RenderContractException("THREE_ENV_MAP", "MeshStandardMaterial.envMap requires a WebGLCubeRenderTarget texture.");
+                if (materialCube || recipe.Standard!.EnvironmentMap is not CubeRenderTargetTexture cube) continue;
                 CheckCubeTexture(cube, "MeshStandardMaterial.envMap");
-                materialCube = cube;
+                materialCube = true;
             }
-            if (scene.environment is null && backdrop is null && materialCube is null) return default;
+            if (scene.environment is null && backdrop is null && !materialCube) return default;
 
-            HDRTexture Owned(Texture texture, string property)
-            {
-                if (texture is not HDRTexture hdr || hdr.mapping != EquirectangularReflectionMapping ||
-                    createdResources?.Environments.Contains(hdr) != true)
-                    throw UnsupportedProperty(property, "Use HDRLoader in this ThreeScene.Create() and set EquirectangularReflectionMapping.");
-                return hdr;
-            }
             ForwardEnvironment? lighting = null;
             float? overrideIntensity = null;
             if (scene.environment is CubeRenderTargetTexture sceneCube)
                 CheckCubeTexture(sceneCube, "Scene.environment");
-            if (materialCube is not null)
+            if (materialCube && scene.environment is null or CubeRenderTargetTexture)
             {
-                if (scene.environment is not (null or CubeRenderTargetTexture))
-                    throw new RenderContractException("THREE_ENV_MAP_MIX", "Use the same CubeCamera texture for material and scene lighting.");
                 overrideIntensity = scene.environment is null ? 0 : ToFloat(scene.environmentIntensity);
                 ForwardEnvironment.ValidateIntensity(overrideIntensity.Value);
                 lighting = ForwardEnvironment.FromScene(CubeId);
@@ -98,19 +94,70 @@ public static partial class THREE
                 lighting = ForwardEnvironment.FromScene(CubeId, ToFloat(scene.environmentIntensity));
             else if (scene.environment is { } texture)
             {
-                lighting = new(Owned(texture, "Scene.environment").Lighting, ToFloat(scene.environmentIntensity));
+                lighting = new(ReadEquirectangular(texture, "Scene.environment"), ToFloat(scene.environmentIntensity));
                 lighting.Validate();
             }
             ForwardEnvironmentBackground? background = null;
             if (backdrop is not null)
             {
-                background = new(Owned(backdrop, "Scene.background").Lighting.SpecularCube,
+                background = new(ReadEquirectangular(backdrop, "Scene.background").SpecularCube,
                     ToFloat(scene.backgroundBlurriness), ToFloat(scene.backgroundIntensity));
                 background.Validate();
             }
-            if (frozen && !cubePrefilter && lighting?.ViewCaptureId == CubeId)
+            if (frozen && !cubePrefilter && (lighting?.ViewCaptureId == CubeId || materialCube))
                 throw new RenderContractException("THREE_CUBE_ENV_NOT_COOKED", "Assign the cube to envMap or Scene.environment in the first frame to Cook its lighting filter.");
-            return new(lighting, background, overrideIntensity);
+            return new(lighting, background, overrideIntensity, materialCube);
+        }
+
+        private ForwardEnvironment? ReadMaterialEnvironment(ThreeForwardMaterial material, ThreeEnvironment scene)
+        {
+            if (material.EnvironmentMap is not { } map) return null;
+            const string property = "MeshStandardMaterial.envMap";
+            if (map is CubeRenderTargetTexture cube)
+            {
+                CheckCubeTexture(cube, property);
+                return scene.Lighting?.ViewCaptureId == CubeId ? null : ForwardEnvironment.FromScene(CubeId);
+            }
+            var lighting = ReadEquirectangular(map, property);
+            return scene.Lighting is { Intensity: 1, WorldToEnvironmentYaw: 0 } shared && shared.Lighting == lighting
+                ? null : new(lighting);
+        }
+
+        private EnvironmentLighting ReadEquirectangular(Texture texture, string property)
+        {
+            if (texture.mapping != EquirectangularReflectionMapping)
+                throw new RenderContractException("THREE_ENV_MAP", $"{property}: set EquirectangularReflectionMapping on an HDRTexture or a DataTexture.");
+            if (texture is HDRTexture hdr && createdResources?.Environments.Contains(hdr) == true) return hdr.Lighting;
+            if (texture is not DataTexture { format: RGBAFormat } data || createdResources?.Textures.Contains(data) != true)
+                throw new RenderContractException("THREE_ENV_MAP", $"{property}: create an RGBA DataTexture inside ThreeScene.Create(), use HDRLoader, or supply a cooked cube target texture.");
+            if (dataEnvironments.TryGetValue(data, out var cached))
+            {
+                if (cached.Version != data.version || cached.Flip != data.flipY || cached.ColorSpace != data.colorSpace)
+                    throw new RenderContractException("THREE_ENV_MAP_LAYOUT_CHANGED", $"{property}: Cook an updated equirectangular DataTexture in a new scene generation.");
+                return cached.Lighting;
+            }
+            if (data.colorSpace is not (NoColorSpace or LinearSRGBColorSpace or SRGBColorSpace))
+                throw new RenderContractException("THREE_ENV_MAP", $"{property}: choose a linear or sRGB color space.");
+            EnvironmentImage.ValidateSize(data.width, data.height, budget);
+            var rgba = data.CopyPixels();
+            var rgb = new float[checked(data.width * data.height * 3)];
+            for (int y = 0; y < data.height; y++)
+            {
+                int sourceRow = data.flipY ? y : data.height - 1 - y;
+                for (int x = 0; x < data.width; x++)
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    float value = rgba[(sourceRow * data.width + x) * 4 + channel];
+                    rgb[(y * data.width + x) * 3 + channel] = data.colorSpace == SRGBColorSpace ? RenderMath.DecodeSrgb(value) : value;
+                }
+            }
+            var image = EnvironmentImage.FromLinearRgb(data.width, data.height, rgb, budget);
+            var lighting = EnvironmentLighting.Cook(image, new(SpecularSize: 64, DiffuseSize: 16, Samples: 64), budget).Lighting;
+            long retainedBytes = lighting.DiffuseCube.LogicalBytes + (long)lighting.SpecularCube.LogicalBytes;
+            foreach (var entry in dataEnvironments.Values) retainedBytes += entry.Lighting.DiffuseCube.LogicalBytes + (long)entry.Lighting.SpecularCube.LogicalBytes;
+            budget.ValidateInput(retainedBytes);
+            dataEnvironments.Add(data, (data.version, data.flipY, data.colorSpace, lighting));
+            return lighting;
         }
     }
 }

@@ -1058,7 +1058,7 @@ public sealed unsafe partial class ForwardRenderer
             else if (_materialProgramLibrary is not null && recordProgram)
             {
                 BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, receiveShadow,
-                    baseTexture, material.ShadowPcfRadius, depthPhase);
+                    baseTexture, material.ShadowPcfRadius, depthPhase, material.MaterialEnvironment);
                 if (depthPhase != ColorDepthPhase.Prepass) _materialProgramsDrawnForward.Add(material.Id);
             }
             else

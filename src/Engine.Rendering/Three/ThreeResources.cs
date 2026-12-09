@@ -107,6 +107,7 @@ public static partial class THREE
             }
             var readers = new List<RenderViewMaterialInput>();
             var cubeReaders = new List<RenderCubeMaterialInput>();
+            int fieldBindings = 0;
             foreach (var recipe in recipeOrder)
                 foreach (var (name, texture) in recipe.Material.Samplers)
                 {
@@ -120,7 +121,13 @@ public static partial class THREE
                     else if (source.Kind == SourceKind.Cube) cubeReaders.Add(new(recipe.Id, name));
                     else if (source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"{recipe.Id}/{name} reads {source.Id}, which is drawn after mesh materials.");
+                    else fieldBindings++;
                 }
+            if (fieldBindings > 32 && forwardRecipeOrder.Any(recipe => recipe.Standard!.UsesMaterialAdditions))
+                foreach (var recipe in forwardRecipeOrder)
+                    if (recipe.Standard!.Imported is null && recipe.Standard.Material.map is { } map &&
+                        sources[map].Kind is SourceKind.Data or SourceKind.NumericTarget)
+                        recipe.Standard.EnableExpandedMapProgram();
             materialViewInputs = readers.ToArray();
             cubeMaterialInputs = cubeReaders.ToArray();
 
@@ -281,13 +288,13 @@ public static partial class THREE
             return source;
         }
 
-        private ShaderSampled2D MaterialSampler(ShaderGraphBuilder graph, string name, ShaderMaterial material)
+        private ShaderSampled2D MaterialSampler(ShaderGraphBuilder graph, string name, ShaderMaterial material, bool auxiliaryMap = false)
         {
             var source = sources[material.Samplers[name]];
-            if (!graph.ThreeAuthoredGlsl && source.Texture is DataTexture data) data.CheckSampler("DataTexture");
+            if (!graph.ThreeAuthoredGlsl && !auxiliaryMap && source.Texture is DataTexture data) data.CheckSampler("DataTexture");
             var sampler = source.Kind switch
             {
-                SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, source.Texture),
+                SourceKind.Data when graph.ThreeAuthoredGlsl || auxiliaryMap => graph.ThreeUploadedImage(name, source.Texture),
                 SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip, source.Texture is DataTexture { IsHalf: true }),
                 SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
                     ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),

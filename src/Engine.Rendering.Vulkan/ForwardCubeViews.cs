@@ -168,7 +168,8 @@ public sealed unsafe partial class ForwardRenderer
                     target.Faces[index].ReverseWinding = true;
                 }
             }
-            PrepareCubeEnvironment(target, input.Scene.Environment);
+            var lighting = input.Scene.Environment;
+            PrepareCubeEnvironment(target, lighting?.ViewCaptureId is not null ? lighting : _sceneEnvironment?.MaterialCube);
         }
         catch
         {
@@ -230,8 +231,14 @@ public sealed unsafe partial class ForwardRenderer
         if (previous is not null) DestroySceneEnvironmentTarget(previous);
     }
 
-    private DescriptorSet EffectiveSceneEnvironmentSet(SceneEnvironmentTarget fallback)
-        => !_recordingCubeFace && _forwardCube?.Environment is { } live ? live.Set : fallback.Set;
+    private DescriptorSet EffectiveMaterialEnvironmentSet(SceneEnvironmentTarget fallback, ForwardEnvironment? material)
+    {
+        if (!_recordingCubeFace && (material ?? fallback.Lighting)?.ViewCaptureId is not null && _forwardCube?.Environment is { } live)
+            return live.Set;
+        if (material is { ViewCaptureId: null } && fallback.MaterialSets?.TryGetValue(material, out var owned) == true)
+            return owned.Set;
+        return fallback.Set;
+    }
 
     private void RecordForwardCube(ref int draws, ref int instanceDraws)
     {

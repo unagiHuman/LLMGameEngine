@@ -535,6 +535,7 @@ public sealed partial class ShaderGraphBuilder
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
         var glslTranslucent=surface.GlslTranslucentSource;
         RequireNumericScope("Surface", glslTranslucent is not null || surface.GlslLit ||
+            ThreeAuthoredGlsl && deviceMaterialAbi && MaterialShaderAuthoring.IsForwardPremultipliedEntry(entry) ||
             surface.GlslOpaque && surface.Temporal is null && !MaterialShaderAuthoring.IsMaskedEntry(entry) &&
                 !MaterialShaderAuthoring.IsPremultipliedEntry(entry) && !MaterialShaderAuthoring.IsStraightAlphaEntry(entry));
         if (surface.ClassicLighting is not null && (!surface.GlslLit || surface.GlslCoverage is not null || surface.GlslFragmentDepth is not null))
@@ -586,6 +587,7 @@ public sealed partial class ShaderGraphBuilder
         }
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
         if (surface.GlslFragmentDepth is { } depth) outputs = outputs with { FragmentDepth = Own(depth).Id };
+        if (surface.ThreePbrFactors is { } factors) outputs = outputs with { ThreePbrFactors = Own(factors).Id };
         if (surface.GlslPhysical is { } physical)
             outputs = outputs with { Physical = new(Own(physical.CoatAnisotropy).Id, Own(physical.CoatNormal).Id,
                 Own(physical.Film).Id, Own(physical.Specular).Id, Own(physical.Ior).Id, Own(physical.Sheen).Id) };

@@ -11,8 +11,10 @@ public static partial class MaterialShaderAuthoring
     public static string MaskedEntryPoint(string entry)
     {if(!ShaderTypes.Identifier(entry))throw new RenderContractException("MATERIAL_MASKED_ENTRY");return MaskedPrefix+entry;}
     internal static bool IsMaskedEntry(string entry)=>entry.StartsWith(MaskedPrefix,StringComparison.Ordinal);
-    public static bool IsMasked(ShaderProgram program)=>program.SurfaceOutputs is not null&&IsMaskedEntry(program.EntryPoint);
-    public static bool CastsMaskedShadow(ShaderProgram program)=>IsMasked(program)&&program.EntryPoint.StartsWith(MaskedPrefix+"shadowCaster_",StringComparison.Ordinal);
+    public static bool IsMasked(ShaderProgram program) => program.SurfaceOutputs is not null &&
+        (IsMaskedEntry(program.EntryPoint) || IsThreeAlphaTest(program) && !IsPremultiplied(program));
+    public static bool CastsMaskedShadow(ShaderProgram program) => IsThreeAlphaTest(program) ||
+        IsMasked(program) && program.EntryPoint.StartsWith(MaskedPrefix+"shadowCaster_",StringComparison.Ordinal);
     public static string MaskedShadowEntryPoint(string entry)=>MaskedEntryPoint("shadowCaster_"+entry);
     private const string GlslLitPrefix = "engineGlslLit_";
     private const string GlslOpaquePrefix = "engineGlslOpaque_";
@@ -39,6 +41,16 @@ public static partial class MaterialShaderAuthoring
          program.EntryPoint.StartsWith(GlslDiscardPrefix + "lit_", StringComparison.Ordinal));
     internal static bool IsGlslDiscard(ShaderProgram program) =>
         program.SurfaceOutputs is not null && program.EntryPoint.StartsWith(GlslDiscardPrefix, StringComparison.Ordinal);
+
+    internal const string ThreeAlphaTestUniform = "threeAlphaTest";
+    internal const string ThreeAlphaTestMarker = "aT_";
+    internal const string ThreeTransmissionMarker = "tx_";
+    internal static bool IsThreeAlphaTest(ShaderProgram program) => program.SurfaceOutputs is not null &&
+        program.EntryPoint.Contains(ThreeAlphaTestMarker, StringComparison.Ordinal) &&
+        program.Parameters.Any(parameter => parameter is { Name: ThreeAlphaTestUniform, Kind: "uniform", Type: ShaderValueType.Float, Semantic: ShaderSemantic.None });
+
+    private static string MaskedCutoff(ShaderProgram fragment, ShaderProgram? vertex) => IsThreeAlphaTest(fragment)
+        ? BoundArgument(fragment, fragment.Parameters.Single(parameter => parameter.Name == ThreeAlphaTestUniform), vertex) : ".5";
 
     private static bool IsShadowViewInput(string name) =>
         name is "worldViewDirection" or ViewDepthInput or ViewNormalInput or ViewDirectionInput or DeviceDepthInput ||
@@ -109,15 +121,16 @@ public static partial class MaterialShaderAuthoring
 
     private static void ValidateMaskedShadowInputs(ShaderProgram fragment)
     {
-        bool glsl = IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment);
+        bool glsl = IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment) || IsThreeAlphaTest(fragment);
         var resource = fragment.Resources.FirstOrDefault(r => !IsShadowMaterialTexture(r.Kind));
         var input = fragment.Parameters.FirstOrDefault(p => p.Kind == "input"
+            && !(IsThreeAlphaTest(fragment) && p.Name == FlatNormalInput)
             && !(glsl && IsGlslVaryingInput(fragment, p))
             && !(glsl && ThreeVertexInputs.IsDisplayInput(p) && ThreeVertexInputs.IsThreeProgram(fragment))
             && (glsl ? ShadowInputKind(p.Name, p.Type, p.Semantic) is not null
                 : p.Name is not ("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver") &&
                   !IsShadowViewInput(p.Name)));
-        if (!IsMasked(fragment) || resource is not null || input is not null)
+        if ((!IsMasked(fragment) && !IsThreeAlphaTest(fragment)) || resource is not null || input is not null)
         {
             if (!glsl) throw new RenderContractException("MATERIAL_MASKED_SHADOW_INPUTS");
             string name = resource?.Name ?? input!.Name;
@@ -162,7 +175,7 @@ public static partial class MaterialShaderAuthoring
         string position = clipOutput && threeCamera ? "" : "o.position=transformRows(float4(o.world,1),frame.lightRows);";
         return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o="+shadowVertex+"(i);"+position+"return o;}\n"
             +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+evaluation
-            +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
+            +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<"+MaskedCutoff(fragment, vertex)+")discard;}\n";
     }
 
     internal static int? MaskedShadowAlpha(ShaderProgram fragment)
@@ -170,7 +183,7 @@ public static partial class MaterialShaderAuthoring
         // Eager scalar/vector FinalOutput expressions have a topological evaluation
         // order. Sampling, derivatives and structured control can depend on where
         // execution diverges, so retain their original shadow fragment.
-        if (!CastsMaskedShadow(fragment) || fragment.NumericChecks != ShaderNumericChecks.FinalOutput ||
+        if (!CastsMaskedShadow(fragment) || IsThreeAlphaTest(fragment) || fragment.NumericChecks != ShaderNumericChecks.FinalOutput ||
             fragment.DevelopmentCheckedFunction is not null || fragment.ResourceData.Length != 0 ||
             fragment.GraphFunctionData.Count != 0 || fragment.UsesConditionalRegions || fragment.UsesFoldRanges ||
             fragment.UsesGlslRuntimeControl || fragment.UsesFragmentDerivatives || fragment.UsesGlslFragmentDerivatives)

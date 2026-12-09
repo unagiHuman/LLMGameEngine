@@ -54,7 +54,9 @@ public static partial class THREE
         public ForwardSceneLighting? SceneLighting => acceptedForward.Lighting;
 
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardRecipes = new();
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardUv1Recipes = new();
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedForwardRecipes = new();
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedUv1Recipes = new();
         private readonly List<ThreeMaterialRecipe> forwardRecipeOrder = [];
         private readonly List<LightValue> lightValues = [];
         private ForwardFrame acceptedForward = new(null, [], []);
@@ -72,22 +74,23 @@ public static partial class THREE
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
             N.Vector3 Up, ShadowLens Lens);
 
-        private ThreeMaterialRecipe CaptureForwardMaterial(MeshColorMaterial material, bool instanced = false)
+        private ThreeMaterialRecipe CaptureForwardMaterial(MeshColorMaterial material, bool instanced = false, bool aoUv1 = false)
         {
-            var captured = instanced ? instancedForwardRecipes : forwardRecipes;
+            var captured = aoUv1 ? instanced ? instancedUv1Recipes : forwardUv1Recipes : instanced ? instancedForwardRecipes : forwardRecipes;
             if (captured.TryGetValue(material, out var existing)) return existing;
             CheckCookMaterial(material);
             material.CheckAlive();
-            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced, aoUv1: aoUv1);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
+            values.AddAuxiliarySamplers(uniforms);
             var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
             values.SyncSampler(samplers);
             var recipe = new ThreeMaterialRecipe(Name("threeSurface", (uint)forwardRecipeOrder.Count), samplers)
             {
                 Standard = values,
                 PerViewCamera = true,
-                Sample = (name, graph) => MaterialSampler(graph, name, samplers)
+                Sample = (name, graph) => MaterialSampler(graph, name, samplers, auxiliaryMap: name != "map")
             };
             forwardRecipeOrder.Add(recipe);
             captured.Add(material, recipe);
@@ -142,7 +145,8 @@ public static partial class THREE
             {
                 var recipe = forwardRecipeOrder[i];
                 var standard = recipe.Standard!;
-                var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity), standard.Raster(), standard.Material.Revision);
+                var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity,
+                    ReadMaterialEnvironment(standard, environment)), standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
                 if (ReferenceEquals(nextMaterials, acceptedForward.Materials))
                 {
@@ -305,7 +309,8 @@ public static partial class THREE
         {
             bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
                 ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
-                    submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity
+                    submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity ||
+                    submittedMaterials[index].Uniforms.Environment != acceptedForward.Materials[index].Uniforms.Environment
                 : submittedMaterials[index] != acceptedForward.Materials[index];
             int first = 0;
             while (first < submittedMaterials.Length && !Changed(first)) first++;
