@@ -444,8 +444,10 @@ public static partial class THREE
                 if (draw.Target is { } target)
                 {
                     // One cooked output per intermediate slot. The logical WebGL target may change without rebinding the shader.
+                    // The same shader may write the same target twice (a → b → a); take the next cooked slot.
                     var cooked = cookDraws.Skip(cookMain + 1).SkipLast(1)
-                        .FirstOrDefault(item => item.Material == material && item.Target == target);
+                        .FirstOrDefault(item => item.Material == material && item.Target == target &&
+                            Array.IndexOf(intermediatePasses, item.Id) > lastSlot);
                     var variant = cooked is null ? optionalColors.FirstOrDefault(item => item.Material == material && item.Type == target.type) : null;
                     pass = cooked?.Id ?? variant?.Id ?? throw new RenderContractException("THREE_COLOR_PLAN_CHANGED",
                         "Create a fullscreen quad for this intermediate shader in Create(), and use a window-sized byte or float target.");
@@ -464,9 +466,12 @@ public static partial class THREE
                         !produced.TryGetValue(texture.Target, out string? producer))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"Draw the color target for sampler '{name}' before reading it.");
                     if (texture.Layout != original.Layout) throw IncompatibleSampler(name);
-                    if (producer != (source.Kind == SourceKind.Main ? null : source.Id)) routes.Add(new(pass, name, producer));
+                    // Compare with the producer the cooked pass samples, which is the latest earlier write of its target.
+                    int cookedReader = pass == "post" ? cookDraws.Length - 1 : Array.FindIndex(cookDraws, item => item.Id == pass);
+                    var cookedSource = cookedReader < 0 ? source : LatestWrite(cookDraws, cookedReader, original, source);
+                    if (producer != (cookedSource.Kind == SourceKind.Main ? null : cookedSource.Id)) routes.Add(new(pass, name, producer));
                 }
-                if (draw.Target is { } producedTarget) produced.Add(producedTarget, pass);
+                if (draw.Target is { } producedTarget) produced[producedTarget] = pass;
             }
 
             string[] bypass = intermediatePasses.Where(pass => !active.Contains(pass)).ToArray();

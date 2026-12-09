@@ -82,6 +82,27 @@ public static partial class THREE
             return sources.Values.ToArray();
         }
 
+        /// <summary>The producer that <paramref name="reader"/> samples: the latest earlier write of the texture's target in the frame.</summary>
+        public ThreeTextureSource TextureSource(Texture texture, ThreeDraw reader)
+        {
+            var first = TextureSource(texture);
+            int index = Array.FindIndex(declaration, draw => draw.Id == reader.Id);
+            return index < 0 ? first : LatestWrite(declaration, index, texture, first);
+        }
+
+        private static ThreeTextureSource LatestWrite(IReadOnlyList<ThreeDraw> draws, int reader, Texture texture, ThreeTextureSource first)
+        {
+            if (first.Plane != RenderViewPlane.Color || first.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
+                texture is not RenderTargetTexture color) return first;
+            for (int j = Math.Min(reader, draws.Count) - 1; j >= 0; j--)
+            {
+                var draw = draws[j];
+                if (draw.Target != color.Target || draw.LoadsTarget) continue;
+                return draw.Scene is not null || draw.Id == first.Id ? first : first with { Id = draw.Id, Kind = SourceKind.ColorPass };
+            }
+            return first;
+        }
+
         public ThreeTextureSource TextureSource(Texture texture)
         {
             CapturePrograms();
@@ -92,10 +113,13 @@ public static partial class THREE
         private void FreezeResources()
         {
             postTargets.Clear();
+            var written = new HashSet<WebGLRenderTarget>();
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
                 if (draw.LoadsTarget || draw.Target is not { } target) continue;
+                // A later fullscreen write of the same target (a → b → a) is resolved per reader by LatestWrite.
+                if (!written.Add(target)) continue;
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
                 if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
@@ -146,7 +170,7 @@ public static partial class THREE
                     throw ThreeContract.Unsupported(draw.Label + " numeric target order", "Draw fixed-size fullscreen targets before scene cameras.");
                 foreach (var (name, texture) in material.Samplers)
                 {
-                    var source = RequireSource(texture, name);
+                    var source = LatestWrite(declaration, i, texture, RequireSource(texture, name));
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);

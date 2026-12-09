@@ -130,6 +130,16 @@ public static partial class THREE
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
             bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
+            if (load && scene is null && activeTarget is not null)
+            {
+                // An opaque fullscreen pass writes every pixel, so loading the earlier content changes nothing
+                // unless the shader discards. The engine starts each fullscreen pass on a new attachment.
+                if (WritesPartially(material!))
+                    throw new RenderContractException("THREE_TARGET_LOAD",
+                        "A FullScreenQuad with discard cannot keep the earlier content of its target (autoClear = false). " +
+                        "Write the kept value explicitly: read the earlier result from another target and output it instead of discard.");
+                load = false;
+            }
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearValue;
@@ -164,6 +174,9 @@ public static partial class THREE
             clearRequested = false;
         }
 
+        private static bool WritesPartially(ShaderMaterial material)
+            => System.Text.RegularExpressions.Regex.IsMatch(material.fragmentShader ?? "", @"\bdiscard\b");
+
         internal void RenderQuad(FullScreenQuad quad)
         {
             quad.material.CheckAlive();
@@ -188,7 +201,7 @@ public static partial class THREE
             int main = lastScene;
             while (main > 0 && draws[main].LoadsTarget && draws[main - 1].Target == draws[main].Target) main--;
             int[] ends = new int[draws.Length];
-            var targets = new HashSet<WebGLRenderTarget>();
+            var targets = new Dictionary<WebGLRenderTarget, int>();
             bool additionalCameras = false;
             int start = 0;
             for (int i = 0; i < draws.Length; i++)
@@ -210,9 +223,11 @@ public static partial class THREE
                 if (target.DepthOnly && (i >= main || draw.OrthographicCamera is null))
                     throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Draw a depth-only target with an offscreen OrthographicCamera before the main scene.");
                 target.texture.CheckSampler(draw.Label);
-                if (!targets.Add(target))
-                    throw new RenderContractException("THREE_TARGET_LOAD",
-                        $"Draw {i + 1} reuses a target. Keep its scene draws consecutive, and set autoClear = false after the first clear.");
+                if (!targets.TryAdd(target, i))
+                {
+                    CheckRewrite(draws, targets[target], i, main);
+                    continue;
+                }
                 if (draw.Scene is not null && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_RASTER",
                         $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
@@ -235,7 +250,32 @@ public static partial class THREE
             return (main, ends, additionalCameras);
         }
 
-        private static TextureLayout DepthSampler => new(NearestFilter, NearestFilter, ClampToEdgeWrapping, ClampToEdgeWrapping, false);
+        /// <summary>a → b → a: a fullscreen pass after the main draw writes a color target a second time.
+        /// The engine gives the new write its own attachment; later readers see the latest write.</summary>
+        private static void CheckRewrite(ThreeDraw[] draws, int first, int index, int main)
+        {
+            var draw = draws[index];
+            var target = draw.Target!;
+            if (draw.Scene is not null || first < main || index <= main)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) writes a target already drawn this frame. Only a FullScreenQuad after the main " +
+                    "scene draw may write a target again, and only the main scene target or a fullscreen pass target. " +
+                    "Keep scene draws to one target consecutive and set autoClear = false after the first clear.");
+            if (target.depthTexture is not null)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) writes a target with depthTexture again. Write the fullscreen result to another WebGLRenderTarget.");
+            if (draws[first].Layout != draw.Layout)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) changes the target's size or sampler between two writes in one frame.");
+            foreach (var name in draw.Material!.Samplers.Keys)
+                if (draw.Material.SamplerValue(name) is RenderTargetTexture color && color.Target == target)
+                    throw new RenderContractException("THREE_TARGET_FEEDBACK",
+                        $"Draw {index + 1} ({draw.Label}) reads uniform '{name}' from the target it writes. This is a feedback loop, " +
+                        "which WebGL rejects too. Write the result to another WebGLRenderTarget and read that one.")
+                    { Hint = "For a → b → a, the second pass into a reads b (and any other target), not a itself." };
+        }
+
+        private static TextureLayout DepthSampler =>new(NearestFilter, NearestFilter, ClampToEdgeWrapping, ClampToEdgeWrapping, false);
 
         private void CheckFrameValues()
         {

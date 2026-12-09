@@ -535,7 +535,9 @@ public sealed unsafe partial class ForwardRenderer
                 target.PremultipliedPipeline=Pipeline(program.Package.Asset("vertex"),program.Package.Asset(UsesForwardSurfaceData?"surface":"hdr"),UsesPremultipliedLayer?_premultipliedLayerPass:MainTransparentPass,program.Layout,false,false,true,materialBlend:material.Blend,
                     transparentTemporal:MaterialShaderAuthoring.IsTemporal(program.Package.Fragment),
                     attributeOffsets: material.UsePremultipliedAttributeOffsets && UsesForwardVertexAttributes(program.Package),
-                    threeTransparent: ProfileThreeTransparent(program));
+                    threeTransparent: ProfileThreeTransparent(program),
+                    // A lit premultiplied program (transparent Phong/Lambert/Standard) reads the same scene lights as its opaque form.
+                    sceneLightShader: MaterialShaderAuthoring.IsGlslLit(program.Package.Fragment) ? program.Package : null);
             }
             return target;
         }

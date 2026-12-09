@@ -105,7 +105,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw);
             var program = dest.BuildGlslPass(graph, draw.Id, rgba);
-            colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(material, program));
+            colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(draw, program));
             buffers.Add(draw.Id, dest);
         }
 
@@ -134,13 +134,13 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw);
                 var compute = dest.BuildGlslPass(graph, draw.Id, output);
                 colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
-                    material.InitialValues(compute), Samples(material, compute));
+                    material.InitialValues(compute), Samples(draw, compute));
                 buffers.Add(draw.Id, dest);
                 continue;
             }
             var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear);
             input = colors.Shader(draw.Id, input, cooker.Cook(program, RenderShaderKind.Color).Package,
-                material.InitialValues(program), samples: Samples(material, program));
+                material.InitialValues(program), samples: Samples(draw, program));
             images.Add(draw.Id, input);
         }
 
@@ -149,7 +149,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var draw = new THREE.ThreeDraw(pass.Id, null, null, null, pass.Material, null);
             var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear, pass.Type);
             colors.Shader(pass.Id, colors.SceneColor, cooker.Cook(program, RenderShaderKind.Color).Package,
-                pass.Material.InitialValues(program), samples: Samples(pass.Material, program));
+                pass.Material.InitialValues(program), samples: Samples(draw, program));
         }
 
         if (Final.Material is not { } final)
@@ -161,15 +161,15 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 })
                 : new(input);
         var finalProgram = BuildShader();
-        return new(input, final.InitialValues(finalProgram), Samples(final, finalProgram));
+        return new(input, final.InitialValues(finalProgram), Samples(Final, finalProgram));
 
-        Dictionary<string, ColorSampleBinding> Samples(THREE.ShaderMaterial material, ShaderProgram program)
+        Dictionary<string, ColorSampleBinding> Samples(THREE.ThreeDraw draw, ShaderProgram program)
         {
             var samples = new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal);
             foreach (var resource in program.Resources)
             {
-                var texture = material.Samplers[resource.Name];
-                var source = renderer.TextureSource(texture);
+                var texture = draw.Material!.Samplers[resource.Name];
+                var source = renderer.TextureSource(texture, draw);
                 samples.Add(resource.Name, source.Kind switch
                 {
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
@@ -205,7 +205,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         material.BindValues(graph, glsl);
         foreach (var (name, texture) in material.Samplers)
         {
-            var source = renderer.TextureSource(texture);
+            var source = renderer.TextureSource(texture, draw);
             if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
