@@ -51,6 +51,7 @@ internal sealed class DevelopmentUpdateTiming
     internal IReadOnlyDictionary<string, Engine.Rendering.Vulkan.DevelopmentFirstFrameStage>? CandidateFirstFrame { get; set; }
     internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
     internal Engine.Rendering.Vulkan.DevelopmentCandidateReuse? CandidateReuse { get; set; }
+    internal Engine.Rendering.Vulkan.RenderRuntimeBudgetInspection? CandidateMemory { get; set; }
     internal Engine.Rendering.Vulkan.ColorShaderReplacementResult? ReusedPipeline { get; set; }
     internal long Started { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -77,6 +78,7 @@ internal sealed class DevelopmentUpdateTiming
         if (CandidateFirstFrame is not null) WriteValue("candidateFirstFrame", CandidateFirstFrame);
         if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
         if (CandidateReuse is not null) WriteValue("candidateReuse", CandidateReuse);
+        if (CandidateMemory is not null) WriteValue("candidateMemory", CandidateMemory);
         if (ReusedPipeline is { } reuse)
             WriteValue("residentPipeline", new
             {

@@ -79,13 +79,14 @@ public sealed unsafe partial class ForwardRenderer
         CreateMotionState();
         _pipelineOutput=Image((uint)s.OutputWidth,(uint)s.OutputHeight,Format.R8G8B8A8Unorm,ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit|(_overlayShaderPaths is not null?ImageUsageFlags.ColorAttachmentBit:0),ImageAspectFlags.ColorBit,mutableSrgb:_overlayShaderPaths is not null);
         _pipelineUi=Buffer((ulong)_pipelineUiBytes.Length,BufferUsageFlags.StorageBufferBit);
-        _pipelineReadback=Buffer(CompactDeferredAllocations?16u:(ulong)s.OutputWidth*(uint)s.OutputHeight*4,BufferUsageFlags.TransferDstBit);
+        if (!_gpuPresentation && !CompactDeferredAllocations) EnsurePipelineReadbackCapacity();
         string last="extracted";if(_pipelinePaths!.ColorPipeline?.Deferred is {} deferred){CreateDeferredPipeline(deferred);BindDirectDeferredGuide();CreatePremultipliedLayer();}else AddEffect("extract-pass","dummy",last,0);
         if(_pipelinePaths!.ColorPipeline is {} plan)
         {
             CreateColorHistories(plan);
-            CreateDataTextures(plan);
-            CreateThreeDataImages(plan);
+            var textureLayouts = ThreeDataImageLayouts(plan, _materialProgramLibrary);
+            CreateDataTextures(plan, textureLayouts);
+            CreateThreeDataImages(textureLayouts);
             bool displayExtent = false;
             foreach(var pass in plan.Passes)
             {
@@ -140,10 +141,11 @@ public sealed unsafe partial class ForwardRenderer
         }
         // Mode 5 writes one packed RGBA8 uint per pixel, not a Float4 tensor.
         if (fusedOutputPack is not null)
-            AddEffect(FusedOutputPackPass,last,"packed",5);
+            AddEffect(FusedOutputPackPass,last,"packed",5,channels:1);
         else
             AddEffect("ui-pack-pass",_nativeSizeOutputPackInput ?? (UpscaleBeforeDisplay ? last : "scaled"),"packed",5,
-                channels:CompactDeferredAllocations || _nativeSizeOutputPackInput is not null ? 1 : 4);
+                channels:CompactDeferredAllocations || _nativeSizeOutputPackInput is not null ||
+                    effectShader.Sha256 == StandardEffectsSha256 ? 1 : 4);
         ConfigureFusedPostEffects(effectShader);
         ConfigureGeometryCompute();
         if(HasMaterialFields)ValidateMaterialFieldSubmission();
@@ -260,7 +262,14 @@ public sealed unsafe partial class ForwardRenderer
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&CanAliasTransientBuffer(buffer);
         var retained = buffer is { Extent.Width: > 0, Lifetime: RenderResourceLifetime.Retained }
             ? BorrowResizeBuffer(output, bytes) : null;
-        _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } : Buffer(bytes, usage, BufferMemoryRole.GpuStorage)));
+#if SHADER_DEVELOPMENT_WORKER
+        if (!transient && buffer is { PostRasterGlsl: true } && buffer.Resource == output)
+            retained ??= BorrowDevelopmentPostScratch([output], bytes);
+#endif
+        var kind = buffer is null ? RenderMemoryKind.EngineTargets : buffer.DataTexture is null
+            ? RenderMemoryKind.AuthorTargets : RenderMemoryKind.AuthorTextures;
+        _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } :
+            Buffer(bytes, usage, BufferMemoryRole.GpuStorage, memoryKind: kind)));
     }
     private Pipeline ComputePipeline(SpirvAsset asset,PipelineLayout layout)
     {
@@ -551,7 +560,7 @@ public sealed unsafe partial class ForwardRenderer
             view = UsesForwardTaa ? ValidateColorView(input.Scene.Camera) : sharedPreparation.ColorView;
             frameUniforms = sharedPreparation.Uniforms;
         }
-        Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();if(diagnostics)EnsureForwardReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         ProfileMark("pipeline-environment-overlay");
         foreach (var (passId, uniforms) in frameUniforms)
             ApplyColorUniforms(passId, uniforms.Packed, uniforms.Owned);
@@ -778,6 +787,9 @@ public sealed unsafe partial class ForwardRenderer
         if(deferredFrame is not null)RecordDeferredFrameSource(deferredFrame);
         InitializeGpuProfileDetails();
         ResetGpuProfileDrawQueries();
+#if SHADER_DEVELOPMENT_WORKER
+        RecordDevelopmentScratchBarriers();
+#endif
         BeginTransientValidation();
         BeginDevelopmentNonfinite();
         // The shared slot has the same RGBA8 UNORM texel layout. No local output image is
@@ -908,6 +920,7 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     try
                     {
+                        RetireInitialDataTextureStaging();
                         ValidateGeometryResult();
                         CommitViewInspections();
                         CommitAcceptedFrame();
@@ -925,6 +938,7 @@ public sealed unsafe partial class ForwardRenderer
             Wait();split.Completed=true;
         }
         // Both normal Post and shared Post/copy have completed their owner Fence here.
+        RetireInitialDataTextureStaging();
         ValidateGeometryResult();
         CommitViewInspections();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);
@@ -1015,7 +1029,7 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineFrameCapture ReadPipelineDevelopmentDiagnostics(ForwardFrameInput input,PipelineFrameCapture previous)
     {
         if(IsDeferred)return ReadDeferredPipelineDevelopmentDiagnostics(input,previous);
-        Wait();var shadow=_shadows[input.Profile=="Desktop"?512u:128u];
+        Wait();EnsureForwardReadbackCapacity();var shadow=_shadows[input.Profile=="Desktop"?512u:128u];
         // Imported attachments retain the layouts/accesses from the completed preview draw.
         // This graph copies that frame; it contains no draw/dispatch/history store or swap.
         string Last(string id)=>previous.Graph.Passes.SelectMany(p=>p.Accesses).Last(a=>a.ResourceId==id).Access;
@@ -1058,7 +1072,7 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("FRAME_PROFILE",
                     $"Pipeline color UI quads={ui.Length}, buffer capacity={_pipelineUiBytes.Length / 32}. Reduce the quad count or use a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
             var candidate=Buffer((ulong)required,BufferUsageFlags.StorageBufferBit);
-            try{var staging=new byte[required];BudgetHostStagingDelta(required-_pipelineUiBytes.Length);var old=_pipelineUi;_pipelineUi=candidate;_pipelineUiBytes=staging;RefreshSceneBufferDescriptors();if(old is not null)Free(old);}
+            try{var staging=new byte[required];BudgetManagedFrameScratchDelta(required-_pipelineUiBytes.Length);var old=_pipelineUi;_pipelineUi=candidate;_pipelineUiBytes=staging;RefreshSceneBufferDescriptors();if(old is not null)Free(old);}
             catch{Free(candidate);throw;}
         }
         _pipelineUiCount=checked((uint)ui.Length);
@@ -1104,14 +1118,25 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsurePipelineReadbackCapacity()
     {
         ulong bytes=checked((ulong)_pipelineSettings!.OutputWidth*(uint)_pipelineSettings.OutputHeight*4);
-        if(_pipelineReadback!.Bytes>=bytes)return;
-        var replacement=Buffer(bytes,BufferUsageFlags.TransferDstBit);var old=_pipelineReadback;_pipelineReadback=replacement;Free(old);
+        if (_pipelineReadback is { } current && current.Bytes >= bytes) return;
+        var replacement = Buffer(bytes, BufferUsageFlags.TransferDstBit);
+        if (_pipelineReadback is { } previous) Free(previous);
+        _pipelineReadback = replacement;
+    }
+
+    private void EnsureForwardReadbackCapacity()
+    {
+        _readback ??= Buffer(CompactDeferredAllocations ? 16u :
+            (ulong)_renderWidth * _renderHeight * (8 + DepthBytes) + 512 * 512 * DepthBytes,
+            BufferUsageFlags.TransferDstBit);
     }
     private void EnsureDeferredDiagnosticCapacity()
     {
         ulong bytes=checked((ulong)_renderWidth*_renderHeight*(DepthBytes+4));
-        if(_readback.Bytes>=bytes)return;
-        var replacement=Buffer(bytes,BufferUsageFlags.TransferDstBit);var old=_readback;_readback=replacement;Free(old);
+        if (_readback is { } current && current.Bytes >= bytes) return;
+        var replacement = Buffer(bytes, BufferUsageFlags.TransferDstBit);
+        if (_readback is { } previous) Free(previous);
+        _readback = replacement;
     }
     private string MainHdrGraphFormat => HdrAttachmentFormat switch
     {

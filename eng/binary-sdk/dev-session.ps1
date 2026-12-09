@@ -97,6 +97,11 @@ function Format-Stats($result) {
         ' | product delta mean={0:+0.0;-0.0;0.0}% p95={1:+0.0;-0.0;0.0}%' -f $result.comparison.meanDeltaPercent,$result.comparison.p95DeltaPercent
     }
     "Stats: $($summary -join ' | ')$comparison. Result: $($result.resultPath)"
+    if($result.memory){
+        $memory=$result.memory
+        $top=@($memory.NativeBreakdown | Select-Object -First 3 | ForEach-Object { "$($_.Category)=$($_.Bytes)" })
+        "Memory native=$($memory.NativeAllocationBytes) byte | host=$($memory.HostStagingBytes) byte | $($top -join ', ')"
+    }
 }
 function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawCapture,[bool]$batch) {
     if($pngOutput -and $result.capture){

@@ -71,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
         if(required>_overlayBytes.Length || required>(long)_overlayVertices!.Bytes)
         {
             var candidate=Buffer((ulong)required,BufferUsageFlags.VertexBufferBit);
-            try{var staging=new byte[Math.Max(required,_overlayBytes.Length)];BudgetHostStagingDelta(staging.Length-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
+            try{var staging=new byte[Math.Max(required,_overlayBytes.Length)];BudgetManagedFrameScratchDelta(staging.Length-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
             catch{Free(candidate);throw;}
         }
         // The caller completed/drained the previous source Fence. Retire textures no longer referenced
