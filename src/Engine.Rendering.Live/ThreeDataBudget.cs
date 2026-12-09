@@ -35,6 +35,6 @@ internal static class ThreeDataBudget
         if (input < 1) return null;
         // A live replacement accounts for both owners and for upload staging before
         // adoption. Keep that working set inside a quarter of the available heap.
-        return new RenderBudgetPolicy(nativeBytes: (long)Math.Min(1536UL << 20, available / 4), inputBytes: input);
+        return new RenderBudgetPolicy(nativeBytes: (long)Math.Min(2048UL << 20, available / 4), inputBytes: input);
     }
 }
