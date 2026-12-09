@@ -110,6 +110,48 @@ public static partial class MaterialShaderAuthoring
 
     internal const string ThreeColorVertexRevision = "three-color-vertex-packed-matrices-v1";
     internal const string ThreeAuthorViewProjection = "threeAuthorViewProjection";
+    internal const string ThreeRaster = "threeRaster";
+    internal const string ThreeFragCoord = "engineThreeFragCoord";
+    private const string ThreeJitter = "frame.threeRaster.yz";
+
+    internal static bool ReadsThreeFragCoord(ShaderProgram fragment) =>
+        fragment.Parameters.Any(p => p is { Name: ThreeFragCoord, Kind: "input", Type: ShaderValueType.Float4, Semantic: ShaderSemantic.None });
+
+    internal static bool UsesThreeRasterFrame(ShaderProgram fragment, ShaderProgram vertex) =>
+        ReadsThreeFragCoord(fragment) || ThreeVertexInputs.ClipOutputIndex(vertex) >= 0;
+
+    private static string ThreeRasterSource(string source, ShaderProgram fragment, ShaderProgram vertex)
+    {
+        if (!UsesThreeRasterFrame(fragment, vertex)) return source;
+        source = ReplaceGlslVertexTemplate(source, "float4 viewParameters; };",
+            $"float4 viewParameters; row_major float4x4 {ThreeAuthorViewProjection}; float4 {ThreeRaster}; }};");
+        int clipIndex = ThreeVertexInputs.ClipOutputIndex(vertex);
+        if (clipIndex < 0) return source;
+
+        // Author varyings and reads of gl_Position keep the original OpenGL value.
+        // Apply the Vulkan Y/depth conversion and TAA offset only to SV_Position.
+        const string fixedClip = "o.position=transformRows(world,frame.viewRows);";
+        string clip = FormattableString.Invariant($"_engineVertex.varying{clipIndex}");
+        string converted = $"float4 _engineClip={clip};float4 _engineRasterClip=float4(_engineClip.x,-_engineClip.y,(_engineClip.z+_engineClip.w)*0.5,_engineClip.w);"
+            + $"_engineRasterClip.xy+={ThreeJitter}*_engineClip.w;";
+        string position = vertex.UsesThreeGpuMath ? "_engineRasterClip" :
+            "_engineVertex.fault==0u?_engineRasterClip:transformRows(world,frame.viewRows)";
+        source = ReplaceGlslVertexTemplate(source, fixedClip, converted + $"o.position={position};");
+
+        const string entry = "[shader(\"vertex\")]\nfloat4 shadowMain(VertexInput i):SV_Position";
+        int start = source.IndexOf(entry, StringComparison.Ordinal);
+        int end = start < 0 ? -1 : source.IndexOf('}', start);
+        if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        string body = ThreeClipShadowBody(ShadowVertexBody(source), vertex, out string helpers);
+        return source[..start] + helpers + entry + body + "return o.position;}"+ source[(end + 1)..];
+    }
+
+    private static string ThreeClipShadowBody(string body, ShaderProgram vertex, out string helpers)
+    {
+        body = ThreeShadowEvaluation(body, vertex, out helpers);
+        return body.Replace(ThreeJitter, "float2(0,0)", StringComparison.Ordinal)
+            .Replace("transformRows(world,frame.viewRows)", "transformRows(world,frame.lightRows)", StringComparison.Ordinal);
+    }
 
     internal static string ThreeColorVertexSource(string source, IReadOnlySet<uint> locations, ShaderProgram vertex)
     {
@@ -156,8 +198,9 @@ public static partial class MaterialShaderAuthoring
         source = source[..start] + body + source[end..];
         if (!body.Contains(composed, StringComparison.Ordinal)) return source;
         source = ReplaceGlslVertexTemplate(source, signature, signature + "float4x4 " + composed + ", ");
-        source = ReplaceGlslVertexTemplate(source, "float4 viewParameters; };",
-            "float4 viewParameters; row_major float4x4 " + ThreeAuthorViewProjection + "; };");
+        if (!source.Contains("float4 " + ThreeRaster + ";", StringComparison.Ordinal))
+            source = ReplaceGlslVertexTemplate(source, "float4 viewParameters; };",
+                "float4 viewParameters; row_major float4x4 " + ThreeAuthorViewProjection + "; };");
         return source.Replace("_engineVertex=engineVertex(",
             "_engineVertex=engineVertex(frame." + ThreeAuthorViewProjection + ",", StringComparison.Ordinal);
     }

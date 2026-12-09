@@ -21,7 +21,7 @@ public static partial class MaterialShaderAuthoring
         if (threeCamera)
         {
             evaluation = ThreeShadowEvaluation(evaluation, fragment, out string cameraHelper);
-            helpers += cameraHelper;
+            if (!source.Contains(ThreeShadowEye, StringComparison.Ordinal)) helpers += cameraHelper;
         }
         return source + helpers + "\n[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i" + facing + "){"
             + evaluation
@@ -153,7 +153,10 @@ public static partial class MaterialShaderAuthoring
     {
         string body = ShadowVertexBody(source)
             .Replace("if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}", "", StringComparison.Ordinal);
-        body = ThreeShadowEvaluation(body, vertex, out string cameraHelper);
+        bool clipOutput = ThreeVertexInputs.ClipOutputIndex(vertex) >= 0;
+        body = clipOutput
+            ? ThreeClipShadowBody(body, vertex, out string cameraHelper)
+            : ThreeShadowEvaluation(body, vertex, out cameraHelper);
         body = Regex.Replace(body, @"(_engineVarying\d+=)_engineVertex\.fault==0u\?(_engineVertex\.varying\d+):\w+\(0\)", "$1$2");
         // Keep the original positional root for the clip-space validity check.
         // The color vertex still uses its complete numeric fault reporting.
@@ -167,7 +170,7 @@ public static partial class MaterialShaderAuthoring
         text.AppendLine("};")
             .AppendLine("[shader(\"vertex\")] _engineShadowVertexOutput maskedShadowMain(VertexInput i){")
             .AppendLine("VertexOutput values=_engineShadowVertexValues(i); _engineShadowVertexOutput result;")
-            .AppendLine("float4 clip=transformRows(float4(values.world,1),frame.lightRows);")
+            .AppendLine(clipOutput ? "float4 clip=values.position;" : "float4 clip=transformRows(float4(values.world,1),frame.lightRows);")
             .AppendLine("result.position=_engineSurfaceFinite(clip)?clip:float4(0,0,2,1);")
             .Append(copies).AppendLine("return result;}");
         return text.ToString();

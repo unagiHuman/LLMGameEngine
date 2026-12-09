@@ -311,7 +311,7 @@ public sealed unsafe partial class ForwardRenderer
             if (ShadowlessColorFrameBytes == ForwardLayout.FrameBytes) Write(withoutShadow.Uniform!, uniform);
             else
             {
-                Span<byte> colorUniform = stackalloc byte[ForwardLayout.ThreeColorFrameBytes];
+                Span<byte> colorUniform = stackalloc byte[_uniformBytes.Length];
                 _uniformBytes.CopyTo(colorUniform);
                 MemoryMarshal.Cast<byte, float>(colorUniform)[48] = 0;
                 Write(withoutShadow.Uniform!, colorUniform);

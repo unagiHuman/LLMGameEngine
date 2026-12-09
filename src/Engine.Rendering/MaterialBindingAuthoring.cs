@@ -193,13 +193,14 @@ public static partial class MaterialShaderAuthoring
         if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);
         if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
         if (MaterialAttributeInputs.Required(vertex, program)) json = MaterialAttributeInputs.ValidateReflection(json);
-        if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json,threeColorVertex);return;}
+        bool threeRaster = UsesThreeRasterFrame(program, vertex);
+        if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json,threeColorVertex,threeRaster);return;}
         try
         {
             using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program,vertex);int uniformBytes=UniformByteCount(program,vertex);
             var imageSamplers = ImageSamplers(program, vertex, projectedMip);
             if(parameters.GetArrayLength()!=6+resources.Length+fieldResources.Length+imageSamplers.Length+(MaterialLighting.RequiresLights(program)?1:0)+(resources.Any(r=>r.Kind=="textureCube")?1:0)+(RenderShadowSampling.RequiresShadow(program)?1+RenderShadowSampling.MapDescriptorCount(program):0))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
-            using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()),threeColorVertex);
+            using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()),threeColorVertex,threeRaster);
             JsonElement P(string name)=>parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()==name);
             void Binding(JsonElement p,int index){var b=p.GetProperty("binding");if(b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("space").GetInt32()!=2||b.GetProperty("index").GetInt32()!=index)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
             foreach (var sampler in imageSamplers)

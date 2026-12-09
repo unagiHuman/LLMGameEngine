@@ -75,7 +75,7 @@ public static partial class MaterialShaderAuthoring
         DeviceDepthInput => "vMaterialDeviceDepth",
         MaterialSceneSampling.ScreenUv => "vScreenUv",
         MaterialSceneSampling.FragmentDepth => "vViewDepth",
-        ShaderProgram.GlslPassRowCoordinate => "gl_FragCoord",
+        ShaderProgram.GlslPassRowCoordinate or ThreeFragCoord => "gl_FragCoord",
         _ => name
     };
 
@@ -143,21 +143,24 @@ public static partial class MaterialShaderAuthoring
         if(start<0||end<0)throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
         string evaluation = ShadowViewEvaluation(source[start..end], fragment, out string helpers);
         string shadowVertex = "vertexMain";
+        bool clipOutput = vertex is not null && ThreeVertexInputs.ClipOutputIndex(vertex) >= 0;
         if (threeCamera)
         {
             evaluation = ThreeShadowEvaluation(evaluation, fragment, out string cameraHelper);
-            helpers += cameraHelper;
+            if (!source.Contains(ThreeShadowEye, StringComparison.Ordinal)) helpers += cameraHelper;
             if (vertex is not null && ThreeVertexInputs.IsThreeProgram(vertex)
-                && vertex.Parameters.Any(p => ThreeVertexInputs.ShadowCameraArgument(p) is not null))
+                && (clipOutput || vertex.Parameters.Any(p => ThreeVertexInputs.ShadowCameraArgument(p) is not null)))
             {
                 shadowVertex = "_engineThreeMaskedVertex";
                 string body = ShadowVertexBody(source);
-                body = ThreeShadowEvaluation(body, vertex, out cameraHelper);
-                if (!helpers.Contains(ThreeShadowEye, StringComparison.Ordinal)) helpers += cameraHelper;
+                body = clipOutput ? ThreeClipShadowBody(body, vertex, out cameraHelper) : ThreeShadowEvaluation(body, vertex, out cameraHelper);
+                if (!helpers.Contains(ThreeShadowEye, StringComparison.Ordinal) &&
+                    !source.Contains(ThreeShadowEye, StringComparison.Ordinal)) helpers += cameraHelper;
                 helpers += "\nVertexOutput " + shadowVertex + "(VertexInput i)" + body + "return o;}\n";
             }
         }
-        return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o="+shadowVertex+"(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
+        string position = clipOutput && threeCamera ? "" : "o.position=transformRows(float4(o.world,1),frame.lightRows);";
+        return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o="+shadowVertex+"(i);"+position+"return o;}\n"
             +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+evaluation
             +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
     }

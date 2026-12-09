@@ -101,6 +101,7 @@ public static partial class MaterialShaderAuthoring
                 MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "fragmentDeviceDepth" when fragment.SurfaceOutputs.FragmentDepth is not null=>p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "opaqueDeviceDepth" or "fragmentDeviceDepth" or "opaqueRayDistanceGap"=>IsPremultiplied(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
+                ThreeFragCoord => fragment.UsesThreeNumericPolicy && p.Kind == "input" && p.Type == ShaderValueType.Float4 && p.Semantic == ShaderSemantic.None,
                 _=>ThreeVertexInputs.CameraArgument(p) is not null || IsGlslVaryingInput(fragment,p)||p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
             };
             if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
@@ -274,6 +275,7 @@ public static partial class MaterialShaderAuthoring
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
             "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
+            ThreeFragCoord => "float4(i.position.x,frame.threeRaster.x-i.position.y,i.position.z,i.position.w)",
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
             MaterialSceneSampling.ScreenUv when p.Kind=="input"=>"(i.position.xy*_engineSceneFrame.inverseExtent.xy)",
             MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>"_engineFragmentViewDepth(i.world-frame.eyeExposure.xyz)",
@@ -385,7 +387,8 @@ public static partial class MaterialShaderAuthoring
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
         // Only materials that read the render view values declare the 224-byte frame; the others keep the exact source.
-        if(ReadsRenderView(fragment) || fragment.Parameters.Concat(vertex.Parameters).Any(p => ThreeVertexInputs.CameraArgument(p) is not null))
+        if(ReadsRenderView(fragment) || UsesThreeRasterFrame(fragment, vertex) ||
+            fragment.Parameters.Concat(vertex.Parameters).Any(p => ThreeVertexInputs.CameraArgument(p) is not null))
             forward=Once(forward,"float4 shadowParameters; };","float4 shadowParameters; float4 viewParameters; };");
         // These are per-instance bindings. Smooth interpolation can change an exact opaque alpha of one.
         forward=Once(forward,"[[vk::location(3)]] float4 color:COLOR0;","[[vk::location(3)]] nointerpolation float4 color:COLOR0;");
@@ -397,6 +400,7 @@ public static partial class MaterialShaderAuthoring
         if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         forward=GlslVertexForwardSource(forward,fragment,vertex);
         forward=MaterialAttributeInputs.VertexSource(forward, vertex, fragment);
+        forward=ThreeRasterSource(forward,fragment,vertex);
         forward=Body(forward,false);
         if (raster is not null)
             forward = Once(forward, "float4 color:SV_Target0;uint objectId:SV_Target1;",

@@ -23,8 +23,22 @@ public static class GlslInputs
     public static ShaderGlslCompiler ScreenPost(ShaderGraphBuilder graph, bool displayColor = false)
         => PostCore(graph, true, displayColor);
 
-    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical)
-        => numerical ? PassCore(graph, null, three: true) : PostCore(graph, false, false, three: true);
+    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth)
+    {
+        var compiler = numerical ? PassCore(graph, null, three: true) : PostCore(graph, false, false, three: true);
+        BindThreeFullscreenFragCoord(graph, compiler, depth);
+        return compiler;
+    }
+
+    internal static void BindThreeFullscreenFragCoord(ShaderGraphBuilder graph, ShaderGlslCompiler compiler, float depth)
+    {
+        compiler.BindDeferred("gl_FragCoord", () =>
+        {
+            var coordinate = graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassFragCoordinate, ShaderSemantic.None);
+            return depth == 0 ? coordinate : graph.Vector4(graph.Component(coordinate, 0), graph.Component(coordinate, 1),
+                graph.Constant(depth), graph.Constant(1f));
+        });
+    }
 
     private static ShaderGlslCompiler PostCore(ShaderGraphBuilder graph, bool screenPost, bool displayColor, bool three = false)
     {
@@ -65,7 +79,7 @@ public static class GlslInputs
         var compiler = new ShaderGlslCompiler(graph);
         compiler.BindDeferred<ShaderFloat2>("vUv", three ? graph.ThreeFullscreenUv : () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
         if (three) compiler.BindDeferred("uv", graph.ThreeFullscreenUv);
-        compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
+        if (!three) compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
         compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
         if (time is {} clock) compiler.Bind("glslTime", clock);
         else compiler.BindDeferred("glslTime", () => graph.Uniform<ShaderFloat>("glslTime"));

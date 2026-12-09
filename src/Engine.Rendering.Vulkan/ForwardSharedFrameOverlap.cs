@@ -338,7 +338,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             slot = _sharedPreparationCommands[index] ??= CreateSharedPreparationCommands();
             packed = slot.SharedFrameUniformBytes ??= new byte[_uniformBytes.Length];
-            PackFrameUniform(input, input.Profile == "Desktop" ? 512u : 128u, packed);
+            PackFrameUniform(input, input.Profile == "Desktop" ? 512u : 128u, packed, _renderWidth, _renderHeight);
             upload = !_frameUniformUploaded || !packed.AsSpan().SequenceEqual(_uploadedFrameUniform);
             if (upload)
                 slot.SharedFrameUniform ??= Buffer(ColorFrameBytes,

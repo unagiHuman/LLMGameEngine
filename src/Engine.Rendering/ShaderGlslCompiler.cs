@@ -186,12 +186,26 @@ public sealed partial class ShaderGlslCompiler
         if (parsed.FragmentDepthSource is { } depth) throw FragmentDepthEntry(depth);
         ValidateCubeDeclarations(parsed, materialFragment: false);
         ValidateVolumeDeclarations(parsed);
-        var unit=PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins);
+        bool clipOutput = false;
+        Unit unit;
+        try
+        {
+            unit = PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins, UseDefaultThreeVertex);
+        }
+        catch (ShaderBuildException error) when (EnableThreeVertexBuiltins && error.Diagnostic.Code == VertexPositionForm)
+        {
+            unit = PrepareVertex(parsed, true, EnableThreeInstanceBuiltins, UseDefaultThreeVertex, clipOutput: true);
+            if (displacementBound.HasValue)
+                throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_CLIP_BOUND",
+                    "A general clip-space output has no local-space displacement bound. Omit displacementBound; disable mesh frustum culling if its geometry bounds no longer cover the output.",
+                    source: error.Diagnostic.Source);
+            clipOutput = true;
+        }
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest,runtimeLoopIterationLimit:RuntimeLoopIterationLimit)
         { KeepLegacyControl = KeepLegacyControlForTest, ThreeControlFlow = ThreeControlFlow, ThreeInstancedVertex = EnableThreeInstanceBuiltins };
         try
         {
-            var result = lower.RunVertex(module, EnableThreeVertexBuiltins);
+            var result = lower.RunVertex(module, EnableThreeVertexBuiltins, clipOutput);
             graph.NoteGlslControlDiagnostics(diagnostics, ThreeControlFlow ? true : null);
             return result with { DisplacementBound = displacementBound };
         }
@@ -625,7 +639,7 @@ public sealed partial class ShaderGlslCompiler
 
         private Slot LookupGlobal(Token name)
         {
-            if (functionBody && name.Text == "gl_FragDepth") throw new FunctionResourceException();
+            if (functionBody && name.Text is "gl_FragDepth" or ThreeClipOutput) throw new FunctionResourceException();
             if (materialFragment && unit.HasDiscard &&
                 (name.Text == "gl_FragCoord" || bindings.TryGetValue(name.Text, out var sceneBinding) && sceneBinding.Scene))
                 throw MaterialShaderAuthoring.DiscardShadowError(name.Text,
@@ -798,9 +812,14 @@ public sealed partial class ShaderGlslCompiler
                 _=>throw new InvalidOperationException()};
             return new Data(source.Type.Text,value);
         }
-        internal GlslVertexOutputs RunVertex(string module, bool threeBuiltins)
+        internal GlslVertexOutputs RunVertex(string module, bool threeBuiltins, bool clipOutput)
         {
             vertexEntry=true;
+            if (clipOutput)
+            {
+                var at = new ShaderSourceSpan(module, 1, 1);
+                globals.Add(ThreeClipOutput, new Slot("vec4", () => Zero("vec4", at)));
+            }
             ValidateFunctions();
             var varyings=new List<(ShaderGlslVarying Declaration,Slot Slot)>();
             foreach(var declaration in unit.Declarations)
@@ -844,6 +863,15 @@ public sealed partial class ShaderGlslCompiler
             var transformed=new Token("transformed",function.Identifier.Span);var objectNormal=new Token("objectNormal",function.Identifier.Span);
             scopes[^1].Add(transformed.Text,new Slot("vec3",()=>position.Value));scopes[^1].Add(objectNormal.Text,new Slot("vec3",()=>normal.Value));
             frames.Push(new("void",null));_ = ExecuteSequence(function.Body.Statements,True);frames.Pop();
+            if (clipOutput)
+            {
+                var clip = globals[ThreeClipOutput];
+                if (!clip.Written)
+                    throw ShaderErrors.Fail(VertexPositionForm, "The vertex entry never writes its gl_Position output.", source: function.Identifier.Span);
+                // Store the extra owned vertex root in the existing GLSL interface.
+                // The wrapper consumes it directly; it never occupies a link location.
+                varyings.Add((new(ThreeClipOutput, ShaderValueType.Float4, null, function.Identifier.Span), clip));
+            }
             var p=math.As<ShaderFloat3>(Numeric(Lookup(transformed).Value,transformed.Span),transformed.Span);
             var n=math.As<ShaderFloat3>(Numeric(Lookup(objectNormal).Value,objectNormal.Span),objectNormal.Span);
             scopeFloors.Pop();Pop();

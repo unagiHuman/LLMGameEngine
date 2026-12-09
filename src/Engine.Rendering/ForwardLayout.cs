@@ -9,9 +9,10 @@ public static class ForwardLayout
     /// keep the 208-byte frame struct.</summary>
     public const int ViewFrameBytes=224;
     internal const int ThreeColorFrameBytes=ViewFrameBytes+64;
+    internal const int ThreeRasterFrameBytes=ThreeColorFrameBytes+16;
     public static void ValidateMaterialReflection(string json,ShaderProgram program)=>MaterialShaderAuthoring.ValidateReflection(json,program);
     public static void ValidateReflection(string json) => ValidateReflection(json, threeColorVertex: false);
-    internal static void ValidateReflection(string json, bool threeColorVertex)
+    internal static void ValidateReflection(string json, bool threeColorVertex, bool threeRaster = false)
     {
         try
         {
@@ -21,16 +22,17 @@ public static class ForwardLayout
             if(type.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("SHADER_FRAME_BINDING");
             var element=type.GetProperty("elementType");int frameBytes=UniformSize(element);
             if(element.GetProperty("kind").GetString()!="struct"||
-                frameBytes is not (FrameBytes or ViewFrameBytes) && !(threeColorVertex && frameBytes==ThreeColorFrameBytes))throw new RenderContractException("SHADER_FRAME_LAYOUT");
-            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters","viewParameters",MaterialShaderAuthoring.ThreeAuthorViewProjection];
-            int[] offsets=[0,64,128,144,160,176,192,208,ViewFrameBytes],sizes=[64,64,16,16,16,16,16,16,64];var fields=element.GetProperty("fields");
-            int count=frameBytes==ThreeColorFrameBytes?9:frameBytes==ViewFrameBytes?8:7;
+                (threeRaster ? frameBytes != ThreeRasterFrameBytes : frameBytes is not (FrameBytes or ViewFrameBytes) &&
+                    !(threeColorVertex && frameBytes==ThreeColorFrameBytes)))throw new RenderContractException("SHADER_FRAME_LAYOUT");
+            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters","viewParameters",MaterialShaderAuthoring.ThreeAuthorViewProjection,MaterialShaderAuthoring.ThreeRaster];
+            int[] offsets=[0,64,128,144,160,176,192,208,ViewFrameBytes,ThreeColorFrameBytes],sizes=[64,64,16,16,16,16,16,16,64,16];var fields=element.GetProperty("fields");
+            int count=threeRaster ? 10 : frameBytes==ThreeColorFrameBytes?9:frameBytes==ViewFrameBytes?8:7;
             if(fields.GetArrayLength()!=count)throw new RenderContractException("SHADER_FRAME_LAYOUT");
             for(int i=0;i<count;i++)
             {
                 var field=fields[i];var binding=field.GetProperty("binding");var fieldType=field.GetProperty("type");
                 if(field.GetProperty("name").GetString()!=names[i]||binding.GetProperty("kind").GetString()!="uniform"||binding.GetProperty("offset").GetInt32()!=offsets[i]||binding.GetProperty("size").GetInt32()!=sizes[i]||UniformSize(fieldType)!=sizes[i])throw new RenderContractException("SHADER_FRAME_LAYOUT");
-                if(threeColorVertex && (i==0 && fieldType.GetProperty("kind").GetString()=="matrix" || i==8))
+                if(i==8 || threeColorVertex && i==0 && fieldType.GetProperty("kind").GetString()=="matrix")
                 {
                     if(fieldType.GetProperty("kind").GetString()!="matrix"||fieldType.GetProperty("rowCount").GetInt32()!=4||
                         fieldType.GetProperty("columnCount").GetInt32()!=4||binding.GetProperty("elementStride").GetInt32()!=0)

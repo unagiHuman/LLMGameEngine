@@ -275,6 +275,8 @@ public sealed class MaterialShaderPackage
     {
         string raw = MaterialShaderAuthoring.Wrap(fragment, vertex, forward, hdr);
         bool masked = manifest.MaskedShadowVersion == 1;
+        if (MaterialShaderAuthoring.UsesThreeRasterFrame(fragment, vertex))
+            return actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth);
         if (fragment.ThreeShadowCoverage is not null)
             return masked && actual == CookedMaterialSource(fragment, vertex, raw, masked, manifest.ShadowDepth);
         if (manifest.ShadowDepth != ShadowDepthMode.Legacy)
