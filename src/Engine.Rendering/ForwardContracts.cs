@@ -106,6 +106,11 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     /// <summary>Multiplier for standard Forward scene environment lighting; null selects one.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public float? EnvironmentIntensity { get; init; }
+    // The Three scene factory owns these environments and reconstructs them with each cooked scene.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ForwardEnvironment? MaterialEnvironment { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool ThreeAlphaTest { get; init; }
 
     /// <summary>Alpha cutout for a standard scene environment material.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -160,6 +165,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
             maps.Validate();
         }
         if (EnvironmentIntensity is { } environmentIntensity) ForwardEnvironment.ValidateIntensity(environmentIntensity);
+        MaterialEnvironment?.Validate();
         if (AlphaCutoff is { } cutoff && (!float.IsFinite(cutoff) || cutoff is < 0 or > 1
             || Blend != ForwardMaterialBlend.Opaque || ProgramBinding is not null))
             throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF");
@@ -260,6 +266,12 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             yield return environment.Lighting.SpecularCube;
         }
         if (EnvironmentBackground is { } background) yield return background.Cube;
+        foreach (var material in Materials)
+            if (material.MaterialEnvironment is { ViewCaptureId: null } reference)
+            {
+                yield return reference.Lighting.DiffuseCube;
+                yield return reference.Lighting.SpecularCube;
+            }
     }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RenderBudgetPolicy? DeviceBudget {get;init;}
@@ -407,14 +419,15 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 
     internal void ValidateInstanceMaterial(ForwardInstance instance, ref int premultipliedInstances)
     {
-        var blend = Materials[instance.MaterialIndex].Blend;
+        var material = Materials[instance.MaterialIndex];
+        var blend = material.Blend;
         if(instance.CastShadow&&blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
         if(blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
         {
             if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
             if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
         }
-        if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",
+        if(instance.CastShadow&&blend==ForwardMaterialBlend.Premultiplied&&!material.ThreeAlphaTest)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",
             $"Instance '{instance.SourceEntityId}' has a premultiplied material. Set castShadow: false for this draw. For a silhouette, use a separate opaque or alpha-cutout caster. " +
             MaterialShaderAuthoring.GlslTranslucentSupport);
         if (blend == ForwardMaterialBlend.Premultiplied &&

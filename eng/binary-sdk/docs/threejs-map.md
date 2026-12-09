@@ -9,7 +9,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Material** | | | |
 | `Material.blending / CustomBlending` | `ForwardColorBlend` | 色と α の係数・式を Windows Forward に渡す。透過物はビューごとに奥から描く。 | [C#](#example-1) |
 | `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | linear RGBA。metallic/roughness 既定 0/.5。 | [C#](#example-2) |
-| `MeshPhysicalMaterial` | `ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular` | Windows Forward で IOR、鏡面反射の強度と色、clearcoat の量と粗さ、独立したコート法線を指定できる。 | [C#](#example-3) |
+| `MeshPhysicalMaterial` | `Engine.Three.THREE.MeshPhysicalMaterial` | Windows Forward の Three 材質。Standard の設定に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence を追加する。 | [C#](#example-3) |
 | `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-4) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.SetMaterialTexture / MaterialProgramBinding` | 標準の色 map は sRGB の所有画像を SetMaterialTexture に渡す。GLSL の数値画像は `ShaderSemantic.None` の名前付き sampler2D として結ぶ。[画像の結び付け](render-diagnostics.md#material_texture_binding)。 | [C#](#example-5) |
 | `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-6) |
@@ -269,6 +269,16 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-204) |
 | `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-205) |
 | `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-206) |
+| **Material** | | | |
+| `MeshStandardMaterial.roughnessMap / metalnessMap / aoMap` | `Engine.Three.THREE.MeshStandardMaterial` | ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。 | [C#](#example-207) |
+| `Material.alphaTest / alphaMap / polygonOffset` | `Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset` | 色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。 | [C#](#example-208) |
+| `MeshStandardMaterial.envMap / envMapIntensity` | `Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment` | 材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。 | [C#](#example-209) |
+| **Three.js-style authoring** | | | |
+| `Points / PointsMaterial (Three)` | `Engine.Three.THREE.Points` | Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。 | [C#](#example-210) |
+| `Raycaster` | `Engine.Three.THREE.Raycaster` | CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Line は THREE_RAYCAST_LINE。 | [C#](#example-211) |
+| `Sprite / SpriteMaterial` | `Engine.Three.THREE.Sprite` | camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。 | [C#](#example-212) |
+| `LOD` | `Engine.Three.THREE.LOD` | addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。 | [C#](#example-213) |
+| `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose` | `Engine.Three.THREE.BufferGeometry.dispose` | scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。 | [C#](#example-214) |
 
 ## Example 1
 
@@ -298,8 +308,8 @@ new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metalli
 [ゲーム側の作例](../examples/standard-pbr-maps/README.md)
 
 ```csharp
-using Engine.Rendering;
-_ = new ForwardMaterial("mat", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), "SpecularExample") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };
+using Engine.Three;
+_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8 });
 ```
 
 ## Example 4
@@ -2959,5 +2969,104 @@ var window = Engine.Three.THREE.window;
 var query = new URLSearchParams(window.location.search);
 string? view = query.get("view");
 bool hasView = query.has("view");
+```
+
+## Example 207
+
+`MeshStandardMaterial.roughnessMap / metalnessMap / aoMap`
+
+```csharp
+using Engine.Three;
+var orm = new THREE.DataTexture(new byte[] { 220, 128, 40, 255 }, 1, 1);
+_ = new THREE.MeshStandardMaterial(new() { roughnessMap = orm, metalnessMap = orm, aoMap = orm, aoMapIntensity = .7, metalness = 1 });
+```
+
+## Example 208
+
+`Material.alphaTest / alphaMap / polygonOffset`
+
+```csharp
+using Engine.Three;
+_ = new THREE.MeshBasicMaterial(new() { alphaTest = .5, polygonOffset = true, polygonOffsetFactor = -1, polygonOffsetUnits = -1 });
+```
+
+## Example 209
+
+`MeshStandardMaterial.envMap / envMapIntensity`
+
+```csharp
+using Engine.Three;
+var cube = new THREE.WebGLCubeRenderTarget(64);
+_ = new THREE.MeshStandardMaterial(new() { envMap = cube.texture, envMapIntensity = .8 });
+```
+
+## Example 210
+
+`Points / PointsMaterial (Three)`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var geometry = new THREE.BufferGeometry();
+geometry.setAttribute("position", new THREE.Float32BufferAttribute(new float[] { 0, 0, 0, 1, 0, 0 }, 3));
+var points = new THREE.Points(geometry, new THREE.PointsMaterial(new() { size = 0.1, transparent = true, depthWrite = false, blending = THREE.AdditiveBlending }));
+```
+
+## Example 211
+
+`Raycaster`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var camera = new THREE.PerspectiveCamera(50, 16.0 / 9, 0.1, 100);
+var ray = new THREE.Raycaster();
+ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+var hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });
+```
+
+## Example 212
+
+`Sprite / SpriteMaterial`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var label = new THREE.Sprite(new THREE.SpriteMaterial(new() { color = new(0xffffff), depthTest = false }));
+label.scale.set(1.6, 0.4, 1);
+label.center.set(0.5, 0);
+```
+
+## Example 213
+
+`LOD`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var lod = new THREE.LOD();
+lod.addLevel(new THREE.Group(), 0);
+lod.addLevel(new THREE.Group(), 20);
+int level = lod.getCurrentLevel();
+```
+
+## Example 214
+
+`BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var geometry = new THREE.BoxGeometry(1, 1, 1);
+var mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+var scene = new THREE.Scene();
+scene.add(mesh);
+scene.remove(mesh);
+geometry.dispose();
 ```
 

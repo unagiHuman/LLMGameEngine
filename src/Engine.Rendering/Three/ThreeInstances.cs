@@ -184,7 +184,7 @@ public static partial class THREE
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
 
-        private static bool IsBatch(Mesh mesh) => mesh is InstancedMesh || mesh.geometry is InstancedBufferGeometry;
+        private static bool IsBatch(Mesh mesh) => mesh is InstancedMesh || mesh is not (Points or Sprite) && mesh.geometry is InstancedBufferGeometry;
 
         private void CaptureBatch(Mesh mesh)
         {
@@ -192,7 +192,7 @@ public static partial class THREE
             hasGroupedTransparency |= UsesGroupedTransparency(mesh);
             if (mesh is InstancedMesh && mesh.material is MeshColorMaterial standard)
             {
-                batchRecipes.Add(mesh, CaptureForwardMaterial(standard, instanced: true));
+                batchRecipes.Add(mesh, CaptureForwardMaterial(standard, instanced: true, aoUv1: ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry)));
                 return;
             }
             var material = mesh.material as ShaderMaterial ?? throw UnsupportedProperty("InstancedMesh.material", "Use a built-in mesh material or ShaderMaterial.");
@@ -211,7 +211,13 @@ public static partial class THREE
 
         private ThreeMaterialRecipe ResolveRecipe(Mesh mesh)
         {
+            mesh.geometry.CheckAlive();
             mesh.material.CheckAlive();
+            if (mesh is Points && pointRecipes.TryGetValue(mesh.material, out var points)) return points;
+            if (mesh is Sprite && mesh.material is SpriteMaterial sprite && billboardRecipes.TryGetValue(sprite, out var label)) return label;
+            if (mesh is Points or Sprite || mesh.material is BillboardMaterial)
+                throw new RenderContractException("THREE_BILLBOARD_MATERIAL",
+                    "Create PointsMaterial and SpriteMaterial inside ThreeScene.Create and declare point ShaderMaterial variants in the first frame.");
             if (IsBatch(mesh) || batchRecipes.ContainsKey(mesh))
             {
                 if (batchRecipes.TryGetValue(mesh, out var batch) && MatchesBatchMaterial(batch, mesh)) return batch;
@@ -222,8 +228,14 @@ public static partial class THREE
                     "Declare each InstancedBufferGeometry mesh in the first frame and keep its material and geometry kind.");
             }
             if (mesh.material is ShaderMaterial shader && recipes.TryGetValue(shader, out var recipe)) return recipe;
-            if (mesh.material is MeshColorMaterial standard &&
-                (forwardRecipes.TryGetValue(standard, out var forward) || instancedForwardRecipes.TryGetValue(standard, out forward))) return forward;
+            if (mesh.material is MeshColorMaterial standard)
+            {
+                bool uv1 = ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry);
+                var ordinary = uv1 ? forwardUv1Recipes : forwardRecipes;
+                var instanced = uv1 ? instancedUv1Recipes : instancedForwardRecipes;
+                if (ordinary.TryGetValue(standard, out var forward) || instanced.TryGetValue(standard, out forward)) return forward;
+                if (uv1) throw new RenderContractException("THREE_AO_UV1_NOT_COOKED", "Use this aoMap material on a mesh with uv1 in the first frame.");
+            }
             throw new RenderContractException("THREE_MATERIAL_NOT_COOKED", mesh.material is ShaderMaterial
                 ? "Create ShaderMaterial inside ThreeScene.Create(). Additional Mesh objects can share a cooked material."
                 : "Create the material inside ThreeScene.Create(). Additional Mesh objects can share a cooked material.");
@@ -259,7 +271,8 @@ public static partial class THREE
         }
 
         private static bool MatchesBatchMaterial(ThreeMaterialRecipe recipe, Mesh mesh)
-            => IsBatch(mesh) && ((Material?)recipe.Standard?.Material ?? recipe.Material) == mesh.material;
+            => IsBatch(mesh) && ((Material?)recipe.Standard?.Material ?? recipe.Material) == mesh.material &&
+                (recipe.Standard is not { } standard || standard.UsesSecondaryUv == ThreeForwardMaterial.UseSecondaryUv(standard.Material, mesh.geometry));
 
         private bool BatchCastShadow(Mesh mesh) => mesh.material is MeshColorMaterial && CastShadow(mesh);
         private bool BatchReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial || mesh.receiveShadow || OmitShadowlessBinding;

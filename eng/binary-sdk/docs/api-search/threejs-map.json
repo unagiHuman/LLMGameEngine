@@ -36,14 +36,15 @@
     {
       "category": "Material",
       "name": "MeshPhysicalMaterial",
-      "engine": "ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular",
-      "difference": "Windows Forward で IOR、鏡面反射の強度と色、clearcoat の量と粗さ、独立したコート法線を指定できる。",
-      "example": "using Engine.Rendering;\n_ = new ForwardMaterial(\"mat\", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), \"SpecularExample\") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };",
+      "engine": "Engine.Three.THREE.MeshPhysicalMaterial",
+      "difference": "Windows Forward の Three 材質。Standard の設定に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence を追加する。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8 });",
       "refs": [
+        "T:Engine.Three.THREE.MeshPhysicalMaterial",
         "P:Engine.Rendering.ForwardPbrMaps.DielectricSpecular",
         "T:Engine.Rendering.ForwardDielectricSpecular"
       ],
-      "searchTerms": ["ior", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
+      "searchTerms": ["clearcoat", "clearcoatRoughness", "sheen", "transmission", "ior", "iridescence", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
       "noEquivalent": false,
       "examplePath": "examples/standard-pbr-maps/README.md"
     },
@@ -3038,6 +3039,41 @@
       "searchTerms": ["URLSearchParams.get", "URLSearchParams.has"],
       "noEquivalent": false,
       "examplePath": "examples/three-views/README.md"
-    }
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.roughnessMap / metalnessMap / aoMap",
+      "engine": "Engine.Three.THREE.MeshStandardMaterial",
+      "difference": "ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。",
+      "example": "using Engine.Three;\nvar orm = new THREE.DataTexture(new byte[] { 220, 128, 40, 255 }, 1, 1);\n_ = new THREE.MeshStandardMaterial(new() { roughnessMap = orm, metalnessMap = orm, aoMap = orm, aoMapIntensity = .7, metalness = 1 });",
+      "refs": ["T:Engine.Three.THREE.MeshStandardMaterial", "T:Engine.Rendering.ForwardPbrMaps"],
+      "searchTerms": ["ORM", "roughnessMap", "metalnessMap", "aoMap", "aoMapIntensity", "uv1", "ambient occlusion"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "Material.alphaTest / alphaMap / polygonOffset",
+      "engine": "Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset",
+      "difference": "色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshBasicMaterial(new() { alphaTest = .5, polygonOffset = true, polygonOffsetFactor = -1, polygonOffsetUnits = -1 });",
+      "refs": ["T:Engine.Three.THREE.MeshColorMaterial", "T:Engine.Rendering.ForwardPolygonOffset"],
+      "searchTerms": ["alphaTest", "alphaMap", "cutout", "decal", "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.envMap / envMapIntensity",
+      "engine": "Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment",
+      "difference": "材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。",
+      "example": "using Engine.Three;\nvar cube = new THREE.WebGLCubeRenderTarget(64);\n_ = new THREE.MeshStandardMaterial(new() { envMap = cube.texture, envMapIntensity = .8 });",
+      "refs": ["T:Engine.Three.THREE.MeshStandardMaterial", "T:Engine.Rendering.ForwardEnvironment"],
+      "searchTerms": ["envMap", "envMapIntensity", "EquirectangularReflectionMapping", "PMREMGenerator", "material environment"],
+      "noEquivalent": false
+    },
+    {"category": "Three.js-style authoring", "name": "Points / PointsMaterial (Three)", "engine": "Engine.Three.THREE.Points", "difference": "Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。", "example": "using Engine.Three;\nvar geometry = new THREE.BufferGeometry();\ngeometry.setAttribute(\"position\", new THREE.Float32BufferAttribute(new float[] { 0, 0, 0, 1, 0, 0 }, 3));\nvar points = new THREE.Points(geometry, new THREE.PointsMaterial(new() { size = 0.1, transparent = true, depthWrite = false, blending = THREE.AdditiveBlending }));", "refs": ["T:Engine.Three.THREE.Points", "T:Engine.Three.THREE.PointsMaterial"], "searchTerms": ["THREE.Points", "PointsMaterial", "sizeAttenuation", "gl_PointSize", "gl_PointCoord", "particles"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {"category": "Three.js-style authoring", "name": "Raycaster", "engine": "Engine.Three.THREE.Raycaster", "difference": "CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Line は THREE_RAYCAST_LINE。", "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera(50, 16.0 / 9, 0.1, 100);\nvar ray = new THREE.Raycaster();\nray.setFromCamera(new THREE.Vector2(0, 0), camera);\nvar hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });", "refs": ["T:Engine.Three.THREE.Raycaster", "T:Engine.Three.THREE.RaycastIntersection"], "searchTerms": ["setFromCamera", "intersectObject", "intersectObjects", "picking", "instanceId", "faceIndex"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {"category": "Three.js-style authoring", "name": "Sprite / SpriteMaterial", "engine": "Engine.Three.THREE.Sprite", "difference": "camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。", "example": "using Engine.Three;\nvar label = new THREE.Sprite(new THREE.SpriteMaterial(new() { color = new(0xffffff), depthTest = false }));\nlabel.scale.set(1.6, 0.4, 1);\nlabel.center.set(0.5, 0);", "refs": ["T:Engine.Three.THREE.Sprite", "T:Engine.Three.THREE.SpriteMaterial"], "searchTerms": ["THREE.Sprite", "SpriteMaterial", "billboard", "label", "HUD"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {"category": "Three.js-style authoring", "name": "LOD", "engine": "Engine.Three.THREE.LOD", "difference": "addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。", "example": "using Engine.Three;\nvar lod = new THREE.LOD();\nlod.addLevel(new THREE.Group(), 0);\nlod.addLevel(new THREE.Group(), 20);\nint level = lod.getCurrentLevel();", "refs": ["T:Engine.Three.THREE.LOD"], "searchTerms": ["THREE.LOD", "addLevel", "getCurrentLevel", "level of detail"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {"category": "Three.js-style authoring", "name": "BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose", "engine": "Engine.Three.THREE.BufferGeometry.dispose", "difference": "scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。", "example": "using Engine.Three;\nvar geometry = new THREE.BoxGeometry(1, 1, 1);\nvar mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());\nvar scene = new THREE.Scene();\nscene.add(mesh);\nscene.remove(mesh);\ngeometry.dispose();", "refs": ["M:Engine.Three.THREE.BufferGeometry.dispose", "M:Engine.Three.THREE.Texture.dispose", "M:Engine.Three.THREE.WebGLRenderTarget.dispose"], "searchTerms": ["dispose", "geometry.dispose", "texture.dispose", "renderTarget.dispose", "memory leak"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"}
   ]
 }

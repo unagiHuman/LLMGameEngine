@@ -158,6 +158,7 @@ public static partial class ShaderAuthoringInspection
         {
             roots.AddRange([s.BaseColor, s.Metallic, s.Roughness, s.Emission, s.Normal]);
             if (s.LightingRadiance is { } l) roots.Add(l);
+            if (s.ThreePbrFactors is { } factors) roots.Add(factors);
             if (s.Temporal is { } t) roots.AddRange([t.PreviousWorldPosition, t.Valid, t.Identity, t.Reactive]);
         }
         if (program.ComputePairOutputs is { } p) roots.AddRange(p.Ordered().Select(output => output.NodeId));

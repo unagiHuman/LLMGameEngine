@@ -5,7 +5,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    internal sealed class ThreeForwardMaterial
+    internal sealed partial class ThreeForwardMaterial
     {
         private const string Tint = "threeTint", Metalness = "threeMetalness", Roughness = "threeRoughness", Emission = "threeEmission";
         private readonly bool transparent;
@@ -19,7 +19,7 @@ public static partial class THREE
         internal Texture? EnvironmentMap => (Material as MeshStandardMaterial)?.envMap;
         internal ForwardMaterial? Imported => (Material as MeshStandardMaterial)?.Imported;
 
-        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false)
+        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false, bool aoUv1 = false)
         {
             Material = material;
             transparent = material.UsesTranslucentProgram;
@@ -32,22 +32,30 @@ public static partial class THREE
             this.display = display;
             this.perView = perView;
             this.instanceColor = instanceColor;
+            this.aoUv1 = aoUv1;
+            alphaTestVariant = Imported is null && material.alphaTest > 0;
+            transmissionVariant = material is MeshPhysicalMaterial { transmission: > 0 };
+            if (transmissionVariant && blend is not null)
+                throw UnsupportedProperty("MeshPhysicalMaterial.transmission with explicit blending", "Use the normal premultiplied transmission composition.");
+            mapSlots = Imported is null ? ReadAuxiliarySlots() : [];
+            cookedDataLayouts = CookDataMapLayouts();
         }
 
         internal readonly record struct ProgramShape(Type MaterialType, bool Transparent, bool StraightOutput, bool Flat, bool InstanceColor,
-            SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image);
+            SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image, string? Options);
 
         internal ProgramShape Shape(ThreeTextureSource? map)
             => new(Material.GetType(), transparent, straightOutput, flat, instanceColor, map?.Kind, map?.Plane ?? default,
                 map?.Texture.SamplingMip ?? default,
                 map?.Texture is DataTexture { IsHalf: true } ||
                     map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
-                (map?.Texture as ImageTexture)?.ImageLayout());
+                (map?.Texture as ImageTexture)?.ImageLayout(), AdvancedShape(map?.Texture));
 
         internal void SyncSampler(ShaderMaterial sampler)
         {
             var material = Material;
             if (material is MeshStandardMaterial standard) standard.CheckImportedSlots();
+            CheckAdvancedMaterial(sampler);
             if (material.wireframe)
                 throw UnsupportedProperty(material.GetType().Name + ".wireframe", "Use a filled surface (wireframe = false).");
             _ = material.CaptureBlend();
@@ -75,7 +83,9 @@ public static partial class THREE
                 ShadowSide = ForwardShadowSide.ThreeJs,
                 DepthCompare = ForwardDepthCompare.LessOrEqual,
                 DepthTest = material.depthTest ? null : false,
-                DepthWrite = material.depthWrite,
+                DepthWrite = !transmissionVariant && material.depthWrite,
+                PolygonOffset = material.polygonOffset ? new ForwardPolygonOffset(
+                    Finite(material.polygonOffsetFactor, "polygonOffsetFactor"), Finite(material.polygonOffsetUnits, "polygonOffsetUnits")) : null,
                 ColorBlend = material.CaptureBlend(),
                 SortBackToFront = transparent && Imported is null
             };
@@ -87,6 +97,8 @@ public static partial class THREE
                 return imported with
                 {
                     Id = id, RasterState = raster, BaseColorLinear = values.Color, EnvironmentIntensity = values.EnvironmentIntensity,
+                    MaterialEnvironment = values.Environment,
+                    AlphaCutoff = values.AlphaCutoff > 0 ? values.AlphaCutoff : imported.AlphaCutoff,
                     Metallic = values.Metal, Roughness = Math.Max(.045f, values.Rough),
                     // Even a base-color-only glTF material uses the same PBR
                     // lighting path before and after assigning an environment.
@@ -97,14 +109,17 @@ public static partial class THREE
                 // Like ShaderMaterial, bind the blend together with the named
                 // program before submitting the scene to Forward.
                 RasterState = raster,
-                EnvironmentIntensity = values.EnvironmentIntensity
+                EnvironmentIntensity = values.EnvironmentIntensity,
+                MaterialEnvironment = values.Environment,
+                ThreeAlphaTest = alphaTestVariant
             };
         }
 
         internal readonly record struct Values(N.Vector4 Color, float Metal, float Rough, N.Vector3 Emissive,
-            N.Vector3 Specular, float Shininess, N.Vector3 FogColor, N.Vector4 FogSettings, float? EnvironmentIntensity);
+            N.Vector3 Specular, float Shininess, N.Vector3 FogColor, N.Vector4 FogSettings, float? EnvironmentIntensity,
+            float AlphaCutoff, PbrValues? Pbr, ForwardEnvironment? Environment);
 
-        internal Values ReadValues(ForwardDepthFogSettings? fog, float? cubeEnvironmentIntensity = null)
+        internal Values ReadValues(ForwardDepthFogSettings? fog, float? cubeEnvironmentIntensity = null, ForwardEnvironment? environment = null)
         {
             var material = Material;
             var color = CheckedColor(material.color, "color");
@@ -115,12 +130,15 @@ public static partial class THREE
             if (!material.fog) fog = null;
             var emission = lit is null ? N.Vector3.Zero : CheckedColor(lit.emissive, "emissive") * Range(lit.emissiveIntensity, "emissiveIntensity");
             if (!RenderMath.Finite(emission)) throw Invalid("emissiveIntensity");
-            return new(new(color, transparent || Imported?.AlphaCutoff is not null ? opacity : 1), Range(standard?.metalness ?? 0, "metalness", 1),
+            float alpha = Range(material.alphaTest, "alphaTest", 1);
+            float? environmentIntensity = EnvironmentMap is not null || standard is { envMapIntensity: not 1 }
+                ? Range(standard!.envMapIntensity, "envMapIntensity", 10000) : cubeEnvironmentIntensity;
+            return new(new(color, transparent || Imported?.AlphaCutoff is not null || alpha > 0 ? opacity : 1), Range(standard?.metalness ?? 0, "metalness", 1),
                 Range(standard?.roughness ?? 1, "roughness", 1), emission,
                 phong is null ? N.Vector3.Zero : CheckedColor(phong.specular, "specular"), Range(phong?.shininess ?? 30, "shininess"),
                 fog?.ColorLinear ?? N.Vector3.Zero, fog is { Mode: ForwardDepthFogMode.Range }
                     ? new(0, fog.Near, fog.Far, 0) : new(1, 0, 1, fog?.Density ?? 0),
-                EnvironmentMap is null ? cubeEnvironmentIntensity : 1);
+                environmentIntensity, alpha, ReadPbrValues(standard), environment);
         }
 
         private N.Vector3 CheckedColor(Color? color, string property)
@@ -129,6 +147,8 @@ public static partial class THREE
 
         private float Range(double value, string property, float max = float.MaxValue)
             => value >= 0 && value <= max ? (float)value : throw Invalid(property);
+
+        private float Finite(double value, string property) => float.IsFinite((float)value) ? (float)value : throw Invalid(property);
 
         private RenderContractException Invalid(string property)
             => new("THREE_MATERIAL_VALUE", $"{Material.GetType().Name}.{property} is outside its supported finite range.");
@@ -149,16 +169,25 @@ public static partial class THREE
             }
             yield return (MaterialShaderAuthoring.OutputFogColor, new(ShaderValueType.Float3, new(values.FogColor, 0)));
             yield return (MaterialShaderAuthoring.OutputFogSettings, new(ShaderValueType.Float4, values.FogSettings));
+            if (alphaTestVariant) yield return (MaterialShaderAuthoring.ThreeAlphaTestUniform, new(ShaderValueType.Float, new(values.AlphaCutoff, 0, 0, 0)));
+            foreach (var value in PbrUniformValues(values.Pbr)) yield return value;
         }
 
         internal ShaderProgram CookFragment(ThreeMaterialRecipe recipe)
         {
-            var g = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
+            bool advanced = UsesMaterialAdditions || ExpandedMapProgram;
+            var g = advanced ? ThreeGlslMath.Graph() : new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var tint = g.Uniform<ShaderFloat4>(Tint, ShaderSemantic.LinearColor);
             if (instanceColor)
                 tint = g.Multiply(tint, g.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
             var rgba = tint;
-            if (mapped)
+            if (mapped && advanced)
+            {
+                var texel = SampleMap(recipe, g, "map", Material.map!, color: true).Texel;
+                rgba = g.Multiply(tint, texel);
+                if (!transparent && !alphaTestVariant) rgba = g.Compose(g.Rgb(rgba), g.Constant(1f));
+            }
+            else if (mapped)
             {
                 var sampler = recipe.Sample!("map", g);
                 var uv = g.Input<ShaderFloat2>("uv");
@@ -173,8 +202,10 @@ public static partial class THREE
                     texel = g.Call<ShaderFloat4>("threeMapLinear", null, ShaderValue.From(texel));
                 }
                 rgba = g.Multiply(tint, texel);
-                if (!transparent) rgba = g.Compose(g.Rgb(rgba), g.Constant(1f));
+                if (!transparent && !alphaTestVariant) rgba = g.Compose(g.Rgb(rgba), g.Constant(1f));
             }
+            if (HasMap("alphaMap"))
+                rgba = g.Compose(g.Rgb(rgba), g.Multiply(g.Component(NumericTexel(g, rgba), 3), g.Component(SampleAuxiliary(recipe, g, "alphaMap").Texel, 1)));
             bool lit = Material is MeshLitMaterial;
             bool standard = Material is MeshStandardMaterial;
             var classic = Material switch
@@ -188,7 +219,8 @@ public static partial class THREE
             var surface = new ShaderMaterialSurface(rgba, standard ? g.Uniform<ShaderFloat>(Metalness) : g.Constant(0f),
                 standard ? g.Uniform<ShaderFloat>(Roughness) : g.Constant(1f),
                 lit ? g.Uniform<ShaderFloat3>(Emission, ShaderSemantic.LinearColor) : g.Rgb(rgba), normal)
-            { GlslLit = lit, ClassicLighting = classic, LightingRadiance = lit ? null : zero };
+            { GlslLit = lit, GlslOpaque = advanced && !lit && !transparent, ClassicLighting = classic, LightingRadiance = lit ? null : zero };
+            if (standard && (mapSlots.Length != 0 || Material is MeshPhysicalMaterial)) surface = ApplyPbr(recipe, g, surface, normal);
 
             if (classic == ForwardClassicLighting.Phong)
             {
@@ -199,6 +231,12 @@ public static partial class THREE
             _ = g.Uniform<ShaderFloat4>(MaterialShaderAuthoring.OutputFogSettings);
             string entry = (transparent ? "shade" : recipe.Id) + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
+            if (transmissionVariant) entry = MaterialShaderAuthoring.ThreeTransmissionMarker + entry;
+            if (alphaTestVariant)
+            {
+                _ = g.Uniform<ShaderFloat>(MaterialShaderAuthoring.ThreeAlphaTestUniform);
+                entry = MaterialShaderAuthoring.ThreeAlphaTestMarker + entry;
+            }
             if (transparent)
                 entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(
                     straightOutput ? MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(entry) : entry, lit, classic);

@@ -55,7 +55,7 @@ public static partial class THREE
             drawPlanBytes = activePlan.Bytes;
             CheckFrameValues();
             acceptedForward = PrepareForwardFrame();
-            cubePrefilter = acceptedForward.Environment.Lighting?.ViewCaptureId == CubeId;
+            cubePrefilter = acceptedForward.Environment.Lighting?.ViewCaptureId == CubeId || acceptedForward.Environment.MaterialCube;
             for (int i = 0; i < forwardRecipeOrder.Count; i++)
                 forwardRecipeOrder[i].InitialForwardValues = acceptedForward.Materials[i].Uniforms;
             if (usesOffscreenCameras)
@@ -105,6 +105,8 @@ public static partial class THREE
                 Advance(milliseconds);
                 AcceptCube();
                 SyncForwardSamplers();
+                foreach (var (material, recipe) in billboardRecipes)
+                    if (!material.Disposed) SyncBillboardMaterial(material, recipe);
                 CheckDisplaySettings();
                 if (ReadScreenBackground(commands) != ScreenBackground)
                     throw new RenderContractException("THREE_BACKGROUND_CHANGED", "Set Scene.background's Texture in Create() and Cook the scene.");
@@ -263,7 +265,7 @@ public static partial class THREE
                     if (node is Mesh mesh) _ = ResolveRecipe(mesh);
             }
             foreach (var entry in instances.Values)
-                if (!entry.Matches(entry.Mesh)) _ = ResolveRecipe(entry.Mesh);
+                if (entry.Mesh is Points || !entry.Matches(entry.Mesh, entry.Mesh.geometry)) _ = ResolveRecipe(entry.Mesh);
             foreach (var entry in batches.Values)
             {
                 if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);

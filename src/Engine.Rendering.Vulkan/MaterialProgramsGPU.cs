@@ -228,6 +228,9 @@ public sealed unsafe partial class ForwardRenderer
             if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)&&(!IsDeferred||authored is null||!MaterialShaderAuthoring.IsStraightAlpha(authored)))throw new RenderContractException("SORTED_ALPHA_SURFACE_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsStraightAlpha(authored)&&UsesSortedAlphaLayer&&!RenderSceneTransparency.IsSorted(material.Blend))throw new RenderContractException("SORTED_ALPHA_PROGRAM_BLEND_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsMasked(authored)&&material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED");
+            if (material.ThreeAlphaTest && (authored is null || !MaterialShaderAuthoring.IsThreeAlphaTest(authored) ||
+                packageForMaterial!.Manifest.MaskedShadowVersion != 1))
+                throw new RenderContractException("MATERIAL_MASKED_CAST_SHADOW_UNSUPPORTED", $"Material '{material.Id}' requires matching alphaTest color and shadow programs.");
             bool premultiplied=authored is not null&&MaterialShaderAuthoring.IsPremultiplied(authored);
             if(material.AuthorOrderedPremultiplied&&authored is not null&&MaterialShaderAuthoring.IsTemporal(authored))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
@@ -697,7 +700,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
         ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null,
-        int? shadowPcfRadius=null, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
+        int? shadowPcfRadius=null, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled, ForwardEnvironment? materialEnvironment = null)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
@@ -711,7 +714,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!shadow && program is not null && MaterialShaderAuthoring.IsGlslLit(program.Package.Fragment))
         {
             var environment = _sceneEnvironment is { } fallback
-                ? EffectiveSceneEnvironmentSet(fallback) : throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
+                ? EffectiveMaterialEnvironmentSet(fallback, materialEnvironment) : throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 3, 1, in environment, 0, null);
             float* draw = stackalloc float[4] { environmentIntensity, 0, 0, -1 };
             _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);

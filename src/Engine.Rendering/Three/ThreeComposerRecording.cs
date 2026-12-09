@@ -11,6 +11,7 @@ public static partial class THREE
         private EffectComposer? composer;
         private bool[]? composerSelection;
         private TextureLayout? composerTargetLayout;
+        private DepthTexture? composerTargetDepth;
 
         internal bool HasComposer => composer is not null;
         internal EffectComposer? CookedComposer { get { CapturePrograms(); return composer; } }
@@ -57,8 +58,8 @@ public static partial class THREE
             var selection = owner.Select(viewport, frozen);
             if (frozen)
             {
-                if (owner.Target is { } target && (target.texture.Layout != composerTargetLayout || target.depthTexture is not null))
-                    throw new RenderContractException("THREE_COMPOSER_TARGET", "Keep the cooked render target sampler and color-only layout.");
+                if (owner.Target is { } target && (target.texture.Layout != composerTargetLayout || target.depthTexture != composerTargetDepth))
+                    throw new RenderContractException("THREE_COMPOSER_TARGET", "Keep the cooked render target sampler and depthTexture.");
                 ValidateComposerValues(selection);
             }
             var scene = (RenderPass)owner.At(0);
@@ -77,12 +78,16 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create the EffectComposer render target inside ThreeScene.Create().");
                 composer.FreezeTarget(viewport);
                 composerTargetLayout = target.texture.Layout;
+                composerTargetDepth = target.depthTexture;
+                if (composerTargetDepth?.CookSampler() is { } depthLayout && depthLayout != DepthSampler)
+                    throw new RenderContractException("THREE_COMPOSER_TARGET", "Use a nearest-clamp DepthTexture on the EffectComposer target.");
             }
             ValidateComposerValues(selection: null);
             foreach (var shader in composer.Registered.OfType<ShaderPass>())
                 foreach (var (name, texture) in shader.material.Samplers)
-                    if (name != shader.textureID && RequireSource(texture, name).Kind != SourceKind.Data)
-                        throw new RenderContractException("THREE_COMPOSER_SAMPLER", "Use a cooked data or image texture for extra ShaderPass samplers.");
+                    if (name != shader.textureID && RequireSource(texture, name) is { Kind: not SourceKind.Data } source &&
+                        !(source.Kind == SourceKind.Main && source.Plane == RenderViewPlane.Depth))
+                        throw new RenderContractException("THREE_COMPOSER_SAMPLER", "Use a cooked data or image texture, or the composer target depthTexture, for extra ShaderPass samplers.");
         }
 
         private void CheckComposerDraws()

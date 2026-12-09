@@ -46,6 +46,11 @@ public static partial class THREE
         public Side side { get; init; } = FrontSide;
         public bool transparent { get; init; }
         public double opacity { get; init; } = 1;
+        public Texture? alphaMap { get; init; }
+        public double alphaTest { get; init; }
+        public bool polygonOffset { get; init; }
+        public double polygonOffsetFactor { get; init; }
+        public double polygonOffsetUnits { get; init; }
         public bool visible { get; init; } = true;
         public bool fog { get; init; } = true;
         public bool depthWrite { get; init; } = true;
@@ -63,11 +68,24 @@ public static partial class THREE
     }
 
     public sealed class MeshLambertMaterialParameters : MeshLitMaterialParameters;
-    public sealed class MeshStandardMaterialParameters : MeshLitMaterialParameters
+    public class MeshStandardMaterialParameters : MeshLitMaterialParameters
     {
         public double roughness { get; init; } = 1;
         public double metalness { get; init; }
         public Texture? envMap { get; init; }
+        public double envMapIntensity { get; init; } = 1;
+        public Texture? roughnessMap { get; init; }
+        public Texture? metalnessMap { get; init; }
+        public Texture? normalMap { get; init; }
+        public Vector2 normalScale { get; init; } = new(1, 1);
+        public Texture? emissiveMap { get; init; }
+        public Texture? aoMap { get; init; }
+        public double aoMapIntensity { get; init; } = 1;
+        public Texture? bumpMap { get; init; }
+        public double bumpScale { get; init; } = 1;
+        public Texture? displacementMap { get; init; }
+        public double displacementScale { get; init; } = 1;
+        public double displacementBias { get; init; }
     }
 
     public sealed class MeshPhongMaterialParameters : MeshLitMaterialParameters
@@ -84,12 +102,19 @@ public static partial class THREE
             (map, side, transparent, opacity, visible, fog, depthWrite, depthTest, wireframe) =
                 (parameters.map, parameters.side, parameters.transparent, parameters.opacity, parameters.visible,
                  parameters.fog, parameters.depthWrite, parameters.depthTest, parameters.wireframe);
+            (alphaMap, alphaTest, polygonOffset, polygonOffsetFactor, polygonOffsetUnits) =
+                (parameters.alphaMap, parameters.alphaTest, parameters.polygonOffset, parameters.polygonOffsetFactor, parameters.polygonOffsetUnits);
             InitializeBlend(parameters);
             resourceRegistration?.ForwardMaterials.Add(this);
         }
 
         public Color color { get; set; }
         public Texture? map { get; set; }
+        public Texture? alphaMap { get; set; }
+        public double alphaTest { get; set; }
+        public bool polygonOffset { get; set; }
+        public double polygonOffsetFactor { get; set; }
+        public double polygonOffsetUnits { get; set; }
         public bool fog { get; set; }
         public bool depthWrite { get; set; }
         public bool depthTest { get; set; }
@@ -113,14 +138,35 @@ public static partial class THREE
     public sealed class MeshLambertMaterial(MeshLambertMaterialParameters? parameters = null)
         : MeshLitMaterial(parameters ?? new());
 
-    public sealed partial class MeshStandardMaterial : MeshLitMaterial
+    public partial class MeshStandardMaterial : MeshLitMaterial
     {
-        public MeshStandardMaterial(MeshStandardMaterialParameters? parameters = null) : base(parameters ?? new())
-            => (roughness, metalness, envMap) = (parameters?.roughness ?? 1, parameters?.metalness ?? 0, parameters?.envMap);
+        public MeshStandardMaterial(MeshStandardMaterialParameters? parameters = null) : base(parameters ??= new())
+        {
+            (roughness, metalness, envMap, envMapIntensity) = (parameters.roughness, parameters.metalness, parameters.envMap, parameters.envMapIntensity);
+            (roughnessMap, metalnessMap, normalMap, emissiveMap, aoMap) = (parameters.roughnessMap, parameters.metalnessMap,
+                parameters.normalMap, parameters.emissiveMap, parameters.aoMap);
+            normalScale = new(parameters.normalScale.x, parameters.normalScale.y);
+            aoMapIntensity = parameters.aoMapIntensity;
+            (bumpMap, bumpScale, displacementMap, displacementScale, displacementBias) = (parameters.bumpMap,
+                parameters.bumpScale, parameters.displacementMap, parameters.displacementScale, parameters.displacementBias);
+        }
 
         public double roughness { get; set; }
         public double metalness { get; set; }
         public Texture? envMap { get; set; }
+        public double envMapIntensity { get; set; }
+        public Texture? roughnessMap { get; set; }
+        public Texture? metalnessMap { get; set; }
+        public Texture? normalMap { get; set; }
+        public Vector2 normalScale { get; set; }
+        public Texture? emissiveMap { get; set; }
+        public Texture? aoMap { get; set; }
+        public double aoMapIntensity { get; set; }
+        public Texture? bumpMap { get; set; }
+        public double bumpScale { get; set; }
+        public Texture? displacementMap { get; set; }
+        public double displacementScale { get; set; }
+        public double displacementBias { get; set; }
     }
 
     public sealed class MeshPhongMaterial : MeshLitMaterial

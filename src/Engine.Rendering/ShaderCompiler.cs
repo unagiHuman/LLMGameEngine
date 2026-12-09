@@ -367,7 +367,7 @@ public static class ShaderCompiler
                     string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
             var raster = program.SurfaceOutputs?.Raster?.Additional().ToArray();
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+
-                (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+
+                (program.SurfaceOutputs.ThreePbrFactors is not null ? "float2 threePbrFactors; " : "") + (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+
                 (raster is null ? "" : string.Concat(raster.Select((_, index) => $"float4 raster{index}; ")))+"};");
             if(paired)
             {
@@ -554,6 +554,7 @@ public static class ShaderCompiler
                 EmitRange(0,shaderNodes.Length,coordinateGroups);
             }
             if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+(outputs.FragmentDepth is {} depth?$"{resultName}.deviceDepth=_engineN{depth};":"")
+                +(outputs.ThreePbrFactors is { } factors ? $"{resultName}.threePbrFactors=_engineN{factors};" : "")
                 +(outputs.Physical is {} p
                     ? $"{resultName}.coatAnisotropy=_engineN{p.CoatAnisotropy};{resultName}.coatNormal=_engineN{p.CoatNormal};"
                         + $"{resultName}.film=_engineN{p.Film};{resultName}.specular=_engineN{p.Specular};{resultName}.ior=_engineN{p.Ior};{resultName}.sheen=_engineN{p.Sheen};"
@@ -831,6 +832,12 @@ internal static class ShaderValidation
                 }
             }
             if(s.LightingRadiance is {} light)Output(light,ShaderValueType.Float3,ShaderSemantic.LinearColor,"LightingRadiance");
+            if (s.ThreePbrFactors is { } factors)
+            {
+                if (!MaterialShaderAuthoring.IsGlslLit(program) || MaterialShaderAuthoring.ClassicLightingModel(program) is not null)
+                    throw ShaderErrors.Fail("SHADER_THREE_PBR_FACTORS", "Three PBR factors require Forward PBR lighting.");
+                Output(factors, ShaderValueType.Float2, ShaderSemantic.None, "ThreePbrFactors");
+            }
             if (s.Physical is { } physical)
             {
                 if (!MaterialShaderAuthoring.IsGlslLit(program) || MaterialShaderAuthoring.ClassicLightingModel(program) is not null ||
