@@ -48,6 +48,8 @@ public static partial class THREE
         public double opacity { get; init; } = 1;
         public bool toneMapped { get; init; } = true;
         public Dictionary<string, bool> extensions { get; init; } = new(StringComparer.Ordinal);
+        /// <summary>null or THREE.GLSL1 for GLSL ES 1.00 spelling; THREE.GLSL3 for in/out and one 'out vec4' color output.</summary>
+        public string? glslVersion { get; init; }
 
         /// <summary>Optional engine bound in local mesh units for culling displaced vertices. Omit to use the original geometry bounds.</summary>
         public float? displacementBound { get; init; }
@@ -60,6 +62,7 @@ public static partial class THREE
         public Dictionary<string, object?> defines { get; }
         public string vertexShader { get; }
         public string fragmentShader { get; }
+        public string? glslVersion { get; }
         public bool depthWrite { get; }
         public bool depthTest { get; }
         public bool forceSinglePass { get; }
@@ -105,6 +108,14 @@ public static partial class THREE
             CustomVertexShader = parameters.vertexShader is not null;
             vertexShader = parameters.vertexShader ?? "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
             fragmentShader = parameters.fragmentShader ?? "void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }";
+            glslVersion = parameters.glslVersion;
+            if (glslVersion is not (null or GLSL1 or GLSL3))
+                throw ThreeContract.Unsupported($"ShaderMaterial.glslVersion '{glslVersion}'", "Use THREE.GLSL1 or THREE.GLSL3.");
+            if (glslVersion == GLSL3)
+            {
+                vertexShader = ThreeGlsl3.Vertex(vertexShader);
+                fragmentShader = ThreeGlsl3.Fragment(fragmentShader);
+            }
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
             depthTest = parameters.depthTest;

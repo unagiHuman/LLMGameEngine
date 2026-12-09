@@ -14,7 +14,7 @@ public static partial class THREE
 
         private BufferGeometry? source, expanded;
         private ThreeMaterialRecipe? vertexRecipe;
-        private (Float32BufferAttribute Attribute, int Version)[] snapshot = [];
+        private (BufferAttribute Attribute, int Version)[] snapshot = [];
         private int revision;
 
         internal BufferGeometry Quads(ThreeMaterialRecipe recipe, RenderBudgetPolicy budget)
@@ -60,8 +60,8 @@ public static partial class THREE
                 indices[k + 4] = v + 2;
                 indices[k + 5] = v + 3;
             }
-            result.setAttribute("position", new(location, 3)).setAttribute("normal", new(normals, 3))
-                .setAttribute("uv", new(coords, 2)).setIndex(indices);
+            result.setAttribute("position", new Float32BufferAttribute(location, 3)).setAttribute("normal", new Float32BufferAttribute(normals, 3))
+                .setAttribute("uv", new Float32BufferAttribute(coords, 2)).setIndex(indices);
 
             foreach (var attribute in attributes)
             {

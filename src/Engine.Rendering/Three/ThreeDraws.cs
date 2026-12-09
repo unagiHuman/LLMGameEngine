@@ -174,7 +174,7 @@ public static partial class THREE
                 LoadsTarget = load,
                 Overlay = overlay,
                 OrthographicCamera = orthographic,
-                Hidden = scene is null ? null : HiddenMeshes(scene),
+                Hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
             };
             if (camera is not null)
@@ -197,7 +197,9 @@ public static partial class THREE
                     RenderCamera = orthographic.Forward(view, projection) with { ClearColor = color }
                 };
             }
+            if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);
+            if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: false);
             clearRequested = false;
             depthClearRequested = false;
         }

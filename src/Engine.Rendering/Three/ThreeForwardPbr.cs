@@ -42,6 +42,7 @@ public static partial class THREE
         private Texture? Map(string slot)
         {
             if (slot == "alphaMap") return Material.alphaMap;
+            if (slot == "emissiveMap") return ((MeshLitMaterial)Material).emissiveMap;
             var standard = (MeshStandardMaterial)Material;
             if (standard is MeshPhysicalMaterial physical)
             {
@@ -77,6 +78,7 @@ public static partial class THREE
             if (Material is MeshStandardMaterial)
                 foreach (string slot in StandardMaps)
                     if (Map(slot) is not null) names.Add(slot);
+            if (Material is MeshLitMaterial { emissiveMap: not null } and not MeshStandardMaterial) names.Add("emissiveMap");
             if (Material is MeshPhysicalMaterial)
                 foreach (string slot in PhysicalMaps)
                     if (Map(slot) is not null) names.Add(slot);
@@ -121,7 +123,8 @@ public static partial class THREE
                 return;
             }
             bool hasStandardMaps = Material is MeshStandardMaterial standard && (standard.roughnessMap is not null ||
-                standard.metalnessMap is not null || standard.normalMap is not null || standard.emissiveMap is not null || standard.aoMap is not null);
+                standard.metalnessMap is not null || standard.normalMap is not null || standard.emissiveMap is not null || standard.aoMap is not null) ||
+                Material is MeshLitMaterial { emissiveMap: not null };
             if (mapSlots.Length == 0 && cookedDataLayouts is null && Material.alphaMap is null && !hasStandardMaps && Material is not MeshPhysicalMaterial)
                 return;
             if (cookedDataLayouts?.TryGetValue("map", out var baseLayout) == true &&
@@ -130,6 +133,7 @@ public static partial class THREE
             CheckMap("alphaMap");
             if (Material is MeshStandardMaterial)
                 foreach (string slot in StandardMaps) CheckMap(slot);
+            else if (Material is MeshLitMaterial) CheckMap("emissiveMap");
             if (Material is MeshPhysicalMaterial)
                 foreach (string slot in PhysicalMaps) CheckMap(slot);
 

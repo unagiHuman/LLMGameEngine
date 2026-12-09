@@ -128,23 +128,39 @@ public static partial class THREE
             initialized = false;
         }
 
-        public virtual void updateMatrixWorld() => RefreshAncestors();
+        public virtual void updateMatrixWorld()
+        {
+            RefreshAncestors();
+            RefreshDescendants();
+        }
 
         internal bool RefreshWorld(bool parentChanged)
         {
             var p = position.value;
             var q = quaternion.value;
             var s = scale.value;
-            bool localChanged = !initialized || p != lastPosition || q != lastRotation || s != lastScale;
-            if (localChanged)
+            bool localChanged;
+            if (matrixAutoUpdate)
             {
-                (lastPosition, lastRotation, lastScale) = (p, q, s);
-                initialized = true;
-                local = Matrix4.Compose(position, quaternion, scale);
-                matrix.set(local);
+                localChanged = !initialized || p != lastPosition || q != lastRotation || s != lastScale;
+                if (localChanged)
+                {
+                    (lastPosition, lastRotation, lastScale) = (p, q, s);
+                    initialized = true;
+                    local = Matrix4.Compose(position, quaternion, scale);
+                    matrix.set(local);
+                }
             }
-            else if (!parentChanged) return false;
+            else
+            {
+                // matrixAutoUpdate = false: use matrix as written by updateMatrix() or the author.
+                var written = matrix.value;
+                localChanged = !initialized || written != local;
+                (local, initialized) = (written, true);
+            }
+            if (!localChanged && !parentChanged && !ParentMoved) return false;
             World = parent is null ? local : local * parent.World;
+            WorldUpdated();
             return true;
         }
 
@@ -194,10 +210,10 @@ public static partial class THREE
         }
         public SceneFog? fog { get; set; }
     }
-    public sealed class Group : Object3D;
+    public sealed partial class Group : Object3D;
 
     /// <summary>A drawable reference to shared geometry and a shared material.</summary>
-    public class Mesh(BufferGeometry geometry, Material material) : Object3D
+    public partial class Mesh(BufferGeometry geometry, Material material) : Object3D
     {
         public bool frustumCulled { get; set; } = true;
         public BufferGeometry geometry { get; set; } = geometry ?? throw new ArgumentNullException(nameof(geometry));
@@ -216,7 +232,7 @@ public static partial class THREE
     }
 
     /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
-    public sealed class PerspectiveCamera : Object3D
+    public sealed partial class PerspectiveCamera : Object3D
     {
         private float fieldOfView, aspectRatio, nearPlane, farPlane;
         public double fov { get => fieldOfView; set => fieldOfView = ToFloat(value); }
@@ -238,31 +254,75 @@ public static partial class THREE
             if (fov is <= 0 or >= 180 || !float.IsFinite(fov) || aspect <= 0 || !float.IsFinite(aspect) ||
                 near <= 0 || !float.IsFinite(near) || !(far > near))
                 throw new RenderContractException("THREE_CAMERA_PROJECTION", "PerspectiveCamera requires 0 < fov < 180, aspect > 0 and 0 < near < far.");
-            var y = 1 / MathF.Tan(fov * (MathF.PI / 360));
             var a = float.IsPositiveInfinity(far) ? -1 : -(far + near) / (far - near);
             var b = float.IsPositiveInfinity(far) ? -2 * near : -2 * far * near / (far - near);
-            projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
+            if (zoom == 1 && view is null && filmOffset == 0)
+            {
+                var y = 1 / MathF.Tan(fov * (MathF.PI / 360));
+                projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
+                return;
+            }
+            if (!(zoom > 0) || !double.IsFinite(zoom) || !double.IsFinite(filmOffset))
+                throw new RenderContractException("THREE_CAMERA_PROJECTION", "PerspectiveCamera.zoom must be finite and > 0, and filmOffset finite.");
+            // Near-plane window of the symmetric frustum, narrowed by zoom, then cropped by the view offset.
+            double top = near * Math.Tan(fov * Math.PI / 360) / zoom, height = 2 * top, width = aspect * height, left = -.5 * width;
+            if (view is { } v)
+            {
+                left += v.OffsetX * width / v.FullWidth;
+                top -= v.OffsetY * height / v.FullHeight;
+                width *= v.Width / v.FullWidth;
+                height *= v.Height / v.FullHeight;
+            }
+            if (filmOffset != 0) left += near * filmOffset / getFilmWidth();
+            double right = left + width, bottom = top - height;
+            projectionMatrix.set(new N.Matrix4x4(
+                (float)(2 * near / width), 0, 0, 0,
+                0, (float)(2 * near / height), 0, 0,
+                (float)((right + left) / width), (float)((top + bottom) / height), a, -1,
+                0, 0, b, 0));
         }
 
-        public PerspectiveCamera clone()
+        internal sealed record ViewOffset(double FullWidth, double FullHeight, double OffsetX, double OffsetY, double Width, double Height);
+        internal ViewOffset? view;
+        /// <summary>Divides the field of view. Call updateProjectionMatrix after changing it.</summary>
+        public double zoom { get; set; } = 1;
+        public double focus { get; set; } = 10;
+        /// <summary>Film height (mm) for the larger image side, used by setFocalLength/getFocalLength.</summary>
+        public double filmGauge { get; set; } = 35;
+        /// <summary>Horizontal film shift in mm; shifts the image without rotating the camera.</summary>
+        public double filmOffset { get; set; }
+
+        public double getFilmWidth() => filmGauge * Math.Min(aspect, 1);
+        public double getFilmHeight() => filmGauge / Math.Max(aspect, 1);
+
+        /// <summary>Set fov from a focal length in mm on the current filmGauge (35 mm film by default).</summary>
+        public void setFocalLength(double focalLength)
         {
-            var result = new PerspectiveCamera(fov, aspect, near, far);
-            result.position.copy(position);
-            result.quaternion.copy(quaternion);
-            result.scale.copy(scale);
-            result.up.copy(up);
-            result.projectionMatrix.copy(projectionMatrix);
-            return result;
+            fov = 360 / Math.PI * Math.Atan(.5 * getFilmHeight() / focalLength);
+            updateProjectionMatrix();
         }
+        public double getFocalLength() => .5 * getFilmHeight() / Math.Tan(fov * Math.PI / 360);
+        public double getEffectiveFOV() => 360 / Math.PI * Math.Atan(Math.Tan(fov * Math.PI / 360) / zoom);
+
+        /// <summary>Render the sub-rectangle (x, y, width, height) of a full fullWidth × fullHeight image, as tiled multi-monitor views do.</summary>
+        public void setViewOffset(double fullWidth, double fullHeight, double x, double y, double width, double height)
+        {
+            if (!(fullWidth > 0 && fullHeight > 0 && width > 0 && height > 0) || !double.IsFinite(x + y + fullWidth + fullHeight + width + height))
+                throw new RenderContractException("THREE_CAMERA_VIEW_OFFSET", "setViewOffset requires finite positive sizes.");
+            aspect = fullWidth / fullHeight;
+            view = new(fullWidth, fullHeight, x, y, width, height);
+            updateProjectionMatrix();
+        }
+
+        public void clearViewOffset()
+        {
+            view = null;
+            updateProjectionMatrix();
+        }
+
+        public new PerspectiveCamera clone(bool recursive = true) => (PerspectiveCamera)base.clone(recursive);
 
         public override void updateMatrixWorld() => matrixWorldInverse.set(View());
-
-        public Vector3 getWorldDirection(Vector3 target)
-        {
-            ArgumentNullException.ThrowIfNull(target);
-            RefreshAncestors();
-            return target.set(N.Vector3.Normalize(N.Vector3.TransformNormal(-N.Vector3.UnitZ, World)));
-        }
 
         internal N.Matrix4x4 View()
         {

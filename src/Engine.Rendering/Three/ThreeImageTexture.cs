@@ -51,6 +51,28 @@ public static partial class THREE
             needsUpdate = true;
         }
 
+        /// <summary>
+        /// A second texture over the same image with its own sampler and UV transform (repeat, offset, wrap...).
+        /// Call inside ThreeScene.Create(); the clone is cooked as its own GPU image.
+        /// </summary>
+        public ImageTexture clone()
+        {
+            if (GetType() != typeof(ImageTexture))
+                throw ThreeContract.Unsupported($"{GetType().Name}.clone()", "Create another texture of that kind.");
+            if (resourceRegistration is null)
+                throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"ImageTexture.clone '{url}': clone the texture inside ThreeScene.Create().");
+            var copy = new ImageTexture(url, image)
+            {
+                mapping = mapping, minFilter = minFilter, magFilter = magFilter, wrapS = wrapS, wrapT = wrapT,
+                generateMipmaps = generateMipmaps, colorSpace = colorSpace, rotation = rotation, anisotropy = anisotropy, flipY = flipY
+            };
+            copy.repeat.set(repeat.x, repeat.y);
+            copy.offset.set(offset.x, offset.y);
+            copy.center.set(center.x, center.y);
+            resourceRegistration.Images.Add(copy);
+            return copy;
+        }
+
         internal ThreeImageLayout ImageLayout()
         {
             var rotationValue = ToFloat(rotation);

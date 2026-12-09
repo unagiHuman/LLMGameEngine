@@ -41,21 +41,43 @@ public static partial class THREE
 
         private readonly Stack<(Object3D Node, bool ParentHidden)> visibilityStack = new();
 
-        private HashSet<Object3D>? HiddenMeshes(Scene scene)
+        private HashSet<Object3D>? HiddenMeshes(Scene scene, Object3D? viewer = null)
         {
             var materials = scene.InvisibleMaterials();
             HashSet<Object3D>? hidden = materials.Length == 0 ? null : new(materials);
-            if (scene.HiddenSubtreeCount == 0) return hidden;
+            // Layers are tested per mesh (not inherited), as in Three.js. Skip the walk while every object is on layer 0.
+            int viewMask = viewer?.layers.mask ?? 1;
+            bool layered = Layers.NonDefaultCount != 0 || (viewMask & 1) == 0;
+            if (!layered && scene.HiddenSubtreeCount == 0) return hidden;
             visibilityStack.Push((scene, false));
             while (visibilityStack.TryPop(out var item))
             {
                 var (node, parentHidden) = item;
                 bool hide = parentHidden || !node.visible;
-                if (hide && node is Mesh) (hidden ??= []).Add(node);
+                if (node is Mesh && (hide || layered && (node.layers.mask & viewMask) == 0)) (hidden ??= []).Add(node);
                 foreach (var child in node.children)
-                    if (hide || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
+                    if (hide || layered || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
             }
             return hidden;
+        }
+
+        // Three.js calls these while drawing each listed object. Here a render call is recorded and submitted later,
+        // so they run once per render call for each visible mesh the camera's layers include.
+        private void CallRenderCallbacks(Scene scene, Object3D viewer, HashSet<Object3D>? hidden, bool before)
+        {
+            if (Object3D.BeforeRenderCount == 0) return;
+            visibilityStack.Push((scene, false));
+            while (visibilityStack.TryPop(out var item))
+            {
+                var (node, _) = item;
+                if (!node.visible) continue;
+                if (node is Mesh mesh && node.HasRenderCallbacks && hidden?.Contains(node) != true)
+                {
+                    if (before) mesh.BeforeRender(this, scene, viewer, mesh.geometry, mesh.material);
+                    else mesh.AfterRender(this, scene, viewer, mesh.geometry, mesh.material);
+                }
+                for (int i = node.children.Count - 1; i >= 0; i--) visibilityStack.Push((node.children[i], false));
+            }
         }
 
         private static bool SameSelection(ThreeDraw first, ThreeDraw second)

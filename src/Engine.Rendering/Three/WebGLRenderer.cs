@@ -49,7 +49,7 @@ public static partial class THREE
         }
 
         private sealed record GeometryRegistration(string Id, int Revision, int Position, int Normal, int Uv,
-            (Float32BufferAttribute Attribute, int Version)[] Attributes)
+            (BufferAttribute Attribute, int Version)[] Attributes)
         {
             internal static GeometryRegistration From(string id, BufferGeometry g)
                 => new(id, g.Revision, g.PositionVersion, g.NormalVersion, g.UvVersion, g.VertexAttributeCount == 0 ? [] :
@@ -579,6 +579,8 @@ public static partial class THREE
         private double previous, elapsed;
         public bool autoStart { get; set; } = autoStart;
         public bool running { get; private set; }
+        /// <summary>Seconds accumulated by getDelta/getElapsedTime calls (updated only by those calls, as in Three.js).</summary>
+        public double elapsedTime => elapsed;
 
         private static double Now() => FrameMilliseconds ??
             System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency);

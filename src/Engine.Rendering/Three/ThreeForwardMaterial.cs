@@ -221,6 +221,8 @@ public static partial class THREE
                 lit ? g.Uniform<ShaderFloat3>(Emission, ShaderSemantic.LinearColor) : g.Rgb(rgba), normal)
             { GlslLit = lit, GlslOpaque = advanced && !lit && !transparent, ClassicLighting = classic, LightingRadiance = lit ? null : zero };
             if (standard && (mapSlots.Length != 0 || Material is MeshPhysicalMaterial)) surface = ApplyPbr(recipe, g, surface, normal);
+            else if (lit && HasMap("emissiveMap"))
+                surface = surface with { Emission = g.Multiply(surface.Emission, g.Rgb(SampleAuxiliary(recipe, g, "emissiveMap").Texel)) };
 
             if (classic == ForwardClassicLighting.Phong)
             {

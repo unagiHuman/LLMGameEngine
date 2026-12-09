@@ -38,9 +38,9 @@ public static partial class THREE
                 if (y != 0) { index[j++] = i + 1; index[j++] = i; index[j++] = below + 1; }
                 if (y != height - 1) { index[j++] = i; index[j++] = below; index[j++] = below + 1; }
             }
-            setAttribute("position", new(position, 3));
-            setAttribute("normal", new(normal, 3));
-            setAttribute("uv", new(uv, 2));
+            setAttribute("position", new Float32BufferAttribute(position, 3));
+            setAttribute("normal", new Float32BufferAttribute(normal, 3));
+            setAttribute("uv", new Float32BufferAttribute(uv, 2));
             setIndex(index);
         }
     }
@@ -83,10 +83,10 @@ public static partial class THREE
                     { Add(Vertex(i + 1, j)); Add(Vertex(i + 1, j + 1)); Add(Vertex(i, j + 1)); }
                 }
             }
-            setAttribute("position", new(position, 3));
-            setAttribute("uv", new(uv, 2));
+            setAttribute("position", new Float32BufferAttribute(position, 3));
+            setAttribute("uv", new Float32BufferAttribute(uv, 2));
             if (subdivisions > 0)
-                setAttribute("normal", new(position.Select(component => r == 0 ? 0 : component / r).ToArray(), 3));
+                setAttribute("normal", new Float32BufferAttribute(position.Select(component => r == 0 ? 0 : component / r).ToArray(), 3));
             else computeVertexNormals();
 
             void Add(N.Vector3 direction)

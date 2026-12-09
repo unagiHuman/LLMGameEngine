@@ -31,7 +31,7 @@ public static partial class THREE
             return this;
         }
 
-        private void ExpandVertices(Float32BufferAttribute vertices, N.Matrix4x4 world)
+        private void ExpandVertices(BufferAttribute vertices, N.Matrix4x4 world)
         {
             var lower = min.value;
             var upper = max.value;

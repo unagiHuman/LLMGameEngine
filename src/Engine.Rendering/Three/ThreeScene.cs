@@ -132,6 +132,10 @@ public static partial class THREE
         }
 
         public double getPixelRatio() => 1;
+        /// <summary>The host window size in pixels (the same values as window.innerWidth/innerHeight).</summary>
+        public Vector2 getSize(Vector2 target)
+            => (target ?? throw new ArgumentNullException(nameof(target))).set(viewport.innerWidth, viewport.innerHeight);
+        public Vector2 getDrawingBufferSize(Vector2 target) => getSize(target);
         public void setPixelRatio(double ratio)
         {
             if (ratio != 1)
