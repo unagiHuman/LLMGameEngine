@@ -10,14 +10,14 @@ public static class GlslInputs
         => VertexCore(graph, time, bindClock: true);
 
     internal static ShaderGlslCompiler ThreeVertex(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time,
-        Three.THREE.Uniforms uniforms) => VertexCore(graph, time, bindClock: !uniforms.ContainsKey("time"));
+        Three.THREE.Uniforms uniforms, bool pointQuad) => VertexCore(graph, time, bindClock: !uniforms.ContainsKey("time"), pointQuad);
 
-    private static ShaderGlslCompiler VertexCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, bool bindClock)
+    private static ShaderGlslCompiler VertexCore(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, bool bindClock, bool pointQuad = false)
     {
         ArgumentNullException.ThrowIfNull(graph);graph.DeferVertexClock(time);var compiler=new ShaderGlslCompiler(graph);
         compiler.BindDeferred("position",()=>graph.ReuseInput<ShaderFloat3>("position",ShaderSemantic.None));
         compiler.BindDeferred("normal",()=>graph.ReuseInput<ShaderFloat3>("normal",ShaderSemantic.None));
-        compiler.BindDeferred("uv",()=>graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None));
+        compiler.BindDeferred("uv", () => pointQuad ? graph.VertexAttribute<ShaderFloat2>("enginePointUv") : graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
         if (bindClock) compiler.Bind("time", time);
         return compiler;
     }

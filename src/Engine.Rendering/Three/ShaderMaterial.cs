@@ -348,6 +348,8 @@ public static partial class THREE
         public ShaderMaterial Material { get; } = material;
         internal Func<string, ShaderGraphBuilder, ShaderSampled2D>? Sample { get; init; }
         internal InstancedMesh? Instanced { get; init; }
+        internal bool PointQuad { get; init; }
+        internal BillboardMaterial? Billboard { get; init; }
         internal bool PerViewCamera { get; init; }
         internal ThreeDisplay? ScreenOutput { get; init; }
         internal IReadOnlyDictionary<string, ShaderValueType> InstanceAttributes { get; init; } = new Dictionary<string, ShaderValueType>();
@@ -360,11 +362,12 @@ public static partial class THREE
 
         private MaterialAttribute[] VertexAttributeLayout()
             => vertexAttributeLayout ??= Standard is { } standard ? standard.UsesSecondaryUv ? [new("uv1", ShaderValueType.Float2, false)] : [] :
-                (!Material.vertexShader.Contains("attribute", StringComparison.Ordinal) &&
+                (!PointQuad && !Material.vertexShader.Contains("attribute", StringComparison.Ordinal) &&
                  !System.Text.RegularExpressions.Regex.IsMatch(Material.vertexShader, @"\bin\s+(?:float|vec[234])\b"))
                 ? [] : MaterialAttributeInputs.For((SharedProgram ?? this).CookShaders().Vertex).Where(attribute => !attribute.PerInstance).ToArray();
 
         internal bool UsesVertexAttributes => VertexAttributeLayout().Length != 0;
+        internal MaterialAttribute[] PointVertexAttributes() => VertexAttributeLayout();
 
         internal void CheckVertexAttributes(BufferGeometry geometry)
         {
@@ -406,8 +409,11 @@ public static partial class THREE
                 return program;
             }
             var vertexGraph = ThreeGlslMath.Graph();
-            var vertex = GlslInputs.ThreeVertex(vertexGraph, vertexGraph.Constant(0f), Material.uniforms);
+            var vertex = GlslInputs.ThreeVertex(vertexGraph, vertexGraph.Constant(0f), Material.uniforms, PointQuad);
             vertex.EnableThreeVertexBuiltins = true;
+            vertex.ThreePointQuad = PointQuad;
+            if (PointQuad)
+                vertex.BindDeferred("enginePointViewport", () => vertexGraph.ReuseInput<ShaderFloat2>("engineThreeFramePointExtent", ShaderSemantic.None));
             vertex.UseDefaultThreeVertex = !Material.CustomVertexShader;
             vertex.ThreeControlFlow = true;
 

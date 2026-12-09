@@ -1,0 +1,238 @@
+using Engine.Rendering;
+using N = System.Numerics;
+
+namespace Engine.Three;
+
+public static partial class THREE
+{
+    public sealed class Ray
+    {
+        public Vector3 origin { get; } = new();
+        public Vector3 direction { get; } = new(0, 0, -1);
+
+        public Ray(Vector3? origin = null, Vector3? direction = null)
+        {
+            if (origin is not null) this.origin.copy(origin);
+            if (direction is not null) this.direction.copy(direction);
+        }
+
+        public Ray set(Vector3 origin, Vector3 direction)
+        {
+            this.origin.copy(origin);
+            this.direction.copy(direction);
+            return this;
+        }
+
+        public Vector3 at(double distance, Vector3 target)
+            => target.set(origin.value + direction.value * ToFloat(distance));
+    }
+
+    public sealed record RaycastFace(int a, int b, int c, Vector3 normal, int materialIndex = 0);
+
+    public sealed record RaycastIntersection(double distance, Vector3 point, RaycastFace? face, int? faceIndex,
+        Object3D @object, Vector2? uv, int? instanceId)
+    {
+        public int? index { get; init; }
+        public double? distanceToRay { get; init; }
+    }
+
+    public sealed class RaycasterParameters
+    {
+        public RaycasterPointParameters Points { get; } = new();
+    }
+
+    public sealed class RaycasterPointParameters
+    {
+        public double threshold { get; set; } = 1;
+    }
+
+    /// <summary>CPU intersection against retained author geometry. Pointer coordinates use WebGL NDC.</summary>
+    public sealed class Raycaster(Vector3? origin = null, Vector3? direction = null, double near = 0,
+        double far = double.PositiveInfinity)
+    {
+        public Ray ray { get; } = new(origin, direction);
+        public double near { get; set; } = near;
+        public double far { get; set; } = far;
+        public RaycasterParameters @params { get; } = new();
+
+        public void set(Vector3 origin, Vector3 direction) => ray.set(origin, direction);
+
+        public void setFromCamera(Vector2 pointer, Object3D camera)
+        {
+            ArgumentNullException.ThrowIfNull(pointer);
+            camera.RefreshAncestors();
+            var projection = camera switch
+            {
+                PerspectiveCamera perspective => perspective.projectionMatrix.value,
+                OrthographicCamera orthographic => orthographic.projectionMatrix.value,
+                _ => throw new RenderContractException("THREE_RAYCAST_CAMERA", "Use PerspectiveCamera or OrthographicCamera.")
+            };
+            if (!N.Matrix4x4.Invert(projection, out var inverse))
+                throw new RenderContractException("THREE_RAYCAST_CAMERA", "The camera projection is singular.");
+            var project = N.Vector4.Transform(new N.Vector4(pointer.value, 0, 1), inverse);
+            var location = new N.Vector3(project.X, project.Y, project.Z) / project.W;
+            if (camera is PerspectiveCamera)
+            {
+                ray.origin.set(camera.World.Translation);
+                ray.direction.set(N.Vector3.Normalize(N.Vector3.TransformNormal(location, camera.World)));
+            }
+            else
+            {
+                location.Z = 0;
+                ray.origin.set(N.Vector3.Transform(location, camera.World));
+                ray.direction.set(N.Vector3.Normalize(N.Vector3.TransformNormal(-N.Vector3.UnitZ, camera.World)));
+            }
+        }
+
+        public IReadOnlyList<RaycastIntersection> intersectObject(Object3D target, bool recursive = true)
+            => intersectObjects([target], recursive);
+
+        public IReadOnlyList<RaycastIntersection> intersectObjects(IEnumerable<Object3D> targets, bool recursive = true)
+        {
+            ArgumentNullException.ThrowIfNull(targets);
+            var start = ray.origin.value;
+            var direction = N.Vector3.Normalize(ray.direction.value);
+            if (!RenderMath.Finite(start) || !RenderMath.Finite(direction) || !double.IsFinite(near) || near < 0 || !(far >= near))
+                throw new RenderContractException("THREE_RAYCAST_RANGE", "Raycaster requires a finite origin, a nonzero direction and 0 ≤ near ≤ far.");
+            var hits = new List<RaycastIntersection>();
+            var nodes = new Stack<Object3D>();
+            foreach (var root in targets)
+            {
+                root.RefreshAncestors();
+                nodes.Push(root);
+                while (nodes.TryPop(out var node))
+                {
+                    if (node is Points points) IntersectPoints(points, start, direction, hits);
+                    else if (node is Line)
+                        throw new RenderContractException("THREE_RAYCAST_LINE", "Raycaster does not intersect Line. Use a Mesh with a picking volume.");
+                    else if (node is Mesh mesh && node is not Sprite)
+                    {
+                        if (mesh is InstancedMesh instances)
+                        {
+                            var rows = instances.LocalRows;
+                            for (int i = 0; i < instances.count; i++)
+                                IntersectMesh(mesh, rows[i] * mesh.World, i, start, direction, hits);
+                        }
+                        else if (mesh.geometry is InstancedBufferGeometry)
+                            throw new RenderContractException("THREE_RAYCAST_INSTANCE_GEOMETRY",
+                                "Raycaster reads InstancedMesh matrices. Shader-driven InstancedBufferGeometry requires CPU picking geometry.");
+                        else IntersectMesh(mesh, mesh.World, null, start, direction, hits);
+                    }
+                    if (!recursive) continue;
+                    for (int i = node.children.Count - 1; i >= 0; i--)
+                    {
+                        var child = node.children[i];
+                        child.RefreshWorld(parentChanged: true);
+                        nodes.Push(child);
+                    }
+                }
+            }
+            return hits.OrderBy(hit => hit.distance).ToArray();
+        }
+
+        private void IntersectMesh(Mesh mesh, N.Matrix4x4 world, int? instanceId, N.Vector3 origin,
+            N.Vector3 direction, List<RaycastIntersection> hits)
+        {
+            var geometry = mesh.geometry;
+            var bounds = geometry.RayBounds();
+            if (!N.Matrix4x4.Invert(world, out var inverse)) return;
+            var start = N.Vector3.Transform(origin, inverse);
+            var axis = N.Vector3.TransformNormal(direction, inverse);
+            if (!HitBox(start, axis, bounds.Min, bounds.Max, near, far)) return;
+            var positions = geometry.attributes.position;
+            var indices = geometry.RayIndices;
+            int count = indices?.Length ?? positions.count;
+            var uv = geometry.attributes.uv;
+            if (count % 3 != 0 || uv is not null && uv.count != positions.count)
+                throw new RenderContractException("THREE_RAYCAST_GEOMETRY", "Raycaster requires complete triangles and one UV per position.");
+            for (int i = 0; i < count; i += 3)
+            {
+                int a = indices is null ? i : (int)indices[i];
+                int b = indices is null ? i + 1 : (int)indices[i + 1];
+                int c = indices is null ? i + 2 : (int)indices[i + 2];
+                if ((uint)a >= positions.count || (uint)b >= positions.count || (uint)c >= positions.count)
+                    throw new RenderContractException("THREE_RAYCAST_GEOMETRY", "A triangle references a position outside the geometry.");
+                var p = positions.XYZ(a);
+                var e1 = positions.XYZ(b) - p;
+                var e2 = positions.XYZ(c) - p;
+                var across = N.Vector3.Cross(axis, e2);
+                var determinant = N.Vector3.Dot(e1, across);
+                var side = mesh.material.side;
+                if (determinant == 0 || side == FrontSide && determinant < 0 || side == BackSide && determinant > 0) continue;
+                var offset = start - p;
+                float u = N.Vector3.Dot(offset, across) / determinant;
+                if (u < 0 || u > 1) continue;
+                var cross = N.Vector3.Cross(offset, e1);
+                float v = N.Vector3.Dot(axis, cross) / determinant;
+                if (v < 0 || u + v > 1) continue;
+                // The local direction retains its transformed length, so t is in world units.
+                float distance = N.Vector3.Dot(e2, cross) / determinant;
+                if (!float.IsFinite(distance) || distance < near || distance > far) continue;
+                N.Vector2? tex = uv is null ? null : uv.XY(a) * (1 - u - v) + uv.XY(b) * u + uv.XY(c) * v;
+                var normal = N.Vector3.Normalize(N.Vector3.Cross(e1, e2));
+                hits.Add(new(distance, new Vector3().set(origin + direction * distance),
+                    new(a, b, c, new Vector3().set(normal)), i / 3, mesh,
+                    tex is { } value ? new(value.X, value.Y) : null, instanceId));
+            }
+        }
+
+        private void IntersectPoints(Points points, N.Vector3 origin, N.Vector3 direction, List<RaycastIntersection> hits)
+        {
+            var geometry = points.geometry;
+            var bounds = geometry.RayBounds();
+            float threshold = ToFloat(@params.Points.threshold);
+            if (!float.IsFinite(threshold) || threshold < 0)
+                throw new RenderContractException("THREE_RAYCAST_THRESHOLD", "Raycaster.params.Points.threshold must be finite and nonnegative.");
+            var world = points.World;
+            if (!N.Matrix4x4.Invert(world, out var inverse)) return;
+            var start = N.Vector3.Transform(origin, inverse);
+            var axis = N.Vector3.TransformNormal(direction, inverse);
+            // Transform the world-space tolerance conservatively for the local broad phase.
+            var expand = threshold * new N.Vector3(new N.Vector3(inverse.M11, inverse.M21, inverse.M31).Length(),
+                new N.Vector3(inverse.M12, inverse.M22, inverse.M32).Length(), new N.Vector3(inverse.M13, inverse.M23, inverse.M33).Length());
+            if (!HitBox(start, axis, bounds.Min - expand, bounds.Max + expand, near, far)) return;
+            var positions = geometry.attributes.position;
+            var indices = geometry.RayIndices;
+            int count = indices?.Length ?? positions.count;
+            for (int i = 0; i < count; i++)
+            {
+                int index = indices is null ? i : (int)indices[i];
+                if ((uint)index >= positions.count)
+                    throw new RenderContractException("THREE_RAYCAST_GEOMETRY", "A point index references a position outside the geometry.");
+                var position = N.Vector3.Transform(positions.XYZ(index), world);
+                float distance = Math.Max(0, N.Vector3.Dot(position - origin, direction));
+                if (distance < near || distance > far) continue;
+                var point = origin + direction * distance;
+                float gap = N.Vector3.DistanceSquared(position, point);
+                if (gap > threshold * threshold) continue;
+                hits.Add(new(distance, new Vector3().set(point), null, null, points, null, null)
+                    { index = index, distanceToRay = Math.Sqrt(gap) });
+            }
+        }
+
+        private static bool HitBox(N.Vector3 start, N.Vector3 direction, N.Vector3 min, N.Vector3 max, double lower, double upper)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                float axis = direction[i], origin = start[i];
+                if (axis == 0)
+                {
+                    if (origin < min[i] || origin > max[i]) return false;
+                    continue;
+                }
+                double a = ((double)min[i] - origin) / axis;
+                double b = ((double)max[i] - origin) / axis;
+                lower = Math.Max(lower, Math.Min(a, b));
+                upper = Math.Min(upper, Math.Max(a, b));
+                if (lower > upper) return false;
+            }
+            return true;
+        }
+    }
+
+    public sealed class Line(BufferGeometry geometry, Material? material = null) : Object3D
+    {
+        public BufferGeometry geometry { get; set; } = geometry;
+        public Material? material { get; set; } = material;
+    }
+}

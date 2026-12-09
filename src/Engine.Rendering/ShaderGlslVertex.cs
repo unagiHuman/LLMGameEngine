@@ -33,6 +33,8 @@ public sealed partial class ShaderGlslCompiler
                 if(Inputs.ContainsKey(output.Name))
                     throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","The vertex varying name is already bound by the fragment.",
                         source:output.Source,actual:output.Name);
+            if (outputs.FirstOrDefault(output => output.Name == ThreePointCoordinate) is { } point)
+                Inputs.Add(ThreePointCoordinate, new("vec2", () => Read(point, point)));
             foreach(var declaration in unit.Declarations.Where(d=>d.Qualifier.Text=="varying"))
             {
                 // Built-in GLSL material varyings retain their existing bindings.
@@ -90,6 +92,7 @@ public sealed partial class ShaderGlslCompiler
 
     private const string VertexPositionForm = "SHADER_GLSL_VERTEX_POSITION_FORM";
     internal const string ThreeClipOutput = "gl_Position";
+    internal const string ThreePointCoordinate = "gl_PointCoord";
 
     // Keep the established local-position lowering for the direct affine shorthand.
     // Any use that observes the clip vector needs the authored homogeneous output.

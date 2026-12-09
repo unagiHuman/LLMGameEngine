@@ -184,7 +184,7 @@ public static partial class THREE
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
 
-        private static bool IsBatch(Mesh mesh) => mesh is InstancedMesh || mesh.geometry is InstancedBufferGeometry;
+        private static bool IsBatch(Mesh mesh) => mesh is InstancedMesh || mesh is not (Points or Sprite) && mesh.geometry is InstancedBufferGeometry;
 
         private void CaptureBatch(Mesh mesh)
         {
@@ -211,7 +211,13 @@ public static partial class THREE
 
         private ThreeMaterialRecipe ResolveRecipe(Mesh mesh)
         {
+            mesh.geometry.CheckAlive();
             mesh.material.CheckAlive();
+            if (mesh is Points && pointRecipes.TryGetValue(mesh.material, out var points)) return points;
+            if (mesh is Sprite && mesh.material is SpriteMaterial sprite && billboardRecipes.TryGetValue(sprite, out var label)) return label;
+            if (mesh is Points or Sprite || mesh.material is BillboardMaterial)
+                throw new RenderContractException("THREE_BILLBOARD_MATERIAL",
+                    "Create PointsMaterial and SpriteMaterial inside ThreeScene.Create and declare point ShaderMaterial variants in the first frame.");
             if (IsBatch(mesh) || batchRecipes.ContainsKey(mesh))
             {
                 if (batchRecipes.TryGetValue(mesh, out var batch) && MatchesBatchMaterial(batch, mesh)) return batch;

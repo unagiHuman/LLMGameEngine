@@ -51,8 +51,21 @@ public static partial class THREE
         public TextureMipFilter SamplingMip => generateMipmaps ? TextureMipFilter.Linear : TextureMipFilter.None;
         internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps);
 
+        internal bool Disposed { get; private set; }
+
+        /// <summary>Marks the texture unusable. The cooked GPU image stays owned by the scene until the renderer is replaced.</summary>
+        public void dispose() => Disposed = true;
+
+        internal void CheckAlive(string owner)
+        {
+            if (Disposed)
+                throw new RenderContractException("THREE_TEXTURE_DISPOSED",
+                    $"{owner} uses a disposed Texture. Assign another cooked texture before rendering.");
+        }
+
         internal void CheckSampler(string owner)
         {
+            CheckAlive(owner);
             if (wrapS != wrapT || wrapS is not (ClampToEdgeWrapping or RepeatWrapping) ||
                 magFilter is not (LinearFilter or NearestFilter) ||
                 (generateMipmaps ? minFilter != LinearMipmapLinearFilter || magFilter != LinearFilter : minFilter != magFilter))
@@ -261,6 +274,15 @@ public static partial class THREE
             setSize(width, height);
             depthTexture = options.depthTexture;
             resourceRegistration?.Targets.Add(this);
+        }
+
+        internal bool Disposed { get; private set; }
+
+        /// <summary>Marks the target unusable. Its cooked GPU slot stays owned by the scene until the renderer is replaced.</summary>
+        public void dispose()
+        {
+            Disposed = true;
+            texture.dispose();
         }
 
         public void setSize(double width, double height)

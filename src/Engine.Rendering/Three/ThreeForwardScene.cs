@@ -13,6 +13,7 @@ public static partial class THREE
         private int forwardTreeRevision = -1, selectionRevision = -1;
         private Light[] lights = [];
         private Mesh[] meshes = [];
+        private LOD[] lods = [];
         private Mesh[] invisibleMaterials = [];
 
         internal (Light[] Lights, Mesh[] Meshes) ForwardNodes()
@@ -20,18 +21,28 @@ public static partial class THREE
             if (forwardTreeRevision == TreeRevision) return (lights, meshes);
             List<Light> newLights = [];
             List<Mesh> newMeshes = [];
+            List<LOD>? newLods = null;
             var pending = new Stack<Object3D>();
             pending.Push(this);
             while (pending.TryPop(out var node))
             {
                 if (node is Light light) newLights.Add(light);
                 if (node is Mesh mesh) newMeshes.Add(mesh);
+                if (node is LOD lod) (newLods ??= []).Add(lod);
                 for (int i = node.children.Count - 1; i >= 0; i--) pending.Push(node.children[i]);
             }
             (lights, meshes) = (newLights.ToArray(), newMeshes.ToArray());
+            lods = newLods?.ToArray() ?? [];
             forwardTreeRevision = TreeRevision;
             selectionRevision = -1;
             return (lights, meshes);
+        }
+
+        internal void UpdateLods(Object3D camera)
+        {
+            _ = ForwardNodes();
+            foreach (var lod in lods)
+                if (lod.autoUpdate) lod.update(camera);
         }
 
         internal Mesh[] InvisibleMaterials()
@@ -112,7 +123,11 @@ public static partial class THREE
             if (lifetime != observedLifetimeRevision)
             {
                 foreach (var root in sceneLayers.Keys)
-                    foreach (var mesh in root.ForwardNodes().Meshes) mesh.material.CheckAlive();
+                    foreach (var mesh in root.ForwardNodes().Meshes)
+                    {
+                        mesh.material.CheckAlive();
+                        mesh.geometry.CheckAlive();
+                    }
                 observedLifetimeRevision = lifetime;
             }
             if (forwardRecipeOrder.Count == 0 && lights.Length == 0 && scene.fog is null && sceneLayers.Count == 1)
@@ -385,7 +400,7 @@ public static partial class THREE
             acceptedForward.Materials.AsSpan(first).CopyTo(submittedMaterials.AsSpan(first));
         }
 
-        private bool CastShadow(Mesh mesh) => mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
+        private bool CastShadow(Mesh mesh) => mesh is not (Points or Sprite) && mesh.castShadow && commands[mainDraw].Hidden?.Contains(mesh) != true;
 
         private bool ReceiveShadow(Mesh mesh) => mesh.material is ShaderMaterial
             ? hasShaderBatches || hasNamedVertexAttributes || usesOffscreenCameras || OmitShadowlessBinding

@@ -273,6 +273,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.roughnessMap / metalnessMap / aoMap` | `Engine.Three.THREE.MeshStandardMaterial` | ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。 | [C#](#example-207) |
 | `Material.alphaTest / alphaMap / polygonOffset` | `Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset` | 色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。 | [C#](#example-208) |
 | `MeshStandardMaterial.envMap / envMapIntensity` | `Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment` | 材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。 | [C#](#example-209) |
+| **Three.js-style authoring** | | | |
+| `Points / PointsMaterial (Three)` | `Engine.Three.THREE.Points` | Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。 | [C#](#example-210) |
+| `Raycaster` | `Engine.Three.THREE.Raycaster` | CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Line は THREE_RAYCAST_LINE。 | [C#](#example-211) |
+| `Sprite / SpriteMaterial` | `Engine.Three.THREE.Sprite` | camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。 | [C#](#example-212) |
+| `LOD` | `Engine.Three.THREE.LOD` | addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。 | [C#](#example-213) |
+| `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose` | `Engine.Three.THREE.BufferGeometry.dispose` | scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。 | [C#](#example-214) |
 
 ## Example 1
 
@@ -2992,5 +2998,75 @@ _ = new THREE.MeshBasicMaterial(new() { alphaTest = .5, polygonOffset = true, po
 using Engine.Three;
 var cube = new THREE.WebGLCubeRenderTarget(64);
 _ = new THREE.MeshStandardMaterial(new() { envMap = cube.texture, envMapIntensity = .8 });
+```
+
+## Example 210
+
+`Points / PointsMaterial (Three)`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var geometry = new THREE.BufferGeometry();
+geometry.setAttribute("position", new THREE.Float32BufferAttribute(new float[] { 0, 0, 0, 1, 0, 0 }, 3));
+var points = new THREE.Points(geometry, new THREE.PointsMaterial(new() { size = 0.1, transparent = true, depthWrite = false, blending = THREE.AdditiveBlending }));
+```
+
+## Example 211
+
+`Raycaster`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var camera = new THREE.PerspectiveCamera(50, 16.0 / 9, 0.1, 100);
+var ray = new THREE.Raycaster();
+ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+var hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });
+```
+
+## Example 212
+
+`Sprite / SpriteMaterial`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var label = new THREE.Sprite(new THREE.SpriteMaterial(new() { color = new(0xffffff), depthTest = false }));
+label.scale.set(1.6, 0.4, 1);
+label.center.set(0.5, 0);
+```
+
+## Example 213
+
+`LOD`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var lod = new THREE.LOD();
+lod.addLevel(new THREE.Group(), 0);
+lod.addLevel(new THREE.Group(), 20);
+int level = lod.getCurrentLevel();
+```
+
+## Example 214
+
+`BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var geometry = new THREE.BoxGeometry(1, 1, 1);
+var mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+var scene = new THREE.Scene();
+scene.add(mesh);
+scene.remove(mesh);
+geometry.dispose();
 ```
 
