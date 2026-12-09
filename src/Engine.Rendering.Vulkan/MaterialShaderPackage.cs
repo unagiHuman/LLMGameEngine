@@ -236,7 +236,8 @@ public sealed class MaterialShaderPackage
                 MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
                     ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText,
                     name is "shadow" or "shadow-fragment" or "color-depth" ? fragment.ThreeShadowCoverage ?? fragment : fragment, vertex,
-                    m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment");
+                    m.ShadowDepth == ShadowDepthMode.CoverageProjectedMip && name == "shadow-fragment",
+                    threeColorVertex: name == "vertex" && MaterialShaderAuthoring.LinksThreeColorVertex(fragment, vertex));
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
             var asset = SpirvAsset.Decode(binary,execution,path,productLimit,

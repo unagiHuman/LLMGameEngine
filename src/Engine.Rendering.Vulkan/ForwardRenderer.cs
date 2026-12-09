@@ -227,6 +227,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 "Bind vertex uniforms through a named material. "+ShaderGlslVaryings.ForwardSupport);
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
+        bool threeColorVertex = paths.MaterialPrograms?.Programs.Values.Any(UsesThreeColorFrame) == true ||
+            paths.MaterialPackage is { } defaultPackage && UsesThreeColorFrame(defaultPackage);
+        _uniformBytes = new byte[threeColorVertex ? ForwardLayout.ThreeColorFrameBytes : ForwardLayout.ViewFrameBytes];
+        _uploadedFrameUniform = new byte[_uniformBytes.Length];
         if (_defaultMaterialPackage is { } defaultLit && MaterialShaderAuthoring.IsGlslLit(defaultLit.Fragment))
             throw new RenderContractException("MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED", "Register the lit surface as a named material in the Forward plan.");
         InitializeOpaqueSceneReads();
@@ -387,7 +391,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
-            _uniform=Buffer(ForwardLayout.ViewFrameBytes,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
+            _uniform=Buffer(ColorFrameBytes,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
             CreateRasterOutputs();CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);

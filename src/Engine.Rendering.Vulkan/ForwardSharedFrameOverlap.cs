@@ -337,11 +337,11 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             slot = _sharedPreparationCommands[index] ??= CreateSharedPreparationCommands();
-            packed = slot.SharedFrameUniformBytes ??= new byte[ForwardLayout.ViewFrameBytes];
+            packed = slot.SharedFrameUniformBytes ??= new byte[_uniformBytes.Length];
             PackFrameUniform(input, input.Profile == "Desktop" ? 512u : 128u, packed);
             upload = !_frameUniformUploaded || !packed.AsSpan().SequenceEqual(_uploadedFrameUniform);
             if (upload)
-                slot.SharedFrameUniform ??= Buffer(ForwardLayout.ViewFrameBytes,
+                slot.SharedFrameUniform ??= Buffer(ColorFrameBytes,
                     BufferUsageFlags.TransferSrcBit, BufferMemoryRole.GpuStorage, recoverable: true);
         }
         catch (RenderContractException) when (!_poisoned)
@@ -357,7 +357,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!_gpuIntervalOutputFailed && slot.IntervalCommands is { } interval)
                 WriteGpuInterval(interval, slot.Command, "gpu1-uniform-upload-start", PipelineStageFlags.BottomOfPipeBit);
             fixed (byte* bytes = packed)
-                _vk.CmdUpdateBuffer(slot.Command, slot.SharedFrameUniform!.Handle, 0, ForwardLayout.ViewFrameBytes, bytes);
+                _vk.CmdUpdateBuffer(slot.Command, slot.SharedFrameUniform!.Handle, 0, ColorFrameBytes, bytes);
         }
         return index;
     }
@@ -366,7 +366,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         // A recording slot borrows the GPU1 fence at submit time. Its command
         // buffer is never sent through the GPU2 queue or the shared image ring.
-        var slot = new GpuFrameSlot(false, BudgetHostStagingDelta, ForwardLayout.ViewFrameBytes);
+        var slot = new GpuFrameSlot(false, BudgetHostStagingDelta, _uniformBytes.Length);
         var pool = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
             QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
         CandidateCheck(_vk.CreateCommandPool(_device, in pool, null, out slot.Pool), "SharedPreparationPool");
@@ -391,11 +391,11 @@ public sealed unsafe partial class ForwardRenderer
         var upload = slot.SharedFrameUniform!;
         var barrier = new BufferMemoryBarrier { SType = StructureType.BufferMemoryBarrier,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Buffer = upload.Handle, Size = ForwardLayout.ViewFrameBytes, SrcAccessMask = AccessFlags.TransferWriteBit,
+            Buffer = upload.Handle, Size = ColorFrameBytes, SrcAccessMask = AccessFlags.TransferWriteBit,
             DstAccessMask = AccessFlags.TransferReadBit };
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit,
             0, 0, null, 1, in barrier, 0, null);
-        var copy = new BufferCopy(0, 0, ForwardLayout.ViewFrameBytes);
+        var copy = new BufferCopy(0, 0, ColorFrameBytes);
         _vk.CmdCopyBuffer(_command, upload.Handle, _uniform.Handle, 1, in copy);
         barrier.Buffer = _uniform.Handle;
         barrier.DstAccessMask = AccessFlags.UniformReadBit;
