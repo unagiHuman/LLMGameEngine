@@ -8,8 +8,10 @@ public static class ForwardLayout
     /// (RenderView2D.MaterialValues) that a material reads as the input materialRenderView. Shaders that do not read it
     /// keep the 208-byte frame struct.</summary>
     public const int ViewFrameBytes=224;
+    internal const int ThreeColorFrameBytes=ViewFrameBytes+64;
     public static void ValidateMaterialReflection(string json,ShaderProgram program)=>MaterialShaderAuthoring.ValidateReflection(json,program);
-    public static void ValidateReflection(string json)
+    public static void ValidateReflection(string json) => ValidateReflection(json, threeColorVertex: false);
+    internal static void ValidateReflection(string json, bool threeColorVertex)
     {
         try
         {
@@ -17,14 +19,25 @@ public static class ForwardLayout
             if(parameters.GetArrayLength()!=5)throw new RenderContractException("SHADER_DESCRIPTOR_BINDING");
             var frame=Parameter(parameters,"frame");Binding(frame,0,0);var type=frame.GetProperty("type");
             if(type.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("SHADER_FRAME_BINDING");
-            var element=type.GetProperty("elementType");if(element.GetProperty("kind").GetString()!="struct"||UniformSize(element) is not (FrameBytes or ViewFrameBytes))throw new RenderContractException("SHADER_FRAME_LAYOUT");
-            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters","viewParameters"];int[] offsets=[0,64,128,144,160,176,192,208],sizes=[64,64,16,16,16,16,16,16];var fields=element.GetProperty("fields");
-            int count=UniformSize(element)==ViewFrameBytes?8:7;
+            var element=type.GetProperty("elementType");int frameBytes=UniformSize(element);
+            if(element.GetProperty("kind").GetString()!="struct"||
+                frameBytes is not (FrameBytes or ViewFrameBytes) && !(threeColorVertex && frameBytes==ThreeColorFrameBytes))throw new RenderContractException("SHADER_FRAME_LAYOUT");
+            string[] names=["viewRows","lightRows","eyeExposure","viewDirectionOrtho","lightDirectionIntensity","lightColorAmbient","shadowParameters","viewParameters",MaterialShaderAuthoring.ThreeAuthorViewProjection];
+            int[] offsets=[0,64,128,144,160,176,192,208,ViewFrameBytes],sizes=[64,64,16,16,16,16,16,16,64];var fields=element.GetProperty("fields");
+            int count=frameBytes==ThreeColorFrameBytes?9:frameBytes==ViewFrameBytes?8:7;
             if(fields.GetArrayLength()!=count)throw new RenderContractException("SHADER_FRAME_LAYOUT");
             for(int i=0;i<count;i++)
             {
                 var field=fields[i];var binding=field.GetProperty("binding");var fieldType=field.GetProperty("type");
                 if(field.GetProperty("name").GetString()!=names[i]||binding.GetProperty("kind").GetString()!="uniform"||binding.GetProperty("offset").GetInt32()!=offsets[i]||binding.GetProperty("size").GetInt32()!=sizes[i]||UniformSize(fieldType)!=sizes[i])throw new RenderContractException("SHADER_FRAME_LAYOUT");
+                if(threeColorVertex && (i==0 && fieldType.GetProperty("kind").GetString()=="matrix" || i==8))
+                {
+                    if(fieldType.GetProperty("kind").GetString()!="matrix"||fieldType.GetProperty("rowCount").GetInt32()!=4||
+                        fieldType.GetProperty("columnCount").GetInt32()!=4||binding.GetProperty("elementStride").GetInt32()!=0)
+                        throw new RenderContractException("SHADER_FRAME_LAYOUT");
+                    Float(fieldType.GetProperty("elementType"));
+                    continue;
+                }
                 if(i<2){if(fieldType.GetProperty("kind").GetString()!="array"||fieldType.GetProperty("elementCount").GetInt32()!=4||fieldType.GetProperty("uniformStride").GetInt32()!=16||binding.GetProperty("elementStride").GetInt32()!=16)throw new RenderContractException("SHADER_FRAME_LAYOUT");fieldType=fieldType.GetProperty("elementType");}
                 else if(binding.GetProperty("elementStride").GetInt32()!=4)throw new RenderContractException("SHADER_FRAME_LAYOUT");
                 Float4(fieldType);

@@ -87,22 +87,23 @@ public sealed unsafe partial class ForwardRenderer
         bool attributes = _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
         CreateShadowFrameBindings(target, view, attributes);
     }
-    private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view, bool attributes = false)
+    private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view, bool attributes = false,
+        uint frameBytes = ForwardLayout.FrameBytes)
     {
-        target.Uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);
+        target.Uniform=Buffer(frameBytes,BufferUsageFlags.UniformBufferBit);
         uint count = attributes ? 2u : 1u;
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4]{new(DescriptorType.UniformBuffer,count),new(DescriptorType.SampledImage,count),new(DescriptorType.Sampler,count),new(DescriptorType.StorageBuffer,1)};
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=count,PoolSizeCount=attributes?4u:3u,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out target.Pool),"CreateDirectionalShadowPool");Created();
         DescriptorSetLayout layout=_frameLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};
         Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Depth.Set),"AllocateDirectionalShadowFrameSet");Created();
-        WriteShadowFrameBindings(target.Depth.Set, target.Uniform, view);
+        WriteShadowFrameBindings(target.Depth.Set, target.Uniform, view, frameBytes);
         if (attributes)
         {
             CreateAttributeFrameLayout();
             layout = _attributeFrameLayout;
             Check(_vk.AllocateDescriptorSets(_device, in allocate, out target.AttributeSet), "AllocateLocalShadowAttributeSet");
             Created();
-            WriteShadowFrameBindings(target.AttributeSet, target.Uniform, view);
+            WriteShadowFrameBindings(target.AttributeSet, target.Uniform, view, frameBytes);
             if (_attributeStorage is { } storage) WriteAttributeStorageBinding(target.AttributeSet, storage);
             _localShadowAttributeSets.Add(target.Depth.Set.Handle, target.AttributeSet);
         }

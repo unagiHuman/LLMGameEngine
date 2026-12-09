@@ -303,12 +303,19 @@ public sealed unsafe partial class ForwardRenderer
             if (!_shadowlessFrames.TryGetValue(key, out var withoutShadow))
             {
                 withoutShadow = new();
-                try { CreateShadowFrameBindings(withoutShadow, cameraShadow.Image.View); }
+                try { CreateShadowFrameBindings(withoutShadow, cameraShadow.Image.View, frameBytes: ShadowlessColorFrameBytes); }
                 catch { DestroyDirectionalShadowMap(withoutShadow, true); throw; }
                 _shadowlessFrames.Add(key, withoutShadow);
             }
             frame[48] = 0;
-            Write(withoutShadow.Uniform!, uniform);
+            if (ShadowlessColorFrameBytes == ForwardLayout.FrameBytes) Write(withoutShadow.Uniform!, uniform);
+            else
+            {
+                Span<byte> colorUniform = stackalloc byte[ForwardLayout.ThreeColorFrameBytes];
+                _uniformBytes.CopyTo(colorUniform);
+                MemoryMarshal.Cast<byte, float>(colorUniform)[48] = 0;
+                Write(withoutShadow.Uniform!, colorUniform);
+            }
             _activeShadowlessFrame = withoutShadow;
         }
         if (_activeLocalShadows is not { } target || input.Scene.Lighting is not { } lighting) return;

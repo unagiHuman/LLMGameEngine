@@ -226,7 +226,7 @@ public sealed unsafe partial class ForwardRenderer
                     CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out var set), "AllocateAttributeFrameSet");
                     Created();
                     _attributeFrameSets.Add(target.Set.Handle, set);
-                    var uniform = new DescriptorBufferInfo(_uniform.Handle, 0, ForwardLayout.ViewFrameBytes);
+                    var uniform = new DescriptorBufferInfo(_uniform.Handle, 0, ColorFrameBytes);
                     var image = new DescriptorImageInfo { ImageView = target.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
                     var sampler = new DescriptorImageInfo { Sampler = _sampler };
                     writes[0] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform };
@@ -435,9 +435,9 @@ public sealed unsafe partial class ForwardRenderer
             Created();
             try
             {
-                view.AttributeSet = CreateRenderViewAttributeSet(view, view.Uniform!, ForwardLayout.ViewFrameBytes);
+                view.AttributeSet = CreateRenderViewAttributeSet(view, view.Uniform!, ColorFrameBytes);
                 if (view.ShadowlessFrame is { } shadowless)
-                    view.ShadowlessAttributeSet = CreateRenderViewAttributeSet(view, shadowless.Uniform!, ForwardLayout.FrameBytes);
+                    view.ShadowlessAttributeSet = CreateRenderViewAttributeSet(view, shadowless.Uniform!, ShadowlessColorFrameBytes);
             }
             catch
             {
