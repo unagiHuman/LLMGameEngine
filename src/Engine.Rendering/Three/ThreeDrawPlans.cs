@@ -81,7 +81,7 @@ public static partial class THREE
                 var draw = commands[i];
                 var expected = plan.Draws[i];
                 if (CanonTarget(draw.Target) != CanonTarget(expected.Target) || draw.Scene != expected.Scene || draw.SceneCamera != expected.SceneCamera ||
-                    draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Layout != expected.Layout)
+                    draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Overlay != expected.Overlay || draw.Layout != expected.Layout)
                     return false;
             }
             for (int i = 0; i < samplerSlots.Length; i++)

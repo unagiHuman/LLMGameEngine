@@ -720,6 +720,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyForwardLocalShadows();
             DestroyForwardSceneLighting();
             foreach(var layout in new[]{_pipelineLayout,_uiLayout})if(layout.Handle!=0){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}
+            DestroyOverlayForwardPass();
             foreach(var pass in new[]{_forwardPass,_shadowPass})if(pass.Handle!=0){_vk.DestroyRenderPass(_device,pass,null);Destroyed();}
             foreach(var layout in new[]{_frameLayout,_materialLayout})if(layout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}
             if(_sampler.Handle!=0){_vk.DestroySampler(_device,_sampler,null);Destroyed();}

@@ -9,7 +9,11 @@ public sealed record ForwardOutputViewInspection(string Id, RenderViewportRect V
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed record ForwardOutputTarget(RenderViewTarget Target, RenderViewportRect Viewport, RenderViewportRect Scissor);
+    private sealed record ForwardOutputTarget(RenderViewTarget Target, RenderViewportRect Viewport, RenderViewportRect Scissor,
+        bool Overlay = false);
+
+    // Loads every color attachment and clears depth, so an overlay camera draws over the main view.
+    private RenderPass _overlayForwardPass;
 
     private List<ForwardOutputTarget> _outputViews = [];
     private ForwardOutputTarget? _recordingOutputViewport;
@@ -36,6 +40,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             view.Viewport.ValidateBounds(settings.OutputWidth, settings.OutputHeight);
             view.Scissor?.ValidateBounds(settings.OutputWidth, settings.OutputHeight);
+            if (view.Overlay && (Msaa != RenderMsaaSamples.Disabled || UsesForwardTaa || UsesTransparentLoadPass))
+                throw new RenderContractException("TARGET_RENDER_OVERLAY_PIPELINE",
+                    $"Overlay view '{view.Id}' draws inline over the main Forward color. Use a profile without MSAA, TAA or a separate transparent pass.");
         }
     }
 
@@ -66,8 +73,10 @@ public sealed unsafe partial class ForwardRenderer
                 ForwardInstance[] picked = scissor.Width <= 0 || scissor.Height <= 0 ? [] : input.Scene.Instances
                     .Where(instance => views.IncludesOutput(output, instance)).ToArray();
                 var view = new RenderView2D(output.Id, output.Camera, RenderViewExtent.Fixed(rect.Width, rect.Height));
-                PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked, packed);
-                next.Add(new(target, rect, scissor));
+                // An overlay packs its own rows: its instances are not part of the main view's packed range.
+                PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked, output.Overlay ? null : packed);
+                if (output.Overlay && _overlayForwardPass.Handle == 0) CreateOverlayForwardPass();
+                next.Add(new(target, rect, scissor, output.Overlay));
             }
         }
         catch
@@ -99,6 +108,48 @@ public sealed unsafe partial class ForwardRenderer
                 _recordingRenderView = null;
             }
         }
+    }
+
+    private void CreateOverlayForwardPass()
+    {
+        uint count = UsesForwardSurfaceData ? 4u : 3u, depthIndex = count - 1;
+        AttachmentDescription* attachments = stackalloc AttachmentDescription[7];
+        attachments[0] = Attachment(_color.Format, ImageLayout.ColorAttachmentOptimal);
+        attachments[1] = Attachment(Format.R32Uint, ImageLayout.ColorAttachmentOptimal);
+        attachments[depthIndex] = Attachment(_mainDepthFormat, ImageLayout.DepthStencilAttachmentOptimal);
+        if (UsesStencil) { attachments[depthIndex].StencilLoadOp = AttachmentLoadOp.Clear; attachments[depthIndex].StencilStoreOp = AttachmentStoreOp.Store; }
+        if (UsesForwardSurfaceData) attachments[2] = Attachment(_surfaceData!.Format, ImageLayout.ColorAttachmentOptimal);
+        AttachmentReference* colors = stackalloc AttachmentReference[6];
+        colors[0] = new(0, ImageLayout.ColorAttachmentOptimal);
+        colors[1] = new(1, ImageLayout.ColorAttachmentOptimal);
+        colors[2] = new(2, ImageLayout.ColorAttachmentOptimal);
+        var depth = new AttachmentReference(depthIndex, ImageLayout.DepthStencilAttachmentOptimal);
+        uint colorCount = count - 1;
+        if (_rasterOutputs.Length != 0)
+        {
+            if (!UsesForwardSurfaceData) colors[2].Attachment = uint.MaxValue;
+            for (uint index = 0; index < _rasterOutputs.Length; index++)
+            {
+                attachments[count + index] = Attachment(_authoredImages[_rasterOutputs[index].Resource].Format, ImageLayout.ColorAttachmentOptimal);
+                colors[RasterOutputBase + index] = new(count + index, ImageLayout.ColorAttachmentOptimal);
+            }
+            colorCount = RasterOutputBase + (uint)_rasterOutputs.Length;
+            count += (uint)_rasterOutputs.Length;
+        }
+        for (uint i = 0; i < count; i++)
+            if (i != depthIndex) attachments[i].LoadOp = AttachmentLoadOp.Load;
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = colorCount,
+            PColorAttachments = colors, PDepthStencilAttachment = &depth };
+        var create = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = count,
+            PAttachments = attachments, SubpassCount = 1, PSubpasses = &subpass };
+        Check(_vk.CreateRenderPass(_device, in create, null, out _overlayForwardPass), "CreateOverlayForwardPass"); Created();
+    }
+
+    private void DestroyOverlayForwardPass()
+    {
+        if (_overlayForwardPass.Handle == 0) return;
+        _vk.DestroyRenderPass(_device, _overlayForwardPass, null); Destroyed();
+        _overlayForwardPass = default;
     }
 
     private static Rect2D VkRect(RenderViewportRect rectangle)

@@ -19,6 +19,8 @@ public static partial class THREE
             internal double Width = 1, Alpha = 1;
             internal string Cap = "butt";
             internal byte[]? Clip;
+            internal CanvasFont Font = CanvasFont.Default;
+            internal string Align = "start", Baseline = "alphabetic";
         }
 
         internal CanvasRenderingContext2D(CanvasElement canvas) => this.canvas = canvas;
@@ -198,8 +200,92 @@ public static partial class THREE
             Raster(stroke.Bounds, p => stroke.Contains(p, false), state.Stroke);
         }
 
+        /// <summary>CSS font shorthand. Every family draws with the bundled Lato Regular; bold and italic are synthesized.</summary>
+        public string font
+        {
+            get => state.Font.Text;
+            set => state.Font = CanvasFont.Parse(value);
+        }
+
+        public string textAlign
+        {
+            get => state.Align;
+            set => state.Align = value is "start" or "end" or "left" or "right" or "center" ? value
+                : throw CanvasError("TEXT_ALIGN", "Use 'start', 'end', 'left', 'right' or 'center' for textAlign.");
+        }
+
+        public string textBaseline
+        {
+            get => state.Baseline;
+            set => state.Baseline = value is "top" or "hanging" or "middle" or "alphabetic" or "ideographic" or "bottom" ? value
+                : throw CanvasError("TEXT_BASELINE", "Use 'top', 'hanging', 'middle', 'alphabetic', 'ideographic' or 'bottom' for textBaseline.");
+        }
+
         public void fillText(string text, double x, double y, double? maxWidth = null)
-            => throw CanvasError("TEXT", "Canvas fillText is unavailable. Draw the shape with paths or load a cooked image.");
+        {
+            var layout = Layout(text, maxWidth);
+            var origin = Point(x, y);
+            var transform = state.Transform;
+            var contours = layout.Contours.Select(contour => contour.Select(p => CheckPoint(N.Vector2.Transform(p + origin, transform))).ToList()).ToList();
+            var pixels = canvas.Pixels;
+            CanvasTextRaster.Fill(contours, canvas.Columns, canvas.Rows, (px, py, coverage) =>
+            {
+                int pixel = py * canvas.Columns + px;
+                if (state.Clip is { } clipMask) coverage *= N.BitOperations.PopCount(clipMask[pixel]) / 4f;
+                Blend(pixels.AsSpan(pixel * 4, 4), state.Fill.Sample(new(px + .5f, py + .5f)), coverage);
+            });
+        }
+
+        public void strokeText(string text, double x, double y, double? maxWidth = null)
+        {
+            if (!N.Matrix3x2.Invert(state.Transform, out var inverse)) return;
+            var layout = Layout(text, maxWidth);
+            var origin = Point(x, y);
+            var stroke = new CanvasPath();
+            float half = (float)(state.Width * .5);
+            foreach (var contour in layout.Contours)
+            {
+                var device = contour.Select(p => CheckPoint(N.Vector2.Transform(p + origin, state.Transform))).ToList();
+                device.Add(device[0]);
+                stroke.AddStroke(device, true, state.Cap, half, state.Transform, inverse);
+            }
+            Raster(stroke.Bounds, p => stroke.Contains(p, false), state.Stroke);
+        }
+
+        public TextMetrics measureText(string text)
+        {
+            var layout = Layout(text, null);
+            return new()
+            {
+                width = layout.Width,
+                actualBoundingBoxLeft = -layout.Left, actualBoundingBoxRight = layout.Right,
+                actualBoundingBoxAscent = -layout.Top, actualBoundingBoxDescent = layout.Bottom,
+                // Distances from the textBaseline line; ascents and baselines are positive upward.
+                fontBoundingBoxAscent = layout.Ascent - layout.Baseline, fontBoundingBoxDescent = layout.Descent + layout.Baseline,
+                emHeightAscent = layout.EmAscent - layout.Baseline, emHeightDescent = layout.EmDescent + layout.Baseline,
+                hangingBaseline = layout.Ascent * .8 - layout.Baseline, alphabeticBaseline = -layout.Baseline,
+                ideographicBaseline = -layout.Descent - layout.Baseline
+            };
+        }
+
+        private CanvasTextLayout Layout(string text, double? maxWidth)
+        {
+            // Flatten curves to a quarter device pixel at the current scale.
+            float tolerance = .25f / (float)Math.Max(1e-6, TransformScale(state.Transform));
+            return new(text, state.Font, state.Align, state.Baseline, maxWidth, tolerance);
+        }
+
+        private void Blend(Span<byte> rgba, N.Vector4 color, float coverage)
+        {
+            float srcAlpha = color.W * (float)state.Alpha * coverage;
+            if (srcAlpha == 0) return;
+            float dstWeight = rgba[3] / 255f * (1 - srcAlpha);
+            float alpha = srcAlpha + dstWeight;
+            rgba[0] = CanvasByte((color.X * srcAlpha + rgba[0] / 255f * dstWeight) / alpha);
+            rgba[1] = CanvasByte((color.Y * srcAlpha + rgba[1] / 255f * dstWeight) / alpha);
+            rgba[2] = CanvasByte((color.Z * srcAlpha + rgba[2] / 255f * dstWeight) / alpha);
+            rgba[3] = CanvasByte(alpha);
+        }
 
         public CanvasImageData getImageData(double sx, double sy, double sw, double sh)
         {
