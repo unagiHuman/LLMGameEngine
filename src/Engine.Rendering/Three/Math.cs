@@ -100,6 +100,33 @@ public static partial class THREE
         public Vector3 lerp(Vector3 v, double alpha) => set(value + (v.value - value) * ToFloat(alpha));
     }
 
+    /// <summary>A mutable XYZW vector with float32 components.</summary>
+    public sealed class Vector4(double x = 0, double y = 0, double z = 0, double w = 1)
+    {
+        private N.Vector4 current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+        public double x { get => current.X; set => current.X = ToFloat(value); }
+        public double y { get => current.Y; set => current.Y = ToFloat(value); }
+        public double z { get => current.Z; set => current.Z = ToFloat(value); }
+        public double w { get => current.W; set => current.W = ToFloat(value); }
+        public double width { get => z; set => z = value; }
+        public double height { get => w; set => w = value; }
+        internal N.Vector4 value => current;
+
+        public Vector4 set(double x, double y, double z, double w)
+        {
+            current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+            return this;
+        }
+
+        public Vector4 copy(Vector4 source)
+        {
+            current = source.value;
+            return this;
+        }
+
+        public Vector4 clone() => new(x, y, z, w);
+    }
+
     /// <summary>A mutable matrix with column-major elements and column-vector semantics.</summary>
     public sealed class Matrix4
     {

@@ -83,8 +83,8 @@ public sealed unsafe partial class ForwardRenderer
         }
 
         if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
-            foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount).OrderBy(i => instances[i].RenderOrder))
-                Add(index, 1);
+            foreach (var range in ThreeOrderedOpaqueRanges(input, instances))
+                Add(range.Offset, range.Count);
         else
             for (int i = 0; i < ForwardGeometryVisibleCount;)
             {

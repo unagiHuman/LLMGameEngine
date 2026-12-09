@@ -11,6 +11,7 @@ public sealed record RenderMaterialFieldInput(string ProgramId,string SampleName
     /// <summary>Height of each contiguous row-atlas slice.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int SliceHeight {get;init;}
+    internal bool UsesThreeBudget { get; init; }
 }
 
 public sealed partial class ColorPipelineBuilder
@@ -19,6 +20,16 @@ public sealed partial class ColorPipelineBuilder
     internal bool HasMaterialFieldDeclarations => materialInputs.Count != 0;
     /// <summary>Register a fixed retained RGBA32Float Compute field for material sampling. Scene bindings must match this declaration.</summary>
     public void MaterialField(string programId,string sampleName,RenderStorageBuffer field,TextureFilter filter=TextureFilter.Linear,TextureAddress address=TextureAddress.Clamp)
+        => RegisterMaterialField(programId, sampleName, field, filter, address, usesThreeBudget: false);
+
+    internal void ThreeMaterialField(string programId, string sampleName, RenderStorageBuffer field, TextureFilter filter, TextureAddress address)
+    {
+        if (SceneScaleBudget is null) throw new RenderContractException("MATERIAL_FIELD_CAPACITY", FieldCapacityHint);
+        RegisterMaterialField(programId, sampleName, field, filter, address, usesThreeBudget: true);
+    }
+
+    private void RegisterMaterialField(string programId, string sampleName, RenderStorageBuffer field,
+        TextureFilter filter, TextureAddress address, bool usesThreeBudget)
     {
         OwnBuffer(field,RenderBufferUsage.StorageRead);ReadBuffer(field,RenderBufferUsage.StorageRead);
         if(!ShaderTypes.Identifier(programId)||!ShaderTypes.Identifier(sampleName))throw new RenderContractException("MATERIAL_FIELD_ID");
@@ -26,8 +37,8 @@ public sealed partial class ColorPipelineBuilder
         if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||field.Extent.Width==0)
             throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
         field.DataTexture?.RequireSampler(filter,address);
-        ChargeDeclaration(sampleName);if(SceneScaleBudget is null&&materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
-        materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});
+        ChargeDeclaration(sampleName, usesThreeBudget ? RenderDeclarationBudget.TextBytes(programId) : 0);if(SceneScaleBudget is null&&materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
+        materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight,UsesThreeBudget=usesThreeBudget});
     }
 }
 
@@ -41,6 +52,13 @@ public sealed partial class ColorPipelinePlan
     internal RenderBudgetPolicy? MaterialFieldExtentBudget => ResourceProfile == RenderResourceProfile.DeviceBudget ? BudgetPolicy : null;
     internal IReadOnlySet<string> MaterialPrepassIds=>materialPrepassIds;
     public bool UsesMaterialFields=>materialInputs.Length!=0;
+    internal bool UsesExpandedThreeMaterialInputs { get; }
+    internal void ValidateThreeMaterialFieldProgram(RenderMaterialFieldInput input, ShaderProgram fragment)
+    {
+        if (UsesExpandedThreeMaterialInputs && (!fragment.UsesThreeNumericPolicy || !MaterialShaderAuthoring.UsesDeviceAbi(fragment)))
+            throw new RenderContractException("MATERIAL_FIELD_PROGRAM_DECLARATION",
+                $"Expanded Three material inputs require a Three DeviceBudget program. '{input.ProgramId}/{input.SampleName}' does not use that ABI.");
+    }
     public RenderMaterialFieldInput[] InspectMaterialInputs()=>materialInputs.ToArray();
     private HashSet<string> ValidateMaterialInputs()
     {

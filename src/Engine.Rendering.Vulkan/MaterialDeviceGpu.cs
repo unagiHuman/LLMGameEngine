@@ -32,11 +32,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         foreach (var sampler in target.Package.ImageSamplers())
             values.Add(new((uint)sampler.Binding, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit));
+        Func<string>? threeInputs = program.UsesThreeNumericPolicy ? () =>
+            $"Three material '{target.Id}'. " + DescribeThreeDescriptors("vertex", MaterialShaderAuthoring.FieldResources(target.Package.Vertex)) +
+            " " + DescribeThreeDescriptors("fragment", program.Resources) : null;
         var bindings=values.ToArray();
         fixed(DescriptorSetLayoutBinding* pointer=bindings)
         {
             var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)bindings.Length,PBindings=pointer};
-            Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out target.InputLayout),"CreateDeviceMaterialInputLayout");Created();
+            Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out target.InputLayout,threeInputs),"CreateDeviceMaterialInputLayout");Created();
         }
         bool attributes = UsesForwardVertexAttributes(target.Package);
         if (attributes) CreateAttributeFrameLayout();
@@ -55,7 +58,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(target.Package.Vertex.UsesGlslVertexFields ||
             UsesMultisampledTransparentPass && MaterialSceneSampling.UsesFrame(program))
             ConfigureSceneReadPushRange(ref layout,&sceneRange);
-        Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
+        Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout,threeInputs),"CreateDeviceMaterialPipelineLayout");Created();
         if (target.Package.HasSceneLights) RememberForwardLightLayout(target.Layout, in layout);
     }
 

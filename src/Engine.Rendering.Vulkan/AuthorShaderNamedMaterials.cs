@@ -157,12 +157,15 @@ public sealed partial class AuthorShaderComposition
                 || geometry.Fragment.IrSha256 != program.Fragment.IrSha256)
                 throw new RenderContractException("SKELETON_GRASS_PROGRAM", $"Register the same GPU grass program '{id}' in MaterialModule and Deferred ConfigureScene.");
         }
-        if (plan.MaterialInputs.Count > 32)
+        if (plan.MaterialInputs.Count > 32 && !plan.UsesExpandedThreeMaterialInputs)
             throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
         var defaults = library.Defaults;
         foreach (var field in plan.MaterialInputs)
+        {
             if (!defaults.TryGetValue(field.ProgramId, out var binding) || binding.ProgramId != field.ProgramId)
                 throw new RenderContractException("AUTHOR_MATERIAL_FIELD_PROGRAM", $"Field '{field.SampleName}' names undeclared program '{field.ProgramId}'.");
+            plan.ValidateThreeMaterialFieldProgram(field, library.Package(field.ProgramId).Fragment);
+        }
         foreach (var id in library.Programs.Keys)
         {
             var expected = FieldsFor(plan, id);
