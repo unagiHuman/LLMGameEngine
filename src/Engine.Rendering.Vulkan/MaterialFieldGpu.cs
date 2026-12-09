@@ -35,6 +35,7 @@ public sealed unsafe partial class ForwardRenderer
             if(!_materialProgramLibrary.Programs.TryGetValue(input.ProgramId,out var package)
                 ||MaterialShaderAuthoring.FieldResources(package.Fragment,package.Vertex).SingleOrDefault(resource=>resource.Name==input.SampleName) is not {} sampler)
                 throw new RenderContractException("MATERIAL_FIELD_PROGRAM_DECLARATION: "+input.ProgramId+"/"+input.SampleName);
+            plan.ValidateThreeMaterialFieldProgram(input, package.Fragment);
             var data = plan.Buffers.Single(buffer => buffer.Resource == input.ResourceId);
             if (sampler.NumericTexture != NumericTextureStorage.Layout(data.Format, data.MipFilter))
                 throw new RenderContractException("SHADER_NUMERIC_TEXTURE_BINDING", $"Material sampler '{input.SampleName}' must match its bound resource format and mip filter.");
