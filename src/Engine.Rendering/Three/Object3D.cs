@@ -22,7 +22,7 @@ public static partial class THREE
         public Matrix4 matrix { get; } = new();
         public Vector3 up { get; } = new(0, 1, 0);
         public bool isObject3D => true;
-        public bool isMesh => this is Mesh;
+        public bool isMesh => this is Mesh and not (Points or Sprite);
         public bool isInstancedMesh => this is InstancedMesh;
         public bool isGroup => this is Group;
         public bool isScene => this is Scene;

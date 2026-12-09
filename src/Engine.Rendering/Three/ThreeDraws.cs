@@ -109,6 +109,7 @@ public static partial class THREE
         {
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
+            if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
             bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);

@@ -93,6 +93,7 @@ public static partial class THREE
     {
         internal readonly List<ShaderMaterial> Materials = [];
         internal readonly List<MeshColorMaterial> ForwardMaterials = [];
+        internal readonly List<BillboardMaterial> BillboardMaterials = [];
         internal readonly List<WebGLRenderTarget> Targets = [];
         internal readonly List<WebGLCubeRenderTarget> CubeTargets = [];
         internal readonly List<DataTexture> Textures = [];

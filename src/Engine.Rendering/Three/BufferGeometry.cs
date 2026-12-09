@@ -151,12 +151,53 @@ public static partial class THREE
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
         internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv";
         internal IEnumerable<KeyValuePair<string, Float32BufferAttribute>> VertexAttributes
-            => inputs.Where(pair => !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
+            => inputs.Where(pair => pair.Key != "color" && !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
         internal int VertexAttributeCount { get; private set; }
         internal static ShaderValueType AttributeType(int size) => size switch
         {
             1 => ShaderValueType.Float, 2 => ShaderValueType.Float2, 3 => ShaderValueType.Float3, _ => ShaderValueType.Float4
         };
+        internal bool Disposed { get; private set; }
+
+        public void dispose()
+        {
+            if (Disposed) return;
+            Disposed = true;
+            Interlocked.Increment(ref materialLifetimeRevision);
+        }
+
+        internal void CheckAlive()
+        {
+            if (Disposed)
+                throw new RenderContractException("THREE_GEOMETRY_DISPOSED",
+                    "A disposed BufferGeometry is still in use. Remove it and assign a new geometry before rendering or raycasting.");
+        }
+
+        private (N.Vector3 Min, N.Vector3 Max) rayBounds;
+        private int rayBoundsRevision = -1, rayBoundsVersion = -1;
+        internal uint[]? RayIndices => indices;
+
+        internal (N.Vector3 Min, N.Vector3 Max) RayBounds()
+        {
+            CheckAlive();
+            int version = PositionVersion;
+            if (rayBoundsRevision == Revision && rayBoundsVersion == version) return rayBounds;
+            var positions = Positions();
+            var min = new N.Vector3(float.PositiveInfinity);
+            var max = new N.Vector3(float.NegativeInfinity);
+            for (int i = 0; i < positions.count; i++)
+            {
+                var position = positions.XYZ(i);
+                if (!RenderMath.Finite(position))
+                    throw new RenderContractException("THREE_GEOMETRY_POSITION", "Raycaster requires finite positions.");
+                min = N.Vector3.Min(min, position);
+                max = N.Vector3.Max(max, position);
+            }
+            rayBounds = positions.count == 0 ? (N.Vector3.Zero, N.Vector3.Zero) : (min, max);
+            (rayBoundsRevision, rayBoundsVersion) = (Revision, version);
+            return rayBounds;
+        }
+
         private uint[]? indices;
         private IReadOnlyList<int>? indexView;
         public IReadOnlyList<int>? index
@@ -202,6 +243,14 @@ public static partial class THREE
                 else ForwardAttribute.ValidateName(name);
                 if (name is "position" or "normal" or "uv" or "instanceMatrix" or "instanceColor")
                     throw ThreeContract.Unsupported($"BufferGeometry.setAttribute('{name}') with an InstancedBufferAttribute");
+                inputs[name] = attribute;
+                Revision++;
+                return this;
+            }
+            if (name == "color")
+            {
+                if (attribute.itemSize is not (3 or 4) || importedMesh is not null)
+                    throw new RenderContractException("THREE_POINT_COLOR", "Use a vec3 or vec4 float attribute for authored Points colors.");
                 inputs[name] = attribute;
                 Revision++;
                 return this;
@@ -341,6 +390,7 @@ public static partial class THREE
 
         internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
         {
+            CheckAlive();
             if (importedMesh is { } imported)
             {
                 if (importedVersions != (Revision, PositionVersion, NormalVersion, UvVersion))

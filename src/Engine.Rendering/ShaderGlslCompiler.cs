@@ -190,7 +190,8 @@ public sealed partial class ShaderGlslCompiler
         Unit unit;
         try
         {
-            unit = PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins, UseDefaultThreeVertex);
+            clipOutput = ThreePointQuad;
+            unit = PrepareVertex(parsed, EnableThreeVertexBuiltins, EnableThreeInstanceBuiltins, UseDefaultThreeVertex, clipOutput);
         }
         catch (ShaderBuildException error) when (EnableThreeVertexBuiltins && error.Diagnostic.Code == VertexPositionForm)
         {
@@ -205,7 +206,7 @@ public sealed partial class ShaderGlslCompiler
         { KeepLegacyControl = KeepLegacyControlForTest, ThreeControlFlow = ThreeControlFlow, ThreeInstancedVertex = EnableThreeInstanceBuiltins };
         try
         {
-            var result = lower.RunVertex(module, EnableThreeVertexBuiltins, clipOutput);
+            var result = lower.RunVertex(module, EnableThreeVertexBuiltins, clipOutput, ThreePointQuad);
             graph.NoteGlslControlDiagnostics(diagnostics, ThreeControlFlow ? true : null);
             return result with { DisplacementBound = displacementBound };
         }
@@ -650,7 +651,7 @@ public sealed partial class ShaderGlslCompiler
 
         private Slot LookupGlobal(Token name)
         {
-            if (functionBody && name.Text is "gl_FragDepth" or ThreeClipOutput) throw new FunctionResourceException();
+            if (functionBody && name.Text is "gl_FragDepth" or ThreeClipOutput or "gl_PointSize") throw new FunctionResourceException();
             if (materialFragment && unit.HasDiscard &&
                 (name.Text == "gl_FragCoord" || bindings.TryGetValue(name.Text, out var sceneBinding) && sceneBinding.Scene))
                 throw MaterialShaderAuthoring.DiscardShadowError(name.Text,
@@ -823,13 +824,14 @@ public sealed partial class ShaderGlslCompiler
                 _=>throw new InvalidOperationException()};
             return new Data(source.Type.Text,value);
         }
-        internal GlslVertexOutputs RunVertex(string module, bool threeBuiltins, bool clipOutput)
+        internal GlslVertexOutputs RunVertex(string module, bool threeBuiltins, bool clipOutput, bool pointQuad)
         {
             vertexEntry=true;
             if (clipOutput)
             {
                 var at = new ShaderSourceSpan(module, 1, 1);
                 globals.Add(ThreeClipOutput, new Slot("vec4", () => Zero("vec4", at)));
+                if (pointQuad) globals.Add("gl_PointSize", new Slot("float", () => new("float", ShaderGlslArithmetic.From(graph.Constant(1f)))));
             }
             ValidateFunctions();
             var varyings=new List<(ShaderGlslVarying Declaration,Slot Slot)>();
@@ -881,6 +883,32 @@ public sealed partial class ShaderGlslCompiler
                     throw ShaderErrors.Fail(VertexPositionForm, "The vertex entry never writes its gl_Position output.", source: function.Identifier.Span);
                 // Store the extra owned vertex root in the existing GLSL interface.
                 // The wrapper consumes it directly; it never occupies a link location.
+                if (pointQuad)
+                {
+                    var at = function.Identifier.Span;
+                    var corner = graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None);
+                    var coordinates = new Slot("vec2", new("vec2", ShaderGlslArithmetic.From(corner)));
+                    coordinates.Written = true;
+                    varyings.Add((new(ThreePointCoordinate, ShaderValueType.Float2, null, at), coordinates));
+
+                    var center = math.As<ShaderFloat4>(Numeric(clip.Value, at), at);
+                    var size = math.As<ShaderFloat>(Numeric(globals["gl_PointSize"].Value, at), at);
+                    var extent = graph.ReuseInput<ShaderFloat2>("engineThreeFramePointExtent", ShaderSemantic.None);
+                    var w = graph.Component(center, 3);
+                    var one = graph.Constant(1f);
+                    var twice = graph.Scale(corner, graph.Constant(2f));
+                    var offset = graph.Vector2(graph.Subtract(graph.Component(twice, 0), one),
+                        graph.Subtract(one, graph.Component(twice, 1)));
+                    var delta = graph.Divide(graph.Scale(offset, graph.Multiply(graph.Max(size, graph.Constant(0f)), w)), extent);
+                    // A point is clipped at its center. Its expanded corners may cross the viewport.
+                    var outside = graph.Or(graph.Less(w, graph.Constant(0f)),
+                        graph.Or(graph.Greater(graph.Abs(graph.Component(center, 0)), w),
+                            graph.Greater(graph.Abs(graph.Component(center, 1)), w)));
+                    var expanded = graph.Vector4(graph.Add(graph.Component(center, 0), graph.Component(delta, 0)),
+                        graph.Add(graph.Component(center, 1), graph.Component(delta, 1)), graph.Component(center, 2), w);
+                    clip = new Slot("vec4", new("vec4", ShaderGlslArithmetic.From(
+                        graph.Select(outside, graph.Constant(new System.Numerics.Vector4(2, 0, 0, 1)), expanded)))) { Written = true };
+                }
                 varyings.Add((new(ThreeClipOutput, ShaderValueType.Float4, null, function.Identifier.Span), clip));
             }
             var p=math.As<ShaderFloat3>(Numeric(Lookup(transformed).Value,transformed.Span),transformed.Span);

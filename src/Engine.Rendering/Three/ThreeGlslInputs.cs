@@ -31,6 +31,7 @@ public sealed partial class ShaderGraphBuilder
 public sealed partial class ShaderGlslCompiler
 {
     internal bool EnableThreeVertexBuiltins { get; set; }
+    internal bool ThreePointQuad { get; set; }
     internal bool EnableThreeChunks { get; set; }
     internal bool EnableThreeInstanceBuiltins { get; set; }
     internal bool UseDefaultThreeVertex { get; set; }
@@ -180,6 +181,7 @@ internal static class ThreeVertexInputs
         if (p.Kind != "input" || p.Semantic != ShaderSemantic.None) return null;
         return (p.Name, p.Type) switch
         {
+            ("engineThreeFramePointExtent", ShaderValueType.Float2) => "frame.threeRaster.wx",
             ("engineThreeFrameEye", ShaderValueType.Float3) => "frame.eyeExposure.xyz",
             ("engineThreeDisplayView", ShaderValueType.Float) => "frame.viewDirectionOrtho.w",
             ("engineThreeFrameView0", ShaderValueType.Float4) => "float4(frame.lightRows[0].xyz,0)",
@@ -201,6 +203,7 @@ internal static class ThreeVertexInputs
         if (prefix.Length == 0 || !p.Name.StartsWith(prefix, StringComparison.Ordinal)) return null;
         return (p.Name[prefix.Length..], p.Type) switch
         {
+            ("PointExtent", ShaderValueType.Float2) => "float2(frame.shadowParameters.y,frame.shadowParameters.y)",
             ("Eye", ShaderValueType.Float3) => "_engineThreeShadowEye()",
             ("View0", ShaderValueType.Float4) => "float4(frame.viewRows[0].xyz,0)",
             ("View1", ShaderValueType.Float4) => "float4(frame.viewRows[1].xyz,0)",
