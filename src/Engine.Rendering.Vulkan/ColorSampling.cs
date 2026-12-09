@@ -115,7 +115,13 @@ public sealed unsafe partial class ForwardRenderer
     private DescriptorSetLayout ColorDescriptorLayout(EffectStep step)
     {
         if(step.Custom is null||step.Custom.Samples.Count==0&&step.Custom.ComputePair is null)return _effectDescriptorLayout;
-        var resources=step.Custom.Shader!.Program.Resources;
+        var program = step.Custom.Shader!.Program;
+        var resources=program.Resources;
+        Func<string>? threeInputs = program.UsesThreeNumericPolicy || resources.Any(resource => resource.ThreeSampler is not null)
+            || program.IsGlslPass && _pipelinePaths?.ColorPipeline?.Passes.Any(pass => pass.Shader?.Program is { } shader &&
+                (shader.UsesThreeNumericPolicy || shader.EntryPoint is "threeBasicPost" or "threeScreenOutput" or "threeComposerOutput")) == true
+            ? () => $"Three post pass '{step.Id}' ({program.EntryPoint}). " + DescribeThreeDescriptors("compute", resources)
+            : null;
         bool motion=step.Custom.ReadsMotion;int identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0;bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader.Program);
         int imageSamplers = PostImageSampling.Names(step.Custom.Shader.Program).Length;
         uint samplerCount = (uint)(imageSamplers + (cube ? 1 : 0));
@@ -123,7 +129,7 @@ public sealed unsafe partial class ForwardRenderer
         uint combined = (uint)resources.Count(resource => resource.ThreeSampler is not null);
         uint storage=(uint)(4+resources.Count(r=>r.ThreeSampler is null && RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)+extras),images=(uint)(1+resources.Count(r=>r.ThreeSampler is not null || !RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
-        if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||samplerCount+combined>limits.MaxPerStageDescriptorSamplers||samplerCount+combined>limits.MaxDescriptorSetSamplers||checked(storage+images)>limits.MaxPerStageResources)
+        if(threeInputs is null&&(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||samplerCount+combined>limits.MaxPerStageDescriptorSamplers||samplerCount+combined>limits.MaxDescriptorSetSamplers||checked(storage+images)>limits.MaxPerStageResources))
             throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
         int standard=checked(5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0)+imageSamplers),count=checked(standard+extras);
         if(extras>0&&standard>ComputeShaderAuthoring.AdditionalOutputBinding(0))throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
@@ -136,9 +142,9 @@ public sealed unsafe partial class ForwardRenderer
             bindings[i] = new((uint)i, DescriptorType.Sampler, 1, ShaderStageFlags.ComputeBit);
         for(int extra=0;extra<extras;extra++)bindings[standard+extra]=new((uint)ComputeShaderAuthoring.AdditionalOutputBinding(extra),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
-        Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
+        Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl,threeInputs),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};
-        Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
+        Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout,threeInputs),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
     }
     private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set
 #if SHADER_DEVELOPMENT_WORKER

@@ -704,6 +704,12 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 Three Cook uses the available device-local Vulkan heap to set the scene input and Canvas limits. `DEVICE_BUDGET_INPUT` and `THREE_CANVAS_SIZE` identify the required bytes and current cap. Reduce the texture data or set `skeleton-three-data-budget.txt` to a higher whole MiB value within the reported device cap, then rebuild or restart. The native resource budget remains in force.
 
+## THREE_DESCRIPTOR_LIMIT
+
+A Three material or post pass exceeded a Vulkan descriptor limit on the selected GPU. The diagnostic names the program or pass and its inputs, reports the descriptor type and stage or pipeline layout, and gives the required and available counts. The sampled-image and sampler limits are the Vulkan counterparts of WebGL's `MAX_TEXTURE_IMAGE_UNITS`. Buffer-backed numerical render targets use the storage-buffer limit. Engine bindings in the same layout also contribute to the reported count.
+
+Remove or combine the named inputs in that program. If splitting the work into passes, budget the intermediate target as well. The scene input budget, native allocation budget and heap limits are checked separately.
+
 ## THREE_DEPTH_PREPASS_SKIPPED
 
 With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.

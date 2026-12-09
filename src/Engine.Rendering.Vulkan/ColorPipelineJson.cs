@@ -9,6 +9,7 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Bounded authoring manifest. Package paths are references resolved at load; this is not a portable Snapshot closure.</summary>
 public static class ColorPipelineJson
 {
+    private const string ExpandedThreeMaterialInputs = "threeMaterialInputs";
     public static ColorPipelinePlan Load(string path)
     {
         path = Path.GetFullPath(path); var file = new FileInfo(path);
@@ -31,8 +32,8 @@ public static class ColorPipelineJson
             using var doc = JsonDocument.Parse(json, new() { MaxDepth = 12 }); var root = doc.RootElement;
             int version=root.GetProperty("schemaVersion").GetInt32();if(version is <1 or >45)throw new RenderContractException("COLOR_PLAN_JSON_VERSION");
             if(version==4&&!root.TryGetProperty("composition",out _))throw new RenderContractException("COLOR_PLAN_JSON_SCHEMA");
-            if(version>=43)Fields(root,"capability","deviceBudget","schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs","rasterOutputs","output");
-            else if(version>=36)Fields(root,"capability","deviceBudget","schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs","output");else if(version>=24)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs","output");else if(version>=20)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","output");else if(version>=11)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","output");else if(version==10){Fields(root,"schemaVersion","deferred","composition","buffers","storageBufferBudget","histories","passes","output");if(!root.TryGetProperty("deferred",out _))throw new RenderContractException("COLOR_PLAN_JSON_SCHEMA");}else if(version==9)Fields(root,"schemaVersion","composition","buffers","storageBufferBudget","histories","passes","output");else if(version>=5)Fields(root,"schemaVersion","composition","buffers","histories","passes","output");else if(version==4)Fields(root,"schemaVersion","composition","histories","passes","output");else if(version==3)Fields(root,"schemaVersion","histories","passes","output");else Fields(root, "schemaVersion", "passes", "output");
+            if(version>=43)Fields(root,"capability","deviceBudget","schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs",ExpandedThreeMaterialInputs,"rasterOutputs","output");
+            else if(version>=36)Fields(root,"capability","deviceBudget","schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs",ExpandedThreeMaterialInputs,"output");else if(version>=24)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs","output");else if(version>=20)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","output");else if(version>=11)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","output");else if(version==10){Fields(root,"schemaVersion","deferred","composition","buffers","storageBufferBudget","histories","passes","output");if(!root.TryGetProperty("deferred",out _))throw new RenderContractException("COLOR_PLAN_JSON_SCHEMA");}else if(version==9)Fields(root,"schemaVersion","composition","buffers","storageBufferBudget","histories","passes","output");else if(version>=5)Fields(root,"schemaVersion","composition","buffers","histories","passes","output");else if(version==4)Fields(root,"schemaVersion","composition","histories","passes","output");else if(version==3)Fields(root,"schemaVersion","histories","passes","output");else Fields(root, "schemaVersion", "passes", "output");
             var profile=RenderResourceProfile.Standard;if(version>=11&&root.TryGetProperty("resourceProfile",out var profileField)&&(!Enum.TryParse<RenderResourceProfile>(profileField.GetString(),false,out profile)||!Enum.IsDefined(profile)))throw new RenderContractException("RENDER_RESOURCE_PROFILE");if(version<31&&(profile==RenderResourceProfile.ExtendedGeometry||profile==RenderResourceProfile.ComposedGeometry))throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_JSON_VERSION");if(version<37&&(version==36)!=(profile==RenderResourceProfile.DeviceBudget))throw new RenderContractException("COLOR_PLAN_DEVICE_BUDGET_VERSION");var builder = new ColorPipelineBuilder(profile);if(profile==RenderResourceProfile.DeviceBudget){if(version<36)throw new RenderContractException("COLOR_PLAN_DEVICE_BUDGET_VERSION");if(root.GetProperty("capability").GetString()!=RenderBudgetPolicy.Capability)throw new RenderContractException("COLOR_PLAN_DEVICE_BUDGET_CAPABILITY");var policy=RenderBudgetPolicy.Read(root.GetProperty("deviceBudget"));policy.ValidateInput(json.Length);builder.UseDeviceBudget(policy);}var images=new Dictionary<string,RenderImage>(StringComparer.Ordinal); var handles = new Dictionary<string, RenderColor>(StringComparer.Ordinal) { ["scene"] = builder.SceneColor };
             if (version == 43 || version == 44 && root.TryGetProperty("rasterOutputs", out _))
             {
@@ -380,16 +381,24 @@ public static class ColorPipelineJson
                     }
                 }
             }
-            if(version>=24&&root.TryGetProperty("materialInputs",out _))
+            bool expandedThreeInputs = root.TryGetProperty(ExpandedThreeMaterialInputs, out var threeInputs);
+            bool legacyInputs = root.TryGetProperty("materialInputs", out var legacyMaterialInputs);
+            if (expandedThreeInputs && (profile != RenderResourceProfile.DeviceBudget || legacyInputs))
+                throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
+            if(version>=24&&(legacyInputs||expandedThreeInputs))
             {
-                var inputs=root.GetProperty("materialInputs");
-                if(inputs.ValueKind!=JsonValueKind.Array||inputs.GetArrayLength() is <1 or >32)throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
+                var inputs=expandedThreeInputs?threeInputs:legacyMaterialInputs;
+                if(inputs.ValueKind!=JsonValueKind.Array||(expandedThreeInputs?inputs.GetArrayLength()<=32:inputs.GetArrayLength() is <1 or >32))
+                    throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
                 foreach(var input in inputs.EnumerateArray())
                 {
                     Fields(input,"program","sample","buffer","filter","address");
                     if(!Enum.TryParse<TextureFilter>(input.GetProperty("filter").GetString(),false,out var filter)||!Enum.IsDefined(filter)
                         ||!Enum.TryParse<TextureAddress>(input.GetProperty("address").GetString(),false,out var address)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
-                    builder.MaterialField(input.GetProperty("program").GetString()??"",input.GetProperty("sample").GetString()??"",BufferReference(input.GetProperty("buffer").GetString()),filter,address);
+                    string program = input.GetProperty("program").GetString() ?? "", sample = input.GetProperty("sample").GetString() ?? "";
+                    var buffer = BufferReference(input.GetProperty("buffer").GetString());
+                    if (expandedThreeInputs) builder.ThreeMaterialField(program, sample, buffer, filter, address);
+                    else builder.MaterialField(program, sample, buffer, filter, address);
                 }
             }
             var plan=builder.Build(Reference(root.GetProperty("output").GetString()));
@@ -560,7 +569,7 @@ public static class ColorPipelineJson
             }
             if(plan.UsesMaterialFields)
             {
-                writer.WriteStartArray("materialInputs");foreach(var input in plan.MaterialInputs)
+                writer.WriteStartArray(plan.UsesExpandedThreeMaterialInputs ? ExpandedThreeMaterialInputs : "materialInputs");foreach(var input in plan.MaterialInputs)
                 {
                     writer.WriteStartObject();writer.WriteString("program",input.ProgramId);writer.WriteString("sample",input.SampleName);writer.WriteString("buffer",Name(input.ResourceId));
                     writer.WriteString("filter",input.Filter.ToString());writer.WriteString("address",input.Address.ToString());writer.WriteEndObject();

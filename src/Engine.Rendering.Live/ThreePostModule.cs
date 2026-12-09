@@ -96,8 +96,6 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                     image.SamplingMip, image.FieldFilter, image.FieldAddress));
             }
 
-        if (renderer.CookedComposer is { } composer) return ConfigureComposer(composer, colors, cooker, buffers);
-
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {
             if (draw.Material is not { } material || draw.Target is not { } target) continue;
@@ -116,10 +114,12 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             {
                 var source = renderer.TextureSource(texture);
                 if (buffers.TryGetValue(source.Id, out var field))
-                    colors.MaterialField(recipe.Id, name, field,
+                    colors.ThreeMaterialField(recipe.Id, name, field,
                         texture is THREE.ImageTexture image ? image.FieldFilter : texture.SamplingFilter,
                         texture is THREE.ImageTexture wrapped ? wrapped.FieldAddress : texture.SamplingAddress);
             }
+
+        if (renderer.CookedComposer is { } composer) return ConfigureComposer(composer, colors, cooker, buffers);
 
         var main = Draws[renderer.MainDrawIndex];
         var input = colors.SceneColor;
