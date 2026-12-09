@@ -8,6 +8,10 @@ The allocation would exceed the application's native limit. The message includes
 
 For a Windows skeleton session, `dev-game.ps1 stats` shows current native bytes, host staging and the largest categories. With `-Json`, `memory.NativeBreakdown` and `memory.OtherOwnerNativeBreakdown` show all nonzero categories. With `ENGINE_BUILD_TIMING=1`, a tier 2 candidate's `hostTiming.candidateMemory` includes its high-water mark for the application budget, including reservations and both owners. `ForwardRenderer.InspectResourceBudget()` returns the same runtime accounting for an owned renderer. Use `ColorPipelinePlan.InspectResourceBudget()` for individual logical declarations and storage checks.
 
+`AuthorTargets` includes authored GLSL pass outputs at full resolution as well as explicitly sized targets. `EngineTargets` includes the main raster attachments and the display conversion buffers. Shader-visible instance and vertex attribute storage belongs to `GeometryAndInstances` even when it is CPU mapped. `Staging` and `FrameCopies` show retained host-visible buffers and resources in flight, including texture transfers until their fences complete. The output surfaces shared with the presenter belong to `FrameCopies`.
+
+`ForwardRenderer.InspectMaterialFields()` reports the bound `Image` handle for a Three image sampler and the bound `Buffer` handle for a numerical field.
+
 Compare bytes before resizing a target or when trimming textures. The explicit allocation totals include image footprint overhead where the format has a known logical size. Vulkan descriptor pools, driver allocations and swapchain images have implementation-defined sizes. Windows GPU process counters include allocations beyond this ledger. Imported presentation memory is charged once, at the producer allocation.
 
 ## SKELETON_GRASS_POPULATION_COUNT

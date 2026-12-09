@@ -936,13 +936,22 @@ public sealed unsafe partial class ForwardRenderer
         target.MainInstanceStart = -1;
         target.InstanceSource = null;
         target.UploadedSelectionOrder = null;
-        target.UploadedInstanceRows = null;
         int size = checked(target.VisibleCount * 160);
-        if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
+        EnsureInstancePackingScratch(size);
         var bytes = _instanceBytes.AsSpan(0, size);
         PackForwardInstances(target.Input!.Scene, target.Visible, bytes);
         _cpuInstanceRowsPacked += target.VisibleCount;
-        WriteViewInstances(target, bytes);
+        // A separate view can have stable packed rows even when its selection
+        // cannot use the main raster's packed range.
+#if SHADER_DEVELOPMENT_WORKER
+        if (_developmentViewAttachmentsAreTransient && !HasLocalSlots && !_legacyCpuPreparation)
+        {
+            UploadRetainedViewRows(target, bytes);
+            return;
+        }
+#endif
+        target.UploadedInstanceRows = null;
+        WriteViewInstances(target, bytes, retainRows: false);
     }
 
     private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
@@ -975,7 +984,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!contiguous)
         {
             int size = checked(target.VisibleCount * 160);
-            if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
+            EnsureInstancePackingScratch(size);
             var bytes = _instanceBytes.AsSpan(0, size);
             for (int i = 0; i < target.VisibleCount; i++)
             {
@@ -983,14 +992,7 @@ public sealed unsafe partial class ForwardRenderer
                 packed.Bytes.AsSpan(row * 160, 160).CopyTo(bytes.Slice(i * 160, 160));
             }
             _cpuAdditionalViewInstanceRowsCopied += target.VisibleCount;
-            if (target.UploadedInstanceRows is { } previous && bytes.SequenceEqual(previous))
-                _cpuAdditionalViewInstanceUploadReuses++;
-            else
-            {
-                WriteViewInstances(target, bytes, retainRows: true);
-                if (target.UploadedInstanceRows?.Length != size) target.UploadedInstanceRows = new byte[size];
-                bytes.CopyTo(target.UploadedInstanceRows);
-            }
+            UploadRetainedViewRows(target, bytes);
         }
         if (selection.Length != target.VisibleCount) selection = new uint[target.VisibleCount];
         for (int i = 0; i < selection.Length; i++) selection[i] = target.Visible[i].ObjectId;
@@ -998,6 +1000,18 @@ public sealed unsafe partial class ForwardRenderer
         target.InstanceSource = packed.Bytes;
         target.UploadedSelectionOrder = target.Selection?.Order;
         return true;
+    }
+
+    private void UploadRetainedViewRows(RenderViewTarget target, ReadOnlySpan<byte> bytes)
+    {
+        if (target.UploadedInstanceRows is { } previous && bytes.SequenceEqual(previous))
+        {
+            _cpuAdditionalViewInstanceUploadReuses++;
+            return;
+        }
+        WriteViewInstances(target, bytes, retainRows: true);
+        if (target.UploadedInstanceRows?.Length != bytes.Length) target.UploadedInstanceRows = new byte[bytes.Length];
+        bytes.CopyTo(target.UploadedInstanceRows);
     }
 
     private void WriteViewInstances(RenderViewTarget target, ReadOnlySpan<byte> bytes, bool retainRows = false)
@@ -1014,11 +1028,15 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
 #endif
-        if (buffer is null || _developmentDonor is not null && _developmentBorrowedBuffers.Contains(buffer))
+        bool borrowed = buffer is not null && _developmentDonor is not null && _developmentBorrowedBuffers.Contains(buffer);
+        if (buffer is null || borrowed)
         {
             var replacement = Buffer((ulong)target.Key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit,
                 memoryKind: RenderMemoryKind.GeometryAndInstances);
             if (buffer is not null) Free(buffer);
+#if SHADER_DEVELOPMENT_WORKER
+            if (borrowed) _developmentReusedInstanceBuffers--;
+#endif
             target.Instances = buffer = replacement;
         }
         Write(buffer, bytes);

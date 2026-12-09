@@ -25,6 +25,9 @@ public sealed unsafe partial class ForwardRenderer
     private RetainedAttributeValidation? _retainedViewAttributeValidation;
     private RetainedAttributeUpload? _retainedViewAttributeUpload;
     private (object Order, AttributeOffsets[] Source)? _sharedAttributeOrder;
+#if SHADER_DEVELOPMENT_WORKER
+    private uint[] _developmentAttributePackingOrder = [];
+#endif
 
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
@@ -198,7 +201,9 @@ public sealed unsafe partial class ForwardRenderer
         if (bytes == 0 || _attributeStorage is { } storage && storage.Bytes >= (ulong)bytes) return;
         DrainGpuFrames("attribute-buffer-growth");
         CreateAttributeFrameLayout();
-        var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit);
+        // Vertex shaders read this mapped storage directly as part of the mesh.
+        var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
+            memoryKind: RenderMemoryKind.GeometryAndInstances);
         try
         {
             if (_attributeFramePool.Handle == 0)
@@ -274,6 +279,9 @@ public sealed unsafe partial class ForwardRenderer
             if (_activeAttributeOffsets.Length != 0) _instancePackingSnapshots.Clear();
             _activeAttributeOffsets = [];
             _retainedViewAttributeUpload = null;
+#if SHADER_DEVELOPMENT_WORKER
+            ClearDevelopmentAttributePackingOrder();
+#endif
             return;
         }
         EnsureAttributeStorage(bytes);
@@ -297,9 +305,17 @@ public sealed unsafe partial class ForwardRenderer
         var offsets = new AttributeOffsets[source.Count];
         var pairs = new Dictionary<(int Mesh, int Material), AttributeOffsets>();
         var values = new List<Vector4>(bytes / 16);
+#if SHADER_DEVELOPMENT_WORKER
+        int[]? storageOrder = MatchDevelopmentAttributePackingOrder(source);
+#endif
         for (int i = 0; i < source.Count; i++)
         {
-            var instance = source[i];
+#if SHADER_DEVELOPMENT_WORKER
+            int rowIndex = storageOrder?[i] ?? i;
+#else
+            int rowIndex = i;
+#endif
+            var instance = source[rowIndex];
             var layout = layouts[instance.MaterialIndex];
             if (layout is null) continue;
             var key = (instance.MeshIndex, instance.MaterialIndex);
@@ -325,10 +341,13 @@ public sealed unsafe partial class ForwardRenderer
             uint first = (uint)values.Count;
             foreach (var input in layout.Instance)
                 values.Add(ResolveInstanceAttribute(instance, scene.Meshes[instance.MeshIndex], scene.Materials[instance.MaterialIndex], input));
-            offsets[i] = row with { Instance = layout.Instance.Length == 0 ? 0u : first };
+            offsets[rowIndex] = row with { Instance = layout.Instance.Length == 0 ? 0u : first };
         }
         if (values.Count == 0) values.Add(Vector4.One);
         UploadAttributeValues(CollectionsMarshal.AsSpan(values), layouts);
+#if SHADER_DEVELOPMENT_WORKER
+        RememberDevelopmentAttributePackingOrder(source, storageOrder);
+#endif
         _retainedViewAttributeUpload = retained is null ? null : new(scene, layouts, offsets, _uploadedAttributeStorage);
         if (retained is not null)
         {
@@ -339,6 +358,50 @@ public sealed unsafe partial class ForwardRenderer
         if (!_activeAttributeOffsets.AsSpan().SequenceEqual(offsets)) _instancePackingSnapshots.Clear();
         _activeAttributeOffsets = offsets;
     }
+
+#if SHADER_DEVELOPMENT_WORKER
+    // A trial can pack attributes from a different traversal than the accepted
+    // retained scene. Keep the accepted order of attribute storage by stable ID.
+    // Offsets still index the trial's rows, and instance borrowing still checks
+    // every packed byte after the trial's own attributes have been prepared.
+    private int[]? MatchDevelopmentAttributePackingOrder(IReadOnlyList<ForwardInstance> source)
+    {
+        if (_resizeCandidate || _developmentDonor?._developmentAttributePackingOrder is not { } prior ||
+            prior.Length != source.Count || prior.Length == 0)
+            return null;
+        var indices = new Dictionary<uint, int>(source.Count);
+        for (int i = 0; i < source.Count; i++)
+            if (!indices.TryAdd(source[i].ObjectId, i)) return null;
+        var order = new int[source.Count];
+        for (int i = 0; i < prior.Length; i++)
+            if (!indices.TryGetValue(prior[i], out order[i])) return null;
+        return order;
+    }
+
+    private void RememberDevelopmentAttributePackingOrder(IReadOnlyList<ForwardInstance> source, int[]? storageOrder)
+    {
+        if (!_gpuPresentation || HasLocalSlots || _legacyCpuPreparation)
+        {
+            ClearDevelopmentAttributePackingOrder();
+            return;
+        }
+        if (_developmentAttributePackingOrder.Length != source.Count)
+        {
+            var next = new uint[source.Count];
+            BudgetManagedFrameScratchDelta((next.LongLength - _developmentAttributePackingOrder.LongLength) * sizeof(uint));
+            _developmentAttributePackingOrder = next;
+        }
+        for (int i = 0; i < source.Count; i++)
+            _developmentAttributePackingOrder[i] = source[storageOrder?[i] ?? i].ObjectId;
+    }
+
+    private void ClearDevelopmentAttributePackingOrder()
+    {
+        if (_developmentAttributePackingOrder.Length == 0) return;
+        BudgetManagedFrameScratchDelta(-_developmentAttributePackingOrder.LongLength * sizeof(uint));
+        _developmentAttributePackingOrder = [];
+    }
+#endif
 
     private void UploadAttributeValues(ReadOnlySpan<Vector4> next, ForwardAttributeLayout?[] layouts)
     {

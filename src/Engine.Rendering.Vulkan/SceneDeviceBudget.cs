@@ -55,30 +55,25 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureSceneBufferCapacity(ForwardScene scene,int count)
     {
         int bytes=checked(count*160);
-        if(bytes<=_instanceBytes.Length)return;
-        if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
-            throw new RenderContractException("SCENE_BOUNDS",
-                $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
-#if SHADER_DEVELOPMENT_WORKER
-        bool borrowed = _developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances);
-        if (borrowed && _instances.Bytes >= (ulong)bytes)
+        if ((ulong)bytes <= _instances.Bytes)
         {
-            var staging = new byte[bytes];
-            BudgetManagedFrameScratchDelta(bytes - _instanceBytes.Length);
-            _instanceBytes = staging;
+            EnsureInstancePackingScratch(bytes);
             return;
         }
+        if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
+            throw new RenderContractException("SCENE_BOUNDS",
+                $"Scene instance upload: instances={count}, buffer capacity={_instances.Bytes / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
+#if SHADER_DEVELOPMENT_WORKER
+        bool borrowed = _developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances);
 #endif
         var role = _gpuProfileLocalInstanceRows && _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
             ? BufferMemoryRole.LargeInstanceRows : BufferMemoryRole.CpuMapped;
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit,role);
         try
         {
-            var staging = new byte[bytes];
-            BudgetManagedFrameScratchDelta(bytes - _instanceBytes.Length);
+            EnsureInstancePackingScratch(bytes);
             var old = _instances;
             _instances = candidate;
-            _instanceBytes = staging;
             Free(old);
 #if SHADER_DEVELOPMENT_WORKER
             if (borrowed)
@@ -89,6 +84,14 @@ public sealed unsafe partial class ForwardRenderer
 #endif
         }
         catch{Free(candidate);throw;}
+    }
+
+    private void EnsureInstancePackingScratch(int bytes)
+    {
+        if (bytes <= _instanceBytes.Length) return;
+        var scratch = new byte[bytes];
+        BudgetManagedFrameScratchDelta(bytes - _instanceBytes.Length);
+        _instanceBytes = scratch;
     }
     private void EnsureUiBufferCapacity(int count)
     {

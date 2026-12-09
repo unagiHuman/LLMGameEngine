@@ -6,24 +6,60 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed record ThreeDataImage(NativeImage Image, Sampler Sampler, BufferImageCopy[] Copies, int UploadBytes);
-    private readonly Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImage> _threeDataImages = new();
+    private sealed class ThreeDataImage(NativeImage image, BufferImageCopy[] copies, int uploadBytes)
+    {
+        internal NativeImage Image = image;
+        internal readonly BufferImageCopy[] Copies = copies;
+        internal readonly int UploadBytes = uploadBytes;
+    }
 
-    private static (string Resource, ThreeImageSampler Layout)[] ThreeDataImageLayouts(ColorPipelinePlan plan,
+    private sealed record ThreeDataImageBinding(ThreeDataImage Storage, Sampler Sampler);
+    private readonly Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImageBinding> _threeDataImages = new();
+    private sealed record ThreeTextureBindings((string Resource, ThreeImageSampler Layout)[] Layouts,
+        HashSet<string> ImageResources, HashSet<string> BufferResources);
+
+    private static (Format Format, int Stride) ThreeDataImageFormat(ThreeImageStorage storage) => storage switch
+    {
+        ThreeImageStorage.R8 => (Format.R8Unorm, 1),
+        ThreeImageStorage.R16Float => (Format.R16Sfloat, 2),
+        ThreeImageStorage.R32Float => (Format.R32Sfloat, 4),
+        ThreeImageStorage.Rgba8 => (Format.R8G8B8A8Unorm, 4),
+        ThreeImageStorage.Srgb8 => (Format.R8G8B8A8Srgb, 4),
+        _ => (Format.R32G32B32A32Sfloat, 16)
+    };
+
+    private static ThreeTextureBindings CollectThreeTextureBindings(ColorPipelinePlan plan,
         MaterialProgramLibrary? programs)
     {
         var layouts = new HashSet<(string Resource, ThreeImageSampler Layout)>();
+        var buffers = new HashSet<string>(StringComparer.Ordinal) { plan.OutputResource };
+        foreach (var input in plan.GeometryInputs)
+        {
+            buffers.Add(input.ResourceId);
+            if (input.PreviousWorld is { } previous) buffers.Add(previous.ResourceId);
+        }
+        foreach (var history in plan.Histories) buffers.Add(history.Source);
         foreach (var material in plan.MaterialInputs)
         {
             var package = programs!.Package(material.ProgramId);
             var resource = MaterialShaderAuthoring.FieldResources(package.Fragment, package.Vertex).Single(r => r.Name == material.SampleName);
             if (resource.ThreeSampler is { } sampler) layouts.Add((material.ResourceId, sampler));
+            else buffers.Add(material.ResourceId);
         }
         foreach (var pass in plan.Passes)
-            if (pass.Shader is { } shader)
-                foreach (var resource in shader.Program.ResourceData)
-                    if (resource.ThreeSampler is { } sampler) layouts.Add((pass.Samples[resource.Name].Resource, sampler));
-        return layouts.ToArray();
+        {
+            buffers.Add(pass.Input);
+            if (pass.AuxiliaryInput is { } auxiliary) buffers.Add(auxiliary);
+            foreach (var output in pass.OutputResources) buffers.Add(output);
+            if (pass.Shader is not { } shader) continue;
+            foreach (var resource in shader.Program.ResourceData)
+            {
+                string id = pass.Samples[resource.Name].Resource;
+                if (resource.ThreeSampler is { } sampler) layouts.Add((id, sampler));
+                else buffers.Add(id);
+            }
+        }
+        return new(layouts.ToArray(), layouts.Select(item => item.Resource).ToHashSet(StringComparer.Ordinal), buffers);
     }
 
     private void CreateThreeDataImages(IEnumerable<(string Resource, ThreeImageSampler Layout)> layouts)
@@ -33,15 +69,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!_dataTexturesByResource.TryGetValue(resource, out var texture))
                 throw new RenderContractException("THREE_IMAGE_UPLOAD_REQUIRED", $"'{resource}' needs an owned DataTexture upload.");
             var declaration = texture.Declaration;
-            var (format, stride) = layout.Storage switch
-            {
-                ThreeImageStorage.R8 => (Format.R8Unorm, 1),
-                ThreeImageStorage.R16Float => (Format.R16Sfloat, 2),
-                ThreeImageStorage.R32Float => (Format.R32Sfloat, 4),
-                ThreeImageStorage.Rgba8 => (Format.R8G8B8A8Unorm, 4),
-                ThreeImageStorage.Srgb8 => (Format.R8G8B8A8Srgb, 4),
-                _ => (Format.R32G32B32A32Sfloat, 16)
-            };
+            var (format, stride) = ThreeDataImageFormat(layout.Storage);
             if ((declaration.Format == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.R16Float))
                 throw new RenderContractException("THREE_IMAGE_FORMAT", $"Upload and sample formats disagree for '{resource}'.");
             _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
@@ -51,66 +79,62 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("THREE_IMAGE_FORMAT", $"'{resource}' requires {format} with {required}.");
             ValidateTextureAnisotropy(layout.Sampler, resource);
 
-            var copies = new List<BufferImageCopy>();
-            int width = declaration.Extent.Width, height = declaration.Extent.Height;
-            int bytes = 0;
-            for (int level = 0; ; level++)
+            var key = (layout.Storage, layout.FlipRows);
+            if (!texture.Images.TryGetValue(key, out var storage))
             {
-                bytes = checked((bytes + 3) & ~3);
-                copies.Add(new() { BufferOffset = (ulong)bytes, ImageSubresource = new(ImageAspectFlags.ColorBit, (uint)level, 0, 1),
-                    ImageExtent = new((uint)width, (uint)height, 1) });
-                bytes = checked(bytes + width * height * stride);
-                if (declaration.MipFilter == TextureMipFilter.None || width == 1 && height == 1) break;
-                width = Math.Max(1, width / 2);
-                height = Math.Max(1, height / 2);
-            }
-            NativeImage? retained = null;
+                var copies = new List<BufferImageCopy>();
+                int width = declaration.Extent.Width, height = declaration.Extent.Height;
+                int bytes = 0;
+                for (int level = 0; ; level++)
+                {
+                    bytes = checked((bytes + 3) & ~3);
+                    copies.Add(new() { BufferOffset = (ulong)bytes, ImageSubresource = new(ImageAspectFlags.ColorBit, (uint)level, 0, 1),
+                        ImageExtent = new((uint)width, (uint)height, 1) });
+                    bytes = checked(bytes + width * height * stride);
+                    if (declaration.MipFilter == TextureMipFilter.None || width == 1 && height == 1) break;
+                    width = Math.Max(1, width / 2);
+                    height = Math.Max(1, height / 2);
+                }
+                NativeImage? retained = null;
 #if SHADER_DEVELOPMENT_WORKER
-            if (_developmentBorrowedBuffers.Contains(texture.Destination) &&
-                _developmentDonor?._threeDataImages.GetValueOrDefault((resource, layout))?.Image is { } previous &&
-                _developmentBorrowedImages.Add(previous)) retained = previous;
+                if (texture.BorrowedFrom?.Images.GetValueOrDefault(key)?.Image is { } previous &&
+                    _developmentBorrowedImages.Add(previous)) retained = previous;
 #endif
-            var image = retained ?? Image((uint)declaration.Extent.Width, (uint)declaration.Extent.Height, format,
-                ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit, ImageAspectFlags.ColorBit, (uint)copies.Count);
-            Sampler nativeSampler = default;
-            try
-            {
-                nativeSampler = CreateImageSampler(layout.Sampler, copies.Count, layout.Sampler.MipFilter != TextureMipFilter.None);
-                var uploaded = new ThreeDataImage(image, nativeSampler, copies.ToArray(), bytes);
-                _threeDataImages.Add((resource, layout), uploaded);
-                texture.Images.Add((layout, uploaded));
+                var image = retained ?? Image((uint)declaration.Extent.Width, (uint)declaration.Extent.Height, format,
+                    ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit, ImageAspectFlags.ColorBit, (uint)copies.Count);
+                texture.Images.Add(key, storage = new(image, copies.ToArray(), bytes));
                 if (retained is null) texture.SubmittedGeneration = 0;
             }
-            catch
-            {
-                if (nativeSampler.Handle != 0) { _vk.DestroySampler(_device, nativeSampler, null); Destroyed(); }
-                Free(image);
-                throw;
-            }
+            var sampler = CreateImageSampler(layout.Sampler, storage.Copies.Length, layout.Sampler.MipFilter != TextureMipFilter.None);
+            _threeDataImages.Add((resource, layout), new(storage, sampler));
         }
+#if SHADER_DEVELOPMENT_WORKER
+        foreach (var texture in _dataTextures) texture.BorrowedFrom = null;
+#endif
     }
 
     private DescriptorImageInfo ThreeImageDescriptor(string resource, ThreeImageSampler layout)
     {
         if (!_threeDataImages.TryGetValue((resource, layout), out var image))
             throw new RenderContractException("THREE_IMAGE_UPLOAD_REQUIRED", $"'{resource}' needs the cooked image and sampler owned by this renderer.");
-        return new() { ImageView = image.Image.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal, Sampler = image.Sampler };
+        return new() { ImageView = image.Storage.Image.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal, Sampler = image.Sampler };
     }
 
-    private void RecordThreeImageCopies(DataTextureGpu texture, NativeBuffer staging, ReadOnlySpan<byte> pixels)
+    private bool HasThreeDataImage(string resource, ThreeImageSampler sampler, int width, int height, TextureMipFilter mip)
     {
-        foreach (var (layout, image) in texture.Images)
+        if (!_threeDataImages.TryGetValue((resource, sampler), out var binding)) return false;
+        var image = binding.Storage.Image;
+        uint levels = mip == TextureMipFilter.None ? 1u : (uint)System.Numerics.BitOperations.Log2((uint)Math.Max(width, height)) + 1;
+        return image.Handle.Handle != 0 && image.Width == (uint)width && image.Height == (uint)height &&
+            image.Format == ThreeDataImageFormat(sampler.Storage).Format && image.MipLevels == levels;
+    }
+    private void RecordThreeImageCopies(DataTextureGpu texture, NativeBuffer? staging, ReadOnlySpan<byte> pixels)
+    {
+        foreach (var ((format, flipRows), image) in texture.Images)
         {
-            var upload = staging;
-            bool packed = layout.FlipRows || layout.Storage != ThreeImageStorage.Rgba32Float;
-            if (packed)
-            {
-                var bytes = PackThreeImage(layout, image, pixels);
-                upload = Buffer((ulong)bytes.Length, BufferUsageFlags.TransferSrcBit, recoverable: HasLocalSlots);
-                if (_recordingGpuFrame is { } slot) slot.RetainedUploads.Add(upload);
-                else texture.ImageStaging.Add(upload);
-                WriteImmediate(upload, bytes);
-            }
+            var upload = flipRows || format != ThreeImageStorage.Rgba32Float
+                ? StageDataTexture(PackThreeImage(format, flipRows, image, pixels))
+                : staging ??= StageDataTexture(pixels);
             bool first = texture.SubmittedGeneration == 0;
             Transition(image.Image, first ? ImageLayout.Undefined : ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal,
                 first ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.AllCommandsBit,
@@ -122,7 +146,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private static byte[] PackThreeImage(ThreeImageSampler layout, ThreeDataImage image, ReadOnlySpan<byte> source)
+    private static byte[] PackThreeImage(ThreeImageStorage format, bool flipRows, ThreeDataImage image, ReadOnlySpan<byte> source)
     {
         byte[] packed = new byte[image.UploadBytes];
         int sourceOffset = 0;
@@ -131,7 +155,7 @@ public sealed unsafe partial class ForwardRenderer
             int width = checked((int)copy.ImageExtent.Width), height = checked((int)copy.ImageExtent.Height);
             int count = checked(width * height);
             var destination = packed.AsSpan((int)copy.BufferOffset);
-            if (layout.Storage == ThreeImageStorage.Rgba32Float)
+            if (format == ThreeImageStorage.Rgba32Float)
             {
                 int rowBytes = width * 16;
                 for (int y = 0; y < height; y++)
@@ -139,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer
                 sourceOffset += count * 16;
                 continue;
             }
-            if (layout.Storage == ThreeImageStorage.R16Float)
+            if (format == ThreeImageStorage.R16Float)
             {
                 for (int i = 0; i < count; i++) source.Slice(sourceOffset + Pixel(i) * 8, 2).CopyTo(destination[(i * 2)..]);
                 sourceOffset += count * 8;
@@ -147,42 +171,39 @@ public sealed unsafe partial class ForwardRenderer
             }
             var values = MemoryMarshal.Cast<byte, float>(source.Slice(sourceOffset, count * 16));
             sourceOffset += count * 16;
-            if (layout.Storage == ThreeImageStorage.R32Float)
+            if (format == ThreeImageStorage.R32Float)
             {
                 var red = MemoryMarshal.Cast<byte, float>(destination[..(count * 4)]);
                 for (int i = 0; i < count; i++) red[i] = values[Pixel(i) * 4];
                 continue;
             }
-            int channels = layout.Storage == ThreeImageStorage.R8 ? 1 : 4;
+            int channels = format == ThreeImageStorage.R8 ? 1 : 4;
             for (int i = 0; i < count; i++)
             {
                 int pixel = Pixel(i);
                 for (int channel = 0; channel < channels; channel++)
                 {
                     float value = values[4 * pixel + channel];
-                    if (layout.Storage == ThreeImageStorage.Srgb8 && channel != 3)
+                    if (format == ThreeImageStorage.Srgb8 && channel != 3)
                         value = value <= .0031308f ? 12.92f * value : 1.055f * MathF.Pow(value, 1f / 2.4f) - .055f;
                     destination[i * channels + channel] = (byte)MathF.Round(Math.Clamp(value, 0f, 1f) * 255f);
                 }
             }
-            int Pixel(int i) => layout.FlipRows ? (height - 1 - i / width) * width + i % width : i;
+            int Pixel(int i) => flipRows ? (height - 1 - i / width) * width + i % width : i;
         }
         return packed;
     }
 
     private void DestroyThreeDataImages()
     {
-        foreach (var texture in _dataTextures)
-        {
-            foreach (var staging in texture.ImageStaging) Free(staging);
-            texture.ImageStaging.Clear();
-        }
+        RetireDataTextureUploads();
         foreach (var image in _threeDataImages.Values)
         {
             _vk.DestroySampler(_device, image.Sampler, null);
             Destroyed();
-            Free(image.Image);
         }
         _threeDataImages.Clear();
+        foreach (var texture in _dataTextures)
+            foreach (var image in texture.Images.Values) Free(image.Image);
     }
 }
