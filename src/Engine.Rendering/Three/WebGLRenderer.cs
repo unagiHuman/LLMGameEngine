@@ -456,6 +456,9 @@ public static partial class THREE
             {
                 if (node is not Mesh mesh) continue;
                 var recipe = ResolveRecipe(mesh);
+                if (mesh is not Points && mesh.geometry.getAttribute("color") is not null)
+                    throw new RenderContractException("THREE_ATTRIBUTE_NAME",
+                        "The 'color' vertex attribute is read only by Points. Use a custom attribute name with ShaderMaterial on a Mesh.");
                 var drawGeometry = DrawGeometry(mesh, recipe);
                 recipe.CheckVertexAttributes(drawGeometry);
                 if (!nextGeometry.TryGetValue(drawGeometry, out var geometry))
