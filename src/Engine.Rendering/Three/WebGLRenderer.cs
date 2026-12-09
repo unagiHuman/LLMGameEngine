@@ -110,6 +110,7 @@ public static partial class THREE
                 bool previousCallback = inAnimationCallback;
                 currentWindow = sceneWindow;
                 inAnimationCallback = true;
+                MaterialAssignments.End();
                 try
                 {
                     if (lastViewport != viewport)
@@ -124,6 +125,7 @@ public static partial class THREE
                     currentWindow = previousWindow;
                     inAnimationCallback = previousCallback;
                     Clock.FrameMilliseconds = oldTime;
+                    MaterialAssignments.End();
                 }
             }
             if (clearRequested)
@@ -368,9 +370,10 @@ public static partial class THREE
                         foreach (var (g, registration) in geometries)
                             if (registration.Changed(g))
                             {
+                                Mesh? owner = null;
                                 foreach (var (node, _) in nodes)
-                                    if (node is Mesh mesh && mesh.geometry == g) ResolveRecipe(mesh).CheckVertexAttributes(g);
-                                candidate.SetGeometry(registration.Id, g.ToForward(registration.Id, budget).Mesh);
+                                    if (node is Mesh mesh && mesh.geometry == g) { ResolveRecipe(mesh).CheckVertexAttributes(g); owner ??= mesh; }
+                                candidate.SetGeometry(registration.Id, g.ToForward(registration.Id, budget, owner is null ? null : ObjectLabel(owner)).Mesh);
                                 nextGeometry[g] = GeometryRegistration.From(registration.Id, g);
                             }
                     }
@@ -472,7 +475,7 @@ public static partial class THREE
                     if (!geometries.TryGetValue(drawGeometry, out var previousGeometry))
                     {
                         string id = freeGeometryIds.Count != 0 ? freeGeometryIds.Dequeue() : Name("threeGeometry", nextGeometryId++);
-                        candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget));
+                        candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget, ObjectLabel(mesh)));
                         geometry = GeometryRegistration.From(id, drawGeometry);
                     }
                     else
@@ -480,7 +483,7 @@ public static partial class THREE
                         geometry = previousGeometry;
                         if (geometry.Changed(drawGeometry))
                         {
-                            candidate.SetGeometry(geometry.Id, drawGeometry.ToForward(geometry.Id, budget).Mesh);
+                            candidate.SetGeometry(geometry.Id, drawGeometry.ToForward(geometry.Id, budget, ObjectLabel(mesh)).Mesh);
                             geometry = GeometryRegistration.From(geometry.Id, drawGeometry);
                         }
                     }

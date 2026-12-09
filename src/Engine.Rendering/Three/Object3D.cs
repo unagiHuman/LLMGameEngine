@@ -211,6 +211,7 @@ public static partial class THREE
                 if (assignedMaterial == value) return;
                 if (!assignedMaterial.visible || !value.visible) Interlocked.Increment(ref materialSelectionRevision);
                 assignedMaterial = value;
+                MaterialAssignments.Note(this);
             }
         }
     }

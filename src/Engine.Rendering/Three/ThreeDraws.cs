@@ -146,6 +146,7 @@ public static partial class THREE
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
             if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
+            CheckMaterialAssignments();
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
             bool drawn = commands.Any(draw => draw.Target == activeTarget);
@@ -198,6 +199,7 @@ public static partial class THREE
                 };
             }
             commands.Add(draw);
+            MaterialAssignments.Begin();
             clearRequested = false;
             depthClearRequested = false;
         }
@@ -335,7 +337,9 @@ public static partial class THREE
                 if (actual.Scene is not null && i >= mainDraw && actual.Layout is { } layout &&
                     (layout.Width != viewport.innerWidth || layout.Height != viewport.innerHeight))
                     throw new RenderContractException("THREE_MAIN_TARGET_SIZE",
-                        $"The main scene target must match THREE.window ({viewport.innerWidth}×{viewport.innerHeight}). Call rt.setSize inside the callback.");
+                        $"Draw {i + 1} renders the main scene (the last scene render before the screen passes) into a {layout.Width}×{layout.Height} target, " +
+                        $"but the main scene target must have the window size, {viewport.innerWidth}×{viewport.innerHeight} at this check (Cook runs Create() at 1280×720).")
+                    { Hint = "Create the target with window.innerWidth × window.innerHeight and call rt.setSize in a resize listener. Draw smaller targets before the main scene, or render to the screen last." };
                 if (i > mainDraw && actual.Target is { } target && actual.Layout is { } postLayout)
                 {
                     if (postTargets.TryGetValue(target, out var extent)) extent.Check(postLayout, viewport);
