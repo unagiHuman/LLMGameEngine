@@ -88,8 +88,10 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
-            if (activeTarget?.depthTexture is null)
-                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Render an OrthographicCamera to a WebGLRenderTarget with a DepthTexture before the main camera.");
+            bool overlay = activeTarget is null && depthClearRequested && !autoClear;
+            if (activeTarget?.depthTexture is null && !overlay)
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET",
+                    "Render an OrthographicCamera to a WebGLRenderTarget with a DepthTexture before the main camera, or draw it over the screen after autoClear = false and clearDepth().");
             AddDraw(scene, null, null, camera);
         }
 

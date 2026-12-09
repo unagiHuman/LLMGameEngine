@@ -29,11 +29,15 @@ public static partial class THREE
         internal OrthographicCamera? OrthographicCamera { get; init; }
         internal Object3D? SceneCamera => (Object3D?)Camera ?? OrthographicCamera;
         internal bool LoadsTarget { get; init; }
+        /// <summary>A screen draw after clearDepth() with autoClear = false: keeps the color and draws with its own camera.</summary>
+        internal bool Overlay { get; init; }
         internal N.Matrix4x4 View { get; init; }
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
         internal TargetLayout? Layout { get; init; }
+        /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
+        internal Texture[]? QuadSamplers { get; init; }
         internal string Label => (Scene is null ? "quad" : "render(scene, camera)") +
             (Layout is { } layout ? $" → target {layout.Width}×{layout.Height}" : " → screen");
     }
@@ -75,6 +79,7 @@ public static partial class THREE
         private N.Vector4? clearValue;
         private N.Vector4? explicitClearColor;
         private bool clearRequested;
+        private bool depthClearRequested;
         private int mainDraw;
         private int[] groupEnds = [];
         private bool usesOffscreenCameras;
@@ -85,6 +90,7 @@ public static partial class THREE
         {
             if (clearRequested && target != activeTarget)
                 throw ThreeContract.Unsupported("WebGLRenderer.clear() without a following draw to that target");
+            if (target != activeTarget) depthClearRequested = false;
             activeTarget = target;
         }
 
@@ -94,22 +100,35 @@ public static partial class THREE
             clearRequested = true;
         }
 
+        /// <summary>Clear the selected buffers. The engine has no stencil, so <paramref name="stencil"/> has no effect.</summary>
         public void clear(bool color, bool depth = true, bool stencil = true)
         {
-            if (!color || !depth)
-                throw OverlayUnsupported(color ? "clear(true, false)" : "clear(false, ...)");
+            if (color && depth) clear();
+            else if (color) clearColor();
+            else if (depth) clearDepth();
+        }
+
+        /// <summary>Clear color only. Supported before the first draw to the target, where depth is also initialized.</summary>
+        public void clearColor()
+        {
+            if (commands.Any(draw => draw.Target == activeTarget))
+                throw OverlayUnsupported("clearColor() after a draw to the same target");
             clear();
         }
 
-        public void clearColor() => throw OverlayUnsupported("clearColor()");
-
-        public void clearDepth() => throw OverlayUnsupported("clearDepth()");
+        /// <summary>Clear the screen depth. The next scene render with autoClear = false draws as an overlay over the screen color.</summary>
+        public void clearDepth()
+        {
+            if (activeTarget is not null && commands.Any(draw => draw.Target == activeTarget))
+                throw OverlayUnsupported("clearDepth() on a WebGLRenderTarget after a draw");
+            depthClearRequested = true;
+        }
 
         private static RenderContractException OverlayUnsupported(string call)
             => new("THREE_OVERLAY_CLEAR",
-                $"WebGLRenderer.{call} for a second camera overlay is not supported. Put HUD items in the main scene as " +
-                "Sprite with SpriteMaterial { depthTest = false, sizeAttenuation = false } and a high renderOrder, " +
-                "or render the HUD scene to a WebGLRenderTarget and composite it with a fullscreen pass.");
+                $"WebGLRenderer.{call} is not supported. A screen overlay is: autoClear = false; render(scene, camera); " +
+                "clearDepth(); render(hudScene, hudCamera). Or put HUD items in the main scene as Sprite with " +
+                "SpriteMaterial { depthTest = false, sizeAttenuation = false } and a high renderOrder.");
 
         public void setClearColor(Color color, double alpha = 1)
         {
@@ -129,13 +148,31 @@ public static partial class THREE
             if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
-            bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
+            bool drawn = commands.Any(draw => draw.Target == activeTarget);
+            bool overlay = depthClearRequested && !autoClear && !clearRequested && drawn;
+            if (overlay && (scene is null || activeTarget is not null))
+                throw OverlayUnsupported(scene is null ? "clearDepth() before a fullscreen pass" : "clearDepth() before a render-target draw");
+            if (overlay && scene!.background is not null)
+                throw new RenderContractException("THREE_OVERLAY_BACKGROUND",
+                    "An overlay scene drawn after clearDepth() with autoClear = false keeps the screen color. Set its background to null.");
+            bool load = !overlay && !autoClear && !clearRequested && drawn;
+            if (load && scene is null && activeTarget is not null)
+            {
+                // An opaque fullscreen pass writes every pixel, so loading the earlier content changes nothing
+                // unless the shader discards. The engine starts each fullscreen pass on a new attachment.
+                if (WritesPartially(material!))
+                    throw new RenderContractException("THREE_TARGET_LOAD",
+                        "A FullScreenQuad with discard cannot keep the earlier content of its target (autoClear = false). " +
+                        "Write the kept value explicitly: read the earlier result from another target and output it instead of discard.");
+                load = false;
+            }
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearValue;
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
                 LoadsTarget = load,
+                Overlay = overlay,
                 OrthographicCamera = orthographic,
                 Hidden = scene is null ? null : HiddenMeshes(scene),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
@@ -162,12 +199,17 @@ public static partial class THREE
             }
             commands.Add(draw);
             clearRequested = false;
+            depthClearRequested = false;
         }
+
+        private static bool WritesPartially(ShaderMaterial material)
+            => System.Text.RegularExpressions.Regex.IsMatch(material.fragmentShader ?? "", @"\bdiscard\b");
 
         internal void RenderQuad(FullScreenQuad quad)
         {
             quad.material.CheckAlive();
             AddDraw(null, null, quad.material);
+            SnapshotQuadSamplers(quad.material);
         }
 
         public IReadOnlyList<ThreeDraw> CaptureDraws()
@@ -180,15 +222,25 @@ public static partial class THREE
 
         private (int Main, int[] Ends, bool AdditionalCameras) DescribeDraws(ThreeDraw[] draws)
         {
-            int lastScene = Array.FindLastIndex(draws, draw => draw.Scene is not null);
+            // Screen overlays (clearDepth with autoClear = false) follow the main screen draw and its passes.
+            int end = Array.FindIndex(draws, draw => draw.Overlay);
+            if (end < 0) end = draws.Length;
+            int lastScene = Array.FindLastIndex(draws, end - 1, end, draw => draw.Scene is not null);
             if (lastScene < 0 || draws[^1].Target is not null)
                 throw ThreeContract.Unsupported("WebGLRenderer requires a scene draw and a final screen draw");
+            for (int i = end; i < draws.Length; i++)
+                if (draws[i].Target is not null || draws[i].Scene is null)
+                    throw new RenderContractException("THREE_OVERLAY_ORDER",
+                        $"Draw {i + 1}: {draws[i].Label} follows a clearDepth() overlay. Draw targets and fullscreen passes before the main screen draw; overlays are the last screen draws.");
+            if (end < draws.Length && lastScene != end - 1)
+                throw new RenderContractException("THREE_OVERLAY_POST",
+                    "A clearDepth() overlay after fullscreen passes is not supported: the overlay draws inline with the main Forward pass. Remove the passes or draw the HUD as sprites in the main scene.");
             if (draws[lastScene].OrthographicCamera is not null)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
             int main = lastScene;
             while (main > 0 && draws[main].LoadsTarget && draws[main - 1].Target == draws[main].Target) main--;
             int[] ends = new int[draws.Length];
-            var targets = new HashSet<WebGLRenderTarget>();
+            var targets = new Dictionary<WebGLRenderTarget, int>();
             bool additionalCameras = false;
             int start = 0;
             for (int i = 0; i < draws.Length; i++)
@@ -202,7 +254,12 @@ public static partial class THREE
                 }
                 start = i;
                 ends[i] = i + 1;
-                if (i < draws.Length - 1 && draw.Target is null && (i != main || lastScene != draws.Length - 1))
+                if (draw.Overlay)
+                {
+                    additionalCameras = true;
+                    continue;
+                }
+                if (i < end - 1 && draw.Target is null && (i != main || lastScene != end - 1))
                     throw ThreeContract.Unsupported($"WebGLRenderer draw {i + 1}: {draw.Label}",
                         "Draw offscreen cameras first, then draw the main camera and any fullscreen passes.");
                 additionalCameras |= i < main && draw.Scene is not null;
@@ -210,9 +267,11 @@ public static partial class THREE
                 if (target.DepthOnly && (i >= main || draw.OrthographicCamera is null))
                     throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Draw a depth-only target with an offscreen OrthographicCamera before the main scene.");
                 target.texture.CheckSampler(draw.Label);
-                if (!targets.Add(target))
-                    throw new RenderContractException("THREE_TARGET_LOAD",
-                        $"Draw {i + 1} reuses a target. Keep its scene draws consecutive, and set autoClear = false after the first clear.");
+                if (!targets.TryAdd(target, i))
+                {
+                    CheckRewrite(draws, targets[target], i, main);
+                    continue;
+                }
                 if (draw.Scene is not null && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_RASTER",
                         $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
@@ -235,7 +294,32 @@ public static partial class THREE
             return (main, ends, additionalCameras);
         }
 
-        private static TextureLayout DepthSampler => new(NearestFilter, NearestFilter, ClampToEdgeWrapping, ClampToEdgeWrapping, false);
+        /// <summary>a → b → a: a fullscreen pass after the main draw writes a color target a second time.
+        /// The engine gives the new write its own attachment; later readers see the latest write.</summary>
+        private static void CheckRewrite(ThreeDraw[] draws, int first, int index, int main)
+        {
+            var draw = draws[index];
+            var target = draw.Target!;
+            if (draw.Scene is not null || first < main || index <= main)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) writes a target already drawn this frame. Only a FullScreenQuad after the main " +
+                    "scene draw may write a target again, and only the main scene target or a fullscreen pass target. " +
+                    "Keep scene draws to one target consecutive and set autoClear = false after the first clear.");
+            if (target.depthTexture is not null)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) writes a target with depthTexture again. Write the fullscreen result to another WebGLRenderTarget.");
+            if (draws[first].Layout != draw.Layout)
+                throw new RenderContractException("THREE_TARGET_LOAD",
+                    $"Draw {index + 1} ({draw.Label}) changes the target's size or sampler between two writes in one frame.");
+            foreach (var name in draw.Material!.Samplers.Keys)
+                if (draw.Material.SamplerValue(name) is RenderTargetTexture color && color.Target == target)
+                    throw new RenderContractException("THREE_TARGET_FEEDBACK",
+                        $"Draw {index + 1} ({draw.Label}) reads uniform '{name}' from the target it writes. This is a feedback loop, " +
+                        "which WebGL rejects too. Write the result to another WebGLRenderTarget and read that one.")
+                    { Hint = "For a → b → a, the second pass into a reads b (and any other target), not a itself." };
+        }
+
+        private static TextureLayout DepthSampler =>new(NearestFilter, NearestFilter, ClampToEdgeWrapping, ClampToEdgeWrapping, false);
 
         private void CheckFrameValues()
         {

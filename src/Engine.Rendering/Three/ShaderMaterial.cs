@@ -479,7 +479,9 @@ public static partial class THREE
                 }
 
                 var cookedFragment = CookFragment(cutoutColor: false);
-                if (MaterialShaderAuthoring.IsGlslDiscard(cookedFragment) && cookedFragment.SurfaceOutputs?.Raster is null)
+                // Points never cast shadows (Three.js default, and CastShadow excludes them), so a point
+                // ShaderMaterial keeps its color program without the paired shadow-coverage variant.
+                if (!PointQuad && MaterialShaderAuthoring.IsGlslDiscard(cookedFragment) && cookedFragment.SurfaceOutputs?.Raster is null)
                 {
                     ShaderProgram EagerColor(string reason, ShaderSourceSpan? source) =>
                         cookedFragment.WithThreeShadowCoverage(null, new("SHADER_GLSL_CONTROL_EAGER", "warning",
