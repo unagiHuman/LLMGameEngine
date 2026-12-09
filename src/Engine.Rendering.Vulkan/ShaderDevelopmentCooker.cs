@@ -656,7 +656,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             var inputs = new HashSet<uint>();
             foreach (var product in products.Where(p => p.Stage == "fragment" && p.Name != "shadow-fragment"))
                 inputs.UnionWith(SpirvAsset.Read(Path.Combine(output, product.Name + ".spv"), 4, maximum).RasterLocations(inputs: true));
-            string vertexSource = MaterialShaderAuthoring.ThreeColorVertexSource(source, inputs);
+            string vertexSource = MaterialShaderAuthoring.ThreeColorVertexSource(source, inputs, vertex);
             CheckSource("vertex.compile.slang", vertexSource);
             string vertexPath = Path.Combine(output, "vertex.compile.slang");
             File.WriteAllText(vertexPath, vertexSource, new UTF8Encoding(false));

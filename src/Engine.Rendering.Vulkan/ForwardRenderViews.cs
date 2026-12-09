@@ -262,7 +262,7 @@ public sealed unsafe partial class ForwardRenderer
                 else
                     CreateRenderViewAttachments(target, fullColorCube, retained);
             }
-            target.Uniform = Buffer(ForwardLayout.ViewFrameBytes, BufferUsageFlags.UniformBufferBit);
+            target.Uniform = Buffer(ColorFrameBytes, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
             if (!key.OutputOnly && !key.DepthOnly)
             {
@@ -293,7 +293,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateDescriptorSets(_device, in allocate, out target.Frame.Set), "AllocateRenderViewFrameSet");
             Created();
             target.Frame.Image = shadow.Image;
-            var uniform = new DescriptorBufferInfo(target.Uniform.Handle, 0, ForwardLayout.ViewFrameBytes);
+            var uniform = new DescriptorBufferInfo(target.Uniform.Handle, 0, ColorFrameBytes);
             var image = new DescriptorImageInfo { ImageView = shadow.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
             var sampler = new DescriptorImageInfo { Sampler = _sampler };
             WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3]
@@ -306,7 +306,7 @@ public sealed unsafe partial class ForwardRenderer
             if (key.NeedsShadowlessFrame)
             {
                 target.ShadowlessFrame = new();
-                CreateShadowFrameBindings(target.ShadowlessFrame, shadow.Image.View);
+                CreateShadowFrameBindings(target.ShadowlessFrame, shadow.Image.View, frameBytes: ShadowlessColorFrameBytes);
             }
             return target;
         }
@@ -885,13 +885,13 @@ public sealed unsafe partial class ForwardRenderer
 
     private void UploadOffscreenView(RenderViewTarget target, uint shadowSize, InstancePackingSnapshot? packed)
     {
-        Span<byte> uniform = stackalloc byte[ForwardLayout.ViewFrameBytes];
+        Span<byte> uniform = stackalloc byte[_uniformBytes.Length];
         PackFrameUniform(target.Input!, shadowSize, uniform);
         Write(target.Uniform!, uniform);
         if (target.ShadowlessFrame?.Uniform is { } shadowless)
         {
             MemoryMarshal.Cast<byte, float>(uniform)[48] = 0;
-            Write(shadowless, uniform[..ForwardLayout.FrameBytes]);
+            Write(shadowless, uniform[..(int)ShadowlessColorFrameBytes]);
         }
         if (target.VisibleCount == 0) return;
         if (packed is not null && _activeAttributeOffsets.Length != 0)

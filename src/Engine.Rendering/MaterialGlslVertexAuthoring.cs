@@ -108,19 +108,24 @@ public static partial class MaterialShaderAuthoring
         fragment.UsesThreeGpuMath && vertex.UsesThreeGpuMath && vertex.HasGlslVertex &&
         fragment.SurfaceOutputs?.LightingRadiance is not null;
 
-    internal static string ThreeColorVertexSource(string source, IReadOnlySet<uint> locations)
+    internal const string ThreeColorVertexRevision = "three-color-vertex-packed-matrices-v1";
+    internal const string ThreeAuthorViewProjection = "threeAuthorViewProjection";
+
+    internal static string ThreeColorVertexSource(string source, IReadOnlySet<uint> locations, ShaderProgram vertex)
     {
         // The shared wrapper still supplies the shadow and screen-data entries. The
         // regular color vertex exports only the union read by its compiled fragments.
         string linked = ReplaceGlslVertexTemplate(source,
             "[shader(\"vertex\")]\nVertexOutput vertexMain(VertexInput i)",
             "\nVertexOutput _engineThreeColorVertexValues(VertexInput i)");
-        linked = ReplaceGlslVertexTemplate(linked, "return p.x*rows[0]+p.y*rows[1]+p.z*rows[2]+p.w*rows[3];",
-            "return mul(p,float4x4(rows[0],rows[1],rows[2],rows[3]));");
+        linked = ReplaceGlslVertexTemplate(linked, "float4 viewRows[4];", "row_major float4x4 viewRows;");
+        linked = ReplaceGlslVertexTemplate(linked, "return p.x*rows[0]+p.y*rows[1]+p.z*rows[2]+p.w*rows[3];}",
+            "return mul(p,float4x4(rows[0],rows[1],rows[2],rows[3]));}\nfloat4 transformRows(float4 p,float4x4 rows){return mul(p,rows);}");
         // The authored matrix expression uses the same constructor. Slang can share
         // its world transform with the clip position when both consume the same point.
         linked = linked.Replace("float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;",
             "float4 world=mul(local,float4x4(i.m0,i.m1,i.m2,i.m3));", StringComparison.Ordinal);
+        linked = CompactThreeColorVertexGraph(linked, vertex);
         var text = new StringBuilder(linked);
         text.AppendLine("struct _engineThreeColorVertexOutput { float4 position:SV_Position;");
         string copies = AppendLinkedVertexOutputs(source, locations, text, "MATERIAL_THREE_VERTEX_INTERFACE");
@@ -129,5 +134,70 @@ public static partial class MaterialShaderAuthoring
             .AppendLine("VertexOutput values=_engineThreeColorVertexValues(i); _engineThreeColorVertexOutput result;")
             .AppendLine("result.position=values.position;")
             .Append(copies).AppendLine("return result;}").ToString();
+    }
+
+    private static string CompactThreeColorVertexGraph(string source, ShaderProgram vertex)
+    {
+        const string signature = "_engineVertexResult engineVertex(";
+        const string composed = "_engineThreeAuthorViewProjection";
+        int start = source.IndexOf(signature, StringComparison.Ordinal);
+        int end = start < 0 ? -1 : source.IndexOf("\n}", start, StringComparison.Ordinal);
+        if (end < 0) throw new RenderContractException("MATERIAL_THREE_VERTEX_INTERFACE");
+        string body = Regex.Replace(source[start..end], @"(?m)^(    float[234] _engineN(\d+) = )[^\r\n]+;$", match =>
+        {
+            var nodes = vertex.NodeData;
+            var node = nodes[int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)];
+            string? expression = ThreeVertexVectorExpression(nodes, node);
+            if (!vertex.UsesConditionalRegions && !vertex.UsesFoldRanges && ThreeCameraProduct(nodes, node, "Projection") &&
+                ThreeCameraProduct(nodes, nodes[node.Arguments[0]], "View"))
+                expression = FormattableString.Invariant($"mul(_engineN{nodes[node.Arguments[0]].Arguments[0]}, {composed})");
+            return expression is null ? match.Value : match.Groups[1].Value + expression + ";";
+        });
+        source = source[..start] + body + source[end..];
+        if (!body.Contains(composed, StringComparison.Ordinal)) return source;
+        source = ReplaceGlslVertexTemplate(source, signature, signature + "float4x4 " + composed + ", ");
+        source = ReplaceGlslVertexTemplate(source, "float4 viewParameters; };",
+            "float4 viewParameters; row_major float4x4 " + ThreeAuthorViewProjection + "; };");
+        return source.Replace("_engineVertex=engineVertex(",
+            "_engineVertex=engineVertex(frame." + ThreeAuthorViewProjection + ",", StringComparison.Ordinal);
+    }
+
+    private static bool ThreeCameraProduct(ReadOnlySpan<ShaderNode> nodes, ShaderNode node, string matrix)
+    {
+        if (node.Operation != ShaderOperation.GlslTypedNumeric || node.Name != "matrixTimesVector" ||
+            node.Type != ShaderValueType.Float4 || node.Arguments.Length != 5) return false;
+        for (int column = 0; column < 4; column++)
+        {
+            var input = nodes[node.Arguments[column + 1]];
+            if (input.Operation != ShaderOperation.Input || input.Type != ShaderValueType.Float4 ||
+                input.Semantic != ShaderSemantic.None || input.Name !=
+                FormattableString.Invariant($"engineThreeFrame{matrix}{column}")) return false;
+        }
+        return true;
+    }
+
+    private static string? ThreeVertexVectorExpression(ReadOnlySpan<ShaderNode> nodes, ShaderNode node)
+    {
+        if (node.Operation != ShaderOperation.NumericConstruct || node.Arguments.Length < 2 ||
+            node.Type is not (ShaderValueType.Float2 or ShaderValueType.Float3 or ShaderValueType.Float4)) return null;
+        var first = nodes[node.Arguments[0]];
+        if (first.Operation != ShaderOperation.Components || first.Type != ShaderValueType.Float) return null;
+        int owner = first.Arguments[0];
+        Span<char> components = stackalloc char[4];
+        int count = 0;
+        foreach (int argument in node.Arguments)
+        {
+            var component = nodes[argument];
+            if (component.Operation != ShaderOperation.Components || component.Type != ShaderValueType.Float ||
+                component.Arguments[0] != owner) break;
+            components[count++] = "xyzw"[(int)component.Values[0]];
+        }
+        if (count < 2) return null;
+        string vector = FormattableString.Invariant($"_engineN{owner}");
+        if (!components[..count].SequenceEqual("xyzw".AsSpan(0, count)) || ShaderTypes.Slang(nodes[owner].Type) != "float" + count)
+            vector += "." + new string(components[..count]);
+        if (count == node.Arguments.Length) return vector;
+        return ShaderTypes.Slang(node.Type) + "(" + vector + "," + string.Join(",", node.Arguments[count..]
+            .Select(id => FormattableString.Invariant($"_engineN{id}"))) + ")";
     }
 }

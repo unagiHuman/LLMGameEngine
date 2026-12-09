@@ -13,7 +13,11 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private readonly byte[] _uniformBytes=new byte[ForwardLayout.ViewFrameBytes]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private readonly byte[] _uniformBytes; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private uint ColorFrameBytes => (uint)_uniformBytes.Length;
+    private uint ShadowlessColorFrameBytes => ColorFrameBytes == ForwardLayout.ThreeColorFrameBytes ? ColorFrameBytes : ForwardLayout.FrameBytes;
+    private static bool UsesThreeColorFrame(MaterialShaderPackage package) =>
+        MaterialShaderAuthoring.LinksThreeColorVertex(package.Fragment, package.Vertex);
     private ForwardClipBounds? MeshClipBounds(ForwardMesh mesh)
         => _meshes.TryGetValue(mesh.Id, out var target) ? target.ClipBounds : null;
     private void EnsureMesh(ForwardMesh mesh, bool immutableSnapshot = false)
@@ -247,6 +251,14 @@ public sealed unsafe partial class ForwardRenderer
             data[19] = offset.X;
             data[23] = offset.Y;
             data[27] = 1;
+        }
+        if (bytes.Length == ForwardLayout.ThreeColorFrameBytes)
+        {
+            var view = c.ThreeCamera?.View ?? c.LightViewProjection;
+            view.M14 = view.M24 = view.M34 = 0;
+            var projection = new Matrix4x4(data[52], 0, 0, 0, 0, data[53], 0, 0,
+                0, 0, data[54], data[27] - 1, data[19], data[23], data[55], data[27]);
+            Matrix(data, ForwardLayout.ViewFrameBytes / sizeof(float), view * projection);
         }
         // Perspective Three screen passes use the negative flag. Existing shaders
         // only test for a positive orthographic flag, and the frame layout stays fixed.

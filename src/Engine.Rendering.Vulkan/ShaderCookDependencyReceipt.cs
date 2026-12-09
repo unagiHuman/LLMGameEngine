@@ -144,6 +144,8 @@ public sealed partial class ShaderDevelopmentCooker
         // retain the existing failure, even when this owner's successful descriptor is cached.
         var (fixedBytes, hdrBytes) = FixedMaterialSourceBytes(engineRoot);
         string abi = MaterialShaderAuthoring.AbiFor(fragment,vertex);
+        string threeVertex = MaterialShaderAuthoring.LinksThreeColorVertex(fragment, vertex)
+            ? "\n" + MaterialShaderAuthoring.ThreeColorVertexRevision : "";
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
             + (facing ? "\nfacing-normals-v1" : "") + (sceneLights ? "\nscene-lights-v1" : "") + (localShadows ? "\nlocal-shadows-v1" : "")
@@ -151,7 +153,7 @@ public sealed partial class ShaderDevelopmentCooker
             + (shadowDepth == ShadowDepthMode.Legacy ? "" : "\nshadow-depth-v1=" + shadowDepth)
             + (receiver == ColorShadowReceiver.Legacy ? "" : "\ncolor-shadow-receiver=" + receiver)
             + (colorDepth ? "\ncolor-depth-v1" : "")
-            + (ShaderGlslVertexChecks.AuditsDisplacement(vertex) ? "\nvertex-displacement-audit-v1" : ""), vertex);
+            + (ShaderGlslVertexChecks.AuditsDisplacement(vertex) ? "\nvertex-displacement-audit-v1" : "") + threeVertex, vertex);
         bool validSources = ValidDependencySources(fragment) && ValidDependencySources(vertex);
         StartupMaterialDependency? saved = null;
         fromStartup = useStartupReceipt && validSources && startupMaterialDependencies is not null
@@ -186,7 +188,7 @@ public sealed partial class ShaderDevelopmentCooker
                     MaterialShaderPackage.EagerCoverageSource(fragment, vertex, fixedSource, hdrSource, shadowDepth, source),
                     fragment.ThreeShadowCoverage ?? fragment))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash + depthHash,
+                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash + depthHash + threeVertex,
                 fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }
