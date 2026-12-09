@@ -61,23 +61,38 @@ public sealed unsafe partial class ForwardRenderer
         var definitions=_pipelinePaths!.ColorPipeline!.Buffers.Where(CanAliasTransientBuffer).ToArray();
         var graphs=new[]{BuildPipelineGraph(),BuildPipelineGraph(!IsDeferred),BuildPipelineGraph(gpuOnly:true)};
         var ids=FiniteOutputIds().Where(id => !IsHalfTensor(id)).ToArray();
-        var slots=new List<(NativeBuffer Buffer,List<string> Resources)>();
+        var slots=new List<(ulong Bytes,List<string> Resources)>();
         foreach(var definition in definitions.OrderBy(d=>graphs[0].Lifetimes.Single(l=>l.ResourceId==d.Resource).FirstPass))
         {
             string id=definition.Resource;var life=graphs[0].Lifetimes.Single(l=>l.ResourceId==id);
             if(life.FirstPass<0||life.LastPass<life.FirstPass||life.LastWriter is null)throw new RenderContractException("PIPELINE_TRANSIENT_LIFETIME: "+id);
-            var buffer=_pipelineBuffers[id];int slot=slots.FindIndex(s=>s.Buffer.Bytes==buffer.Bytes&&s.Resources.All(old=>graphs.All(g=>
+            ulong bytes=_pipelineBuffers[id].Bytes;int slot=slots.FindIndex(s=>s.Bytes==bytes&&s.Resources.All(old=>graphs.All(g=>
                 g.Lifetimes.Single(l=>l.ResourceId==old).LastPass<g.Lifetimes.Single(l=>l.ResourceId==id).FirstPass)));
-            if(slot<0){slot=slots.Count;buffer=Buffer(buffer.Bytes,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage);_pipelineBuffers[id]=buffer;slots.Add((buffer,[id]));}
-            else
-            {
-                buffer=slots[slot].Buffer;_transientSavedAllocationBytes+=buffer.Allocation;
-                _pipelineBuffers[id]=buffer;slots[slot].Resources.Add(id);
-            }
+            if(slot<0){slot=slots.Count;slots.Add((bytes,[id]));}
+            else slots[slot].Resources.Add(id);
             _transientBufferIds.Add(id);
             if(!_transientProducers.TryGetValue(life.LastWriter,out var produced))_transientProducers.Add(life.LastWriter,produced=[]);
             produced.Add((id,Array.IndexOf(ids,id)));
-            _transientAllocations.Add(new(id,slot,life.FirstPass,life.LastPass,buffer.Bytes,buffer.Handle.Handle));
+            _transientAllocations.Add(new(id,slot,life.FirstPass,life.LastPass,bytes,0));
+        }
+        var physical = new NativeBuffer[slots.Count];
+        for (int index = 0; index < slots.Count; index++)
+        {
+            var slot = slots[index];
+            NativeBuffer? buffer = null;
+#if SHADER_DEVELOPMENT_WORKER
+            buffer = BorrowDevelopmentPostScratch(slot.Resources, slot.Bytes);
+#endif
+            buffer ??= Buffer(slot.Bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit |
+                BufferUsageFlags.TransferDstBit, BufferMemoryRole.GpuStorage, memoryKind: RenderMemoryKind.AuthorTargets);
+            physical[index] = buffer;
+            _transientSavedAllocationBytes += (ulong)(slot.Resources.Count - 1) * buffer.Allocation;
+            foreach (var id in slot.Resources) _pipelineBuffers[id] = buffer;
+        }
+        for (int index = 0; index < _transientAllocations.Count; index++)
+        {
+            var slot = _transientAllocations[index];
+            _transientAllocations[index] = slot with { BufferHandle = physical[slot.Slot].Handle.Handle };
         }
         _transientPhysicalBuffers=slots.Count;
         foreach(var pass in _pipelinePaths!.ColorPipeline!.Passes.Where(p=>p.ComputePair is not null))

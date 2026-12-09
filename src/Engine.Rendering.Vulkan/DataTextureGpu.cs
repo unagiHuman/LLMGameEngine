@@ -7,11 +7,11 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed class DataTextureGpu(RenderStorageBufferDefinition declaration, NativeBuffer destination, NativeBuffer staging)
+    private sealed class DataTextureGpu(RenderStorageBufferDefinition declaration, NativeBuffer destination)
     {
         internal readonly RenderStorageBufferDefinition Declaration = declaration;
-        internal readonly NativeBuffer Destination = destination;
-        internal readonly NativeBuffer Staging = staging;
+        internal NativeBuffer Destination = destination;
+        internal NativeBuffer? Staging;
         internal readonly float[] Values = declaration.DataTexture!.Encoded is null
             ? MemoryMarshal.Cast<byte,float>(declaration.DataTexture.Payload).ToArray() : [];
         internal byte[]? Encoded = declaration.DataTexture!.Encoded;
@@ -26,6 +26,7 @@ public sealed unsafe partial class ForwardRenderer
     private DataTextureGpu[] _dataTextures = [];
     private uint? _dataTextureUploadQuery;
     private double? _dataTextureUploadRecordMilliseconds;
+    private bool _initialTextureUploadsPending;
 
     /// <summary>Replace all texels from the renderer owner's Tick. Multiple updates before a frame use the last accepted values.
     /// The composition, sampler, dimensions and existing History remain unchanged.</summary>
@@ -44,6 +45,17 @@ public sealed unsafe partial class ForwardRenderer
             (filter ?? data.Filter) != data.Filter || (address ?? data.Address) != data.Address)
             throw new RenderContractException("DATA_TEXTURE_REPLACEMENT_LAYOUT", "Replacing texels requires the same extent, format, filter and address. Use TryApply to change the declaration.");
         RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values, declaration.Format);
+#if SHADER_DEVELOPMENT_WORKER
+        if (_developmentBorrowedBuffers.Contains(texture.Destination))
+        {
+            var encoded = texture.Encoded is null ? null : NumericTextureStorage.Encode(declaration.Extent.Width,
+                declaration.Extent.Height, declaration.Format, declaration.MipFilter, values);
+            bool equal = encoded is null ? MemoryMarshal.AsBytes(values).SequenceEqual(MemoryMarshal.AsBytes(texture.Values.AsSpan()))
+                : encoded.AsSpan().SequenceEqual(texture.Encoded);
+            if (equal) return;
+            DetachDevelopmentDataTexture(texture);
+        }
+#endif
         if (texture.Encoded is not null)
             texture.Encoded = NumericTextureStorage.Encode(declaration.Extent.Width, declaration.Extent.Height, declaration.Format, declaration.MipFilter, values);
         else
@@ -51,16 +63,20 @@ public sealed unsafe partial class ForwardRenderer
         texture.Generation++;
     }
 
-    private void CreateDataTextures(ColorPipelinePlan plan)
+    private void CreateDataTextures(ColorPipelinePlan plan, (string Resource, ThreeImageSampler Layout)[] layouts)
     {
         if (!plan.UsesDataTextures) return;
         foreach (var declaration in plan.Buffers)
         {
             if (declaration.DataTexture is null) continue;
-            AllocateEffectBuffer(declaration.Resource, 6, 4, declaration);
+            NativeBuffer? retained = null;
+#if SHADER_DEVELOPMENT_WORKER
+            retained = BorrowDevelopmentDataTexture(declaration, layouts);
+#endif
+            if (retained is null) AllocateEffectBuffer(declaration.Resource, 6, 4, declaration);
+            else _pipelineBuffers.Add(declaration.Resource, retained);
             var destination = _pipelineBuffers[declaration.Resource];
-            var staging = Buffer(destination.Bytes, BufferUsageFlags.TransferSrcBit);
-            var texture = new DataTextureGpu(declaration, destination, staging);
+            var texture = new DataTextureGpu(declaration, destination) { SubmittedGeneration = retained is null ? 0 : 1 };
             if (_resizeCandidate && _developmentDonor?._dataTexturesById.GetValueOrDefault(declaration.Id) is { } previous)
             {
                 previous.Values.CopyTo(texture.Values, 0);
@@ -117,9 +133,24 @@ public sealed unsafe partial class ForwardRenderer
             }
             // The synchronous renderer has waited above. An overlapped frame owns its staging slot
             // until its fence completes. The GPU destination is shared and ordered on the same queue.
-            var staging = _recordingGpuFrame is { } frame
-                ? frame.DataTextureStaging[i] ??= Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit, recoverable: true)
-                : texture.Staging;
+            bool initial = texture.Generation == 1;
+            NativeBuffer staging;
+            if (_recordingGpuFrame is { } frame)
+            {
+                if (initial && frame.DataTextureStaging[i] is null)
+                {
+                    staging = Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit, recoverable: true,
+                        memoryKind: RenderMemoryKind.FrameCopies);
+                    frame.RetainedUploads.Add(staging);
+                }
+                else staging = frame.DataTextureStaging[i] ??= Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit, recoverable: true,
+                    memoryKind: RenderMemoryKind.FrameCopies);
+            }
+            else
+            {
+                staging = texture.Staging ??= Buffer(texture.Destination.Bytes, BufferUsageFlags.TransferSrcBit);
+                _initialTextureUploadsPending |= initial;
+            }
             ReadOnlySpan<byte> pixels = texture.Encoded is { } encoded ? encoded : MemoryMarshal.AsBytes(texture.Values.AsSpan());
             WriteImmediate(staging, pixels);
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
@@ -143,5 +174,19 @@ public sealed unsafe partial class ForwardRenderer
     private void CommitDataTextureCopies()
     {
         foreach (var texture in _dataTextures) texture.SubmittedGeneration = texture.Generation;
+    }
+
+    private void RetireInitialDataTextureStaging()
+    {
+        if (!_initialTextureUploadsPending) return;
+        _initialTextureUploadsPending = false;
+        foreach (var texture in _dataTextures)
+        {
+            if (texture.SubmittedGeneration != 1 || texture.Staging is not { } staging) continue;
+            Free(staging);
+            texture.Staging = null;
+            foreach (var packed in texture.ImageStaging) Free(packed);
+            texture.ImageStaging.Clear();
+        }
     }
 }

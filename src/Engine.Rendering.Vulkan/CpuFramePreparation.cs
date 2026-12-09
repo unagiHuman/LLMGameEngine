@@ -251,6 +251,16 @@ public sealed unsafe partial class ForwardRenderer
         if(!_legacyCpuPreparation&&_uploadedInstancePayload is {} previous&&
             (ReferenceEquals(bytes, previous) || bytes.AsSpan().SequenceEqual(previous)))
         {_cpuInstanceUploadReuses++;return;}
+#if SHADER_DEVELOPMENT_WORKER
+        if (_developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances))
+        {
+            var replacement = Buffer((ulong)_instanceBytes.Length, Silk.NET.Vulkan.BufferUsageFlags.VertexBufferBit);
+            Free(_instances);
+            _instances = replacement;
+            _uploadedInstancePayload = null;
+            _developmentReusedInstanceBuffers--;
+        }
+#endif
         if (partial && !_legacyCpuPreparation && _uploadedInstancePayload is { } current && current.Length == bytes.Length)
         {
             var uploaded = WriteChangedRows(_instances, current, bytes, 160);

@@ -394,8 +394,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
-            _uniform=Buffer(ColorFrameBytes,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
-            _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
+            _uniform=Buffer(ColorFrameBytes,BufferUsageFlags.UniformBufferBit);
+#if SHADER_DEVELOPMENT_WORKER
+            _instances = BorrowMainDevelopmentInstances()!;
+#endif
+            _instances ??= Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);
+            _ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
+            if (!_gpuPresentation) EnsureForwardReadbackCapacity();
             InitializationStage("base-images-buffers",ref initializationStage);
             CreateRasterOutputs();CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);
             // Deferred rasterizes through its authored G-buffer pipelines. Keep the loaded
@@ -466,13 +471,15 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private enum BufferMemoryRole { CpuMapped,GpuStorage,LargeInstanceRows,DirectMeshUpload,StagedMeshTarget }
     private readonly bool _gpuProfileLocalInstanceRows = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_INSTANCE_ROWS") == "1";
-    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false)
+    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false,
+        RenderMemoryKind? memoryKind=null)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TargetAllocation);
 #endif
         if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
         void CheckBuffer(Result result,string operation) { if(recoverable) CandidateCheck(result,operation); else Check(result,operation); }
+        var kind = memoryKind ?? BufferMemoryKind(usage, role);
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
         var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage|BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};
         try
@@ -504,13 +511,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 localType != systemType)
             {
                 allocate.MemoryTypeIndex = localType;
-                try { result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory); }
+                try { result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory, kind: kind, payload: bytes); }
                 catch (RenderContractException e) when (e.Code == "DEVICE_BUDGET_HEAP") { }
             }
             if (result == Result.ErrorOutOfDeviceMemory)
             {
                 allocate.MemoryTypeIndex = systemType;
-                result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory, checkHeap: localMesh);
+                result = AllocateBudgetMemory(_device, in allocate, null, out buffer.Memory, checkHeap: localMesh, kind: kind, payload: bytes);
             }
             CheckBuffer(result,"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckBuffer(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
         }
@@ -520,7 +527,17 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             throw;
         }
     }
-    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit,bool recoverable=false)
+    private RenderMemoryKind BufferMemoryKind(BufferUsageFlags usage, BufferMemoryRole role)
+    {
+        if (_recordingGpuFrame is not null) return RenderMemoryKind.FrameCopies;
+        if ((usage & BufferUsageFlags.UniformBufferBit) != 0) return RenderMemoryKind.Uniforms;
+        if ((usage & (BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit)) != 0)
+            return RenderMemoryKind.GeometryAndInstances;
+        return role == BufferMemoryRole.GpuStorage ? RenderMemoryKind.EngineTargets : RenderMemoryKind.Staging;
+    }
+
+    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false,SampleCountFlags samples=SampleCountFlags.Count1Bit,bool recoverable=false,
+        RenderMemoryKind? memoryKind=null)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.TargetAllocation);
@@ -533,7 +550,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         {
             CheckImage(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
-            CheckImage(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckImage(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
+            var kind = memoryKind ?? (usage == (ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit)
+                ? RenderMemoryKind.AuthorTextures : RenderMemoryKind.EngineTargets);
+            CheckImage(AllocateBudgetMemory(_device,in allocate,null,out image.Memory, kind: kind,
+                payload: ImagePayloadBytes(width, height, format, mipLevels, image.Layers, samples)),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);CheckImage(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
             var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};CheckImage(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();image.AttachmentView=image.View;
             if(HasStencil(format)){view.SubresourceRange.AspectMask=image.BarrierAspect;CheckImage(_vk.CreateImageView(_device,in view,null,out image.AttachmentView),"CreateAttachmentView");Created();}
             return image;
@@ -547,6 +567,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        _developmentScratchBarriers.Remove(buffer);
+#endif
         if (_developmentBorrowedBuffers.Remove(buffer) || _developmentTransferredBuffers.Contains(buffer)) return;
         if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
@@ -724,8 +747,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}
             _vk.Dispose();_context.Dispose();
         }
+        RetireManagedFrameScratch();
 #if SHADER_DEVELOPMENT_WORKER
         DisposeDevelopmentMaterialProof();
+        if (!_poisoned) ValidateRetiredMemoryLedger();
 #endif
         if(_distributionAuditRegistered){var audit=Resources();DistributionResourceAudit.RendererFinished(audit.Live,audit.AllocationBytes,audit.Poisoned);_distributionAuditRegistered=false;}
     }

@@ -749,6 +749,10 @@ try{
                     if($command.views){throw 'GAME_DEV_STATS_VIEWS: pass -ProductPacing to stats.'}
                     $result.stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
                 }
+                if($hasFrameStats){
+                    $memory=(Get-DevFrameStats $script:active).memory
+                    if($memory){$result.memory=$memory}
+                }
                 Write-Host ('GAME_DEV_RESULT '+($result|ConvertTo-Json -Depth 32 -Compress));continue
             }
             if($command.command -ceq 'collect'){

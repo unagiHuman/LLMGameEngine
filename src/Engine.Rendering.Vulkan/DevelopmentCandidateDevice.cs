@@ -36,12 +36,17 @@ public sealed unsafe partial class ForwardRenderer
     private readonly HashSet<string> _developmentBorrowedColorPipelines = new(StringComparer.Ordinal);
     private int _developmentReusedColorPipelines;
     private readonly Dictionary<NativeImage, (string Hash, Format Format)> _developmentSampledImages = [];
-    private int _developmentReusedMeshes, _developmentReusedTextures;
+    private readonly HashSet<NativeBuffer> _developmentScratchBarriers = [];
+    private bool _developmentViewBarrier;
+    private int _developmentReusedMeshes, _developmentReusedTextures, _developmentReusedDataTextures, _developmentReusedTargetBuffers,
+        _developmentReusedTargetImages, _developmentReusedInstanceBuffers;
     private string[] _developmentInheritedHistories = [], _developmentResetHistories = [];
 
     /// <summary>Describe immutable asset and History reuse for the current candidate frame.</summary>
     public DevelopmentCandidateReuse InspectDevelopmentCandidateReuse() => new(_developmentDevice is not null,
-        _developmentReusedMeshes, _developmentReusedTextures, _developmentReusedColorPipelines, _developmentInheritedHistories.ToArray(), _developmentResetHistories.ToArray());
+        _developmentReusedMeshes, _developmentReusedTextures, _developmentReusedColorPipelines, _developmentInheritedHistories.ToArray(), _developmentResetHistories.ToArray())
+        { TargetBuffers = _developmentReusedTargetBuffers, TargetImages = _developmentReusedTargetImages, DataTextures = _developmentReusedDataTextures,
+            InstanceBuffers = _developmentReusedInstanceBuffers };
 
 #endif
 
@@ -89,29 +94,162 @@ public sealed unsafe partial class ForwardRenderer
         _colorStatisticsSupported = donor._colorStatisticsSupported;
         _gpuWorkStatisticsSupported = donor._gpuWorkStatisticsSupported;
         DeviceInfo = donor.DeviceInfo;
-        Capabilities = donor.Capabilities;
+        Capabilities = donor.Capabilities.WithThreeViewOwner(StageThreeViewColors);
         // Account for the reference to the device and instance on each renderer.
         Created();
         Created();
     }
 
 #if SHADER_DEVELOPMENT_WORKER
+    private NativeBuffer? BorrowMainDevelopmentInstances()
+    {
+        if (_resizeCandidate || _legacyCpuPreparation || _developmentDonor is not { _uploadedInstancePayload: { } bytes } donor ||
+            donor._instances.Bytes < (ulong)_instanceBytes.Length || !_developmentBorrowedBuffers.Add(donor._instances))
+            return null;
+        _uploadedInstancePayload = bytes;
+        _developmentReusedInstanceBuffers++;
+        return donor._instances;
+    }
+
+    private NativeBuffer? BorrowDevelopmentDataTexture(RenderStorageBufferDefinition declaration,
+        (string Resource, ThreeImageSampler Layout)[] layouts)
+    {
+        if (_resizeCandidate || _developmentDonor?._dataTexturesByResource.GetValueOrDefault(declaration.Resource) is not { } previous ||
+            previous.SubmittedGeneration != previous.Generation)
+            return null;
+        var prior = previous.Declaration;
+        var data = declaration.DataTexture!;
+        var old = prior.DataTexture!;
+        if (declaration.Extent.Resolve((int)_renderWidth, (int)_renderHeight) !=
+                prior.Extent.Resolve((int)_developmentDonor._renderWidth, (int)_developmentDonor._renderHeight) ||
+            declaration.Format != prior.Format || declaration.Usage != prior.Usage ||
+            declaration.Lifetime != prior.Lifetime || declaration.MipFilter != prior.MipFilter ||
+            data.Filter != old.Filter || data.Address != old.Address || data.ContentSha256 != old.ContentSha256 ||
+            previous.Generation != 1 && !(data.Encoded is { } encoded ? encoded.AsSpan().SequenceEqual(previous.Encoded)
+                : data.Payload.SequenceEqual(MemoryMarshal.AsBytes(previous.Values.AsSpan()))) ||
+            !previous.Images.Select(item => item.Layout).ToHashSet().SetEquals(layouts.Where(item =>
+                item.Resource == declaration.Resource).Select(item => item.Layout)) ||
+            !_developmentBorrowedBuffers.Add(previous.Destination))
+            return null;
+        _developmentReusedDataTextures++;
+        return previous.Destination;
+    }
+
+    // A Describe call can update a previously unchanged texture during a
+    // trial. Give that trial private storage and keep the accepted bytes intact.
+    private void DetachDevelopmentDataTexture(DataTextureGpu texture)
+    {
+        const ImageUsageFlags textureUsage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit;
+        var usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit;
+        if ((texture.Declaration.Usage & RenderBufferUsage.VertexRead) != 0) usage |= BufferUsageFlags.VertexBufferBit;
+        var destination = Buffer(texture.Destination.Bytes, usage, BufferMemoryRole.GpuStorage,
+            memoryKind: RenderMemoryKind.AuthorTextures);
+        var replacements = new ThreeDataImage[texture.Images.Count];
+        for (int i = 0; i < replacements.Length; i++)
+        {
+            var source = texture.Images[i].Image;
+            var image = source.Image;
+            replacements[i] = source with { Image = Image(image.Width, image.Height, image.Format, textureUsage, image.Aspect, image.MipLevels) };
+        }
+
+        Free(texture.Destination);
+        texture.Destination = _pipelineBuffers[texture.Declaration.Resource] = destination;
+        for (int i = 0; i < replacements.Length; i++)
+        {
+            var (layout, previous) = texture.Images[i];
+            Free(previous.Image);
+            texture.Images[i] = (layout, replacements[i]);
+            _threeDataImages[(texture.Declaration.Resource, layout)] = replacements[i];
+        }
+        texture.SubmittedGeneration = 0;
+        _developmentReusedDataTextures--;
+        RefreshSceneBufferDescriptors();
+        foreach (var material in _materials.Values)
+        {
+            if (material.Binding is not { } binding || material.Program is not { } program ||
+                !binding.Fields.Values.Any(field => field.ResourceId == texture.Declaration.Resource)) continue;
+            int count = Math.Max(4, binding.Fields.Count);
+            var buffers = new DescriptorBufferInfo[count];
+            var images = new DescriptorImageInfo[count];
+            var writes = new WriteDescriptorSet[count];
+            fixed (DescriptorBufferInfo* pBuffers = buffers)
+            fixed (DescriptorImageInfo* pImages = images)
+            fixed (WriteDescriptorSet* pWrites = writes)
+            {
+                uint written = WriteMaterialFieldDescriptors(material, program, binding, pBuffers, pImages, pWrites, 0);
+                _vk.UpdateDescriptorSets(_device, written, pWrites, 0, null);
+            }
+        }
+    }
+
+    // Three post targets have no readable retained contents. Both renderers
+    // produce the full target again before consuming it.
+    private NativeBuffer? BorrowDevelopmentPostScratch(IReadOnlyList<string> resources, ulong bytes)
+    {
+        if (_resizeCandidate || _developmentDonor is not { } donor ||
+            _pipelinePaths?.ColorPipeline is not { } plan || donor._pipelinePaths?.ColorPipeline is not { } priorPlan ||
+            plan.Histories.Count != 0 || priorPlan.Histories.Count != 0 || plan.UsesComputeReuse || priorPlan.UsesComputeReuse ||
+            !donor._pipelineBuffers.TryGetValue(resources[0], out var previous) || previous.Bytes != bytes ||
+            !donor._buffers.Contains(previous) || donor._pipelineBuffers.Count(pair => ReferenceEquals(pair.Value, previous)) != resources.Count)
+            return null;
+
+        foreach (string id in resources)
+        {
+            if (!ReferenceEquals(donor._pipelineBuffers.GetValueOrDefault(id), previous)) return null;
+            var current = plan.Buffers.FirstOrDefault(buffer => buffer.Resource == id);
+            var prior = priorPlan.Buffers.FirstOrDefault(buffer => buffer.Resource == id);
+            if (current is not { PostRasterGlsl: true, Lifetime: RenderResourceLifetime.FrameTransient } ||
+                prior is not { PostRasterGlsl: true, Lifetime: RenderResourceLifetime.FrameTransient } ||
+                current.Extent.Resolve((int)_renderWidth, (int)_renderHeight) != prior.Extent.Resolve((int)donor._renderWidth, (int)donor._renderHeight) ||
+                current.Format != prior.Format || current.Usage != prior.Usage || current.MipFilter != prior.MipFilter)
+                return null;
+            var producer = plan.Passes.SingleOrDefault(pass => pass.Output == id);
+            var priorProducer = priorPlan.Passes.SingleOrDefault(pass => pass.Output == id);
+            if (producer?.Shader is not { } shader || priorProducer?.Shader is not { } priorShader ||
+                producer.UpdateMode != RenderComputeUpdateMode.EveryFrame || priorProducer.UpdateMode != RenderComputeUpdateMode.EveryFrame ||
+                shader.Manifest.BinarySha256 != priorShader.Manifest.BinarySha256)
+                return null;
+        }
+
+        if (!_developmentBorrowedBuffers.Add(previous)) return null;
+        _developmentScratchBarriers.Add(previous);
+        donor._developmentScratchBarriers.Add(previous);
+        _developmentReusedTargetBuffers++;
+        return previous;
+    }
+
+    private void RecordDevelopmentScratchBarriers()
+    {
+        const AccessFlags access = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
+        if (_developmentViewBarrier)
+        {
+            var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = access, DstAccessMask = access };
+            _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0,
+                1, in barrier, 0, null, 0, null);
+            _developmentViewBarrier = false;
+        }
+        foreach (var buffer in _developmentScratchBarriers)
+            FiniteValidationBarrier(buffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, access, access);
+        _developmentScratchBarriers.Clear();
+    }
+
     private MeshTarget? BorrowDevelopmentMesh(ForwardMesh mesh, ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices)
     {
         if (_developmentDonor is not { } donor || RequiresMutableMesh(mesh) || mesh.HasVertexStreams ||
             !donor._meshes.TryGetValue(mesh.Id, out var existing) || existing.MutableGeometry ||
-            existing.VertexStreams is not null || existing.Placement == MeshMemoryPlacement.HostMapped ||
+            existing.VertexStreams is not null ||
             !vertices.SequenceEqual(existing.VertexBytes) || !indices.SequenceEqual(existing.IndexBytes) ||
             !MemoryMarshal.AsBytes(mesh.TangentData).SequenceEqual(existing.TangentBytes))
             return null;
 
         var target = existing.CopyReceipt();
         target.OwnedSource = null;
-        target.LocalShadowGeometry = null;
         target.LocalShadowBounds = null;
         _developmentBorrowedBuffers.Add(target.Vertices);
         _developmentBorrowedBuffers.Add(target.Indices);
         if (target.Tangents is not null) _developmentBorrowedBuffers.Add(target.Tangents);
+        if (target.LocalShadowGeometry?.Vertices is { } shadowVertices) _developmentBorrowedBuffers.Add(shadowVertices);
+        if (target.LocalShadowGeometry?.Indices is { } shadowIndices) _developmentBorrowedBuffers.Add(shadowIndices);
         _developmentReusedMeshes++;
         return target;
     }
@@ -270,10 +408,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         lock (RenderDeviceMemoryLedger.Sync)
         {
-            if (previous._budgetAllocations.Remove(memory.Handle, out long reserved))
+            if (previous._budgetAllocations.Remove(memory.Handle, out var reserved))
             {
                 _budgetAllocations.Add(memory.Handle, reserved);
-                RenderDeviceMemoryLedger.Add(_memoryDeviceKey, previous._budgetOwner, -reserved);
+                RenderDeviceMemoryLedger.Add(_memoryDeviceKey, previous._budgetOwner, reserved, remove: true);
                 RenderDeviceMemoryLedger.Add(_memoryDeviceKey, _budgetOwner, reserved);
             }
         }
@@ -296,5 +434,11 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
 /// <summary>Reuse observed for a private development candidate on the window's logical device.</summary>
 public sealed record DevelopmentCandidateReuse(bool SameDevice, int Meshes, int Textures,
-    int ColorPipelines, string[] InheritedHistories, string[] ResetHistories);
+    int ColorPipelines, string[] InheritedHistories, string[] ResetHistories)
+{
+    public int TargetBuffers { get; init; }
+    public int TargetImages { get; init; }
+    public int DataTextures { get; init; }
+    public int InstanceBuffers { get; init; }
+}
 #endif

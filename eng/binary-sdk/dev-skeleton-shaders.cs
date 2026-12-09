@@ -405,7 +405,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                                     throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_FAILED", diagnosticFailure);
                                 validateCombined?.Invoke();
                             }
-                            finally { timing?.Record("validation", validationStart); }
+                            finally
+                            {
+                                timing?.Record("validation", validationStart);
+                                if (timing is not null && !owner.Resources().Poisoned)
+                                    timing.CandidateMemory = owner.InspectResourceBudget();
+                            }
                             adoptionStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         });
                         adoptedComposition = true;

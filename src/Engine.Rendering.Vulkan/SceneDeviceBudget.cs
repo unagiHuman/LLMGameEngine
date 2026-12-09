@@ -59,10 +59,35 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
             throw new RenderContractException("SCENE_BOUNDS",
                 $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
+#if SHADER_DEVELOPMENT_WORKER
+        bool borrowed = _developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances);
+        if (borrowed && _instances.Bytes >= (ulong)bytes)
+        {
+            var staging = new byte[bytes];
+            BudgetManagedFrameScratchDelta(bytes - _instanceBytes.Length);
+            _instanceBytes = staging;
+            return;
+        }
+#endif
         var role = _gpuProfileLocalInstanceRows && _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
             ? BufferMemoryRole.LargeInstanceRows : BufferMemoryRole.CpuMapped;
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit,role);
-        try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_instanceBytes.Length);var old=_instances;_instances=candidate;_instanceBytes=staging;Free(old);}
+        try
+        {
+            var staging = new byte[bytes];
+            BudgetManagedFrameScratchDelta(bytes - _instanceBytes.Length);
+            var old = _instances;
+            _instances = candidate;
+            _instanceBytes = staging;
+            Free(old);
+#if SHADER_DEVELOPMENT_WORKER
+            if (borrowed)
+            {
+                _uploadedInstancePayload = null;
+                _developmentReusedInstanceBuffers--;
+            }
+#endif
+        }
         catch{Free(candidate);throw;}
     }
     private void EnsureUiBufferCapacity(int count)
@@ -72,7 +97,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FRAME_PROFILE",
                 $"Forward color UI quads={count}, buffer capacity={_uiBytes.Length / (6 * 24)}. Reduce the quad count or use a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
-        try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_uiBytes.Length);var old=_ui;_ui=candidate;_uiBytes=staging;Free(old);}
+        try{var staging=new byte[bytes];BudgetManagedFrameScratchDelta(bytes-_uiBytes.Length);var old=_ui;_ui=candidate;_uiBytes=staging;Free(old);}
         catch{Free(candidate);throw;}
     }
 }
