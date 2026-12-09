@@ -781,10 +781,11 @@ public sealed unsafe partial class ForwardRenderer
             Pipeline current = default;
             if (scene.Camera.ThreeRenderOrder)
             {
-                foreach (int index in Enumerable.Range(0, visible).Where(i => sequence.Includes(mask, instances[i]) &&
-                    scene.Materials[instances[i].MaterialIndex].Blend == ForwardMaterialBlend.Opaque)
-                    .OrderBy(i => instances[i].RenderOrder))
-                    DrawForwardMaterial(scene, frame, instances[index], index, 1, ref current, ref draws);
+                foreach (var range in ThreeOrderedOpaqueRanges(input, instances, sequence, mask))
+                {
+                    DrawForwardMaterial(scene, frame, instances[range.Offset], range.Offset, range.Count, ref current, ref draws);
+                    if (range.Count > 1) instanceDraws++;
+                }
                 RecordThreeOrderedTransparency(input, frame, instances, ref draws, ref instanceDraws, sequence, mask);
                 continue;
             }
@@ -904,6 +905,71 @@ public sealed unsafe partial class ForwardRenderer
         return end - index;
     }
 
+    private readonly HashSet<(string Material, string Reason)> _reportedThreeInstanceSplits = [];
+
+    private void ReportThreeInstanceSplit(ForwardMaterial material, string reason)
+    {
+        if (_reportedThreeInstanceSplits.Add((material.Id, reason)))
+            Console.WriteLine($"THREE_INSTANCED_MESH_SPLIT: '{material.Id}' uses separate draws ({reason}).");
+    }
+
+    private List<OpaqueDrawRange> ThreeOrderedOpaqueRanges(ForwardFrameInput input, List<ForwardInstance> instances,
+        ThreeRasterSequence? sequence = null, uint mask = 0)
+    {
+        var ranges = new List<OpaqueDrawRange>();
+        int visible = ForwardGeometryVisibleCount;
+        for (int offset = 0; offset < visible;)
+        {
+            var first = instances[offset];
+            var material = input.Scene.Materials[first.MaterialIndex];
+            if (material.Blend != ForwardMaterialBlend.Opaque ||
+                (sequence is null ? material.PbrMaps?.UsesTransmission == true : !sequence.Includes(mask, first)))
+            {
+                offset++;
+                continue;
+            }
+
+            int end = offset + 1;
+            if (input.Instanced && first.BatchInstance)
+            {
+                bool mirrored = UsesMirroredFaces(material, first);
+                while (end < visible)
+                {
+                    var row = instances[end];
+                    if (!row.BatchInstance || row.MeshIndex != first.MeshIndex || row.MaterialIndex != first.MaterialIndex) break;
+                    string? reason = ThreeInstanceSplitReason(material, first, row, mirrored, sequence, mask);
+                    if (reason is not null)
+                    {
+                        ReportThreeInstanceSplit(material, reason);
+                        break;
+                    }
+                    end++;
+                }
+            }
+            ranges.Add(new(offset, end - offset));
+            offset = end;
+        }
+
+        // Preserve the former stable row sort, including equal-depth ties. Every range
+        // represents consecutive packed rows with the same render priority.
+        ranges.Sort((a, b) =>
+        {
+            int order = instances[a.Offset].RenderOrder.CompareTo(instances[b.Offset].RenderOrder);
+            return order != 0 ? order : a.Offset.CompareTo(b.Offset);
+        });
+        return ranges;
+    }
+
+    private static string? ThreeInstanceSplitReason(ForwardMaterial material, ForwardInstance first, ForwardInstance row,
+        bool mirrored, ThreeRasterSequence? sequence = null, uint mask = 0)
+    {
+        if (row.RenderOrder != first.RenderOrder) return "different renderOrder";
+        if (row.ReceiveShadow != first.ReceiveShadow) return "different shadow bindings";
+        if (UsesMirroredFaces(material, row) != mirrored) return "different face winding";
+        if (sequence is not null && !sequence.Includes(mask, row)) return "different render layers";
+        return null;
+    }
+
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,
         ref int draws,ref int instanceDraws, ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
@@ -927,6 +993,16 @@ public sealed unsafe partial class ForwardRenderer
         }
         // An explicitly ordered premultiplied collection is sorted in its own pass.
         // Its priority alone must not make every opaque instance a separate draw.
+        if (hasRenderOrder && blend == ForwardMaterialBlend.Opaque && input.Scene.Camera.ThreeRenderOrder)
+        {
+            foreach (var range in ThreeOrderedOpaqueRanges(input, instances))
+            {
+                DrawForwardMaterial(input.Scene, target.Set, instances[range.Offset], range.Offset, range.Count,
+                    ref currentPipeline, ref draws, depthPhase: depthPhase);
+                if (range.Count > 1) instanceDraws++;
+            }
+            return;
+        }
         if (hasRenderOrder)
         {
             foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
@@ -1130,6 +1206,11 @@ public sealed unsafe partial class ForwardRenderer
                     count++;
                 }
             }
+            if (scene.Camera.ThreeRenderOrder && input.Instanced && first.BatchInstance && count == 1 &&
+                i + 1 < _orderedPremultiplied.Count &&
+                instances[_orderedPremultiplied[i + 1].Offset] is { BatchInstance: true } nextRow &&
+                nextRow.MaterialIndex == first.MaterialIndex && nextRow.MeshIndex == first.MeshIndex)
+                ReportThreeInstanceSplit(material, "individually sorted transparent rows");
             if (namedAuthorOrder) current = default;
             DrawForwardMaterial(scene, frame, first, start.Offset, count, ref current, ref draws,
                 recordProgram: !scene.Camera.ThreeRenderOrder || !RenderSceneTransparency.IsSorted(material.Blend));
@@ -1144,6 +1225,8 @@ public sealed unsafe partial class ForwardRenderer
         // A double-sided batch draws every back face before the front faces. Culling
         // compacts the stream, and differing winding can still split a face into spans.
         int faces = HasTwoFaceDraws(material) ? 2 : 1;
+        if (faces > 1 && input.Instanced && end - start > 1)
+            ReportThreeInstanceSplit(material, "transparent back-face and front-face passes");
         for (int face = 0; face < faces; face++)
             for (int i = start; i < end;)
             {
@@ -1155,10 +1238,20 @@ public sealed unsafe partial class ForwardRenderer
                     while (i + count < end)
                     {
                         int next = _orderedPremultiplied[i + count].Offset;
-                        if (next != offset + count) break;
+                        if (next != offset + count)
+                        {
+                            ReportThreeInstanceSplit(material, "nonconsecutive packed transparent rows");
+                            break;
+                        }
                         var row = instances[next];
-                        if (row.MeshIndex != first.MeshIndex || row.MaterialIndex != first.MaterialIndex ||
-                            row.ReceiveShadow != first.ReceiveShadow || UsesMirroredFaces(material, row) != mirrored) break;
+                        if (row.MeshIndex != first.MeshIndex || row.MaterialIndex != first.MaterialIndex) break;
+                        string? reason = row.ReceiveShadow != first.ReceiveShadow ? "different shadow bindings" :
+                            UsesMirroredFaces(material, row) != mirrored ? "different face winding" : null;
+                        if (reason is not null)
+                        {
+                            ReportThreeInstanceSplit(material, reason);
+                            break;
+                        }
                         count++;
                     }
                 current = default;

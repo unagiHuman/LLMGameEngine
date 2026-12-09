@@ -21,6 +21,7 @@ public static partial class THREE
 
         public Vector2 set(double x, double y) => Require<Vector2>("set(x, y)").set(x, y);
         public Vector3 set(double x, double y, double z) => Require<Vector3>("set(x, y, z)").set(x, y, z);
+        public Vector4 set(double x, double y, double z, double w) => Require<Vector4>("set(x, y, z, w)").set(x, y, z, w);
 
         private T Require<T>(string operation) => RawValue is T value ? value
             : throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE",
@@ -32,6 +33,7 @@ public static partial class THREE
         public static implicit operator UniformValue(bool value) => new(value);
         public static implicit operator UniformValue(Vector2? value) => From(value);
         public static implicit operator UniformValue(Vector3? value) => From(value);
+        public static implicit operator UniformValue(Vector4? value) => From(value);
         public static implicit operator UniformValue(Matrix4? value) => From(value);
         public static implicit operator UniformValue(Color? value) => From(value);
         public static implicit operator UniformValue(Texture? value) => From(value);
@@ -44,6 +46,7 @@ public static partial class THREE
         public static explicit operator bool(UniformValue value) => value.Require<bool>("conversion");
         public static explicit operator Vector2(UniformValue value) => value.Require<Vector2>("conversion");
         public static explicit operator Vector3(UniformValue value) => value.Require<Vector3>("conversion");
+        public static explicit operator Vector4(UniformValue value) => value.Require<Vector4>("conversion");
         public static explicit operator Matrix4(UniformValue value) => value.Require<Matrix4>("conversion");
         public static explicit operator Color(UniformValue value) => value.Require<Color>("conversion");
         public static explicit operator Texture(UniformValue value) => value.Require<Texture>("conversion");

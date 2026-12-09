@@ -247,6 +247,7 @@ public sealed partial class ColorPipelineBuilder
             s.RequirePostImageSampler(r.Name, PostImageSampling.Names(package.Program).Contains(r.Name, StringComparer.Ordinal));
             if (screen && s.Kind != "storageBuffer" &&
                 !(output.PostRasterGlsl && s is { Kind: "colorBuffer", Producer: not null }) &&
+                !(output.PostRasterGlsl && RenderViews.IsPostSamplerLayout(s.Asset)) &&
                 s is not { Kind: "depth2D", DepthProducer: null }
                 && s.ForwardShadowLightId is null)
                 throw new RenderContractException("GLSL_SCREEN_TARGET_SAMPLE", "A GlslScreenTarget can read main depth, a named Forward sun, and numerical textures: " + r.Name + ".");

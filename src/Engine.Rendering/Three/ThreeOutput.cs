@@ -1,5 +1,5 @@
 using Engine.Rendering;
-using System.Numerics;
+using N = System.Numerics;
 using Rgb = Engine.Rendering.ShaderExpr<Engine.Rendering.ShaderFloat3>;
 using Rgba = Engine.Rendering.ShaderExpr<Engine.Rendering.ShaderFloat4>;
 
@@ -28,7 +28,7 @@ public static partial class THREE
         internal Texture? ScreenBackground { get; private set; }
         private bool CompensateScreen => composer is null && declaration[^1].Scene is not null;
         private ShaderProgram? compensateClear;
-        private readonly Dictionary<Vector4, Vector4> screenClears = new();
+        private readonly Dictionary<N.Vector4, N.Vector4> screenClears = new();
 
         private ThreeDisplay DisplaySettings()
         {
@@ -73,7 +73,7 @@ public static partial class THREE
             return background;
         }
 
-        private Vector4 ScreenClear(Vector4 color)
+        private N.Vector4 ScreenClear(N.Vector4 color)
         {
             if (Display.Tone == ToneMapOperator.None) return color;
             if (screenClears.TryGetValue(color, out var previous)) return previous;
@@ -83,7 +83,7 @@ public static partial class THREE
                 var input = graph.Input<ShaderFloat4>("clear");
                 compensateClear = graph.Build("threeScreenClear", graph.Compose(Display.UndoTone(graph, graph.Rgb(input)), graph.Component(input, 3)));
             }
-            var clear = ShaderEvaluator.Evaluate(compensateClear, new Dictionary<string, Vector4> { ["clear"] = color });
+            var clear = ShaderEvaluator.Evaluate(compensateClear, new Dictionary<string, N.Vector4> { ["clear"] = color });
             if (screenClears.Count == 16) screenClears.Clear();
             screenClears.Add(color, clear);
             return clear;

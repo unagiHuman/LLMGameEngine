@@ -708,6 +708,10 @@ Three Cook uses the available device-local Vulkan heap to set the scene input an
 
 With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
 
+## THREE_INSTANCED_MESH_SPLIT
+
+The renderer reports the material ID and reason once per material and reason when these rows need separate draws. Ordered opaque rows can split at differences in `renderOrder`, layer membership, shadow binding or face winding. Transparent rows can require separate draws for face passes, individual sorting or gaps in the packed rows. Keep compatible instances together where their raster state and intended order allow it.
+
 ## GPU_PRESENT_EXTENT
 
 The regular windowed Forward path was given explicit render or output extents other than 1920×1080.

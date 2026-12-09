@@ -431,6 +431,10 @@ public sealed class RenderViews
 
     internal static TextureCubeAsset CubeSamplerLayout => CubeSlot.Value;
 
+    internal static bool IsPostSamplerLayout(Texture2DAsset? asset)
+        => asset is not null && (asset.ContentSha256 == DepthSlot.ContentSha256 ||
+            asset.ContentSha256 == LinearColorSlot.ContentSha256 || asset.ContentSha256 == FilteredColorSlot.ContentSha256);
+
     internal long ValidateAttachments(int outputWidth, int outputHeight, int maxDimension, RenderBudgetPolicy? policy)
     {
         int maximum = policy is null ? Math.Min(DefaultMaxDimension, maxDimension) : maxDimension;
