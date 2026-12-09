@@ -866,11 +866,36 @@ try{
             $inputTiming=@{savedUtcTicks=$lastWriteUtcTicks;detectedUtcTicks=$detectedUtcTicks}
             $ignoredNext=Get-IgnoredInputs;$ignoredChanged=@(Changed $ignored $ignoredNext);$ignored=$ignoredNext
             if($ignoredChanged.Count){Write-Host ('GAME_DEV_IGNORED_INPUTS: '+(($ignoredChanged|Select-Object -First 8) -join ', '))}
+            if($script:active.shaderEnabled -and ($accepted.ContainsKey($threeSceneFile) -or $next.ContainsKey($threeSceneFile))){
+                $addonReceipt=Join-Path $script:active.control 'shader-work/three-addon-inputs.json'
+                if([IO.File]::Exists($addonReceipt)){
+                    $addonInputs=[IO.File]::ReadAllText($addonReceipt)|ConvertFrom-Json -AsHashtable
+                    foreach($path in $addonInputs.Keys){
+                        if($next[$path] -ine $addonInputs[$path]){
+                            $forceProcess=$true
+                            $fallbackReason="GAME_DEV_THREE_ASSET_TIER3: '$path' changed or was removed."
+                            break
+                        }
+                    }
+                    # Files the scene never loaded cannot change its owned addon snapshot.
+                    if(-not $forceProcess){
+                        $changed=@($changed | Where-Object {$_ -notmatch '^assets/.+\.(glb|gltf|hdr)$'})
+                    }
+                }else{
+                    # Older development hosts do not write the Cook input receipt.
+                    $hasPossibleAddon=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr)$'}).Count -gt 0
+                    if($hasPossibleAddon -and @($changed | Where-Object {$_ -like 'assets/*' -or (Test-DevThreeSource $_) -or $shaderFiles -ccontains $_}).Count){
+                        $forceProcess=$true
+                        $fallbackReason='GAME_DEV_THREE_ASSET_TIER3: the development host does not report its glTF/HDR inputs.'
+                    }
+                }
+            }
             if($changed.Count -eq 0 -and $command.command -ceq 'update' -and -not $forceProcess){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 Send-Capture $script:active $capture $view $views $captureTicks
                 $captureClock.Stop()
+                $accepted=$next
                 $reply=@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds;captureTiming=$script:devCaptureTiming;inputScanMs=$inputClock.Elapsed.TotalMilliseconds}
                 Add-MaterialDiagnostic $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
@@ -896,15 +921,6 @@ try{
                 $changed | Where-Object {$_ -match '^assets/.+\.(png|jpe?g)$'}
             })
             $threeSourceChanges=@($changed | Where-Object {Test-DevThreeSource $_})
-            # A cooked model changes the retained hierarchy, not only its shader
-            # fields. Prepare and present a private generation before retiring it.
-            if($script:active.shaderEnabled -and ($accepted.ContainsKey($threeSceneFile) -or $next.ContainsKey($threeSceneFile))){
-                $threeModels=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr)$'})
-                if($threeModels.Count -and @($changed | Where-Object {$_ -like 'assets/*' -or $threeSourceChanges -ccontains $_ -or $shaderFiles -ccontains $_}).Count){
-                    $forceProcess=$true
-                    $fallbackReason='GAME_DEV_THREE_ASSET_TIER3: prepare a new owned glTF/HDR scene generation.'
-                }
-            }
             $assetChanges=@($changed | Where-Object {$_ -like 'assets/*' -and $threeImages -notcontains $_})
             if($hasAssets -and $assetChanges.Count -and $assetChanges.Count -eq $changed.Count -and $script:active.hot -and
                 -not $forceProcess -and $command.command -ceq 'update'){
@@ -965,17 +981,23 @@ try{
                     $accepted=$next;$recovered=$false
                     $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                 }
-                $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
-                    elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);externalSideEffectsRolledBack=$false;
-                    sourceHashes=$sourceHashes;shader=$changedShaders;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupPath=$result.setupPath;setupPathReason=$result.setupPathReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
-                    applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;
-                    inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;
-                    captureTiming=$shot.timing;
-                    capture=$(if($result.applied -and -not $shot.error){$capture});captureError=$shot.error}
-                if($result.glslControl){$reply.glslControl=$result.glslControl}
-                if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic}
-                Add-MaterialDiagnostic $script:active $reply
-                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
+                if(-not $result.applied -and $result.reason -match '^(Shader: )?GAME_DEV_THREE_ASSET_TIER3:'){
+                    $fallbackReason=[string]$result.reason
+                    $forceProcess=$true
+                    Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
+                }else{
+                    $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
+                        elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);externalSideEffectsRolledBack=$false;
+                        sourceHashes=$sourceHashes;shader=$changedShaders;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupPath=$result.setupPath;setupPathReason=$result.setupPathReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
+                        applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;
+                        inputScanMs=$inputClock.Elapsed.TotalMilliseconds;saveDetectionMs=$editAgeMs;inputTiming=$inputTiming;hostTiming=$result.hostTiming;
+                        captureTiming=$shot.timing;
+                        capture=$(if($result.applied -and -not $shot.error){$capture});captureError=$shot.error}
+                    if($result.glslControl){$reply.glslControl=$result.glslControl}
+                    if($result.diagnostic){$reply.code=$result.diagnostic.code;$reply.diagnostic=$result.diagnostic}
+                    Add-MaterialDiagnostic $script:active $reply
+                    Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
+                }
             }
             if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and
                 ($changedShaders.Count -eq 1 -or $hasCombinedShaders) -and

@@ -69,11 +69,11 @@ internal static partial class ShaderGlslSyntax
         => Error("SHADER_GLSL_UNSUPPORTED", at, "Unsupported GLSL construct: " + at.Text,
             "Use the documented GLSL subset and explicit bound inputs.");
 
-    internal static Unit Parse(string source, string file,bool vertex=false,bool linkedMaterial=false)
+    internal static Unit Parse(string source, string file,bool vertex=false,bool linkedMaterial=false,bool three=false)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
-        var tokens = Lex(source, file, vertex);
+        var tokens = Lex(source, file, vertex, three: three);
         return new Parser(tokens, vertex || linkedMaterial).Parse() with
         {
             TokenCount = tokens.Count - 1,
@@ -86,7 +86,7 @@ internal static partial class ShaderGlslSyntax
     }
 
     private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true,
-        Preprocessor? preprocessor=null,bool raw=false)
+        Preprocessor? preprocessor=null,bool raw=false,bool three=false)
     {
         var tokens = new List<Token>(); var macros = new Dictionary<string, List<Token>>(StringComparer.Ordinal);
         int p=0, line=1, col=1; bool lineStart=true;
@@ -119,8 +119,8 @@ internal static partial class ShaderGlslSyntax
             {
                 while(p<source.Length&&source[p]!='\n')Advance();
                 string directive=source[(start+1)..p].Trim();
-                if (preprocessor is null && Preprocessor.ExtendedDirective(directive))
-                    return Lex(source, file, vertex, allowInclude, new Preprocessor(file, vertex, allowInclude));
+                if (preprocessor is null && (Preprocessor.ExtendedDirective(directive) || three && Preprocessor.IsInclude(directive)))
+                    return Lex(source, file, vertex, allowInclude, new Preprocessor(file, vertex, allowInclude, three), three: three);
                 if (preprocessor is not null)
                 {
                     while (directive.EndsWith('\\') && p < source.Length)

@@ -217,7 +217,7 @@ public static partial class THREE
             // Material IDs keep independent values and textures. For stock shaders,
             // fog and shadow/side selection are uniforms, instance flags or Cook variants.
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
-            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped),
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped, bool InvertFacing),
                 ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
@@ -232,7 +232,8 @@ public static partial class THREE
                     continue;
                 }
                 if (recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;
-                var key = (material.vertexShader, material.fragmentShader, material.UniformSignature(), material.UsesTranslucentProgram, material.CaptureBlend() is not null, material.displacementBound, material.toneMapped);
+                var key = (material.CookVertexSource, material.fragmentShader, material.UniformSignature(), material.UsesTranslucentProgram,
+                    material.CaptureBlend() is not null, material.displacementBound, material.toneMapped, material.InvertFrontFacing);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
             }

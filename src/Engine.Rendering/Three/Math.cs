@@ -127,6 +127,34 @@ public static partial class THREE
         public Vector4 clone() => new(x, y, z, w);
     }
 
+    /// <summary>A mutable 3×3 matrix with column-major elements and column-vector semantics.</summary>
+    public sealed class Matrix3
+    {
+        private readonly float[] storage = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        public Matrix4.Elements elements { get; }
+        public bool isMatrix3 => true;
+
+        public Matrix3() => elements = new(storage);
+
+        public Matrix3(double n11, double n12, double n13, double n21, double n22, double n23,
+            double n31, double n32, double n33) : this() => set(n11, n12, n13, n21, n22, n23, n31, n32, n33);
+
+        public Matrix3 set(double n11, double n12, double n13, double n21, double n22, double n23,
+            double n31, double n32, double n33)
+        {
+            (storage[0], storage[1], storage[2]) = (ToFloat(n11), ToFloat(n21), ToFloat(n31));
+            (storage[3], storage[4], storage[5]) = (ToFloat(n12), ToFloat(n22), ToFloat(n32));
+            (storage[6], storage[7], storage[8]) = (ToFloat(n13), ToFloat(n23), ToFloat(n33));
+            return this;
+        }
+
+        public Matrix3 identity() => set(1, 0, 0, 0, 1, 0, 0, 0, 1);
+        public Matrix3 copy(Matrix3 m) { m.storage.CopyTo(storage, 0); return this; }
+        public Matrix3 clone() => new Matrix3().copy(this);
+
+        internal N.Vector3 Column(int i) => new(storage[3 * i], storage[3 * i + 1], storage[3 * i + 2]);
+    }
+
     /// <summary>A mutable matrix with column-major elements and column-vector semantics.</summary>
     public sealed class Matrix4
     {
