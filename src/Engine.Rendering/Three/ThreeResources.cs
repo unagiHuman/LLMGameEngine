@@ -151,7 +151,10 @@ public static partial class THREE
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
                     if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i)
-                        throw new RenderContractException("THREE_SAMPLER_ORDER", $"{draw.Id}/{name} reads {source.Id} before it is produced.");
+                        throw new RenderContractException("THREE_SAMPLER_ORDER", numerical && source.Kind == SourceKind.NumericTarget
+                            ? $"{draw.Id}/{name} reads {source.Id} before it is drawn. A previous-frame read of another target is not supported: the engine keeps a numeric target's previous frame only for the draw that writes that same target (GLSL_PASS_HISTORY_OWNER)."
+                            : $"{draw.Id}/{name} reads {source.Id} before it is produced.")
+                        { Hint = "Draw the target before reading it in the same frame, or keep the state in one target and read it with the seed-then-step order within a frame." };
                     if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
                             "Render numerical targets before the scene and read only DataTexture or an earlier numerical target.");
@@ -243,6 +246,12 @@ public static partial class THREE
             if (texture is RenderTargetTexture { Target.DepthOnly: true })
                 throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", $"Sampler '{name}' needs depthTexture for a depth-only target.");
             if (sources.TryGetValue(texture, out var source)) return source;
+            if (texture is DepthTexture composerDepth && composer?.Target?.depthTexture == composerDepth)
+            {
+                // The EffectComposer target depth is the RenderPass scene depth.
+                sources.Add(composerDepth, source = new("three-composer-depth", SourceKind.Main, composerDepth, RenderViewPlane.Depth));
+                return source;
+            }
             if (texture is CubeRenderTargetTexture cube)
             {
                 CheckCubeTexture(cube, name);
