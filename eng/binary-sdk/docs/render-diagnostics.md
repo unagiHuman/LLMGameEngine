@@ -2,6 +2,30 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## THREE_MATERIAL_PARAMETER
+
+The message identifies an unsupported material property. For `bumpMap` and `bumpScale`, author a tangent-space `normalMap`. For `displacementMap`, `displacementScale` and `displacementBias`, displace the geometry or use a cooked vertex shader. For Physical volume, anisotropy and dispersion controls, choose the corresponding native Forward options where available.
+
+API: `Engine.Three.THREE.MeshPhysicalMaterial`, `Engine.Three.THREE.MeshStandardMaterial`
+
+## THREE_MATERIAL_MAP
+
+Use a texture created inside `ThreeScene.Create()`, with a `DataTexture`, `TextureLoader` 2D texture or cooked color target. `THREE_MATERIAL_MAP_COLOR_SPACE` identifies a numeric image that needs `NoColorSpace`.
+
+API: `Engine.Three.THREE.MeshStandardMaterial`
+
+## THREE_MATERIAL_VARIANT
+
+Cook each required set of map slots and each enabled/disabled `alphaTest` or `transmission` variant in `ThreeScene.Create()`. Change numeric values within the variant or assign a cooked material. `THREE_AO_UV1_NOT_COOKED` requires a first-frame mesh with that material and a two-component `uv1` stream.
+
+API: `Engine.Three.THREE.MeshStandardMaterial`, `Engine.Three.THREE.BufferGeometry`
+
+## THREE_ENV_MAP
+
+Supply an owned HDRLoader texture or a 2:1 RGBA `DataTexture` with `EquirectangularReflectionMapping`. For a cube texture, declare the captured `WebGLCubeRenderTarget` and its first-frame use. `THREE_ENV_MAP_LAYOUT_CHANGED` requires a new scene generation after changing the baked equirectangular image.
+
+API: `Engine.Three.THREE.MeshStandardMaterial`, `Engine.Three.THREE.PMREMGenerator`
+
 ## DEVICE_BUDGET_MEMORY
 
 The allocation would exceed the application's native limit. The message includes the requested bytes and the current native categories and host staging for the requesting renderer and the other renderers on that device. During a development replacement those groups include the candidate and the accepted renderer. A borrowed allocation is charged once and moves to the candidate only after acceptance.

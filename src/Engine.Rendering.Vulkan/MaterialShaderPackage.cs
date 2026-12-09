@@ -154,7 +154,7 @@ public sealed class MaterialShaderPackage
         if (!Enum.IsDefined(m.ShadowDepth) || m.ShadowDepth != ShadowDepthMode.Legacy &&
             (m.MaskedShadowVersion != 1 || m.TextureSamplingVersion != IndependentTextureSampling.Version))
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if((MaterialShaderAuthoring.IsGlslDiscard(fragment)||MaterialShaderAuthoring.IsAlphaToCoverage(fragment)||MaterialShaderAuthoring.IsThreeAlphaTest(fragment))&&m.MaskedShadowVersion!=1)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.SchemaVersion!=SchemaFor(fragment,vertex,m.BaseSchema is 2 or 4)||m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment,vertex))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         var rasterNames = RasterNames(fragment);
         if (rasterNames is null ? m.RasterOutputNames is not null :

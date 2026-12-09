@@ -63,7 +63,7 @@ public sealed class MaterialProgramLibrary
             var fragment = package.Fragment;
             if (MaterialShaderAuthoring.IsTemporal(fragment) && MaterialShaderAuthoring.IsPremultiplied(fragment))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
-            bool supportedCutout = MaterialShaderAuthoring.IsAlphaToCoverage(fragment) ||
+            bool supportedCutout = MaterialShaderAuthoring.IsAlphaToCoverage(fragment) || MaterialShaderAuthoring.IsThreeAlphaTest(fragment) ||
                 MaterialShaderAuthoring.IsGlslDiscard(fragment) &&
                     (MaterialShaderAuthoring.IsGlslLit(fragment) || ThreeVertexInputs.IsThreeProgram(fragment)) ||
                 RenderGrassPopulation.IsMaterial(fragment);

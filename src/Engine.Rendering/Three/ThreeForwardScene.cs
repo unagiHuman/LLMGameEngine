@@ -54,7 +54,9 @@ public static partial class THREE
         public ForwardSceneLighting? SceneLighting => acceptedForward.Lighting;
 
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardRecipes = new();
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> forwardUv1Recipes = new();
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedForwardRecipes = new();
+        private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedUv1Recipes = new();
         private readonly List<ThreeMaterialRecipe> forwardRecipeOrder = [];
         private readonly List<LightValue> lightValues = [];
         private ForwardFrame acceptedForward = new(null, [], []);
@@ -70,24 +72,25 @@ public static partial class THREE
             N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
             ShadowValue? Shadow = null);
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
-            N.Vector3 Up, ShadowLens Lens);
+            N.Vector3 Up, ShadowLens Lens, string Owner = "DirectionalLight", string Name = "");
 
-        private ThreeMaterialRecipe CaptureForwardMaterial(MeshColorMaterial material, bool instanced = false)
+        private ThreeMaterialRecipe CaptureForwardMaterial(MeshColorMaterial material, bool instanced = false, bool aoUv1 = false)
         {
-            var captured = instanced ? instancedForwardRecipes : forwardRecipes;
+            var captured = aoUv1 ? instanced ? instancedUv1Recipes : forwardUv1Recipes : instanced ? instancedForwardRecipes : forwardRecipes;
             if (captured.TryGetValue(material, out var existing)) return existing;
             CheckCookMaterial(material);
             material.CheckAlive();
-            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced, aoUv1: aoUv1);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
+            values.AddAuxiliarySamplers(uniforms);
             var samplers = new ShaderMaterial(new() { uniforms = uniforms }, register: false);
             values.SyncSampler(samplers);
             var recipe = new ThreeMaterialRecipe(Name("threeSurface", (uint)forwardRecipeOrder.Count), samplers)
             {
                 Standard = values,
                 PerViewCamera = true,
-                Sample = (name, graph) => MaterialSampler(graph, name, samplers)
+                Sample = (name, graph) => MaterialSampler(graph, name, samplers, auxiliaryMap: name != "map")
             };
             forwardRecipeOrder.Add(recipe);
             captured.Add(material, recipe);
@@ -142,7 +145,8 @@ public static partial class THREE
             {
                 var recipe = forwardRecipeOrder[i];
                 var standard = recipe.Standard!;
-                var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity), standard.Raster(), standard.Material.Revision);
+                var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity,
+                    ReadMaterialEnvironment(standard, environment)), standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
                 if (ReferenceEquals(nextMaterials, acceptedForward.Materials))
                 {
@@ -177,8 +181,8 @@ public static partial class THREE
                 !float.IsFinite(strength) || strength < 0 || !RenderMath.Finite(color * strength))
                 throw new RenderContractException("THREE_LIGHT_VALUE", $"{light.GetType().Name} requires finite nonnegative color and intensity.");
             bool casts = shadowMap.enabled && light.castShadow;
-            if (casts && light is not DirectionalLight)
-                throw UnsupportedProperty(light.GetType().Name + ".castShadow", "Use DirectionalLight.castShadow, or disable castShadow on this light.");
+            if (casts && light is not (DirectionalLight or PointLight or SpotLight))
+                throw UnsupportedProperty(light.GetType().Name + ".castShadow", "Use DirectionalLight, PointLight or SpotLight castShadow, or disable castShadow on this light.");
 
             light.RefreshAncestors();
             var position = light.World.Translation;
@@ -187,10 +191,12 @@ public static partial class THREE
                 AmbientLight => new(LightModel.Ambient, color, strength, default, default),
                 HemisphereLight h => new(LightModel.Hemisphere, color, strength, default, position, h.groundColor?.value ?? new(float.NaN)),
                 DirectionalLight d => new(LightModel.Directional, color, strength, casts ? position : default,
-                    position - TargetPosition(d.target), Shadow: casts ? ReadShadow(d.shadow) : null),
-                PointLight p => new(LightModel.Point, color, strength, position, default, Falloff: new(ToFloat(p.distance), ToFloat(p.decay))),
+                    position - TargetPosition(d.target), Shadow: casts ? ReadShadow(d.shadow, d.name) : null),
+                PointLight p => new(LightModel.Point, color, strength, position, default, Falloff: new(ToFloat(p.distance), ToFloat(p.decay)),
+                    Shadow: casts ? ReadLocalShadow(p.shadow, p.distance, "PointLight", p.name) : null),
                 SpotLight s => new(LightModel.Spot, color, strength, position, TargetPosition(s.target) - position,
-                    Falloff: new(ToFloat(s.distance), ToFloat(s.decay), ToFloat(s.penumbra)), Angle: ToFloat(s.angle)),
+                    Falloff: new(ToFloat(s.distance), ToFloat(s.decay), ToFloat(s.penumbra)), Angle: ToFloat(s.angle),
+                    Shadow: casts ? ReadLocalShadow(s.shadow, s.distance, "SpotLight", s.name) : null),
                 _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight or SpotLight.")
             };
         }
@@ -202,22 +208,53 @@ public static partial class THREE
             return target.World.Translation;
         }
 
-        private ShadowValue ReadShadow(DirectionalLightShadow shadow)
+        private ShadowValue ReadShadow(DirectionalLightShadow shadow, string name)
             => new(shadowMap.type, shadow.mapSize.value, ToFloat(shadow.bias), ToFloat(shadow.normalBias), ToFloat(shadow.radius),
-                shadow.camera.up.value, shadow.camera.Lens());
+                shadow.camera.up.value, shadow.camera.Lens(), Name: name);
 
-        private static ForwardLightShadow MakeShadow(ShadowValue shadow, N.Vector3 eye, N.Vector3 directionToLight)
+        // Three.js: the shadow camera far follows a positive light distance; spot fov follows 2 × angle × focus.
+        private ShadowValue ReadLocalShadow(LocalLightShadow shadow, double distance, string owner, string name)
         {
-            var filter = shadow.Filter switch
-            {
-                BasicShadowMap or PCFShadowMap => ForwardLocalShadowFilter.Pcf,
-                PCFSoftShadowMap => ForwardLocalShadowFilter.PcfSoft,
-                _ => throw UnsupportedProperty("renderer.shadowMap.type", "Use BasicShadowMap, PCFShadowMap or PCFSoftShadowMap.")
-            };
+            if (shadow is SpotLightShadow { focus: not 1 })
+                throw UnsupportedProperty("SpotLight.shadow.focus other than 1", "Keep focus = 1; the spot shadow covers the full cone.");
+            float near = ToFloat(shadow.camera.near), far = distance > 0 ? ToFloat(distance) : ToFloat(shadow.camera.far);
+            if (!(near > 0 && far > near) || !float.IsFinite(far))
+                throw new RenderContractException("THREE_SHADOW_CAMERA", $"{owner} '{name}' shadow requires 0 < shadow.camera.near < far (far = distance when distance > 0).");
+            return new(shadowMap.type, shadow.mapSize.value, ToFloat(shadow.bias), ToFloat(shadow.normalBias), ToFloat(shadow.radius),
+                N.Vector3.UnitY, new(-1, 1, -1, 1, near, far), owner, name);
+        }
+
+        private static ForwardLightShadow MakeLocalShadow(ShadowValue shadow)
+        {
+            var filter = ShadowFilter(shadow);
+            CheckShadowMapSize(shadow);
+            return new((int)shadow.Size.X, shadow.Bias, shadow.NormalBias, shadow.Filter == BasicShadowMap ? 0 : shadow.Radius,
+                shadow.Lens.Near, shadow.Lens.Far) { Filter = filter };
+        }
+
+        private static string ShadowOwner(string kind, string name, int index)
+            => name.Length != 0 ? $"{kind} '{name}'" : $"{kind} #{index} (unnamed)";
+
+        private static ForwardLocalShadowFilter ShadowFilter(ShadowValue shadow) => shadow.Filter switch
+        {
+            BasicShadowMap or PCFShadowMap => ForwardLocalShadowFilter.Pcf,
+            PCFSoftShadowMap => ForwardLocalShadowFilter.PcfSoft,
+            _ => throw UnsupportedProperty("renderer.shadowMap.type", "Use BasicShadowMap, PCFShadowMap or PCFSoftShadowMap.")
+        };
+
+        private static void CheckShadowMapSize(ShadowValue shadow)
+        {
             float width = shadow.Size.X;
             if (width != shadow.Size.Y || width is < 16 or > 4096 || width != MathF.Truncate(width) ||
                 !System.Numerics.BitOperations.IsPow2((int)width))
-                throw UnsupportedProperty("DirectionalLight.shadow.mapSize", "Use a square power-of-two map from 16 to 4096.");
+                throw UnsupportedProperty(shadow.Owner + ".shadow.mapSize", "Use a square power-of-two map from 16 to 4096.");
+        }
+
+        private static ForwardLightShadow MakeShadow(ShadowValue shadow, N.Vector3 eye, N.Vector3 directionToLight)
+        {
+            var filter = ShadowFilter(shadow);
+            CheckShadowMapSize(shadow);
+            float width = shadow.Size.X;
             var cross = N.Vector3.Cross(directionToLight, shadow.Up);
             if (!RenderMath.Finite(shadow.Up) || shadow.Up.LengthSquared() == 0)
                 throw new RenderContractException("THREE_SHADOW_CAMERA", "DirectionalLight.shadow.camera.up must be finite and nonzero.");
@@ -239,6 +276,8 @@ public static partial class THREE
             List<RenderLight> direct = [];
             Dictionary<string, ForwardLightFalloff> falloff = new(StringComparer.Ordinal);
             Dictionary<string, ForwardLightShadow> shadows = new(StringComparer.Ordinal);
+            List<string> shadowOwners = [];
+            long shadowLayers = 0;
             N.Vector3 ambient = default;
             LightValue? hemisphere = null;
             for (int i = 0; i < lightValues.Count; i++)
@@ -258,27 +297,48 @@ public static partial class THREE
                     case LightModel.Directional:
                         var directional = RenderLight.Directional(id, value.Direction, value.Color, value.Intensity, value.Shadow is not null);
                         direct.Add(directional);
-                        if (value.Shadow is { } shadow) shadows.Add(id, MakeShadow(shadow, value.Position, directional.DirectionToLight));
+                        if (value.Shadow is { } shadow)
+                        {
+                            shadows.Add(id, MakeShadow(shadow, value.Position, directional.DirectionToLight));
+                            shadowOwners.Add(ShadowOwner("DirectionalLight", shadow.Name, i));
+                            shadowLayers++;
+                        }
                         break;
                     case LightModel.Point:
                         direct.Add(RenderLight.Point(id, value.Position, value.Color, value.Intensity, value.Falloff.Distance > 0 ? value.Falloff.Distance : 1));
                         falloff.Add(id, value.Falloff);
+                        if (value.Shadow is { } pointShadow)
+                        {
+                            shadows.Add(id, MakeLocalShadow(pointShadow));
+                            shadowOwners.Add(ShadowOwner("PointLight", pointShadow.Name, i));
+                            shadowLayers += 6;
+                        }
                         break;
                     case LightModel.Spot:
                         direct.Add(RenderLight.Spot(id, value.Position, value.Direction, value.Color, value.Intensity,
                             value.Falloff.Distance > 0 ? value.Falloff.Distance : 1, 0, value.Angle));
                         falloff.Add(id, value.Falloff);
+                        if (value.Shadow is { } spotShadow)
+                        {
+                            shadows.Add(id, MakeLocalShadow(spotShadow));
+                            shadowOwners.Add(ShadowOwner("SpotLight", spotShadow.Name, i));
+                            shadowLayers++;
+                        }
                         break;
                 }
             }
             if (shadows.Count > ForwardSceneLighting.MaximumLocalShadows)
-                throw new RenderContractException("THREE_SHADOW_CAPACITY", $"At most {ForwardSceneLighting.MaximumLocalShadows} directional lights may cast shadows.");
+                throw new RenderContractException("THREE_SHADOW_CAPACITY",
+                    $"At most {ForwardSceneLighting.MaximumLocalShadows} lights may cast shadows; {shadows.Count} do: {string.Join(", ", shadowOwners)}.")
+                    { Hint = "Set castShadow = false on the extra lights." };
             if (shadows.Count > 0)
             {
+                // One shared depth array: the largest map size, one layer per directional or spot light and six per point light.
                 long size = shadows.Values.Max(s => s.MapSize);
-                long needed = size * size * shadows.Count * 4;
+                long needed = size * size * shadowLayers * 4;
                 if (needed > budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes)
-                    throw new RenderContractException("THREE_SHADOW_BUDGET", $"DirectionalLight.shadow.mapSize requires {needed} depth bytes. Reduce the map size or shadow count.");
+                    throw new RenderContractException("THREE_SHADOW_BUDGET",
+                        $"Shadows of {string.Join(", ", shadowOwners)} need {shadowLayers} layers of {size}x{size} = {needed} depth bytes. Reduce shadow.mapSize or the number of shadow-casting lights.");
             }
             var skyGround = hemisphere is { } h
                 ? new RenderHemisphereLight(h.Color * h.Intensity + ambient, h.Ground * h.Intensity + ambient, direction: h.Direction)
@@ -305,7 +365,8 @@ public static partial class THREE
         {
             bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
                 ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
-                    submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity
+                    submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity ||
+                    submittedMaterials[index].Uniforms.Environment != acceptedForward.Materials[index].Uniforms.Environment
                 : submittedMaterials[index] != acceptedForward.Materials[index];
             int first = 0;
             while (first < submittedMaterials.Length && !Changed(first)) first++;

@@ -107,6 +107,7 @@ public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,Sh
     internal ForwardClassicLighting? ClassicLighting { get; init; }
     internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
     internal ShaderExpr<ShaderFloat>? GlslFragmentDepth {get;init;}
+    internal ShaderExpr<ShaderFloat2>? ThreePbrFactors { get; init; }
     internal ShaderComputeOutput[]? GlslRasterOutputs { get; init; }
 }
 /// <summary>Explicit previous corresponding world point and exact nonzero identity. Invalid/newborn points reject History;
@@ -119,6 +120,7 @@ public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughne
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public ShaderTemporalSurfaceOutputs? Temporal {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? FragmentDepth {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? ThreePbrFactors { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ShaderPhysicalSurfaceOutputs? Physical { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -181,8 +183,9 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => ThreeShadowCoverage is not null ? ThreeCutoutSchema : SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    public int IrSchemaVersion => ThreeShadowCoverage is not null ? ThreeCutoutSchema : SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.ThreePbrFactors is not null ? ThreePbrFactorsSchema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
     internal const int ThreeCutoutSchema = 58;
+    internal const int ThreePbrFactorsSchema = 59;
     internal bool UsesThreeGpuMath => NumericChecks == ShaderNumericChecks.ThreeGpu;
     internal bool UsesThreeNumericPolicy => NumericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic;
     internal bool CanDiagnoseGlslResult => NumericChecks is ShaderNumericChecks.FinalOutput or ShaderNumericChecks.ThreeDiagnostic;
@@ -303,7 +306,8 @@ public sealed class ShaderProgram
                 || stage == ShaderStage.Vertex && glslVertexSource is not null && surfaceOutputs is null
                 || stage == ShaderStage.Fragment && surfaceOutputs is { Temporal: null } &&
                    (MaterialShaderAuthoring.IsGlslOpaqueEntry(entry) ||
-                    numericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic && MaterialShaderAuthoring.IsMaskedEntry(entry))))
+                    numericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic &&
+                    (MaterialShaderAuthoring.IsMaskedEntry(entry) || usesDeviceMaterialAbi && MaterialShaderAuthoring.IsForwardPremultipliedEntry(entry)))))
             throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
         NumericChecks=numericChecks;
         if(!Enum.IsDefined(colorOutputEncoding))throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
@@ -426,8 +430,10 @@ public sealed class ShaderProgram
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity, InputBudgetBytes,
             UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
             glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget);
-    internal ShaderProgram WithRasterOutputs(ShaderRasterOutputs? raster)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs! with { Raster = raster }, ComputePairOutputs,
+    internal ShaderProgram WithRasterOutputs(ShaderRasterOutputs? raster) => WithSurfaceOutputs(SurfaceOutputs! with { Raster = raster });
+    internal ShaderProgram WithThreePbrFactors(int? factors) => WithSurfaceOutputs(SurfaceOutputs! with { ThreePbrFactors = factors });
+    private ShaderProgram WithSurfaceOutputs(ShaderSurfaceOutputs surface)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, surface, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
             HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi,
             ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,

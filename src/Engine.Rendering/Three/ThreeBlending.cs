@@ -59,7 +59,8 @@ public static partial class THREE
             _ = ReadBlend();
         }
 
-        internal bool UsesTranslucentProgram => transparent || blending is AdditiveBlending or MultiplyBlending or CustomBlending;
+        internal bool UsesTranslucentProgram => transparent || blending is AdditiveBlending or MultiplyBlending or CustomBlending ||
+            this is MeshPhysicalMaterial { transmission: > 0 };
 
         internal ForwardColorBlend? CaptureBlend()
         {

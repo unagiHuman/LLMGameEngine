@@ -37,6 +37,8 @@ public static partial class THREE
     {
         public double distance { get; set; } = distance;
         public double decay { get; set; } = decay;
+        /// <summary>Cube distance shadow (six faces). Far follows distance when distance is positive.</summary>
+        public PointLightShadow shadow { get; } = new();
     }
 
     public sealed class SpotLight : Light
@@ -53,6 +55,8 @@ public static partial class THREE
         public double decay { get; set; }
         public double angle { get; set; }
         public double penumbra { get; set; }
+        /// <summary>Perspective shadow map. Its fov follows 2 × angle × focus; far follows distance when distance is positive.</summary>
+        public SpotLightShadow shadow { get; } = new();
     }
 
     public enum ShadowMapType { BasicShadowMap, PCFShadowMap, PCFSoftShadowMap, VSMShadowMap }
@@ -74,6 +78,23 @@ public static partial class THREE
         public double bias { get; set; }
         public double normalBias { get; set; }
         public double radius { get; set; } = 1;
+    }
+
+    /// <summary>Shared settings of a point or spot light shadow. Bias is in normalized shadow depth, normalBias in world units.</summary>
+    public abstract class LocalLightShadow(double fov)
+    {
+        public Vector2 mapSize { get; } = new(512, 512);
+        public PerspectiveCamera camera { get; } = new(fov, 1, .5, 500);
+        public double bias { get; set; }
+        public double normalBias { get; set; }
+        public double radius { get; set; } = 1;
+    }
+
+    public sealed class PointLightShadow() : LocalLightShadow(90);
+
+    public sealed class SpotLightShadow() : LocalLightShadow(50)
+    {
+        public double focus { get; set; } = 1;
     }
 
     /// <summary>An orthographic camera in Three.js clip space. Directional shadows may also use its lens.</summary>

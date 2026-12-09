@@ -36,14 +36,15 @@
     {
       "category": "Material",
       "name": "MeshPhysicalMaterial",
-      "engine": "ForwardPbrMaps.DielectricSpecular / ForwardDielectricSpecular",
-      "difference": "Windows Forward で IOR、鏡面反射の強度と色、clearcoat の量と粗さ、独立したコート法線を指定できる。",
-      "example": "using Engine.Rendering;\n_ = new ForwardMaterial(\"mat\", new(.4f,.2f,.1f,1), 0, .5f, [255,255,255,255], new string('0',64), \"SpecularExample\") { PbrMaps = new() { DielectricSpecular = new() { Ior = 1.7f, Intensity = .8f, ColorLinear = new(.9f,1,.95f) } } };",
+      "engine": "Engine.Three.THREE.MeshPhysicalMaterial",
+      "difference": "Windows Forward の Three 材質。Standard の設定に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence を追加する。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8 });",
       "refs": [
+        "T:Engine.Three.THREE.MeshPhysicalMaterial",
         "P:Engine.Rendering.ForwardPbrMaps.DielectricSpecular",
         "T:Engine.Rendering.ForwardDielectricSpecular"
       ],
-      "searchTerms": ["ior", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
+      "searchTerms": ["clearcoat", "clearcoatRoughness", "sheen", "transmission", "ior", "iridescence", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
       "noEquivalent": false,
       "examplePath": "examples/standard-pbr-maps/README.md"
     },
@@ -3038,6 +3039,36 @@
       "searchTerms": ["URLSearchParams.get", "URLSearchParams.has"],
       "noEquivalent": false,
       "examplePath": "examples/three-views/README.md"
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.roughnessMap / metalnessMap / aoMap",
+      "engine": "Engine.Three.THREE.MeshStandardMaterial",
+      "difference": "ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。",
+      "example": "using Engine.Three;\nvar orm = new THREE.DataTexture(new byte[] { 220, 128, 40, 255 }, 1, 1);\n_ = new THREE.MeshStandardMaterial(new() { roughnessMap = orm, metalnessMap = orm, aoMap = orm, aoMapIntensity = .7, metalness = 1 });",
+      "refs": ["T:Engine.Three.THREE.MeshStandardMaterial", "T:Engine.Rendering.ForwardPbrMaps"],
+      "searchTerms": ["ORM", "roughnessMap", "metalnessMap", "aoMap", "aoMapIntensity", "uv1", "ambient occlusion"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "Material.alphaTest / alphaMap / polygonOffset",
+      "engine": "Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset",
+      "difference": "色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。",
+      "example": "using Engine.Three;\n_ = new THREE.MeshBasicMaterial(new() { alphaTest = .5, polygonOffset = true, polygonOffsetFactor = -1, polygonOffsetUnits = -1 });",
+      "refs": ["T:Engine.Three.THREE.MeshColorMaterial", "T:Engine.Rendering.ForwardPolygonOffset"],
+      "searchTerms": ["alphaTest", "alphaMap", "cutout", "decal", "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.envMap / envMapIntensity",
+      "engine": "Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment",
+      "difference": "材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。",
+      "example": "using Engine.Three;\nvar cube = new THREE.WebGLCubeRenderTarget(64);\n_ = new THREE.MeshStandardMaterial(new() { envMap = cube.texture, envMapIntensity = .8 });",
+      "refs": ["T:Engine.Three.THREE.MeshStandardMaterial", "T:Engine.Rendering.ForwardEnvironment"],
+      "searchTerms": ["envMap", "envMapIntensity", "EquirectangularReflectionMapping", "PMREMGenerator", "material environment"],
+      "noEquivalent": false
     }
   ]
 }

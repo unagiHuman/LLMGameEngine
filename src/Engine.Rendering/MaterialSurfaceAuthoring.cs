@@ -58,7 +58,7 @@ public static partial class MaterialShaderAuthoring
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
         if (CastsMaskedShadow(fragment))
         {
-            if (IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment)) ValidateMaskedShadowInputs(fragment);
+            if (IsGlslDiscard(fragment) || IsAlphaToCoverage(fragment) || IsThreeAlphaTest(fragment)) ValidateMaskedShadowInputs(fragment);
             else if (fragment.Parameters.Any(p => p.Kind == "input" && p.Name is FlatNormalInput or FlatViewNormalInput))
                 throw new RenderContractException("MATERIAL_MASKED_FORWARD_GEOMETRY", "Derivative-based normals cannot run during the cutout shadow pass.");
         }
@@ -323,6 +323,8 @@ public static partial class MaterialShaderAuthoring
         bool lit = IsGlslLit(fragment);
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         var classic = ClassicLightingModel(fragment);
+        bool threePbr = fragment.SurfaceOutputs.ThreePbrFactors is not null;
+        bool threeTransmission = threePbr && fragment.EntryPoint.Contains(ThreeTransmissionMarker, StringComparison.Ordinal);
         string? classicHelpers = classic is { } model ? ClassicLightingSource(fragment, model) : null;
         var displayFog = HasOutputFog(fragment) ? ThreeForwardFog.Read(fragment.EntryPoint) : null;
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
@@ -356,12 +358,21 @@ public static partial class MaterialShaderAuthoring
                     : classic is { } classicModel
                         ? ClassicLightingExpression(fragment, vertex, classicModel)
                         : ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission";
+                if (threePbr)
+                    forwardLight = physical
+                        ? forwardLight.Replace("engineHdrPlane, 1, f0,", "engineHdrPlane, _engineAuthoredSurface.threePbrFactors.x, f0,", StringComparison.Ordinal)
+                        : forwardLight.Replace("i.world,engineHdrPlane)", "i.world,engineHdrPlane,_engineAuthoredSurface.threePbrFactors.x)", StringComparison.Ordinal);
+                if (threeTransmission)
+                    forwardLight = forwardLight.Replace("specular.w, coat, 1, sheen", "specular.w, coat, 1 - _engineAuthoredSurface.threePbrFactors.y, sheen", StringComparison.Ordinal);
                 source = source[..start] + forwardLight + source[end..];
             }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&(IsStraightAlpha(fragment)||HasUnmultipliedForwardOutput(fragment))?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
-            string cutout = IsMasked(fragment) ? " if(_engineAuthoredSurface.baseColor.w<.5)discard;\n" : "";
+            string cutout = IsMasked(fragment) || IsThreeAlphaTest(fragment) ? " if(_engineAuthoredSurface.baseColor.w<" + MaskedCutoff(fragment, vertex) + ")discard;\n" : "";
+            if (hdr && threeTransmission)
+                output = " float alpha=_engineAuthoredSurface.baseColor.w; float fresnel=lerp(max(f0.x,max(f0.y,f0.z)),1,pow(1-saturate(dot(n,view)),5));" +
+                    " FragmentOutput o;o.color=float4(max(linear,0)*alpha,alpha*(1-_engineAuthoredSurface.threePbrFactors.y*(1-metallic)*(1-fresnel)));";
             if (hdr && alphaToCoverage) { cutout = ""; output = AlphaToCoverageOutput; }
             if (hdr && fragment.UsesThreeGpuMath) output = output.Replace("max(linear,0)", "linear", StringComparison.Ordinal);
             if (writesDepth)

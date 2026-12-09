@@ -37,13 +37,14 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
-    private readonly Dictionary<(object Slot, uint CameraMap), DirectionalShadowMapTarget> _shadowlessFrames = [];
+    private readonly Dictionary<(object Slot, uint CameraMap, bool Attributes), DirectionalShadowMapTarget> _shadowlessFrames = [];
     private readonly Dictionary<ulong, PipelineLayout> _localShadowLayouts = [];
     private DescriptorSetLayout _localShadowLayout;
     private Sampler _localShadowCompareSampler;
     private LocalShadowTarget? _activeLocalShadows;
     private DirectionalShadowMapTarget? _activeShadowlessFrame;
     private bool _needsShadowlessFrame;
+    private bool _shadowlessAoAttributes;
     private RenderingAuthoringDiagnostic[] _localShadowWarnings = [];
 
     /// <summary>CPU diagnostics for directional lights in the last prepared Forward scene.</summary>
@@ -62,6 +63,7 @@ public sealed unsafe partial class ForwardRenderer
         _activeShadowlessFrame = null;
         _activeLocalShadows = null;
         _needsShadowlessFrame = scene.Instances.Any(instance => !instance.ReceiveShadow);
+        _shadowlessAoAttributes = false;
         if (_needsShadowlessFrame && scene.Instances.FirstOrDefault(instance => !instance.ReceiveShadow && _materials.TryGetValue(scene.Materials[instance.MaterialIndex].Id, out var prepared)
                 && prepared.Program?.Package.Fragment is { } fragment && MaterialShaderAuthoring.ReadsRenderView(fragment)) is { } viewInstance)
             throw new RenderContractException("MATERIAL_RENDER_VIEW_RECEIVE_SHADOW", $"Instance {viewInstance.ObjectId} has ReceiveShadow=false and a material that reads the render view values.")
@@ -70,13 +72,16 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (IsDeferred || _directionalShadows.Count > 0 || UsesOpaqueDepthPhase ||
                 _mayReadOpaqueColor || _mayReadOpaqueViewDepth ||
-                scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true)
+                scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(package =>
+                    UsesForwardVertexAttributes(package) && !MaterialShaderAuthoring.IsThreeAoVertex(package.Vertex)) == true)
             {
                 if (scene.Instances.Any(instance => instance.TransparentBatch is not null))
                     throw new RenderContractException("THREE_INSTANCE_TRANSPARENT_RECEIVE_SHADOW",
                         "This scene's active shadows and Forward shader inputs cannot share the shadowless frame binding. Enable receiveShadow on the affected meshes or disable shadow casting on the lights.");
                 throw new RenderContractException("FORWARD_RECEIVE_SHADOW_PIPELINE", "ReceiveShadow=false requires Forward without authored directional shadow resources, opaque snapshots, or explicit vertex streams.");
             }
+            _shadowlessAoAttributes = _materialProgramLibrary?.Programs.Values.Any(package =>
+                MaterialShaderAuthoring.IsThreeAoVertex(package.Vertex)) == true;
         }
         object slot = CurrentShadowSlot;
         if (scene.Lighting is not { LocalShadows.Count: > 0 } lighting)
@@ -299,11 +304,11 @@ public sealed unsafe partial class ForwardRenderer
         var frame = MemoryMarshal.Cast<byte, float>(uniform);
         if (_needsShadowlessFrame)
         {
-            var key = (CurrentShadowSlot, cameraShadow.Image.Width);
+            var key = (CurrentShadowSlot, cameraShadow.Image.Width, _shadowlessAoAttributes);
             if (!_shadowlessFrames.TryGetValue(key, out var withoutShadow))
             {
                 withoutShadow = new();
-                try { CreateShadowFrameBindings(withoutShadow, cameraShadow.Image.View, frameBytes: ShadowlessColorFrameBytes); }
+                try { CreateShadowFrameBindings(withoutShadow, cameraShadow.Image.View, _shadowlessAoAttributes, ShadowlessColorFrameBytes); }
                 catch { DestroyDirectionalShadowMap(withoutShadow, true); throw; }
                 _shadowlessFrames.Add(key, withoutShadow);
             }

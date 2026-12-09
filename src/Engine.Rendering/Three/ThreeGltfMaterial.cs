@@ -23,15 +23,10 @@ public static partial class THREE
         }
     }
 
-    public sealed partial class MeshStandardMaterial
+    public partial class MeshStandardMaterial
     {
         internal ForwardMaterial? Imported { get; }
         private readonly string? importedPath;
-
-        public Texture? normalMap { get; set; }
-        public Texture? roughnessMap { get; set; }
-        public Texture? metalnessMap { get; set; }
-        public Texture? emissiveMap { get; set; }
 
         internal MeshStandardMaterial(ForwardMaterial source, string path) : this(new()
         {
@@ -59,12 +54,7 @@ public static partial class THREE
 
         internal void CheckImportedSlots()
         {
-            if (Imported is not { } source)
-            {
-                if (normalMap is not null || roughnessMap is not null || metalnessMap is not null || emissiveMap is not null)
-                    throw UnsupportedProperty("MeshStandardMaterial auxiliary maps", "Use the cooked maps from GLTFLoader.");
-                return;
-            }
+            if (Imported is not { } source) return;
             if (!Matches(map, source.BaseTexture) || !Matches(normalMap, source.PbrMaps?.Normal?.Texture) ||
                 !Matches(roughnessMap, source.PbrMaps?.MetallicRoughness?.Texture) ||
                 !Matches(metalnessMap, source.PbrMaps?.MetallicRoughness?.Texture) ||

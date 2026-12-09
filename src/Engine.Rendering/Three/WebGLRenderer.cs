@@ -134,7 +134,9 @@ public static partial class THREE
                 recipes.Clear();
                 recipeOrder.Clear();
                 forwardRecipes.Clear();
+                forwardUv1Recipes.Clear();
                 instancedForwardRecipes.Clear();
+                instancedUv1Recipes.Clear();
                 forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
                 hasShaderBatches = false;
@@ -165,7 +167,8 @@ public static partial class THREE
                         continue;
                     }
                     if (node is Mesh { material: ShaderMaterial shader }) CaptureMaterial(shader);
-                    if (node is Mesh { material: MeshColorMaterial standard }) CaptureForwardMaterial(standard);
+                    if (node is Mesh { material: MeshColorMaterial standard } mesh)
+                        CaptureForwardMaterial(standard, aoUv1: ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry));
                 }
                 CheckTransparentBatchQueue();
                 if (createdResources is { } resources)
@@ -174,7 +177,8 @@ public static partial class THREE
                     foreach (var material in resources.Materials)
                         if (!material.UsedAsQuad && accounted.Add(material)) CaptureMaterial(material);
                     foreach (var material in resources.ForwardMaterials)
-                        if (!material.Disposed && !instancedForwardRecipes.ContainsKey(material)) CaptureForwardMaterial(material);
+                        if (!material.Disposed && !instancedForwardRecipes.ContainsKey(material) && !instancedUv1Recipes.ContainsKey(material))
+                            CaptureForwardMaterial(material);
                 }
                 FreezeResources();
                 FreezeComposer();

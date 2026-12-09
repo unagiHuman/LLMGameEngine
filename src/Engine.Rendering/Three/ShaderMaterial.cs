@@ -359,7 +359,7 @@ public static partial class THREE
         private MaterialAttribute[]? vertexAttributeLayout;
 
         private MaterialAttribute[] VertexAttributeLayout()
-            => vertexAttributeLayout ??= Standard is not null ||
+            => vertexAttributeLayout ??= Standard is { } standard ? standard.UsesSecondaryUv ? [new("uv1", ShaderValueType.Float2, false)] : [] :
                 (!Material.vertexShader.Contains("attribute", StringComparison.Ordinal) &&
                  !System.Text.RegularExpressions.Regex.IsMatch(Material.vertexShader, @"\bin\s+(?:float|vec[234])\b"))
                 ? [] : MaterialAttributeInputs.For((SharedProgram ?? this).CookShaders().Vertex).Where(attribute => !attribute.PerInstance).ToArray();
@@ -401,7 +401,7 @@ public static partial class THREE
             if (shaders is { } cached) return cached;
             if (Standard is { } standard)
             {
-                var program = (standard.CookFragment(this), MaterialShaderAuthoring.Vertex());
+                var program = (standard.CookFragment(this), standard.CookVertex());
                 shaders = program;
                 return program;
             }

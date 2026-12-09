@@ -29,6 +29,8 @@ public sealed unsafe partial class ForwardRenderer
         public ForwardEnvironmentBackground? Background { get; } = background;
         public bool NeedsLitFallback { get; } = needsLitFallback;
         public Dictionary<string, NativeImage> Cubes { get; } = new(StringComparer.Ordinal);
+        public Dictionary<ForwardEnvironment, SceneEnvironmentTarget>? MaterialSets;
+        public ForwardEnvironment? MaterialCube { get; init; }
         public DescriptorPool Pool;
         public DescriptorSet Set;
         public NativeBuffer? Parameters;
@@ -61,13 +63,27 @@ public sealed unsafe partial class ForwardRenderer
         var lighting = scene.Environment;
         var background = scene.EnvironmentBackground;
         var previous = _sceneEnvironment;
+        HashSet<ForwardEnvironment>? materialEnvironments = null;
+        ForwardEnvironment? materialCube = null;
+        foreach (var material in scene.Materials)
+        {
+            if (material.MaterialEnvironment is not { } environment) continue;
+            if (environment.ViewCaptureId is { } id)
+            {
+                if (scene.Views?.CubeCapture is not { Prefilter: not null } materialCapture || materialCapture.Id != id)
+                    throw new RenderContractException("THREE_CUBE_ENV_NOT_COOKED", $"Material '{material.Id}' needs prefiltered cube '{id}'.");
+                materialCube = environment;
+            }
+            else if (environment != lighting) (materialEnvironments ??= []).Add(environment);
+        }
         bool pbr = scene.Materials.Any(material => material.PbrMaps is not null || StandardVertexColors(material));
         bool needsNamedFallback = lighting is null && scene.Materials.Any(material =>
             DeclaredMaterialBinding(material) is { } binding &&
             _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
             MaterialShaderAuthoring.IsGlslLit(package.Fragment));
         bool needsLitFallback = lighting is null && (pbr || needsNamedFallback);
-        if (lighting is null && background is null && !needsLitFallback)
+        bool materialLighting = materialEnvironments is not null || materialCube is not null;
+        if (lighting is null && background is null && !needsLitFallback && !materialLighting)
         {
             if (previous is null) return;
             DrainGpuFrames();
@@ -76,9 +92,9 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
 
-        if (IsDeferred || _pipelineSettings is null && (lighting is not null || background is not null || needsNamedFallback))
+        if (IsDeferred || _pipelineSettings is null && (lighting is not null || background is not null || needsNamedFallback || materialLighting))
             throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED", "Select HDR Forward for scene environments and backgrounds.");
-        if (UsesForwardSurfaceData && (lighting is not null || needsLitFallback))
+        if (UsesForwardSurfaceData && (lighting is not null || needsLitFallback || materialLighting))
             throw new RenderContractException("ENVIRONMENT_FORWARD_SURFACE_LIGHTING_UNSUPPORTED",
                 "An environment background can use Forward surface guides. Image-based lighting and its PBR material bindings require Forward without surface guides.");
         if (background is not null && _pipelinePaths?.ColorPipeline?.Passes.Any(pass =>
@@ -96,7 +112,8 @@ public sealed unsafe partial class ForwardRenderer
                 _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
         }
         bool unchanged = previous is not null && previous.Lighting == lighting && previous.Background == background &&
-            previous.NeedsLitFallback == needsLitFallback;
+            previous.NeedsLitFallback == needsLitFallback && previous.MaterialCube == materialCube &&
+            (materialEnvironments is null ? previous.MaterialSets is null : previous.MaterialSets is { } sets && materialEnvironments.SetEquals(sets.Keys));
         if (unchanged)
         {
             if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
@@ -114,8 +131,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (background is not null) Declare(background.Cube);
         if (cubes.Count == 0) Declare(EmptyEnvironmentCube.Value);
+        if (materialEnvironments is not null)
+            foreach (var environment in materialEnvironments)
+            {
+                Declare(environment.Lighting.DiffuseCube);
+                Declare(environment.Lighting.SpecularCube);
+            }
         foreach (var cube in cubes.Values) ValidateMaterialProgramCube(cube);
-        var dfg = lighting is not null || needsLitFallback ? EnvironmentDfg.Lookup : null;
+        var dfg = lighting is not null || needsLitFallback || materialLighting ? EnvironmentDfg.Lookup : null;
         long logicalBytes = cubes.Values.Sum(cube => (long)cube.LogicalBytes) + (dfg?.LogicalBytes ?? 0);
         (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(logicalBytes);
         ActiveDeviceBudget?.ValidateInput(logicalBytes);
@@ -128,13 +151,27 @@ public sealed unsafe partial class ForwardRenderer
                 ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), _forwardPass,
                 _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
 
-        var next = new SceneEnvironmentTarget(lighting, background, needsLitFallback);
+        var next = new SceneEnvironmentTarget(lighting, background, needsLitFallback) { MaterialCube = materialCube };
         try
         {
             foreach (var (hash, cube) in cubes)
                 next.Cubes.Add(hash, UploadMaterialProgramCube(cube));
             if (dfg is not null) next.Dfg = UploadMaterialProgramTexture(dfg);
             CreateSceneEnvironmentSet(next);
+            if (materialEnvironments is not null)
+            {
+                next.MaterialSets = new();
+                foreach (var environment in materialEnvironments)
+                {
+                    var ownedSet = new SceneEnvironmentTarget(environment, null, false) { Dfg = next.Dfg, BorrowImages = true };
+                    next.MaterialSets.Add(environment, ownedSet);
+                    var diffuse = environment.Lighting.DiffuseCube.ContentSha256;
+                    var specular = environment.Lighting.SpecularCube.ContentSha256;
+                    ownedSet.Cubes.Add(diffuse, next.Cubes[diffuse]);
+                    ownedSet.Cubes.TryAdd(specular, next.Cubes[specular]);
+                    CreateSceneEnvironmentSet(ownedSet);
+                }
+            }
         }
         catch
         {
@@ -279,7 +316,7 @@ public sealed unsafe partial class ForwardRenderer
         var pipeline = RasterPipeline(_sceneEnvironmentPipelines[material.Blend], material.RasterState, mirrored: mirrored, sideOverride: side,
             receiveShadow: receiveShadow, depthPhase: depthPhase);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
-        DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, EffectiveSceneEnvironmentSet(_sceneEnvironment) };
+        DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, EffectiveMaterialEnvironmentSet(_sceneEnvironment, material.MaterialEnvironment) };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 3, sets, 0, null);
         float* draw = stackalloc float[4]
         {
@@ -326,6 +363,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroySceneEnvironmentTarget(SceneEnvironmentTarget target)
     {
+        if (target.MaterialSets is not null)
+            foreach (var material in target.MaterialSets.Values) DestroySceneEnvironmentTarget(material);
         if (target.Pool.Handle != 0)
         {
             _vk.DestroyDescriptorPool(_device, target.Pool, null);

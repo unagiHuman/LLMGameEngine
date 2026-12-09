@@ -55,7 +55,7 @@ public static partial class THREE
             drawPlanBytes = activePlan.Bytes;
             CheckFrameValues();
             acceptedForward = PrepareForwardFrame();
-            cubePrefilter = acceptedForward.Environment.Lighting?.ViewCaptureId == CubeId;
+            cubePrefilter = acceptedForward.Environment.Lighting?.ViewCaptureId == CubeId || acceptedForward.Environment.MaterialCube;
             for (int i = 0; i < forwardRecipeOrder.Count; i++)
                 forwardRecipeOrder[i].InitialForwardValues = acceptedForward.Materials[i].Uniforms;
             if (usesOffscreenCameras)

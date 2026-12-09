@@ -117,11 +117,18 @@ public sealed class EffectComposer
     {
         if (Target is not { } target) return;
         target.texture.CheckSampler("EffectComposer renderTarget");
-        if (target.format != THREE.RGBAFormat || target.depthTexture is not null || target.texture.generateMipmaps)
-            throw new RenderContractException("THREE_COMPOSER_TARGET", "Use an RGBA color target with no depth texture or mipmaps.");
-        if (registered.Any(pass => pass is UnrealBloomPass) || !registered.Any(pass => pass is ShaderPass))
+        if (target.format != THREE.RGBAFormat || target.texture.generateMipmaps)
+            throw new RenderContractException("THREE_COMPOSER_TARGET", "Use an RGBA color target without mipmaps.");
+        // depthTexture holds the RenderPass scene depth (0..1, nonlinear, as in WebGL). ShaderPass stages may sample it.
+        if (target.depthTexture is { compareFunction: not null })
+            throw new RenderContractException("THREE_COMPOSER_TARGET", "Use a DepthTexture without compareFunction on the EffectComposer target.");
+        int firstShader = registered.FindIndex(pass => pass is ShaderPass);
+        if (firstShader < 0)
+            throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "An explicit render target requires at least one ShaderPass.");
+        // UnrealBloomPass filters the full-resolution scene color with its own pyramid; the ShaderPass stages then run at the target size.
+        if (registered.Skip(firstShader).Any(pass => pass is UnrealBloomPass))
             throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN",
-                "An explicit render target requires at least one ShaderPass. UnrealBloomPass uses its own pyramid with the default composer.");
+                "With an explicit render target, add UnrealBloomPass before the first ShaderPass. Bloom after a target-sized ShaderPass has no Cook path.");
         targetExtent = THREE.PostTargetExtent.Capture(THREE.TargetLayout.Capture(target), viewport);
     }
 

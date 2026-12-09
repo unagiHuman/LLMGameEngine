@@ -260,7 +260,7 @@ public sealed unsafe partial class ForwardRenderer
         var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors, transmission, sheen, extras, material.PbrMaps?.ShadowOnly == true)],
             material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow, depthPhase: depthPhase);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
-        DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, EffectiveSceneEnvironmentSet(_sceneEnvironment!) };
+        DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, EffectiveMaterialEnvironmentSet(_sceneEnvironment!, material.MaterialEnvironment) };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 4, sets, 0, null);
         float* draw = stackalloc float[4] { material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
             (material.Blend == ForwardMaterialBlend.AlphaBlend || colors && material.Blend == ForwardMaterialBlend.AlphaAdditive) ? 1 : 0, material.AlphaCutoff ?? -1 };

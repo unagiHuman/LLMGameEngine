@@ -72,23 +72,48 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         var source = input?.Sampler(graph, shader.textureID) ?? graph.ColorBuffer(shader.textureID);
         source.ThreeTarget = true;
         glsl.BindResource(shader.textureID, source);
-        foreach (var (name, texture) in material.Samplers)
-        {
-            if (name == shader.textureID) continue;
-            var sampler = graph.ThreeUploadedImage(name, texture);
-            if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
-            glsl.BindResource(name, sampler);
-        }
+        BindComposerSamplers(graph, glsl, shader);
         var output = glsl.CompilePass(material.ThreeFragmentSource(screen: false), id + ".frag");
         var program = dest.BuildGlslPass(graph, "threeComposerTarget", output);
         var samplerState = target.texture;
         var samples = program.Resources.ToDictionary(resource => resource.Name, resource =>
             resource.Name != shader.textureID
-                ? ColorSampleBinding.DataTexture(buffers[renderer.TextureSource(material.Samplers[resource.Name]).Id])
+                ? ComposerSample(material, resource.Name, program, colors, buffers)
                 : input is null ? ColorSampleBinding.Color(scene, samplerState.SamplingFilter, samplerState.SamplingAddress)
                 : ColorSampleBinding.Buffer(input, samplerState.SamplingFilter, samplerState.SamplingAddress), StringComparer.Ordinal);
         colors.Compute(id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), samples);
         return dest;
+    }
+
+    // Extra ShaderPass samplers: cooked data/image textures, or the composer target depthTexture (RenderPass scene depth).
+    private bool ComposerDepth(THREE.Texture texture)
+        => texture is THREE.DepthTexture && renderer.TextureSource(texture) is { Kind: THREE.SourceKind.Main, Plane: RenderViewPlane.Depth };
+
+    private void BindComposerSamplers(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, ShaderPass shader)
+    {
+        foreach (var (name, texture) in shader.material.Samplers)
+        {
+            if (name == shader.textureID) continue;
+            if (ComposerDepth(texture))
+            {
+                var depth = graph.Depth2D(name);
+                depth.ThreeTarget = true;
+                glsl.BindResource(name, depth);
+                continue;
+            }
+            var sampler = graph.ThreeUploadedImage(name, texture);
+            if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
+            glsl.BindResource(name, sampler);
+        }
+    }
+
+    private ColorSampleBinding ComposerSample(THREE.ShaderMaterial material, string name, ShaderProgram program,
+        ColorPipelineBuilder colors, Dictionary<string, RenderStorageBuffer> buffers)
+    {
+        var texture = material.Samplers[name];
+        if (ComposerDepth(texture))
+            return program.IsGlslPass ? ColorSampleBinding.Depth() : ColorSampleBinding.Depth(colors.SceneDepth);
+        return ColorSampleBinding.DataTexture(buffers[renderer.TextureSource(texture).Id]);
     }
 
     private RenderColor CookComposerShader(ShaderPass shader, ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker,
@@ -104,20 +129,14 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         var source = graph.ColorBuffer(shader.textureID);
         source.ThreeTarget = true;
         glsl.BindResource(shader.textureID, source);
-        foreach (var (name, texture) in material.Samplers)
-        {
-            if (name == shader.textureID) continue;
-            var sampler = graph.ThreeUploadedImage(name, texture);
-            if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
-            glsl.BindResource(name, sampler);
-        }
+        BindComposerSamplers(graph, glsl, shader);
         var rgba = material.CompileThreePass(glsl, material.ThreeFragmentSource(screen: false), id);
         var program = graph.Build("threeComposerShader", GlslOutputs.Color(graph, rgba));
         var samples = program.Resources.ToDictionary(resource => resource.Name, resource =>
         {
             if (resource.Name == shader.textureID)
                 return ColorSampleBinding.Color(input, TextureFilter.Linear);
-            return ColorSampleBinding.DataTexture(buffers[renderer.TextureSource(material.Samplers[resource.Name]).Id]);
+            return ComposerSample(material, resource.Name, program, colors, buffers);
         }, StringComparer.Ordinal);
         return colors.Shader(id, input, cooker.Cook(program, RenderShaderKind.Color).Package,
             material.InitialValues(program), samples: samples);

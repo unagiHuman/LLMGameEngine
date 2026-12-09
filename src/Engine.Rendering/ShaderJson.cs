@@ -44,6 +44,14 @@ internal static class ShaderJson
             writer.WritePropertyName("program");
             writer.WriteRawValue(Write(program.WithRasterOutputs(null)));
             writer.WriteEndObject();
+        }) : program.SurfaceOutputs?.ThreePbrFactors is { } factors ? Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", ShaderProgram.ThreePbrFactorsSchema);
+            writer.WriteNumber("factors", factors);
+            writer.WritePropertyName("program");
+            writer.WriteRawValue(WriteUnpaired(program.WithThreePbrFactors(null)));
+            writer.WriteEndObject();
         }) : program.SurfaceOutputs?.Physical is { } physical ? Json(writer =>
         {
             writer.WriteStartObject();
@@ -424,6 +432,20 @@ internal static class ShaderJson
                     return new ShaderComputeOutputNode(value.GetProperty("name").GetString()!, value.GetProperty("nodeId").GetInt32());
                 }).ToArray();
                 var program = inner.WithRasterOutputs(new(outputs[0].GetString()!, extra[0], extra.ElementAtOrDefault(1), extra.ElementAtOrDefault(2)));
+                if (!previouslyValidated) ShaderValidation.Program(program);
+                return program;
+            }
+            if (schema == ShaderProgram.ThreePbrFactorsSchema)
+            {
+                if (!topLevel) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Three PBR factors require their outer schema.");
+                Keys(root, "schemaVersion", "factors", "program");
+                var payload = root.GetProperty("program");
+                if (payload.GetProperty("schemaVersion").GetInt32() is ShaderProgram.ThreePbrFactorsSchema or ShaderRasterOutputs.Schema or ShaderProgram.ThreeCutoutSchema)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Invalid nested Three PBR factors.");
+                var inner = Read(payload.GetRawText(), previouslyValidated);
+                if (!MaterialShaderAuthoring.IsGlslLit(inner))
+                    throw ShaderErrors.Fail("SHADER_THREE_PBR_FACTORS", "Three PBR factors require statically bound Forward PBR lighting.");
+                var program = inner.WithThreePbrFactors(root.GetProperty("factors").GetInt32());
                 if (!previouslyValidated) ShaderValidation.Program(program);
                 return program;
             }
@@ -857,7 +879,7 @@ internal static class ShaderJson
         writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
         writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
         writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
-        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);if(s.Physical is {} physical)WritePhysical(writer,physical);if(s.Raster is {} raster)WriteRaster(writer,raster);writer.WriteEndObject();}
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}if(s.FragmentDepth is {} depth)writer.WriteNumber("fragmentDepth",depth);if(s.ThreePbrFactors is {} factors)writer.WriteNumber("threePbrFactors",factors);if(s.Physical is {} physical)WritePhysical(writer,physical);if(s.Raster is {} raster)WriteRaster(writer,raster);writer.WriteEndObject();}
         if(manifest.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
         { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }
