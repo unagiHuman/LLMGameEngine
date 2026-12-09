@@ -9,22 +9,27 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record ThreeDataImage(NativeImage Image, Sampler Sampler, BufferImageCopy[] Copies, int UploadBytes);
     private readonly Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImage> _threeDataImages = new();
 
-    private void CreateThreeDataImages(ColorPipelinePlan plan)
+    private static (string Resource, ThreeImageSampler Layout)[] ThreeDataImageLayouts(ColorPipelinePlan plan,
+        MaterialProgramLibrary? programs)
     {
+        var layouts = new HashSet<(string Resource, ThreeImageSampler Layout)>();
         foreach (var material in plan.MaterialInputs)
         {
-            var package = _materialProgramLibrary!.Package(material.ProgramId);
+            var package = programs!.Package(material.ProgramId);
             var resource = MaterialShaderAuthoring.FieldResources(package.Fragment, package.Vertex).Single(r => r.Name == material.SampleName);
-            if (resource.ThreeSampler is { } sampler) Add(material.ResourceId, sampler);
+            if (resource.ThreeSampler is { } sampler) layouts.Add((material.ResourceId, sampler));
         }
         foreach (var pass in plan.Passes)
             if (pass.Shader is { } shader)
                 foreach (var resource in shader.Program.ResourceData)
-                    if (resource.ThreeSampler is { } sampler) Add(pass.Samples[resource.Name].Resource, sampler);
+                    if (resource.ThreeSampler is { } sampler) layouts.Add((pass.Samples[resource.Name].Resource, sampler));
+        return layouts.ToArray();
+    }
 
-        void Add(string resource, ThreeImageSampler layout)
+    private void CreateThreeDataImages(IEnumerable<(string Resource, ThreeImageSampler Layout)> layouts)
+    {
+        foreach (var (resource, layout) in layouts)
         {
-            if (_threeDataImages.ContainsKey((resource, layout))) return;
             if (!_dataTexturesByResource.TryGetValue(resource, out var texture))
                 throw new RenderContractException("THREE_IMAGE_UPLOAD_REQUIRED", $"'{resource}' needs an owned DataTexture upload.");
             var declaration = texture.Declaration;
@@ -59,7 +64,13 @@ public sealed unsafe partial class ForwardRenderer
                 width = Math.Max(1, width / 2);
                 height = Math.Max(1, height / 2);
             }
-            var image = Image((uint)declaration.Extent.Width, (uint)declaration.Extent.Height, format,
+            NativeImage? retained = null;
+#if SHADER_DEVELOPMENT_WORKER
+            if (_developmentBorrowedBuffers.Contains(texture.Destination) &&
+                _developmentDonor?._threeDataImages.GetValueOrDefault((resource, layout))?.Image is { } previous &&
+                _developmentBorrowedImages.Add(previous)) retained = previous;
+#endif
+            var image = retained ?? Image((uint)declaration.Extent.Width, (uint)declaration.Extent.Height, format,
                 ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit, ImageAspectFlags.ColorBit, (uint)copies.Count);
             Sampler nativeSampler = default;
             try
@@ -68,8 +79,7 @@ public sealed unsafe partial class ForwardRenderer
                 var uploaded = new ThreeDataImage(image, nativeSampler, copies.ToArray(), bytes);
                 _threeDataImages.Add((resource, layout), uploaded);
                 texture.Images.Add((layout, uploaded));
-                // A new renderer owns a new image even when it borrows the old buffer.
-                texture.SubmittedGeneration = 0;
+                if (retained is null) texture.SubmittedGeneration = 0;
             }
             catch
             {

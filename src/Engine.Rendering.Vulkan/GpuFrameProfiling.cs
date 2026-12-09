@@ -275,7 +275,8 @@ public sealed unsafe partial class ForwardRenderer
     public GpuProfileMemory[] PipelineMemoryObservation()
     {
         Own();var buffers=_pipelineBuffers.Select(pair=>(pair.Key,pair.Value)).ToList();
-        buffers.AddRange([("frame-uniform",_uniform),("frame-instances",_instances),("frame-ui",_ui),("frame-readback",_readback)]);
+        buffers.AddRange([("frame-uniform",_uniform),("frame-instances",_instances),("frame-ui",_ui)]);
+        if (_readback is { } frameReadback) buffers.Add(("frame-readback", frameReadback));
         if(_deferredSourceUniform is {} source)buffers.Add(("deferred-source-uniform",source));
         if(_pipelineUi is {} ui)buffers.Add(("pipeline-ui",ui));if(_pipelineReadback is {} readback)buffers.Add(("pipeline-readback",readback));
         if(_neuralWeights is {} weights)buffers.Add(("neural-weights",weights));if(_pipelineTensorReadback is {} tensor)buffers.Add(("tensor-readback",tensor));

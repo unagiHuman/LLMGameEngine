@@ -65,7 +65,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(reuseStorage&&old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
-        if (RecordingLocalFrame && old is not null && CanStageMeshVertices(mesh, old))
+        bool borrowed = _developmentDonor is not null && old is not null && _developmentBorrowedBuffers.Contains(old.Vertices);
+        if (RecordingLocalFrame && old is not null && !borrowed && CanStageMeshVertices(mesh, old))
         {
             // The command transfers new vertex bytes after the previous queue reader.
             // Keep the previous receipt authoritative if recording is rejected.
@@ -89,6 +90,7 @@ public sealed unsafe partial class ForwardRenderer
         // Pending/recording GPU slots, changed topology and legacy comparison keep the full
         // replacement path. Declared asset hashes never substitute for exact index bytes.
         bool canOverwrite = reuseStorage && old?.Placement == MeshMemoryPlacement.HostMapped &&
+            !borrowed &&
             !_legacyCpuPreparation && sameTangents && _recordingGpuFrame is null && !HasPendingGpuFrames && _completed == _submitted;
         if(canOverwrite&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length
             &&old.VertexBytes.Length==vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length
@@ -180,6 +182,7 @@ public sealed unsafe partial class ForwardRenderer
             ForwardFrameValidation.Validate(input);
             ValidateSceneCapacity(input.Scene);
         }
+        if (!gpuOnly) EnsureForwardReadbackCapacity();
         ValidateRenderViews(input.Scene);
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}

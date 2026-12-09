@@ -51,7 +51,7 @@ public sealed unsafe partial class ForwardRenderer
         public bool ReverseWinding;
         public ForwardFrameInput? Input;
         public long NativeBytes => checked((long)((Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
-            + (Depth?.Allocation ?? 0) + (ObjectIds?.Allocation ?? 0) + Uniform!.Allocation + Instances!.Allocation
+            + (Depth?.Allocation ?? 0) + (ObjectIds?.Allocation ?? 0) + Uniform!.Allocation + (Instances?.Allocation ?? 0)
             + (ShadowlessFrame?.Uniform?.Allocation ?? 0)));
     }
 
@@ -75,6 +75,9 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct ViewPostExtent(ulong Offset, float Width, float Height);
     private sealed record RenderViewDrawValidation(ForwardScene Scene, RenderViews Views, bool DrawingCube, bool Split);
     private RenderViewDrawValidation? _renderViewDrawValidation;
+#if SHADER_DEVELOPMENT_WORKER
+    private bool _developmentViewAttachmentsAreTransient;
+#endif
 
     private static bool HasAdditionalViews(RenderViews? views)
         => views is not null && (views.Views.Count != 0 || views.CubeCapture is not null || views.OutputViews.Count != 0);
@@ -246,7 +249,8 @@ public sealed unsafe partial class ForwardRenderer
             {
                 const ImageUsageFlags usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
                 RequireSingleSampleViewImage(key, _depthFormat, usage);
-                target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat, usage, ImageAspectFlags.DepthBit);
+                target.Depth = BorrowRenderViewImage(retained?.Depth, _depthFormat) ?? Image(width, height, _depthFormat, usage, ImageAspectFlags.DepthBit,
+                    memoryKind: RenderMemoryKind.AuthorTargets);
                 target.Pass = _shadowPass;
                 ImageView attachment = target.Depth.View;
                 var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = target.Pass,
@@ -263,7 +267,6 @@ public sealed unsafe partial class ForwardRenderer
                     CreateRenderViewAttachments(target, fullColorCube, retained);
             }
             target.Uniform = Buffer(ColorFrameBytes, BufferUsageFlags.UniformBufferBit);
-            target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
             if (!key.OutputOnly && !key.DepthOnly)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
@@ -337,16 +340,30 @@ public sealed unsafe partial class ForwardRenderer
             RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
             if (convertToHalf) RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, conversionUsage);
         }
-        target.Raster = BorrowResizeImage(retained?.Raster) ?? Image(width, height, rasterFormat,
-            colorUsage, ImageAspectFlags.ColorBit, recoverable: recoverable);
+        target.Raster = BorrowRenderViewImage(retained?.Raster, rasterFormat) ?? Image(width, height, rasterFormat,
+            colorUsage, ImageAspectFlags.ColorBit, recoverable: recoverable, memoryKind: RenderMemoryKind.AuthorTargets);
         // Publish the raster image directly when it already has the requested sampling format.
         if (convertToHalf)
-            target.Conversion = BorrowResizeImage(retained?.Conversion) ?? Image(width, height, Format.R16G16B16A16Sfloat,
-                conversionUsage, ImageAspectFlags.ColorBit, recoverable: recoverable);
-        target.ObjectIds = BorrowResizeImage(retained?.ObjectIds) ?? Image(width, height, Format.R32Uint,
+            target.Conversion = BorrowRenderViewImage(retained?.Conversion, Format.R16G16B16A16Sfloat) ?? Image(width, height, Format.R16G16B16A16Sfloat,
+                conversionUsage, ImageAspectFlags.ColorBit, recoverable: recoverable, memoryKind: RenderMemoryKind.AuthorTargets);
+        target.ObjectIds = BorrowRenderViewImage(retained?.ObjectIds, Format.R32Uint) ?? Image(width, height, Format.R32Uint,
             ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit, recoverable: recoverable);
-        target.Depth = BorrowResizeImage(retained?.Depth) ?? Image(width, height, _depthFormat,
-            depthUsage, ImageAspectFlags.DepthBit, recoverable: recoverable);
+        target.Depth = BorrowRenderViewImage(retained?.Depth, _depthFormat) ?? Image(width, height, _depthFormat,
+            depthUsage, ImageAspectFlags.DepthBit, recoverable: recoverable, memoryKind: RenderMemoryKind.AuthorTargets);
+    }
+
+    private NativeImage? BorrowRenderViewImage(NativeImage? image, Format format)
+    {
+        if (image is null || image.Format != format) return null;
+#if SHADER_DEVELOPMENT_WORKER
+        if (!_resizeCandidate && _developmentDonor is { } donor && _developmentBorrowedImages.Add(image))
+        {
+            _developmentViewBarrier = donor._developmentViewBarrier = true;
+            _developmentReusedTargetImages++;
+            return image;
+        }
+#endif
+        return BorrowResizeImage(image);
     }
 
     private void RequireSingleSampleViewImage(RenderViewKey key, Format format, ImageUsageFlags usage)
@@ -378,6 +395,11 @@ public sealed unsafe partial class ForwardRenderer
                 // until normal view preparation decides whether to reuse it.
                 if (_threeViewColorStages.ContainsKey(request) || _renderViewTargets.Concat(_inactiveRenderViews).Any(target =>
                     !target.Key.DepthOnly && ViewColorStageKey(target.Key) == request)) continue;
+#if SHADER_DEVELOPMENT_WORKER
+                if (!_resizeCandidate && _developmentDonor is { _developmentViewAttachmentsAreTransient: true } donor &&
+                    donor._renderViewTargets.Any(target => !target.Key.DepthOnly && ViewColorStageKey(target.Key) == request))
+                    continue;
+#endif
                 var staged = new RenderViewTarget(new(request.Id, request.Width, request.Height, request.Format,
                     request.RetainDepth, 0, 0, false));
                 _threeViewColorStages.Add(request, staged);
@@ -416,6 +438,11 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
         var settings = _pipelineSettings!;
+#if SHADER_DEVELOPMENT_WORKER
+        _developmentViewAttachmentsAreTransient = _pipelinePaths?.ColorPipeline is { Histories.Count: 0 } plan &&
+            plan.UsesOrderedGlslPostPasses && views.CubeCapture is null &&
+            views.MaterialInputs.All(input => input.Previous is null) && views.PostInputs.All(input => input.Previous is null);
+#endif
         var old = _renderViewTargets.ToDictionary(target => target.Key);
         var created = new List<RenderViewTarget>();
         var reused = new List<RenderViewTarget>();
@@ -442,6 +469,11 @@ public sealed unsafe partial class ForwardRenderer
                     if (_inactiveRenderViews.Count != 0) MakeRenderViewRoom(key, views);
                     var retained = _resizeCandidate && view.Extent.OutputScale == 0
                         ? _developmentDonor?._renderViewTargets.FirstOrDefault(prior => prior.Key == key) : null;
+#if SHADER_DEVELOPMENT_WORKER
+                    if (!_resizeCandidate && _developmentViewAttachmentsAreTransient &&
+                        _developmentDonor is { _developmentViewAttachmentsAreTransient: true } donor)
+                        retained = donor._renderViewTargets.FirstOrDefault(prior => prior.Key == key);
+#endif
                     target = CreateRenderViewTarget(key, shadow, discardUnusedAttachments: true, retained: retained);
                     created.Add(target);
                 }
@@ -910,7 +942,7 @@ public sealed unsafe partial class ForwardRenderer
         var bytes = _instanceBytes.AsSpan(0, size);
         PackForwardInstances(target.Input!.Scene, target.Visible, bytes);
         _cpuInstanceRowsPacked += target.VisibleCount;
-        Write(target.Instances!, bytes);
+        WriteViewInstances(target, bytes);
     }
 
     private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
@@ -955,7 +987,7 @@ public sealed unsafe partial class ForwardRenderer
                 _cpuAdditionalViewInstanceUploadReuses++;
             else
             {
-                Write(target.Instances!, bytes);
+                WriteViewInstances(target, bytes, retainRows: true);
                 if (target.UploadedInstanceRows?.Length != size) target.UploadedInstanceRows = new byte[size];
                 bytes.CopyTo(target.UploadedInstanceRows);
             }
@@ -966,6 +998,30 @@ public sealed unsafe partial class ForwardRenderer
         target.InstanceSource = packed.Bytes;
         target.UploadedSelectionOrder = target.Selection?.Order;
         return true;
+    }
+
+    private void WriteViewInstances(RenderViewTarget target, ReadOnlySpan<byte> bytes, bool retainRows = false)
+    {
+        var buffer = target.Instances;
+#if SHADER_DEVELOPMENT_WORKER
+        if (retainRows && buffer is null && !_resizeCandidate && _developmentDonor is { } donor &&
+            donor._renderViewTargets.FirstOrDefault(view => view.Key == target.Key) is
+                { Instances: { } previous, UploadedInstanceRows: { } rows } &&
+            bytes.SequenceEqual(rows) && _developmentBorrowedBuffers.Add(previous))
+        {
+            target.Instances = previous;
+            _developmentReusedInstanceBuffers++;
+            return;
+        }
+#endif
+        if (buffer is null || _developmentDonor is not null && _developmentBorrowedBuffers.Contains(buffer))
+        {
+            var replacement = Buffer((ulong)target.Key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit,
+                memoryKind: RenderMemoryKind.GeometryAndInstances);
+            if (buffer is not null) Free(buffer);
+            target.Instances = buffer = replacement;
+        }
+        Write(buffer, bytes);
     }
 
     private Dictionary<string, DescriptorSet> CreateRenderViewBaseSets(IReadOnlyList<RenderViewMaterialInput> inputs,

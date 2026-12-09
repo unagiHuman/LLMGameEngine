@@ -2,6 +2,14 @@
 
 Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and example. `find-api.ps1 -Query` also searches these entries.
 
+## DEVICE_BUDGET_MEMORY
+
+The allocation would exceed the application's native limit. The message includes the requested bytes and the current native categories and host staging for the requesting renderer and the other renderers on that device. During a development replacement those groups include the candidate and the accepted renderer. A borrowed allocation is charged once and moves to the candidate only after acceptance.
+
+For a Windows skeleton session, `dev-game.ps1 stats` shows current native bytes, host staging and the largest categories. With `-Json`, `memory.NativeBreakdown` and `memory.OtherOwnerNativeBreakdown` show all nonzero categories. With `ENGINE_BUILD_TIMING=1`, a tier 2 candidate's `hostTiming.candidateMemory` includes its high-water mark for the application budget, including reservations and both owners. `ForwardRenderer.InspectResourceBudget()` returns the same runtime accounting for an owned renderer. Use `ColorPipelinePlan.InspectResourceBudget()` for individual logical declarations and storage checks.
+
+Compare bytes before resizing a target or when trimming textures. The explicit allocation totals include image footprint overhead where the format has a known logical size. Vulkan descriptor pools, driver allocations and swapchain images have implementation-defined sizes. Windows GPU process counters include allocations beyond this ledger. Imported presentation memory is charged once, at the producer allocation.
+
 ## SKELETON_GRASS_POPULATION_COUNT
 
 The frame declares multiple GPU grass populations.

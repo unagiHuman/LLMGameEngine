@@ -646,7 +646,8 @@ devFrameStatsSnapshot = () =>
         meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
         p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1],
         presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode,
-        framePacing = synchronous?.InspectFramePacing()
+        framePacing = synchronous?.InspectFramePacing(),
+        memory = renderer?.InspectResourceBudget()
     };
 };
 DevelopmentFrameSample? devFrameSample = null;

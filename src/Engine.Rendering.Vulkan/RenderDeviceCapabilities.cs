@@ -92,6 +92,13 @@ public sealed class RenderDeviceCapabilities
         renderer.StageColorAttachments = StageThreeViewColors;
     }
 
+    internal RenderDeviceCapabilities WithThreeViewOwner(Func<IReadOnlyList<Engine.Three.THREE.WebGLRenderer.ViewColorAttachment>, Action?> stage)
+    {
+        var copy = (RenderDeviceCapabilities)MemberwiseClone();
+        copy.StageThreeViewColors = stage;
+        return copy;
+    }
+
     private string[] CompatibleImplementations()
     {
         if (Backend != "vulkan-forward-v1" || !IsHardware || !GraphicsQueue) return [];
