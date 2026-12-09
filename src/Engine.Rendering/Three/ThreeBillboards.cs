@@ -237,7 +237,8 @@ public static partial class THREE
                 (hasColor ? "varying vec4 pointTint;" : "") + "void main() { vec4 rgba = vec4(billboardColor, billboardOpacity);" +
                 (hasColor ? "rgba *= pointTint;" : "") + (hasMap ? $"rgba *= texture2D(map, {uv});" : "") +
                 (hasAlphaMap ? $"rgba.a *= texture2D(alphaMap, {uv}).g;" : "") +
-                "if (rgba.a < billboardCutoff) discard; gl_FragColor = rgba; }";
+                (material.alphaTest <= 0 ? "" : material.transparent ? "rgba.a *= step(billboardCutoff, rgba.a);" : "if (rgba.a < billboardCutoff) discard;") +
+                " gl_FragColor = rgba; }";
             var shader = new ShaderMaterial(new()
             {
                 vertexShader = vertex, fragmentShader = fragment, uniforms = uniforms,
@@ -267,10 +268,11 @@ public static partial class THREE
             if ((material.map is not null) != values.ContainsKey("map") ||
                 (material.alphaMap is not null) != values.ContainsKey("alphaMap") ||
                 points is not null && points.vertexColors != shader.vertexShader.Contains(PointColor, StringComparison.Ordinal) ||
+                (material.alphaTest > 0) != shader.fragmentShader.Contains("billboardCutoff", StringComparison.Ordinal) ||
                 material.transparent != shader.transparent || material.depthWrite != shader.depthWrite || material.depthTest != shader.depthTest ||
                 material.CaptureBlend() != shader.CaptureBlend())
                 throw new RenderContractException("THREE_BILLBOARD_LAYOUT",
-                    "Keep billboard map presence, vertexColors, blend and depth layout fixed after Cook. Assign another cooked material to change layout.");
+                    "Keep billboard map presence, vertexColors, alphaTest > 0, blend and depth layout fixed after Cook. Assign another cooked material to change layout.");
             if (material.opacity is < 0 or > 1 || material.alphaTest is < 0 or > 1 || points is { size: < 0 })
                 throw new RenderContractException("THREE_BILLBOARD_VALUE", "Billboard opacity and alphaTest require [0,1], and size must be nonnegative.");
             values["billboardColor"].rawValue = material.color;

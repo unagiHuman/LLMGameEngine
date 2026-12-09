@@ -716,6 +716,8 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 Three Cook uses the available device-local Vulkan heap to set the scene input and Canvas limits. `DEVICE_BUDGET_INPUT` and `THREE_CANVAS_SIZE` identify the required bytes and current cap. Reduce the texture data or set `skeleton-three-data-budget.txt` to a higher whole MiB value within the reported device cap, then rebuild or restart. The native resource budget remains in force.
 
+`THREE_BILLBOARD_*` and `THREE_POINT_*` report a `Points` or `Sprite` material that was not cooked in `Create()`, a changed cooked layout, or a point attribute without one item per position. `THREE_RAYCAST_*` names the unsupported target, camera or range. `THREE_GEOMETRY_DISPOSED`, `THREE_TEXTURE_DISPOSED` and `THREE_TARGET_DISPOSED` report a disposed resource that is still drawn. `THREE_OVERLAY_CLEAR` reports `clearDepth()`/`clearColor()` for a second camera overlay; draw HUD items as sprites in the main scene. See `threejs-differences.md`.
+
 ## THREE_DESCRIPTOR_LIMIT
 
 A Three material or post pass exceeded a Vulkan descriptor limit on the selected GPU. The diagnostic names the program or pass and its inputs, reports the descriptor type and stage or pipeline layout, and gives the required and available counts. The sampled-image and sampler limits are the Vulkan counterparts of WebGL's `MAX_TEXTURE_IMAGE_UNITS`. Buffer-backed numerical render targets use the storage-buffer limit. Engine bindings in the same layout also contribute to the reported count.

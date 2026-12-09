@@ -887,7 +887,7 @@ public sealed partial class ShaderGlslCompiler
                 {
                     var at = function.Identifier.Span;
                     var corner = graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None);
-                    var coordinates = new Slot("vec2", new("vec2", ShaderGlslArithmetic.From(corner)));
+                    var coordinates = new Slot("vec2", new Data("vec2", ShaderGlslArithmetic.From(corner)));
                     coordinates.Written = true;
                     varyings.Add((new(ThreePointCoordinate, ShaderValueType.Float2, null, at), coordinates));
 
@@ -902,11 +902,11 @@ public sealed partial class ShaderGlslCompiler
                     var delta = graph.Divide(graph.Scale(offset, graph.Multiply(graph.Max(size, graph.Constant(0f)), w)), extent);
                     // A point is clipped at its center. Its expanded corners may cross the viewport.
                     var outside = graph.Or(graph.Less(w, graph.Constant(0f)),
-                        graph.Or(graph.Greater(graph.Abs(graph.Component(center, 0)), w),
-                            graph.Greater(graph.Abs(graph.Component(center, 1)), w)));
+                        graph.Or(graph.Less(w, graph.Abs(graph.Component(center, 0))),
+                            graph.Less(w, graph.Abs(graph.Component(center, 1)))));
                     var expanded = graph.Vector4(graph.Add(graph.Component(center, 0), graph.Component(delta, 0)),
                         graph.Add(graph.Component(center, 1), graph.Component(delta, 1)), graph.Component(center, 2), w);
-                    clip = new Slot("vec4", new("vec4", ShaderGlslArithmetic.From(
+                    clip = new Slot("vec4", new Data("vec4", ShaderGlslArithmetic.From(
                         graph.Select(outside, graph.Constant(new System.Numerics.Vector4(2, 0, 0, 1)), expanded)))) { Written = true };
                 }
                 varyings.Add((new(ThreeClipOutput, ShaderValueType.Float4, null, function.Identifier.Span), clip));

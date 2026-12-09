@@ -72,7 +72,7 @@ public static partial class THREE
         private List<ThreeDraw> commands = [];
         private ThreeDraw[] declaration = [];
         private WebGLRenderTarget? activeTarget;
-        private N.Vector4? clearColor;
+        private N.Vector4? clearValue;
         private N.Vector4? explicitClearColor;
         private bool clearRequested;
         private int mainDraw;
@@ -90,9 +90,26 @@ public static partial class THREE
 
         public void clear()
         {
-            explicitClearColor = clearColor;
+            explicitClearColor = clearValue;
             clearRequested = true;
         }
+
+        public void clear(bool color, bool depth = true, bool stencil = true)
+        {
+            if (!color || !depth)
+                throw OverlayUnsupported(color ? "clear(true, false)" : "clear(false, ...)");
+            clear();
+        }
+
+        public void clearColor() => throw OverlayUnsupported("clearColor()");
+
+        public void clearDepth() => throw OverlayUnsupported("clearDepth()");
+
+        private static RenderContractException OverlayUnsupported(string call)
+            => new("THREE_OVERLAY_CLEAR",
+                $"WebGLRenderer.{call} for a second camera overlay is not supported. Put HUD items in the main scene as " +
+                "Sprite with SpriteMaterial { depthTest = false, sizeAttenuation = false } and a high renderOrder, " +
+                "or render the HUD scene to a WebGLRenderTarget and composite it with a fullscreen pass.");
 
         public void setClearColor(Color color, double alpha = 1)
         {
@@ -100,7 +117,7 @@ public static partial class THREE
             var value = new N.Vector4(color.value, ToFloat(alpha));
             if (!RenderMath.Finite(value) || alpha is < 0 or > 1)
                 throw new RenderContractException("THREE_CLEAR_COLOR", "setClearColor requires finite linear RGB and alpha in [0,1].");
-            clearColor = value;
+            clearValue = value;
         }
 
         public void setClearColor(int color, double alpha = 1) => setClearColor(new Color(color), alpha);
@@ -115,7 +132,7 @@ public static partial class THREE
             bool load = !autoClear && !clearRequested && commands.Any(draw => draw.Target == activeTarget);
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
-                : clearRequested ? explicitClearColor : clearColor;
+                : clearRequested ? explicitClearColor : clearValue;
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
                 LoadsTarget = load,
@@ -227,6 +244,8 @@ public static partial class THREE
             for (int i = 0; i < commands.Count; i++)
             {
                 var actual = commands[i];
+                if (actual.Target is { Disposed: true })
+                    throw new RenderContractException("THREE_TARGET_DISPOSED", $"Draw {i + 1} renders to a disposed WebGLRenderTarget.");
                 if (!actual.LoadsTarget) start = i;
                 else CheckLoad(commands, start, i);
                 if (actual.Scene is not null && i >= mainDraw && actual.Layout is { } layout &&

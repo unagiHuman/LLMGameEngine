@@ -30,6 +30,9 @@ public static partial class THREE
         public WebGLCapabilities capabilities { get; } = new();
         private uint nextObjectId = 1;
         private uint nextGeometryId;
+        // Removed geometry slots are reused so add/remove churn replaces renderer meshes instead of adding new ids.
+        private readonly Queue<string> freeGeometryIds = new();
+        private List<string>? retiredGeometryIds;
         private RenderBudgetPolicy budget = RenderBudgetPolicy.Compatibility;
         private Dictionary<Mesh, float>? renderOrders;
         private bool hasNamedVertexAttributes;
@@ -339,8 +342,11 @@ public static partial class THREE
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, InstanceRegistration>? nextInstances = null;
                 Dictionary<Mesh, Batch>? nextBatches = null;
+                retiredGeometryIds = [];
                 ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
+                foreach (var retired in retiredGeometryIds) freeGeometryIds.Enqueue(retired);
+                retiredGeometryIds = null;
                 RefreshLayers();
                 topologyEdits++;
             }
@@ -456,7 +462,7 @@ public static partial class THREE
                 {
                     if (!geometries.TryGetValue(drawGeometry, out var previousGeometry))
                     {
-                        string id = Name("threeGeometry", nextGeometryId++);
+                        string id = freeGeometryIds.Count != 0 ? freeGeometryIds.Dequeue() : Name("threeGeometry", nextGeometryId++);
                         candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget));
                         geometry = GeometryRegistration.From(id, drawGeometry);
                     }
@@ -504,7 +510,11 @@ public static partial class THREE
             foreach (var (mesh, prior) in batches)
                 if (!nextBatches.ContainsKey(mesh)) RemoveBatch(candidate, prior);
             foreach (var (geometry, prior) in geometries)
-                if (!nextGeometry.ContainsKey(geometry)) candidate.RemoveGeometry(prior.Id);
+                if (!nextGeometry.ContainsKey(geometry))
+                {
+                    candidate.RemoveGeometry(prior.Id);
+                    retiredGeometryIds?.Add(prior.Id);
+                }
         }
 
         private void CaptureRenderOrder()
