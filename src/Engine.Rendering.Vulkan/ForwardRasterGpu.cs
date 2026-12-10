@@ -250,6 +250,34 @@ public sealed unsafe partial class ForwardRenderer
         return requests.ToArray();
     }
 
+    // The unique requests of the last prepared scene. A request reads only the row (checked by
+    // SamePipelineRows), the material id/blend/raster state, the mesh tangents and the additional
+    // view membership, so equal inputs give the same ordered requests. Variants are still prepared.
+    // Only an owned (borrowed, immutable) snapshot is remembered; caller arrays may change in place.
+    private sealed record RasterRequestMemo(ForwardScene Scene, bool CapturesCube, bool SeparateSamples,
+        ForwardRasterRequest[] Requests);
+    private RasterRequestMemo? _rasterRequestMemo;
+
+    private ForwardRasterRequest[]? ReusableRasterRequests(ForwardScene scene, bool capturesCube, bool separateSamples)
+    {
+        if (_fullFrameValidation || _legacyCpuPreparation || _rasterRequestMemo is not { } memo ||
+            memo.CapturesCube != capturesCube || memo.SeparateSamples != separateSamples ||
+            !ReferenceEquals(memo.Scene.Meshes, scene.Meshes) || memo.Scene.Materials.Length != scene.Materials.Length)
+            return null;
+        if (!ReferenceEquals(memo.Scene.Materials, scene.Materials))
+            for (int index = 0; index < scene.Materials.Length; index++)
+            {
+                var before = memo.Scene.Materials[index];
+                var after = scene.Materials[index];
+                if (!ReferenceEquals(before, after) && (before.Id != after.Id || before.Blend != after.Blend ||
+                    before.RasterState != after.RasterState)) return null;
+            }
+        if ((memo.Scene.Views is null) != (scene.Views is null) ||
+            memo.Scene.Views is { } oldViews && !SameAdditionalViewMembership(oldViews, scene.Views!) ||
+            !SamePipelineRows(memo.Scene, scene, raster: true)) return null;
+        return memo.Requests;
+    }
+
     private sealed record PreparedPipelineRaster(ForwardScene Scene, SharedPreparationDependencies Dependencies,
         long MaterialRevision, long RecipeRevision, bool Shadows, bool LocalShadows);
     private PreparedPipelineRaster? _preparedPipelineRaster;
@@ -289,24 +317,37 @@ public sealed unsafe partial class ForwardRenderer
                     PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
                 if (setupEnd != 0) variantTicks = Stopwatch.GetTimestamp() - setupEnd;
             }
+            else if (owned && ReusableRasterRequests(scene, capturesCube, separateSamples) is { } reused)
+            {
+                foreach (var request in reused)
+                    PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
+                if (setupEnd != 0) variantTicks = Stopwatch.GetTimestamp() - setupEnd;
+                _rasterRequestMemo = _rasterRequestMemo! with { Scene = scene };
+            }
             else
             {
                 // A request is a pure value of this frame's material and row; preparing an equal request
                 // again finds the same variants. Keep the first occurrence so the same row fails first.
+                _rasterRequestMemo = null;
                 var unique = new HashSet<ForwardRasterRequest>();
+                var ordered = new List<ForwardRasterRequest>();
                 foreach (var instance in scene.Instances)
                 {
                     long start = setupStarted == 0 ? 0 : Stopwatch.GetTimestamp();
                     var request = RasterRequest(scene, instance, separateSamples, capturesCube);
                     long variant = start == 0 ? 0 : Stopwatch.GetTimestamp();
                     if (unique.Add(request))
+                    {
                         PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
+                        ordered.Add(request);
+                    }
                     if (start != 0)
                     {
                         requestTicks += variant - start;
                         variantTicks += Stopwatch.GetTimestamp() - variant;
                     }
                 }
+                if (owned) _rasterRequestMemo = new(scene, capturesCube, separateSamples, ordered.ToArray());
             }
             ProfilePipelineDetail("raster-prepare-requests", requestTicks);
             ProfilePipelineDetail("raster-prepare-variants", variantTicks);
