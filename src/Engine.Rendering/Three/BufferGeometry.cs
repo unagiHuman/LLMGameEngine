@@ -437,6 +437,18 @@ public static partial class THREE
             attribute.needsUpdate = true;
         }
 
+        private static bool[] AreaVertices(BufferAttribute positions, uint[] triangles, int count)
+        {
+            var drawn = new bool[count];
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int a = (int)triangles[i], b = (int)triangles[i + 1], c = (int)triangles[i + 2];
+                if (N.Vector3.Cross(positions.XYZ(b) - positions.XYZ(a), positions.XYZ(c) - positions.XYZ(a)) == N.Vector3.Zero) continue;
+                drawn[a] = drawn[b] = drawn[c] = true;
+            }
+            return drawn;
+        }
+
         private static N.Vector3[] ComputeNormals(BufferAttribute positions, uint[] triangles)
         {
             var normals = new N.Vector3[positions.count];
@@ -453,7 +465,7 @@ public static partial class THREE
             return normals;
         }
 
-        internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
+        internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget, string? owner = null)
         {
             CheckAlive();
             if (importedMesh is { } imported)
@@ -476,8 +488,23 @@ public static partial class THREE
             var triangles = Triangles(count);
             var generated = normals is null ? ComputeNormals(positions, triangles) : null;
             var vertices = new ForwardVertex[count];
+            bool[]? drawn = null;
             for (int i = 0; i < count; i++)
-                vertices[i] = new(positions.XYZ(i), normals?.XYZ(i) ?? generated![i], uv?.XY(i) ?? N.Vector2.Zero);
+            {
+                var normal = normals?.XYZ(i) ?? generated![i];
+                if (!(normal.LengthSquared() >= 1e-8f) && RenderMath.Finite(normal))
+                {
+                    // Three.js keeps a zero normal. A vertex used only by zero-area triangles draws no pixel,
+                    // so any unit normal gives the same image; the Forward contract requires one.
+                    drawn ??= AreaVertices(positions, triangles, count);
+                    if (!drawn[i]) normal = N.Vector3.UnitZ;
+                }
+                if (!RenderMath.Finite(normal) || !(normal.LengthSquared() >= 1e-8f))
+                    throw new RenderContractException("MESH_NONFINITE",
+                        $"{owner ?? "BufferGeometry"} vertex {i}: normal ({normal.X}, {normal.Y}, {normal.Z}) is zero or not finite on a triangle with area. " +
+                        "Give every drawn vertex a non-zero normal: fix the normal attribute, or remove duplicate positions before computeVertexNormals().");
+                vertices[i] = new(positions.XYZ(i), normal, uv?.XY(i) ?? N.Vector2.Zero);
+            }
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
             hash.AppendData(MemoryMarshal.AsBytes(triangles.AsSpan()));

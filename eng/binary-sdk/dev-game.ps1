@@ -71,6 +71,13 @@ if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDir
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+# dotnet picks its SDK from the global.json above the working directory, and that SDK sets the
+# implicit ILLink package version in the lock. Run restore/build from the game root, as build-game does.
+Set-Location -LiteralPath $game;[Environment]::CurrentDirectory=$game
+$plainLock=Join-Path $game 'packages.binary-coreclr.lock.json'
+if(-not $preparedAction -and [IO.File]::Exists($plainLock) -and -not (Get-Content -LiteralPath $plainLock -Raw|ConvertFrom-Json -AsHashtable).dependencies.ContainsKey('net10.0/win-x64')){
+    throw 'GAME_DEV_LOCK_RUNTIME: packages.binary-coreclr.lock.json has no win-x64 section, so a plain "dotnet build" wrote it. Delete that file and obj/, then start again. To check compilation, use check-game.ps1 or build-game.ps1 instead of dotnet build.'
+}
 if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
     $verify=Join-Path $sdk 'invoke-verified-sdk.ps1'

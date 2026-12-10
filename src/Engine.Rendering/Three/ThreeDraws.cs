@@ -37,6 +37,8 @@ public static partial class THREE
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
+        /// <summary>Meshes drawn with the material they had at this render, when it differs from the frame's last assignment.</summary>
+        internal Dictionary<Mesh, Material>? Materials { get; init; }
         internal TargetLayout? Layout { get; init; }
         /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
         internal Texture[]? QuadSamplers { get; init; }
@@ -209,6 +211,7 @@ public static partial class THREE
             }
             if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);
+            MaterialAssignments.Begin(commands.Count);
             if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: false);
             clearRequested = false;
             depthClearRequested = false;
@@ -347,7 +350,9 @@ public static partial class THREE
                 if (actual.Scene is not null && i >= mainDraw && actual.Layout is { } layout &&
                     (layout.Width != viewport.innerWidth || layout.Height != viewport.innerHeight))
                     throw new RenderContractException("THREE_MAIN_TARGET_SIZE",
-                        $"The main scene target must match THREE.window ({viewport.innerWidth}×{viewport.innerHeight}). Call rt.setSize inside the callback.");
+                        $"Draw {i + 1} renders the main scene (the last scene render before the screen passes) into a {layout.Width}×{layout.Height} target, " +
+                        $"but the main scene target must have the window size, {viewport.innerWidth}×{viewport.innerHeight} at this check (Cook runs Create() at 1280×720).")
+                    { Hint = "Create the target with window.innerWidth × window.innerHeight and call rt.setSize in a resize listener. Draw smaller targets before the main scene, or render to the screen last." };
                 if (i > mainDraw && actual.Target is { } target && actual.Layout is { } postLayout)
                 {
                     if (postTargets.TryGetValue(target, out var extent)) extent.Check(postLayout, viewport);

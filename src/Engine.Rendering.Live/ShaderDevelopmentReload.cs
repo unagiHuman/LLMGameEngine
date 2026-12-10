@@ -792,8 +792,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not OperationCanceledException)
         {
             if (cookClock is not null) cookMs = cookClock.Elapsed.TotalMilliseconds;
-            var trace = new StackTrace(error, true); var location = trace.GetFrames()?.FirstOrDefault(f =>
-                f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file));
+            var trace = new StackTrace(error, true); var frames = trace.GetFrames();
+            // Prefer the module file, then the deepest frame in any author C# file beside it (ThreeScene.cs and companions).
+            string authorRoot = Path.GetDirectoryName(file) + Path.DirectorySeparatorChar;
+            var location = frames?.FirstOrDefault(f =>
+                f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file))
+                ?? frames?.FirstOrDefault(f => f.GetFileName() is { } source && f.GetFileLineNumber() > 0 &&
+                    Path.GetFullPath(source).StartsWith(authorRoot, StringComparison.OrdinalIgnoreCase));
             var shader = (error as ShaderBuildException)?.Diagnostic;
             var contract = error as RenderContractException;
             var origin = shader?.Source ?? contract?.ShaderSource ?? error.Data[nameof(ShaderSourceSpan)] as ShaderSourceSpan;

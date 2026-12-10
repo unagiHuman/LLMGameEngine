@@ -151,11 +151,13 @@ public static partial class THREE
                         ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
                             out geometry, out objects, out groups));
                         (geometries, instances, batches) = (geometry!, objects!, groups!);
+                        CommitSwapInstances();
                         topologyEdits++;
                     }
                 }
                 catch
                 {
+                    nextSwapInstances = null;
                     discardStagedColor?.Invoke();
                     ApplyDrawPlan(prior);
                     retainInactiveViews = priorRetention;

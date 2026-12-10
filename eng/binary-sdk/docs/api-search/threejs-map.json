@@ -926,7 +926,7 @@
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
       "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning",
-      "difference": "既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
+      "difference": "game-three（THREE）には AnimationMixer が無い。下の型は Engine.Gameplay.Scene 用で、ThreeScene からは使えない。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
       "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -2334,7 +2334,7 @@
       "category": "Renderer",
       "name": "setViewport / setScissor",
       "engine": "RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews",
-      "difference": "左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。",
+      "difference": "game-three（THREE）の WebGLRenderer には setViewport／setScissor が無い。下の型は RenderSceneBuilder 用で、ThreeScene からは使えない。THREE では窓と同じ大きさの target に描き、FullScreenQuad で合成する。左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。",
       "example": "using Engine.Rendering;\nvar left = new RenderOutputView(\"left\", ForwardCamera.Game, new(0, 0, 960, 1080));\nvar right = new RenderOutputView(\"right\", ForwardCamera.Game, new(960, 0, 960, 1080), new RenderViewportRect(980, 20, 920, 1040));\nvar views = RenderViews.ForOutput([left, right]);",
       "refs": [
         "T:Engine.Rendering.RenderOutputView",
