@@ -539,8 +539,12 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var following = node.Next;
                 var target = node.Value;
+                // A new target for the same view with only another instance capacity supersedes
+                // the inactive one. Keeping every capacity grew memory without bound when the
+                // scene's instance count changed (for example a new Three scene owner per view).
                 if (target.Key.DepthOnly &&
-                    created.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)))
+                    created.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)) ||
+                    created.Any(active => active.Key == target.Key with { InstanceCapacity = active.Key.InstanceCapacity }))
                 {
                     _inactiveRenderViews.Remove(node);
                     DestroyRenderViewTarget(target);
