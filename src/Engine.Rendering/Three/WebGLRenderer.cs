@@ -255,6 +255,7 @@ public static partial class THREE
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
             var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped, bool InvertFacing),
                 ThreeMaterialRecipe>();
+            var instancedPrograms = new Dictionary<(ShaderMaterial Material, bool InstanceColor, string InstanceAttributes), ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
                 var material = recipe.Material;
@@ -265,6 +266,17 @@ public static partial class THREE
                     var shape = standard.Shape(map);
                     if (forwardPrograms.TryGetValue(shape, out var shared)) recipe.SharedProgram = shared;
                     else forwardPrograms.Add(shape, recipe);
+                    continue;
+                }
+                if (recipe.Instanced is { } instanced && !recipe.PointQuad)
+                {
+                    // InstancedMeshes that draw one ShaderMaterial with the same instance inputs cook the same GLSL.
+                    // Each keeps its own material ID, object matrix and values; only the Cook program is shared,
+                    // so splitting a list into many InstancedMeshes does not multiply distinct Cook entries.
+                    var instancedKey = (material, instanced.HasInstanceColor, string.Join(';', recipe.InstanceAttributes
+                        .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + ":" + pair.Value)));
+                    if (instancedPrograms.TryGetValue(instancedKey, out var first)) recipe.SharedProgram = first;
+                    else instancedPrograms.Add(instancedKey, recipe);
                     continue;
                 }
                 if (recipe.PointQuad || recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;

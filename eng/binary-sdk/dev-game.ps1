@@ -6,7 +6,8 @@ param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stat
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
-      [switch]$Summary,[switch]$Json,[switch]$NoWait)
+      [switch]$Summary,[switch]$Json,[switch]$NoWait,
+      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
@@ -27,6 +28,12 @@ if((($Review -or $NoReview -or $ReviewReference) -and $Command -cne 'update') -o
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
 if($RebuildScene -and $Command -cne 'update'){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update.'}
+if(($Sheet -or $SheetColumns -or $SheetTileWidth) -and ($Command -cne 'update' -or -not $Views -or -not $Sheet)){
+    throw 'GAME_DEV_SHEET: use update -Capture <new-directory> -Views <list, e.g. 1..9> -Sheet [-SheetColumns 3] [-SheetTileWidth 480].'
+}
+if($Crop -and ($Command -cne 'update' -or $Crop -cnotmatch $(if($Views){'\A[A-Za-z0-9_-]{1,64}:[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}else{'\A[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}))){
+    throw 'GAME_DEV_CROP: use update -Capture <path> -Crop <x>,<y>,<width>,<height>, or with -Views, -Crop <view>:<x>,<y>,<width>,<height> (native pixels).'
+}
 if($FixedView -and (($Command -and $Command -cne 'start') -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start -FixedTick <tick> -FixedView <name>.'}
 $preparedAction=$Command -cin 'prepare-host','stop-prepared-host'
 if($PSBoundParameters.ContainsKey('PreparedHostLifetime') -and $Command -cne 'prepare-host'){throw 'GAME_DEV_PREPARED_HOST_LIFETIME'}
@@ -46,6 +53,8 @@ if($Command -and !$preparedAction){
     if($Summary){$forward.Summary=$true}
     if($Json){$forward.Json=$true}
     if($NoWait){$forward.NoWait=$true}
+    foreach($name in @('SheetColumns','SheetTileWidth','Crop')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    if($Sheet){$forward.Sheet=$true}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }

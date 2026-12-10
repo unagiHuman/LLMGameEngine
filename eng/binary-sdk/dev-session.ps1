@@ -6,7 +6,8 @@ param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
       [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
-      [switch]$Summary,[switch]$Json,[switch]$NoWait)
+      [switch]$Summary,[switch]$Json,[switch]$NoWait,
+      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop)
 $ErrorActionPreference='Stop'
 $session=[IO.Path]::GetFullPath($SessionDirectory)
 $control=$session+'.commands'
@@ -79,12 +80,15 @@ function Format-Update($result) {
     if($reason -and $reason -cne $code -and $reason -cne (One-Line $result.diagnostic.message) -and !$reason.StartsWith($diagnosticPrefix)){
         "Reason: $(Short-Reason $reason)"
     }
-    foreach($field in @('captureError','reviewError')){
+    foreach($field in @('captureError','reviewError','sheetError')){
         if($result[$field]){'{0}: {1}' -f $field,(Short-Reason $result[$field])}
     }
     foreach($warning in $result.warnings | Select-Object -First 8){Short-Reason $warning}
     if($result.capture){"Capture: $($result.capture)"}
     if($result.review){"Review: $($result.review.summary ?? $result.review.folder)"}
+    if($result.sheet){"Sheet: $($result.sheet)"}
+    if($result.sheetDiff.path){"Sheet diff: $($result.sheetDiff.path) (changed pixels $($result.sheetDiff.pixelsAboveThreshold))"}
+    if($result.crop){"Crop: $($result.crop)"}
     "Result: $($result.resultPath)"
 }
 function Format-Stats($result) {
@@ -124,6 +128,45 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
             }catch{$result.ppmCapture=$rawCapture}
         }
     }
+}
+function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
+    # Client-side views of the capture: a downscaled grid of every captured view, its difference from the
+    # previous sheet of this session, and a native-resolution crop. The capture itself is left unchanged.
+    if(-not $Sheet -and -not $Crop){return}
+    if(-not $result.capture){$result.sheetError='GAME_DEV_SHEET: the update did not produce a capture.';return}
+    $tool=Join-Path $PSScriptRoot 'capture-image.ps1'
+    $base=[IO.Path]::Combine([IO.Path]::GetDirectoryName($result.capture),[IO.Path]::GetFileNameWithoutExtension($result.capture))
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    try {
+        if($Sheet){
+            $layout=& $tool sheet -InputPath $result.capture -Output ($base+'-sheet.png') -Columns $SheetColumns -TileWidth $SheetTileWidth | ConvertFrom-Json -AsHashtable
+            $result.sheet=$layout.output;$result.sheetLayout=$layout
+            $last=Join-Path $control 'last-sheet.txt'
+            $previous=if([IO.File]::Exists($last)){[IO.File]::ReadAllText($last).Trim()}
+            if($previous -and [IO.File]::Exists($previous)){
+                try{
+                    $stats=& $tool diff -InputPath $previous -Second $layout.output -Output ($base+'-sheet-diff.png') | ConvertFrom-Json -AsHashtable
+                    $result.sheetDiff=@{path=$base+'-sheet-diff.png';previous=$previous;pixelsAboveThreshold=$stats.PixelsAboveThreshold;gain=$stats.Gain}
+                }catch{$result.sheetDiff=@{previous=$previous;error=$_.Exception.Message}}
+            }
+            Write-Atomic $last $layout.output
+        }
+        if($Crop){
+            $view=$null;$rect=$Crop
+            if($batch){$view,$rect=$Crop -split ':',2}
+            $x,$y,$w,$h=[int[]]($rect -split ',')
+            $source=$result.capture
+            if($batch){
+                $row=@(Import-Csv -Delimiter "`t" -LiteralPath (Join-Path $result.capture 'captures.tsv') | Where-Object view -ceq $view) | Select-Object -First 1
+                if(-not $row){throw "GAME_DEV_CROP: view '$view' is not in this capture."}
+                $source=Join-Path $result.capture $row.file
+            }
+            $output=$base+'-crop'+$(if($view){'-'+$view})+'.png'
+            $null=& $tool crop -InputPath $source -Output $output -X $x -Y $y -Width $w -Height $h
+            $result.crop=$output
+        }
+    } catch {$result.sheetError=$_.Exception.Message}
+    finally {$result.sheetMs=$clock.Elapsed.TotalMilliseconds}
 }
 function Complete-CaptureReview([hashtable]$result,[string]$view,[bool]$batch,[string]$reference,$history,[bool]$detailed) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -370,7 +413,14 @@ if($ProductStatsLog){
 $clientLock=[IO.File]::Open((Join-Path $control 'client.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try {
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
+    # Start may Cook for minutes; time out after 300 s without session log output.
+    $startLog=Join-Path $control 'session.log';$startLogLength=-1;$startIdle=[Diagnostics.Stopwatch]::StartNew()
+    while($state.state -ceq 'starting'){
+        if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'}
+        $length=if([IO.File]::Exists($startLog)){(Get-Item -LiteralPath $startLog).Length}else{0}
+        if($length -ne $startLogLength){$startLogLength=$length;$startIdle.Restart()}
+        if($startIdle.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State
+    }
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     $pngOutput=$null
@@ -416,11 +466,15 @@ try {
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') ($request|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     $nextAliveCheck=0
+    # Time out only after 300 s without session output; a working host reports progress.
+    $idleSince=0;$logLength=if([IO.File]::Exists($sessionLog)){(Get-Item -LiteralPath $sessionLog).Length}else{0}
     while(-not [IO.File]::Exists($response)){
         $elapsed=$clock.ElapsedMilliseconds
         if($elapsed -ge $nextAliveCheck){
             if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'}
-            if($elapsed -gt 300000){throw 'GAME_DEV_COMMAND_TIMEOUT'}
+            $length=if([IO.File]::Exists($sessionLog)){(Get-Item -LiteralPath $sessionLog).Length}else{0}
+            if($length -ne $logLength){$logLength=$length;$idleSince=$elapsed}
+            if($elapsed-$idleSince -gt 300000){throw 'GAME_DEV_COMMAND_TIMEOUT'}
             $nextAliveCheck=$elapsed+250
         }
         [Threading.Thread]::Sleep(10)
@@ -434,6 +488,7 @@ try {
         $clientTiming.requestQueueMs=if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0}
         $clientTiming.dispatchToDetectionMs=if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0}
         $clientTiming.responseWaitMs=if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0}
+        Complete-SheetAndCrop $result ([bool]$Views)
         . (Join-Path $PSScriptRoot 'command-output.ps1')
         $result.warnings=@(Get-SdkCommandWarnings $sessionLog $logOffset)
         $result.sessionLog=$sessionLog

@@ -115,9 +115,13 @@ variable for the runtime defaults used by the normal development path.
 
 | Restart cache | Default folder | Absolute path override |
 | --- | --- | --- |
-| SDK verification | `%LOCALAPPDATA%/LLMGameEngine/dev-sdk-verification-v1` | `ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY` |
+| SDK verification | `.cache/dev-sdk-verification-v1/` in the game | `ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY` |
 | Generated host | `.cache/dev-host-v1/` in the game | `ENGINE_DEV_HOST_CACHE_DIRECTORY` |
-| Static texels | `%LOCALAPPDATA%/LLMGameEngine/dev-data-texture-v1` | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
+| Static texels | `.cache/dev-data-texture-v1/` in the game | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
+
+A long update is not cut off while the host keeps working. A cold Cook of every material can take several minutes; the session log then shows `GAME_DEV_PROGRESS` lines. `GAME_DEV_COMMAND_TIMEOUT` means the host showed no Cook progress for 90 seconds (the outer client waits 300 seconds without any session log output). The host may still finish that command: the next command waits for it, discards its answer and logs `GAME_DEV_STALE_RESPONSE_DISCARDED`, so it is not rejected as `GAME_DEV_COMMAND_PENDING`. `GAME_DEV_COMMAND_STALLED` means the earlier command still shows no progress; run `stop`, then `start`.
+
+The `.cache/` folder in the game holds all default development caches. Remove it only while no session uses the game.
 
 SDK verification reuse requires matching paths, lengths, Windows file identities and timestamps, including change time. SDK files remain read-locked during the session. A mismatch or unavailable file-version data triggers full verification. Direct `--verify-binary-sdk` and release verification retain the full byte check. Customized MSBuild projects use the ordinary build. Startup static texel reuse requires a matching declaration, factory dependency hash and SDK. The session publishes new texels after successful startup and regenerates corrupt entries.
 
@@ -182,6 +186,8 @@ Use the generated Windows skeleton host. Read `SceneDraw.CaptureView` in `SetupS
 & "$sdk/dev-game.ps1" update -SessionDirectory $session -Capture 'C:/path/motion-1' -Views 'wide,near' -CaptureTicks '0..3'
 & "$product/MyGame.exe" --capture-views 'C:/path/product-motion' 'wide,near' "$sdk/shaders" 'C:/path/product-motion-run' --capture-ticks '0..3'
 ~~~
+
+Add `-Sheet` to a `-Views` update to get one PNG of all captured views: `update -SessionDirectory $session -Capture 'C:/path/edit-2' -Views '1..9' -Sheet [-SheetColumns 3] [-SheetTileWidth 480]` writes `edit-2-sheet.png` next to the directory. Each tile is the area-averaged reduction of that view's capture, labeled above the tile. From the second sheet of a session, `edit-2-sheet-diff.png` shows the per-pixel difference from the previous sheet (gain 8). `-Crop '<view>:<x>,<y>,<width>,<height>'` saves that rectangle of the view at native resolution as `edit-2-crop-<view>.png`; without `-Views` use `-Crop '<x>,<y>,<width>,<height>'`.
 
 Use a new directory for each capture. Views accept comma-separated IDs and increasing numeric ranges. Ticks accept increasing lists or ranges from 0 through 38,400 at 64 ticks per second. Defaults capture every requested view at tick 0. Each call captures at most 256 images, in view order at each requested tick. The completed `captures.tsv` lists the PPM filenames. Inspect the command result and receipt before using the images.
 
