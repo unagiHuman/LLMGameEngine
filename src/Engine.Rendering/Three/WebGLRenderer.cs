@@ -471,6 +471,8 @@ public static partial class THREE
             {
                 if (node is not Mesh mesh) continue;
                 var recipe = ResolveRecipe(mesh);
+                if (mesh.Deforms && !DeformedDraw(mesh))
+                    throw ThreeContract.Unsupported($"{mesh.GetType().Name} '{mesh.name}' with morph targets or a skeleton", "Use a Mesh or SkinnedMesh for GPU deformation.");
                 if (DeformedDraw(mesh))
                 {
                     recipe.CheckVertexAttributes(mesh.geometry);

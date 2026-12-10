@@ -160,7 +160,7 @@ public static partial class THREE
         public bool morphTargetsRelative { get; set { field = value; Revision++; } }
 
         private readonly ForwardMesh? importedMesh;
-        private readonly (int Geometry, int Position, int Normal, int Uv) importedVersions;
+        private (int Geometry, int Position, int Normal, int Uv) importedVersions;
 
         internal BufferGeometry(ForwardMesh mesh) : this()
         {
@@ -179,6 +179,21 @@ public static partial class THREE
             setAttribute("normal", new Float32BufferAttribute(normal, 3));
             setAttribute("uv", new Float32BufferAttribute(uv, 2));
             indices = mesh.Indices;
+            importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
+        }
+
+        /// <summary>GLTFLoader: add the cooked joints and weights of a skinned primitive to its imported geometry.</summary>
+        internal void AttachImportedSkin(IReadOnlyList<SkinVertex> vertices)
+        {
+            if (importedMesh is null || vertices.Count != importedMesh.Vertices.Length)
+                throw new RenderContractException("THREE_GLTF_SKIN", "The cooked skin does not match its mesh.");
+            var joints = new float[vertices.Count * 4];
+            var weights = new float[vertices.Count * 4];
+            for (int i = 0; i < vertices.Count; i++)
+                for (int k = 0; k < 4; k++)
+                    (joints[i * 4 + k], weights[i * 4 + k]) = (vertices[i].Joints[k], vertices[i].Weights[k]);
+            inputs["skinIndex"] = new Uint16BufferAttribute(Array.ConvertAll(joints, value => (int)value), 4);
+            inputs["skinWeight"] = new Float32BufferAttribute(weights, 4);
             importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
         }
 
