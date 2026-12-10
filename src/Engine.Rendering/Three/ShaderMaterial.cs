@@ -72,6 +72,7 @@ public static partial class THREE
         internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; }
         private readonly (string Name, int Size)[] matrixLayout;
         private readonly UniformArray[] arrayLayout;
+        private readonly int inactiveSamplers;
         public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
@@ -135,15 +136,23 @@ public static partial class THREE
                         "sampled" or "factor" or "metallic" or "roughness" or "worldTangent" or "worldBitangent" or "worldViewDirection")
                     throw new RenderContractException("THREE_SHADER_UNIFORM_NAME", $"ShaderMaterial.uniforms['{name}'] conflicts with a built-in or is not a GLSL identifier.");
             }
+            // As in WebGL, a texture uniform that the GLSL never names is not an active sampler: it is neither bound
+            // nor a read of its target (a depth material that shares uniforms with its shadow receiver stays in the shadow view).
+            // Sources with #include keep every texture uniform, since an included chunk may name it.
+            bool activeOnly = register && parameters.fragmentShader is not null &&
+                !vertexShader.Contains("#include", StringComparison.Ordinal) && !fragmentShader.Contains("#include", StringComparison.Ordinal);
+            bool Named(string name) => !activeOnly || Regex.IsMatch(vertexShader, @"\b" + Regex.Escape(name) + @"\b") ||
+                Regex.IsMatch(fragmentShader, @"\b" + Regex.Escape(name) + @"\b");
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
-                .Where(pair => pair.Value?.rawValue is Texture || pair.Value is { rawValue: null } &&
+                .Where(pair => pair.Value?.rawValue is Texture && Named(pair.Key) || pair.Value is { rawValue: null } &&
                     Regex.IsMatch(fragmentShader, @"\buniform\s+sampler(?:2D(?:Shadow)?|Cube)\s+" + Regex.Escape(pair.Key) + @"\s*;"))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
+            inactiveSamplers = uniforms.Count(pair => pair.Value?.rawValue is Texture && !Samplers.ContainsKey(pair.Key));
             matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, pair.Value.rawValue is Matrix3 ? 3 : 4)).ToArray();
             arrayLayout = uniforms.Where(pair => pair.Value?.rawValue is Array)
                 .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
-            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not (Matrix3 or Matrix4 or Array))
+            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
                 .Select(pair => (pair.Key, UniformBinding(pair.Key), ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             if (register) resourceRegistration?.Materials.Add(this);
         }
@@ -207,7 +216,7 @@ public static partial class THREE
             if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
             if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
                 throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
-            if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count)
+            if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count + inactiveSamplers)
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
         }
 
