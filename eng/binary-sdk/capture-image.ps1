@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position=0)][ValidateSet('convert','convert-batch','crop','diff','review')][string]$Command,
+    [Parameter(Mandatory, Position=0)][ValidateSet('convert','convert-batch','crop','diff','review','sheet')][string]$Command,
     [Parameter(Mandatory)][string]$InputPath,
     [Parameter(Mandatory)][string]$Output,
     [string]$Second,
@@ -15,7 +15,10 @@ param(
     [string]$Previous,
     [string]$Reference,
     [string]$Regions,
-    [string]$PatternFrame
+    [string]$PatternFrame,
+    [ValidateRange(1,16)][int]$Columns=3,
+    [ValidateRange(64,1920)][int]$TileWidth=480,
+    [string]$Views
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'capture-review.ps1')
@@ -60,6 +63,31 @@ if($Command -ieq 'convert-batch'){
     }
     return [pscustomobject]@{output=$outputFile;images=$rows.Count}
 }
+if($Command -ieq 'sheet'){
+    # One PNG of a batch capture: each view reduced to -TileWidth (aspect kept) in a -Columns grid, row-major in capture order.
+    $rows=@(Import-Csv -Delimiter "`t" -LiteralPath (Join-Path $inputFile 'captures.tsv'))
+    if($Views){
+        $wanted=@($Views -split ',' | Where-Object {$_})
+        $rows=@(foreach($name in $wanted){$match=@($rows | Where-Object view -ceq $name);if(!$match){throw "CAPTURE_IMAGE_SHEET_VIEW: '$name' is not in this capture."};$match})
+    }
+    if($rows.Count -lt 1 -or $rows.Count -gt 256){throw 'CAPTURE_IMAGE_SHEET: expected 1 through 256 captures.'}
+    $tiles=[System.Collections.Generic.List[CaptureImage]]::new();$labels=[System.Collections.Generic.List[string]]::new()
+    $ticks=@($rows | Select-Object -ExpandProperty tick -Unique)
+    foreach($row in $rows){
+        if($row.file -cnotmatch '\Atick-[0-9]+-view-[A-Za-z0-9_-]{1,64}\.(?:ppm|png)\z'){throw 'CAPTURE_IMAGE_SHEET: unexpected capture receipt entry.'}
+        $full=[CaptureImage]::Open((Join-Path $inputFile $row.file))
+        $tileHeight=[Math]::Max(1,[int][Math]::Round($full.Height*$TileWidth/[double]$full.Width))
+        $tiles.Add($full.Downscale([Math]::Min($TileWidth,$full.Width),[Math]::Min($tileHeight,$full.Height)))
+        $labels.Add($(if($ticks.Count -gt 1){"view $($row.view) tick $($row.tick)"}else{"view $($row.view)"}))
+    }
+    [int[]]$cellX=$null;[int[]]$cellY=$null
+    $sheet=[CaptureImage]::Sheet($tiles.ToArray(),$Columns,[ref]$cellX,[ref]$cellY)
+    $sheet.SaveLabeled($outputFile,$labels.ToArray(),$cellX,$cellY)
+    $cells=for($i=0;$i -lt $rows.Count;$i++){[ordered]@{view=$rows[$i].view;tick=[int]$rows[$i].tick;x=$cellX[$i];y=$cellY[$i]}}
+    return ([ordered]@{output=$outputFile;width=$sheet.Width;height=$sheet.Height;columns=[Math]::Min($Columns,$rows.Count);
+        tileWidth=$tiles[0].Width;tileHeight=$tiles[0].Height;tiles=@($cells)} | ConvertTo-Json -Depth 4 -Compress)
+}
+if($Columns -ne 3 -or $PSBoundParameters.ContainsKey('TileWidth') -or $Views){throw 'CAPTURE_IMAGE_SHEET_OPTIONS: pass -Columns, -TileWidth and -Views to sheet.'}
 $image=[CaptureImage]::Open($inputFile)
 if($Command -ieq 'diff'){
     if(-not $Second){throw 'CAPTURE_IMAGE_SECOND: supply -Second for diff.'}
