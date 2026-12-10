@@ -133,7 +133,7 @@ public static partial class MaterialShaderAuthoring
     }
     private static string BoundArgument(ShaderProgram program,ShaderParameter parameter,ShaderProgram? vertex=null)
     {
-        int index=Array.FindIndex(vertex is null?UserUniforms(program):UserUniforms(program,vertex),p=>p.Name==parameter.Name);if(index<0)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");string value="_engineMaterialParameters.values["+index+"]";
+        int index=Array.FindIndex(vertex is null?UserUniforms(program):UserUniforms(program,vertex),p=>p.Name==parameter.Name);if(index<0)throw new RenderContractException("MATERIAL_SHADER_PARAMETER",$"Material uniform '{parameter.Name}' has no bound slot.");string value="_engineMaterialParameters.values["+index+"]";
         return parameter.Type switch{ShaderValueType.Float=>value+".x",ShaderValueType.Float2=>value+".xy",ShaderValueType.Float3=>value+".xyz",ShaderValueType.Float4=>value,ShaderValueType.Bool=>"("+value+".x!=0)",_=>throw new RenderContractException("MATERIAL_UNIFORM_TYPE")};
     }
     private static string BoundHelpers(ShaderProgram program,ShaderProgram? vertex=null)

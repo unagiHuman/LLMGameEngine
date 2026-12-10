@@ -8,6 +8,9 @@ public sealed partial class ShaderGlslCompiler
     {
         internal bool ThreeCutoutColor { get; init; }
         private bool cutoutColorTail;
+        // Shadow-coverage program only: set after the last main statement that can discard.
+        private bool coverageTail;
+        private bool coverageTailRuntime;
         private readonly Dictionary<Call, Data> preCutoutValues = new(ReferenceEqualityComparer.Instance);
 
         private static bool ContainsDiscard(Statement statement) => statement switch
@@ -37,6 +40,15 @@ public sealed partial class ShaderGlslCompiler
             Push();
             try { _ = ExecuteSequence(body.Statements, True, lastDiscard < 0 ? -1 : lastDiscard + 1); }
             finally { Pop(); }
+        }
+
+        private void ExecuteCoverage(Block body)
+        {
+            current = body.Span;
+            int lastDiscard = Array.FindLastIndex(body.Statements, ContainsDiscard);
+            Push();
+            try { _ = ExecuteSequence(body.Statements, True, coverageBoundary: lastDiscard < 0 ? -1 : lastDiscard + 1); }
+            finally { Pop(); coverageTail = false; }
         }
 
         private void BeginCutoutColorTail(Statement tail)

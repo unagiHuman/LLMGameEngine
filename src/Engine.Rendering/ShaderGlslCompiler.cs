@@ -652,8 +652,9 @@ public sealed partial class ShaderGlslCompiler
         private Slot LookupGlobal(Token name)
         {
             if (functionBody && name.Text is "gl_FragDepth" or ThreeClipOutput or "gl_PointSize") throw new FunctionResourceException();
+            // A Three cutout reads gl_FragCoord of the pass that evaluates it (the shadow map pixel in shadows).
             if (materialFragment && unit.HasDiscard &&
-                (name.Text == "gl_FragCoord" || bindings.TryGetValue(name.Text, out var sceneBinding) && sceneBinding.Scene))
+                (name.Text == "gl_FragCoord" && !ThreeControlFlow || bindings.TryGetValue(name.Text, out var sceneBinding) && sceneBinding.Scene))
                 throw MaterialShaderAuthoring.DiscardShadowError(name.Text,
                     MaterialShaderAuthoring.ShadowSceneInputKind(name.Text), name.Span);
             if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
@@ -755,7 +756,8 @@ public sealed partial class ShaderGlslCompiler
                 LitPhysical = LitPhysical, KeepLegacyControl = KeepLegacyControl,
                 PreferRuntimeBranches = PreferRuntimeBranches && !function.Library,
                 ThreeControlFlow = ThreeControlFlow && !function.Library,
-                cutoutColorTail = cutoutColorTail && !function.Library
+                cutoutColorTail = cutoutColorTail && !function.Library,
+                coverageTail = coverageTail && !function.Library
             };
             body.expressionEffects = expressionEffects;
             body.hasPrivateGlobals = hasPrivateGlobals;
@@ -1025,6 +1027,8 @@ public sealed partial class ShaderGlslCompiler
                 frames.Push(new("void",null));
                 if (ThreeCutoutColor && unit.HasDiscard && raster is null)
                     ExecuteCutoutColor(function.Body);
+                else if (ThreeControlFlow && materialFragment && unit.HasDiscard && raster is null)
+                    ExecuteCoverage(function.Body);
                 else _ = Execute(function.Body, True);
                 frames.Pop();
                 ShaderExpr<ShaderFloat4> ReadOutput(Token name) =>
@@ -1274,7 +1278,7 @@ public sealed partial class ShaderGlslCompiler
                 var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
         }
-        private Flow ExecuteSequence(Statement[] statements,Mask mask, int cutoutBoundary = -1)
+        private Flow ExecuteSequence(Statement[] statements,Mask mask, int cutoutBoundary = -1, int coverageBoundary = -1)
         {
             var result=new Flow(mask,False,False,False);
             for (int i = 0; i < statements.Length; i++)
@@ -1282,6 +1286,7 @@ public sealed partial class ShaderGlslCompiler
                 var statement = statements[i];
                 if (i == cutoutBoundary)
                     BeginCutoutColorTail(new Sequence(new Token("", statement.Span), statements[i..]));
+                if (i == coverageBoundary) coverageTail = true;
                 if (!KeepLegacyControl && !forceUnrollForTest && statement is If && i + 1 < statements.Length && ContainsReturn(statement) &&
                     loopDepth == 0 && eagerControlDepth == 0 &&
                     (ThreeControlFlow || PreferRuntimeBranches || ControlCost(statement) >= BranchOperationThreshold ||

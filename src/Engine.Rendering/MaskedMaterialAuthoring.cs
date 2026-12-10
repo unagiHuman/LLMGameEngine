@@ -60,7 +60,7 @@ public static partial class MaterialShaderAuthoring
 
     internal static string? ShadowInputKind(string name, ShaderValueType type, ShaderSemantic semantic)
     {
-        if (name is "uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver" or FrontFacingInput or MaterialAttributeInputs.FragmentColor ||
+        if (name is "uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver" or FrontFacingInput or MaterialAttributeInputs.FragmentColor or ThreeFragCoord ||
             IsShadowViewInput(name) || ThreeVertexInputs.ShadowCameraArgument(new(name, type, semantic, "input")) is not null)
             return null;
         if (MaterialAttributeInputs.TryAttribute(new(name, type, semantic, "input"), out var attribute))

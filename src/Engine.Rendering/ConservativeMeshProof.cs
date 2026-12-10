@@ -95,6 +95,6 @@ internal static class ConservativeMeshProof
         double error=Math.Sqrt(upper)*1e-5+1e-40;
         double length=Math.Sqrt(b.MinNormalSquared*lower*(1-1e-12))-error;
         // Extra margin covers squared-length float arithmetic and threshold rounding.
-        return double.IsFinite(length)&&length>0.00010001;
+        return double.IsFinite(length)&&length>Math.Sqrt(ForwardScene.MinimumWorldNormalSquared)*1.0001;
     }
 }

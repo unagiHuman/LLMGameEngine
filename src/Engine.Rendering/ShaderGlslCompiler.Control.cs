@@ -150,6 +150,21 @@ public sealed partial class ShaderGlslCompiler
             if (!ThreeControlFlow || runtimeConstructionDepth != 0) return ExecuteRuntimeLoop(statement, mask);
             if (TryRuntimeRegion(statement, mask, out var flow)) return flow;
             var fallback = diagnostics[^1];
+            // In the shadow-coverage program, a loop after the last discard of main cannot
+            // change coverage. It keeps the same runtime form as the color program's tail.
+            if (coverageTail && !ThreeCutoutColor)
+            {
+                coverageTailRuntime = true;
+                try
+                {
+                    if (TryRuntimeRegion(statement, mask, out flow))
+                    {
+                        diagnostics.Remove(fallback);
+                        return flow;
+                    }
+                }
+                finally { coverageTailRuntime = false; }
+            }
             throw Error("SHADER_GLSL_CONTROL_EAGER", statement.Span,
                 $"This loop requires runtime evaluation, but {fallback.Actual}.", fallback.Actual, fallback.Hint);
         }

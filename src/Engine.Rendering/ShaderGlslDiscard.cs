@@ -59,10 +59,10 @@ public sealed partial class ShaderGraphBuilder
             var (function, id) = item;
             if (!visited.Add((function?.Name, id))) continue;
             var node = function is null ? Node(id) : function.NodeData[id];
+            // Coverage runs as a real fragment shader in each pass, so authored derivatives
+            // and gradients take that pass's own raster footprint (the shadow map texel in shadows).
             string? kind = node.Operation switch
             {
-                ShaderOperation.GlslGradientLod => "texture gradient",
-                ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY => "screen-space derivative",
                 ShaderOperation.Sample2D when !resources.TryGetValue(node.Name!, out var resource) ||
                     !MaterialShaderAuthoring.IsShadowMaterialTexture(resource.Kind)
                     => resource?.Kind ?? "unsupported sampler",
