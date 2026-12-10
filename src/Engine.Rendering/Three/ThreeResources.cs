@@ -404,7 +404,9 @@ public static partial class THREE
 
         public RenderViews? SceneViews()
         {
-            if (frameRejected) return views;
+            // A rejected frame keeps the last accepted views. Before the first accepted Update, those are
+            // the views of the Cook frame (Setup), which still describe the presented scene's samplers.
+            if (frameRejected && views is not null) return views;
             int count = 0;
             var previousViews = ReferenceEquals(viewPlan, activePlan) ? views : activePlan.ViewCache;
             uint? mainLayers = useInstanceLayers ? drawLayers[mainDraw] : null;

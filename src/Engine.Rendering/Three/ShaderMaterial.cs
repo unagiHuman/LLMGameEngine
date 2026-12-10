@@ -72,7 +72,8 @@ public static partial class THREE
         internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; }
         private readonly (string Name, int Size)[] matrixLayout;
         private readonly UniformArray[] arrayLayout;
-        public IReadOnlyDictionary<string, Texture> Samplers { get; }
+        private readonly int inactiveSamplers;
+        public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
         /// <summary>Binds enginePointViewport (target pixels) for screen-space vertex expansion (lines).</summary>
@@ -135,15 +136,27 @@ public static partial class THREE
                         "sampled" or "factor" or "metallic" or "roughness" or "worldTangent" or "worldBitangent" or "worldViewDirection")
                     throw new RenderContractException("THREE_SHADER_UNIFORM_NAME", $"ShaderMaterial.uniforms['{name}'] conflicts with a built-in or is not a GLSL identifier.");
             }
+            // As in WebGL, a texture uniform that the GLSL never names is not an active sampler: it is neither bound
+            // nor a read of its target (a depth material that shares uniforms with its shadow receiver stays in the shadow view).
+            // Sources with #include keep every texture uniform, since an included chunk may name it.
+            bool activeOnly = register && parameters.fragmentShader is not null &&
+                !vertexShader.Contains("#include", StringComparison.Ordinal) && !fragmentShader.Contains("#include", StringComparison.Ordinal);
+            // A name counts only where main() can reach it after the material's defines select #ifdef branches
+            // (WebGL drops uniforms of dead functions and removed branches from the active set too).
+            string? liveVertex = activeOnly ? ThreeGlslActiveNames.ActiveText(vertexShader, defines) ?? vertexShader : null;
+            string? liveFragment = activeOnly ? ThreeGlslActiveNames.ActiveText(fragmentShader, defines) ?? fragmentShader : null;
+            bool Named(string name) => !activeOnly || Regex.IsMatch(liveVertex!, @"\b" + Regex.Escape(name) + @"\b") ||
+                Regex.IsMatch(liveFragment!, @"\b" + Regex.Escape(name) + @"\b");
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
-                .Where(pair => pair.Value?.rawValue is Texture || pair.Value is { rawValue: null } &&
+                .Where(pair => pair.Value?.rawValue is Texture && Named(pair.Key) || pair.Value is { rawValue: null } &&
                     Regex.IsMatch(fragmentShader, @"\buniform\s+sampler(?:2D(?:Shadow)?|Cube)\s+" + Regex.Escape(pair.Key) + @"\s*;"))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
+            inactiveSamplers = uniforms.Count(pair => pair.Value?.rawValue is Texture && !Samplers.ContainsKey(pair.Key));
             matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, pair.Value.rawValue is Matrix3 ? 3 : 4)).ToArray();
             arrayLayout = uniforms.Where(pair => pair.Value?.rawValue is Array)
                 .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
-            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not (Matrix3 or Matrix4 or Array))
+            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
                 .Select(pair => (pair.Key, UniformBinding(pair.Key), ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             if (register) resourceRegistration?.Materials.Add(this);
         }
@@ -165,8 +178,22 @@ public static partial class THREE
             { Hint = diagnostic.Hint ?? "Check the named GLSL expression and its declaration at the reported location." };
         }
 
+        /// <summary>Declares the texture uniforms that main() never reaches (see Samplers) so that dead functions still resolve.</summary>
+        internal void BindInactiveSamplers(ShaderGlslCompiler compiler, string source)
+        {
+            if (inactiveSamplers == 0) return;
+            foreach (Match declaration in Regex.Matches(source, @"\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(sampler2D|sampler2DShadow|samplerCube)\s+([^;]*);"))
+                foreach (string part in declaration.Groups[2].Value.Split(','))
+                {
+                    string name = part.Trim();
+                    if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture && !Samplers.ContainsKey(name))
+                        compiler.BindInactiveSampler(name, declaration.Groups[1].Value, $"ShaderMaterial '{this.name}'");
+                }
+        }
+
         internal ShaderExpr<ShaderFloat4> CompileThreePass(ShaderGlslCompiler compiler, string source, string id)
         {
+            BindInactiveSamplers(compiler, source);
             compiler.ThreeControlFlow = true;
             string stage = id + ".frag";
             try { return compiler.CompilePass(source, stage); }
@@ -174,6 +201,21 @@ public static partial class THREE
         }
 
         private static readonly Texture UnboundSampler = new();
+
+        /// <summary>
+        /// Cook reads each sampler's texture at the end of ThreeScene.Create(), as WebGL reads the uniform
+        /// value at the first draw. A uniform assigned another Texture after the material was constructed
+        /// (for example a placeholder replaced by a baked DataTexture) is bound as that texture. The sampler
+        /// names stay fixed; after Cook a changed texture is still checked against the cooked producer.
+        /// </summary>
+        internal void RefreshCookSamplers()
+        {
+            Dictionary<string, Texture>? next = null;
+            foreach (var (name, texture) in Samplers)
+                if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture current && current != texture)
+                    (next ??= new(Samplers, StringComparer.Ordinal))[name] = current;
+            if (next is not null) Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(next);
+        }
 
         internal Texture SamplerValue(string name)
             => uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture texture ? texture
@@ -192,7 +234,7 @@ public static partial class THREE
             if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
             if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
                 throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
-            if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count)
+            if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count + inactiveSamplers)
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
         }
 
@@ -474,6 +516,7 @@ public static partial class THREE
                     vertexSource = "#define USE_INSTANCING 1\n" +
                         (mesh.HasInstanceColor ? "#define USE_INSTANCING_COLOR 1\n" : "") + vertexSource;
                 }
+                Material.BindInactiveSamplers(vertex, vertexSource);
                 var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, stage));
                 stage = Id + ".frag";
                 prefixLines = Material.DefineLines;
@@ -502,6 +545,7 @@ public static partial class THREE
                             else fragment.BindResource(name, sampler(name, graph));
                         }
                     }
+                    Material.BindInactiveSamplers(fragment, fragmentSource);
                     BindCamera(graph, fragment);
                     if (ScreenOutput is { } display)
                         display.BindMaterialOutput(graph, fragment, Material.toneMapped, PerViewCamera);

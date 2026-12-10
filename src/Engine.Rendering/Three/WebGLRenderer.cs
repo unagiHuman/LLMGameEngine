@@ -159,6 +159,8 @@ public static partial class THREE
                 layeredSources.Clear();
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
+                if (createdResources is { } created)
+                    foreach (var material in created.Materials) material.RefreshCookSamplers();
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
