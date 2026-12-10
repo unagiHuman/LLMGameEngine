@@ -18,7 +18,7 @@ public static partial class THREE
             string path = url.Replace('\\', '/');
             if (!path.StartsWith("assets/", StringComparison.Ordinal) || path.Length > 256 ||
                 path.IndexOfAny([':', '?', '#', '\0']) >= 0 || path.Split('/').Any(part => part is "" or "." or "..") ||
-                Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
+                System.IO.Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
                 throw new RenderContractException("THREE_TEXTURE_PATH", $"TextureLoader '{url}': use a game-relative PNG or JPEG under assets/.");
             if (resourceRegistration is null)
                 throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{url}': load the image inside ThreeScene.Create().");
