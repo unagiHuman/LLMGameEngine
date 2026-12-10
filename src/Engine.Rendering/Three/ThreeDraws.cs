@@ -160,8 +160,6 @@ public static partial class THREE
             if (overlay && scene!.background is not null)
                 throw new RenderContractException("THREE_OVERLAY_BACKGROUND",
                     "An overlay scene drawn after clearDepth() with autoClear = false keeps the screen color. Set its background to null.");
-            if (scene?.overrideMaterial is not null)
-                throw ThreeContract.Unsupported("Scene.overrideMaterial", "Assign the material to each mesh (mesh.material) or use a second Scene whose meshes share the geometry.");
             var screenRect = activeTarget is null ? ScreenRect() : null;
             if (screenRect is not null && scene is null)
                 throw ThreeContract.Unsupported("A fullscreen pass with setViewport or setScissorTest", "Reset the viewport to the full screen before fullscreen passes.");
@@ -189,6 +187,8 @@ public static partial class THREE
                 Hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
             };
+            if (scene?.overrideMaterial is { } overrideMaterial)
+                draw = draw with { Materials = OverrideMaterials(scene, overrideMaterial, draw.Hidden) };
             if (camera is not null)
             {
                 var view = camera.View();
