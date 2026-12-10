@@ -194,18 +194,31 @@ public sealed unsafe partial class ForwardRenderer
         var bindings = new Dictionary<string, MaterialProgramBinding>(StringComparer.Ordinal);
         var materialIds = views.MaterialInputs.Where(input => input.SampleName is not null).Select(input => input.MaterialId)
             .Concat(views.CubeMaterialInputs.Select(input => input.MaterialId)).Distinct();
+        HashSet<string>? castingMaterialIds = null;
         foreach (string id in materialIds)
         {
             var material = scene.Materials.SingleOrDefault(item => item.Id == id);
             var binding = material is null ? null : _materialProgramLibrary?.Resolve(material);
             if (binding is null) throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"Material '{id}' requires a named GLSL program.");
             var package = _materialProgramLibrary!.Package(binding.ProgramId);
-            if (package.Manifest.MaskedShadowVersion == 1 && scene.Instances.Any(instance =>
-                instance.CastShadow && scene.Materials[instance.MaterialIndex].Id == id))
+            if (package.Manifest.MaskedShadowVersion == 1 && (castingMaterialIds ??= CastingMaterialIds(scene)).Contains(id))
                 throw new RenderContractException("RENDER_VIEW_SHADOW_READ_ORDER", $"Masked caster '{id}' would read a view before it is rendered.");
             bindings.Add(id, views.MaterialSamplerLayout(id, package.Fragment, binding));
         }
         return bindings;
+    }
+
+    // Material ids drawn by at least one shadow-casting instance. One pass over the instances
+    // replaces a scan of every instance for each material that reads a view.
+    private static HashSet<string> CastingMaterialIds(ForwardScene scene)
+    {
+        var casting = new bool[scene.Materials.Length];
+        foreach (var instance in scene.Instances)
+            if (instance.CastShadow) casting[instance.MaterialIndex] = true;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        for (int index = 0; index < casting.Length; index++)
+            if (casting[index]) ids.Add(scene.Materials[index].Id);
+        return ids;
     }
 
     private void RequireViewFormat(Format format, FormatFeatureFlags required)
@@ -526,8 +539,12 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var following = node.Next;
                 var target = node.Value;
+                // A new target for the same view with only another instance capacity supersedes
+                // the inactive one. Keeping every capacity grew memory without bound when the
+                // scene's instance count changed (for example a new Three scene owner per view).
                 if (target.Key.DepthOnly &&
-                    created.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)))
+                    created.Any(active => !active.Key.DepthOnly && ViewColorStageKey(active.Key) == ViewColorStageKey(target.Key)) ||
+                    created.Any(active => active.Key == target.Key with { InstanceCapacity = active.Key.InstanceCapacity }))
                 {
                     _inactiveRenderViews.Remove(node);
                     DestroyRenderViewTarget(target);
