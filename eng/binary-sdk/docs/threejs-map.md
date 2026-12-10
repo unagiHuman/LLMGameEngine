@@ -27,7 +27,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `shadow.mapSize` | `RenderDirectionalShadow.Size / ForwardLightShadow.MapSize` | 正方形。点光源・spot 合計4灯まで。光ごとに2のべき乗のサイズ、bias、normalBias、PCF の radius、near、far を指定。 | [C#](#example-17) |
 | **Camera** | | | |
 | `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | fov は rad。Vulkan 用に M22 を反転。 | [C#](#example-18) |
-| `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | rig と input binding が操作と既定値を決める。 | [C#](#example-19) |
+| `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | game-three では `Engine.Three.Addons.OrbitControls`（enableZoom／zoomSpeed／mouseButtons と THREE.MOUSE／change 事象）、一人称は `PointerLockControls`。 rig と input binding が操作と既定値を決める。 | [C#](#example-19) |
 | **Geometry and mesh** | | | |
 | `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-20) |
 | `InstancedBufferGeometry / instanceCount` | `Engine.Three.THREE.InstancedBufferGeometry` | Mesh と ShaderMaterial に接続。名前付き float 属性と instanceCount はフレームごとに更新できる。透過時はバッチを奥から描き、行の順序を保つ。加算・カスタムブレンドも使える。 | [C#](#example-21) |
@@ -56,12 +56,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Time and loop** | | | |
 | `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick / RenderFramePacing.MaxFramesInFlight` | 初期化済み host が時刻・入力・fixed step を管理する。対応する Windows Vulkan Forward の通常表示では最大 2 フレームを同じ queue に提出する。1 を選ぶ場合は CreateWindowPresenter に設定を渡す。[描画性能ガイド](render-performance.md#local-forward-submissions)。 | [C#](#example-41) |
 | **Background and fog** | | | |
-| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 骨組みの `ISkeletonSceneComposition.ConfigureScene` で同じビューの HDR 色と深度を使う。昼の空は大気遠近・雲の作例のように太陽の方向と `SolarIrradiance` を指定し、露出は雲を合成した後で適用する。 | [C#](#example-42) |
+| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | game-three では `Engine.Three.Addons.Sky`（`sky.material.uniforms["sunPosition"]`、turbidity／rayleigh／mieCoefficient／mieDirectionalG）を scene に置く。 骨組みの `ISkeletonSceneComposition.ConfigureScene` で同じビューの HDR 色と深度を使う。昼の空は大気遠近・雲の作例のように太陽の方向と `SolarIrradiance` を指定し、露出は雲を合成した後で適用する。 | [C#](#example-42) |
 | `Fog / FogExp2` | `ForwardMaterialFog.Standard / ForwardMaterialFog.BuildSurface / GlslMaterialFog` | Windows Forward。参加する材質に範囲または指数二乗の霧を渡す。自身のビュー深度を使い、半透明の alpha と背景を保つ。既存の無名材質への自動適用は未対応。 | [C#](#example-43) |
 | `Depth fog post effect` | `ForwardDepthFog.Add / SkeletonPostSettings.DepthFog` | Windows Forward の奥行き後処理。背景を保持し、不透明面の深度を参照する。 | [C#](#example-44) |
 | `Volumetric fog` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-45) |
 | **Water** | | | |
-| `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-46) |
+| `Water / Water2` | `WaterSurfaceAuthoring` | game-three では `Engine.Three.Addons.Water`（waterNormals／sunDirection／distortionScale、`uniforms["time"]`）。 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-46) |
 | `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-47) |
 | **Shader** | | | |
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-48) |
@@ -187,8 +187,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GPUComputationRenderer / compute() substeps` | `RenderAuthoringComposer.ComputeGlslSteps` | Windows Vulkan の GLSL 数値 History を1フレームに1〜8回進める。各dispatchと中間targetは既存予算に計上。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 | [C#](#example-143) |
 | **Texture and geometry** | | | |
 | `texture.needsUpdate / texture.addUpdateRange` | `ForwardRenderer.UploadTextureRgba8` | Windows Vulkan Forward。描画済み材質の単一 mip RGBA8 ベースマップまたは GLSL sampler に、全体または密に並んだ矩形の画素を同期転送する。色空間と sampler は初期宣言から継承する。 | [C#](#example-144) |
-| `VideoTexture` | `MediaFoundationVideo / ForwardRenderer.UploadTextureRgba8` | Windows Vulkan Forward。Media Foundation がローカル動画を RGBA8 へデコード。再生・一時停止・停止・ループ・シークに対応し、ゲームの時計で進める。標準ベースマップと GLSL sampler2D に同期転送する。音声なし。 | [C#](#example-145) |
-| `KTX2Loader / KTX2 / BasisTextureLoader` | `CompressedTextureImporter / Texture2DAsset.FromBlockCompressed` | Windows Forward で非 supercompression の KTX2 と DDS の BC1/3/4/5/7 を GPU でサンプルする。Basis Universal・Zstandard は診断。glTF の optional Basis は PNG/JPEG fallback の使用を Diagnostics に出す。 | [C#](#example-146) |
+| `VideoTexture` | `MediaFoundationVideo / ForwardRenderer.UploadTextureRgba8` | game-three の `THREE.VideoTexture` は CS0619／THREE_VIDEO_UNSUPPORTED で代わりを示す。 Windows Vulkan Forward。Media Foundation がローカル動画を RGBA8 へデコード。再生・一時停止・停止・ループ・シークに対応し、ゲームの時計で進める。標準ベースマップと GLSL sampler2D に同期転送する。音声なし。 | [C#](#example-145) |
+| `KTX2Loader / KTX2 / BasisTextureLoader` | `CompressedTextureImporter / Texture2DAsset.FromBlockCompressed` | game-three の `KTX2Loader` は CS0619／THREE_KTX2_UNSUPPORTED（PNG と TextureLoader）。 Windows Forward で非 supercompression の KTX2 と DDS の BC1/3/4/5/7 を GPU でサンプルする。Basis Universal・Zstandard は診断。glTF の optional Basis は PNG/JPEG fallback の使用を Diagnostics に出す。 | [C#](#example-146) |
 | `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `Texture2DArrayAsset / Texture3DAsset / RenderShaderBuilder.BindGlslDataTexture` | 線形 RGBA32F の CPU data と供給済み mip。層別補間と3D三線形、明示LOD、texelFetch、textureSize。Windows Vulkan 数値資源。書き込み可能な layered image・暗黙 LOD は未対応。 | [C#](#example-147) |
 | `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-148) |
 | `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-149) |
@@ -199,7 +199,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。作者の premultiplied GLSL でも BindShadow と shadowVisibility で受光できる。 | [C#](#example-153) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-154) |
 | **Renderer** | | | |
-| `Reflector` | `RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 必要なレイヤーと解像度に絞る。[反射の描画費用](render-performance.md#planar-reflection)。 | [C#](#example-155) |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection / RenderViewExtent.Fixed / RelativeToOutput` | game-three では `Engine.Three.Addons.Reflector`（textureWidth／textureHeight／clipBias／color）。 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。反射テクスチャの幅と高さを Fixed(width, height)、出力に対する比率を RelativeToOutput(scale) で指定する。背面と画面外の判定は InspectRenderViews に出る。 [渓流の骨組み作例](../examples/skeleton-stream-techniques/README.md)。 必要なレイヤーと解像度に絞る。[反射の描画費用](render-performance.md#planar-reflection)。 | [C#](#example-155) |
 | `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-156) |
 | **Shaders** | | | |
 | `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-157) |
