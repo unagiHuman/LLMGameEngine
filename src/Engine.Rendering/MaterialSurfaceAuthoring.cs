@@ -438,7 +438,7 @@ public static partial class MaterialShaderAuthoring
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
-        string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks,fragment.UsesThreeGpuMath)+forward;
+        string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex,fs.GeneratedSource)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks,fragment.UsesThreeGpuMath)+forward;
         if (alphaToCoverage) result = "[[vk::constant_id(0)]] const bool _engineMultisampleCoverage = false;\n" + result;
         if(fixedHdrSource is not null)
         {
