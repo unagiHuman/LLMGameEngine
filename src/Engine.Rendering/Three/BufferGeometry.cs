@@ -16,6 +16,8 @@ public static partial class THREE
     {
         public float[] array { get; }
         public int itemSize { get; }
+        /// <summary>Optional name; morph targets use it for morphTargetDictionary.</summary>
+        public string name { get; set; } = "";
         public int count => array.Length / itemSize;
         public bool normalized { get; }
         public BufferUsage usage { get; private set; } = StaticDrawUsage;
@@ -113,13 +115,49 @@ public static partial class THREE
         }
     }
 
+    /// <summary>Integer vertex data such as skinIndex, stored exactly as float (values up to 65535).</summary>
+    public class Uint16BufferAttribute : BufferAttribute
+    {
+        public Uint16BufferAttribute(IReadOnlyList<int> array, int itemSize, bool normalized = false) : base(Checked(array), itemSize, normalized) { }
+        public Uint16BufferAttribute(ushort[] array, int itemSize, bool normalized = false)
+            : base((array ?? throw new ArgumentNullException(nameof(array))).Select(v => (float)v).ToArray(), itemSize, normalized) { }
+
+        private static float[] Checked(IReadOnlyList<int> array)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var result = new float[array.Count];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = array[i] is >= 0 and <= ushort.MaxValue ? array[i]
+                    : throw new RenderContractException("THREE_ATTRIBUTE_VALUE", $"Uint16BufferAttribute item {i} ({array[i]}) is outside 0..65535.");
+            return result;
+        }
+    }
+
+    /// <summary>Morph target attributes (Three.js geometry.morphAttributes). Each entry is one target with one item per vertex.
+    /// Targets hold absolute positions/normals unless geometry.morphTargetsRelative is true.</summary>
+    public sealed class MorphAttributes
+    {
+        private readonly BufferGeometry geometry;
+        internal MorphAttributes(BufferGeometry geometry) => this.geometry = geometry;
+        public BufferAttribute[]? position { get; set { field = value; geometry.Revision++; } }
+        public BufferAttribute[]? normal { get; set { field = value; geometry.Revision++; } }
+        internal int Count => position?.Length ?? normal?.Length ?? 0;
+    }
+
     /// <summary>Indexed or nonindexed triangle geometry with built-in and named float vertex attributes.</summary>
     public partial class BufferGeometry
     {
         private readonly Dictionary<string, BufferAttribute> inputs = new(StringComparer.Ordinal);
         public BufferAttributes attributes { get; }
 
-        public BufferGeometry() => attributes = new(this);
+        public BufferGeometry()
+        {
+            attributes = new(this);
+            morphAttributes = new(this);
+        }
+
+        public MorphAttributes morphAttributes { get; }
+        public bool morphTargetsRelative { get; set { field = value; Revision++; } }
 
         private readonly ForwardMesh? importedMesh;
         private readonly (int Geometry, int Position, int Normal, int Uv) importedVersions;
@@ -160,7 +198,7 @@ public static partial class THREE
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
-        internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv";
+        internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv" or "skinIndex" or "skinWeight";
         internal IEnumerable<KeyValuePair<string, BufferAttribute>> VertexAttributes
             => inputs.Where(pair => pair.Key != "color" && !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
         internal int VertexAttributeCount { get; private set; }
@@ -227,7 +265,7 @@ public static partial class THREE
             if (value is not null) setAttribute(name, value);
             else if (inputs.Remove(name)) Revision++;
         }
-        internal int Revision { get; private set; }
+        internal int Revision { get; set; }
         internal int PositionVersion => getAttribute("position")?.Version ?? 0;
         internal int NormalVersion => getAttribute("normal")?.Version ?? 0;
         internal int UvVersion => getAttribute("uv")?.Version ?? 0;
@@ -270,6 +308,7 @@ public static partial class THREE
             {
                 "position" or "normal" => 3,
                 "uv" => 2,
+                "skinIndex" or "skinWeight" => 4,
                 _ => 0
             };
             if (expected == 0)

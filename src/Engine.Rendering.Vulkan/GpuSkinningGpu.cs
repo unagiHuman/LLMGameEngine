@@ -65,7 +65,9 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("GPU_SKIN_GEOMETRY_CONFLICT", mesh.Id);
             int meshIndex = Array.IndexOf(scene.Meshes, mesh);
             var draws = scene.Instances.Where(instance => instance.MeshIndex == meshIndex).ToArray();
-            if (draws.Any(draw => scene.Materials[draw.MaterialIndex].ProgramBinding is not null))
+            // Every Forward draw reads the deformed vertices at binding 0, so material programs see the moved mesh.
+            // The motion route still needs the standard deformation-motion vertex layout.
+            if (motion is not null && draws.Any(draw => scene.Materials[draw.MaterialIndex].ProgramBinding is not null))
                 throw new RenderContractException("GPU_SKIN_MATERIAL_PROGRAM_UNSUPPORTED", mesh.Id);
             if (motion is not null && (draws.Length != 1 || draws[0].World != Matrix4x4.Identity ||
                 scene.Materials[draws[0].MaterialIndex].Blend != ForwardMaterialBlend.Opaque))
