@@ -141,8 +141,12 @@ public static partial class THREE
             // Sources with #include keep every texture uniform, since an included chunk may name it.
             bool activeOnly = register && parameters.fragmentShader is not null &&
                 !vertexShader.Contains("#include", StringComparison.Ordinal) && !fragmentShader.Contains("#include", StringComparison.Ordinal);
-            bool Named(string name) => !activeOnly || Regex.IsMatch(vertexShader, @"\b" + Regex.Escape(name) + @"\b") ||
-                Regex.IsMatch(fragmentShader, @"\b" + Regex.Escape(name) + @"\b");
+            // A name counts only where main() can reach it after the material's defines select #ifdef branches
+            // (WebGL drops uniforms of dead functions and removed branches from the active set too).
+            string? liveVertex = activeOnly ? ThreeGlslActiveNames.ActiveText(vertexShader, defines) ?? vertexShader : null;
+            string? liveFragment = activeOnly ? ThreeGlslActiveNames.ActiveText(fragmentShader, defines) ?? fragmentShader : null;
+            bool Named(string name) => !activeOnly || Regex.IsMatch(liveVertex!, @"\b" + Regex.Escape(name) + @"\b") ||
+                Regex.IsMatch(liveFragment!, @"\b" + Regex.Escape(name) + @"\b");
             Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(uniforms
                 .Where(pair => pair.Value?.rawValue is Texture && Named(pair.Key) || pair.Value is { rawValue: null } &&
                     Regex.IsMatch(fragmentShader, @"\buniform\s+sampler(?:2D(?:Shadow)?|Cube)\s+" + Regex.Escape(pair.Key) + @"\s*;"))
@@ -174,8 +178,22 @@ public static partial class THREE
             { Hint = diagnostic.Hint ?? "Check the named GLSL expression and its declaration at the reported location." };
         }
 
+        /// <summary>Declares the texture uniforms that main() never reaches (see Samplers) so that dead functions still resolve.</summary>
+        internal void BindInactiveSamplers(ShaderGlslCompiler compiler, string source)
+        {
+            if (inactiveSamplers == 0) return;
+            foreach (Match declaration in Regex.Matches(source, @"\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(sampler2D|sampler2DShadow|samplerCube)\s+([^;]*);"))
+                foreach (string part in declaration.Groups[2].Value.Split(','))
+                {
+                    string name = part.Trim();
+                    if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture && !Samplers.ContainsKey(name))
+                        compiler.BindInactiveSampler(name, declaration.Groups[1].Value, $"ShaderMaterial '{this.name}'");
+                }
+        }
+
         internal ShaderExpr<ShaderFloat4> CompileThreePass(ShaderGlslCompiler compiler, string source, string id)
         {
+            BindInactiveSamplers(compiler, source);
             compiler.ThreeControlFlow = true;
             string stage = id + ".frag";
             try { return compiler.CompilePass(source, stage); }
@@ -498,6 +516,7 @@ public static partial class THREE
                     vertexSource = "#define USE_INSTANCING 1\n" +
                         (mesh.HasInstanceColor ? "#define USE_INSTANCING_COLOR 1\n" : "") + vertexSource;
                 }
+                Material.BindInactiveSamplers(vertex, vertexSource);
                 var cookedVertex = vertexGraph.BuildVertex(vertex.CompileThreeVertex(vertexSource, Material.displacementBound, stage));
                 stage = Id + ".frag";
                 prefixLines = Material.DefineLines;
@@ -526,6 +545,7 @@ public static partial class THREE
                             else fragment.BindResource(name, sampler(name, graph));
                         }
                     }
+                    Material.BindInactiveSamplers(fragment, fragmentSource);
                     BindCamera(graph, fragment);
                     if (ScreenOutput is { } display)
                         display.BindMaterialOutput(graph, fragment, Material.toneMapped, PerViewCamera);
