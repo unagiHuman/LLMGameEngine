@@ -6,6 +6,8 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private bool _preparingLocalFrame;
+    // Set while a local frame whose declarations match the accepted pipeline configuration is admitted.
+    private PipelineSceneConfiguration? _localPipelineConfiguration;
     private bool _localRecordingRejected;
     private string? _localSlotsUnavailable;
     private readonly bool _traceLocalFrameFallbacks =
@@ -93,7 +95,17 @@ public sealed unsafe partial class ForwardRenderer
             else if (plan?.Composition is not null)
                 throw new RenderContractException("TARGET_SCENE_ID_REQUIRED", "Present the frame with the scene id of the pipeline's target declaration.");
             var prepared = sceneId is null ? null : PrepareNextSharedViewFrame(scene, sceneId);
-            _renderViewProgramBindings = prepared?.ViewBindings ?? RenderViewProgramBindings(snapshot.Input.Scene);
+            if (prepared is not null) _renderViewProgramBindings = prepared.ViewBindings;
+            else
+            {
+                // Unchanged declarations reuse the accepted configuration, as the GPU1 path does in
+                // ExecutePipelineCore. Their view contract and material programs were validated when it
+                // was accepted; a changed declaration has no reusable configuration and is validated in full.
+                _localPipelineConfiguration = ReusablePipelineConfiguration(snapshot.Input, snapshot.BorrowsSnapshot);
+                _renderViewProgramBindings = _localPipelineConfiguration is { } configuration
+                    ? PreparePipelineViewContract(snapshot.Input.Scene, configuration)
+                    : RenderViewProgramBindings(snapshot.Input.Scene);
+            }
             var ticket = SubmitGpuFrame(snapshot.Input, sequence, [], [], 0, started, snapshot,
                 preparationStarted, null, null, sharedPreparation: prepared);
             AcceptSharedPreparation(prepared);
@@ -116,6 +128,7 @@ public sealed unsafe partial class ForwardRenderer
             _preparingLocalFrame = false;
             _localFrameRequest = 0;
             _renderViewProgramBindings = null;
+            _localPipelineConfiguration = null;
             _sharedPreparationSkip = null;
         }
     }
