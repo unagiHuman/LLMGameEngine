@@ -39,6 +39,8 @@ public static partial class THREE
     public sealed class RaycasterParameters
     {
         public RaycasterPointParameters Points { get; } = new();
+        /// <summary>World distance from the ray within which a Line segment counts as hit.</summary>
+        public RaycasterPointParameters Line { get; } = new();
     }
 
     public sealed class RaycasterPointParameters
@@ -47,7 +49,7 @@ public static partial class THREE
     }
 
     /// <summary>CPU intersection against retained author geometry. Pointer coordinates use WebGL NDC.</summary>
-    public sealed class Raycaster(Vector3? origin = null, Vector3? direction = null, double near = 0,
+    public sealed partial class Raycaster(Vector3? origin = null, Vector3? direction = null, double near = 0,
         double far = double.PositiveInfinity)
     {
         public Ray ray { get; } = new(origin, direction);
@@ -103,8 +105,7 @@ public static partial class THREE
                 while (nodes.TryPop(out var node))
                 {
                     if (node is Points points) IntersectPoints(points, start, direction, hits);
-                    else if (node is Line)
-                        throw new RenderContractException("THREE_RAYCAST_LINE", "Raycaster does not intersect Line. Use a Mesh with a picking volume.");
+                    else if (node is Line line) IntersectLine(line, start, direction, near, far, ToFloat(@params.Line.threshold), hits);
                     else if (node is Mesh mesh && node is not Sprite)
                     {
                         if (mesh is InstancedMesh instances)
@@ -228,11 +229,5 @@ public static partial class THREE
             }
             return true;
         }
-    }
-
-    public sealed class Line(BufferGeometry geometry, Material? material = null) : Object3D
-    {
-        public BufferGeometry geometry { get; set; } = geometry;
-        public Material? material { get; set; } = material;
     }
 }

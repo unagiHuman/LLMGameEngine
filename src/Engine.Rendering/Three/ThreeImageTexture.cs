@@ -18,7 +18,7 @@ public static partial class THREE
             string path = url.Replace('\\', '/');
             if (!path.StartsWith("assets/", StringComparison.Ordinal) || path.Length > 256 ||
                 path.IndexOfAny([':', '?', '#', '\0']) >= 0 || path.Split('/').Any(part => part is "" or "." or "..") ||
-                Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
+                System.IO.Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
                 throw new RenderContractException("THREE_TEXTURE_PATH", $"TextureLoader '{url}': use a game-relative PNG or JPEG under assets/.");
             if (resourceRegistration is null)
                 throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"TextureLoader '{url}': load the image inside ThreeScene.Create().");
@@ -49,6 +49,28 @@ public static partial class THREE
             minFilter = LinearMipmapLinearFilter;
             flipY = true;
             needsUpdate = true;
+        }
+
+        /// <summary>
+        /// A second texture over the same image with its own sampler and UV transform (repeat, offset, wrap...).
+        /// Call inside ThreeScene.Create(); the clone is cooked as its own GPU image.
+        /// </summary>
+        public ImageTexture clone()
+        {
+            if (GetType() != typeof(ImageTexture))
+                throw ThreeContract.Unsupported($"{GetType().Name}.clone()", "Create another texture of that kind.");
+            if (resourceRegistration is null)
+                throw new RenderContractException("THREE_TEXTURE_NOT_COOKED", $"ImageTexture.clone '{url}': clone the texture inside ThreeScene.Create().");
+            var copy = new ImageTexture(url, image)
+            {
+                mapping = mapping, minFilter = minFilter, magFilter = magFilter, wrapS = wrapS, wrapT = wrapT,
+                generateMipmaps = generateMipmaps, colorSpace = colorSpace, rotation = rotation, anisotropy = anisotropy, flipY = flipY
+            };
+            copy.repeat.set(repeat.x, repeat.y);
+            copy.offset.set(offset.x, offset.y);
+            copy.center.set(center.x, center.y);
+            resourceRegistration.Images.Add(copy);
+            return copy;
         }
 
         internal ThreeImageLayout ImageLayout()

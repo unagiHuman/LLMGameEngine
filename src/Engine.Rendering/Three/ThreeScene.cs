@@ -69,6 +69,7 @@ public static partial class THREE
     }
 
     [ThreadStatic] private static Window? currentWindow;
+    [ThreadStatic] private static WebGLRenderer? lastCreatedRenderer;
     [ThreadStatic] private static Window? fallbackWindow;
     [ThreadStatic] private static bool inAnimationCallback;
     [ThreadStatic] private static CreatedResources? resourceRegistration;
@@ -117,9 +118,12 @@ public static partial class THREE
         private string? requestedView;
         private Window sceneWindow = new(1280, 720);
 
-        public WebGLRenderer() { }
+        public WebGLRenderer() => lastCreatedRenderer = this;
         public WebGLRenderer(WebGLRendererParameters parameters)
-            => Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
+        {
+            Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
+            lastCreatedRenderer = this;
+        }
 
         /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
         public bool? Antialias { get; }
@@ -132,6 +136,10 @@ public static partial class THREE
         }
 
         public double getPixelRatio() => 1;
+        /// <summary>The host window size in pixels (the same values as window.innerWidth/innerHeight).</summary>
+        public Vector2 getSize(Vector2 target)
+            => (target ?? throw new ArgumentNullException(nameof(target))).set(viewport.innerWidth, viewport.innerHeight);
+        public Vector2 getDrawingBufferSize(Vector2 target) => getSize(target);
         public void setPixelRatio(double ratio)
         {
             if (ratio != 1)

@@ -31,10 +31,14 @@ public static partial class THREE
         internal bool LoadsTarget { get; init; }
         /// <summary>A screen draw after clearDepth() with autoClear = false: keeps the color and draws with its own camera.</summary>
         internal bool Overlay { get; init; }
+        /// <summary>setViewport/setScissor rectangle of a screen draw (top-left pixels); null covers the screen. See ThreeViewports.cs.</summary>
+        internal RenderViewportRect? ScreenRect { get; init; }
         internal N.Matrix4x4 View { get; init; }
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
+        /// <summary>Meshes drawn with the material they had at this render, when it differs from the frame's last assignment.</summary>
+        internal Dictionary<Mesh, Material>? Materials { get; init; }
         internal TargetLayout? Layout { get; init; }
         /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
         internal Texture[]? QuadSamplers { get; init; }
@@ -83,6 +87,7 @@ public static partial class THREE
         private int mainDraw;
         private int[] groupEnds = [];
         private bool usesOffscreenCameras;
+        private bool offCenterCameras;
 
         public bool autoClear { get; set; } = true;
 
@@ -155,7 +160,13 @@ public static partial class THREE
             if (overlay && scene!.background is not null)
                 throw new RenderContractException("THREE_OVERLAY_BACKGROUND",
                     "An overlay scene drawn after clearDepth() with autoClear = false keeps the screen color. Set its background to null.");
-            bool load = !overlay && !autoClear && !clearRequested && drawn;
+            if (scene?.overrideMaterial is not null)
+                throw ThreeContract.Unsupported("Scene.overrideMaterial", "Assign the material to each mesh (mesh.material) or use a second Scene whose meshes share the geometry.");
+            var screenRect = activeTarget is null ? ScreenRect() : null;
+            if (screenRect is not null && scene is null)
+                throw ThreeContract.Unsupported("A fullscreen pass with setViewport or setScissorTest", "Reset the viewport to the full screen before fullscreen passes.");
+            bool split = screenRect is not null && drawn;
+            bool load = !overlay && !split && !autoClear && !clearRequested && drawn;
             if (load && scene is null && activeTarget is not null)
             {
                 // An opaque fullscreen pass writes every pixel, so loading the earlier content changes nothing
@@ -172,9 +183,10 @@ public static partial class THREE
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
                 LoadsTarget = load,
-                Overlay = overlay,
+                Overlay = overlay || split,
+                ScreenRect = screenRect,
                 OrthographicCamera = orthographic,
-                Hidden = scene is null ? null : HiddenMeshes(scene),
+                Hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
             };
             if (camera is not null)
@@ -197,7 +209,10 @@ public static partial class THREE
                     RenderCamera = orthographic.Forward(view, projection) with { ClearColor = color }
                 };
             }
+            if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);
+            MaterialAssignments.Begin(commands.Count);
+            if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: false);
             clearRequested = false;
             depthClearRequested = false;
         }
@@ -335,7 +350,9 @@ public static partial class THREE
                 if (actual.Scene is not null && i >= mainDraw && actual.Layout is { } layout &&
                     (layout.Width != viewport.innerWidth || layout.Height != viewport.innerHeight))
                     throw new RenderContractException("THREE_MAIN_TARGET_SIZE",
-                        $"The main scene target must match THREE.window ({viewport.innerWidth}×{viewport.innerHeight}). Call rt.setSize inside the callback.");
+                        $"Draw {i + 1} renders the main scene (the last scene render before the screen passes) into a {layout.Width}×{layout.Height} target, " +
+                        $"but the main scene target must have the window size, {viewport.innerWidth}×{viewport.innerHeight} at this check (Cook runs Create() at 1280×720).")
+                    { Hint = "Create the target with window.innerWidth × window.innerHeight and call rt.setSize in a resize listener. Draw smaller targets before the main scene, or render to the screen last." };
                 if (i > mainDraw && actual.Target is { } target && actual.Layout is { } postLayout)
                 {
                     if (postTargets.TryGetValue(target, out var extent)) extent.Check(postLayout, viewport);

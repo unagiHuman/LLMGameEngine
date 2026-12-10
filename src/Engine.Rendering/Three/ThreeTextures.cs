@@ -220,6 +220,8 @@ public static partial class THREE
         public Filter magFilter { get; init; } = LinearFilter;
         public Wrapping wrapS { get; init; } = ClampToEdgeWrapping;
         public Wrapping wrapT { get; init; } = ClampToEdgeWrapping;
+        /// <summary>Number of color attachments. Only 1 is drawn: several outputs (MRT) are rejected with THREE_TARGET_COUNT.</summary>
+        public int count { get; init; } = 1;
     }
 
     public sealed class RenderTargetTexture : Texture
@@ -238,6 +240,8 @@ public static partial class THREE
         public bool depthBuffer { get; }
         internal bool DepthOnly { get; }
         public RenderTargetTexture texture { get; }
+        /// <summary>The color attachments; one element (count = 1).</summary>
+        public IReadOnlyList<RenderTargetTexture> textures => [texture];
         public DepthTexture? depthTexture
         {
             get => depth;
@@ -260,6 +264,10 @@ public static partial class THREE
         public WebGLRenderTarget(double width, double height, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
+            if (options.count != 1)
+                throw new RenderContractException("THREE_TARGET_COUNT",
+                    $"WebGLRenderTarget count = {options.count}: several color outputs (MRT) are not drawn yet. " +
+                    "Use one target per output and render the scene once per target with a ShaderMaterial that writes that output.");
             if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
                     "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");

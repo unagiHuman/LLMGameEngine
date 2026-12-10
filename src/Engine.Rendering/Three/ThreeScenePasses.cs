@@ -41,27 +41,49 @@ public static partial class THREE
 
         private readonly Stack<(Object3D Node, bool ParentHidden)> visibilityStack = new();
 
-        private HashSet<Object3D>? HiddenMeshes(Scene scene)
+        private HashSet<Object3D>? HiddenMeshes(Scene scene, Object3D? viewer = null)
         {
             var materials = scene.InvisibleMaterials();
             HashSet<Object3D>? hidden = materials.Length == 0 ? null : new(materials);
-            if (scene.HiddenSubtreeCount == 0) return hidden;
+            // Layers are tested per mesh (not inherited), as in Three.js. Skip the walk while every object is on layer 0.
+            int viewMask = viewer?.layers.mask ?? 1;
+            bool layered = Layers.NonDefaultCount != 0 || (viewMask & 1) == 0;
+            if (!layered && scene.HiddenSubtreeCount == 0) return hidden;
             visibilityStack.Push((scene, false));
             while (visibilityStack.TryPop(out var item))
             {
                 var (node, parentHidden) = item;
                 bool hide = parentHidden || !node.visible;
-                if (hide && node is Mesh) (hidden ??= []).Add(node);
+                if (node is Mesh && (hide || layered && (node.layers.mask & viewMask) == 0)) (hidden ??= []).Add(node);
                 foreach (var child in node.children)
-                    if (hide || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
+                    if (hide || layered || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
             }
             return hidden;
+        }
+
+        // Three.js calls these while drawing each listed object. Here a render call is recorded and submitted later,
+        // so they run once per render call for each visible mesh the camera's layers include.
+        private void CallRenderCallbacks(Scene scene, Object3D viewer, HashSet<Object3D>? hidden, bool before)
+        {
+            if (Object3D.BeforeRenderCount == 0) return;
+            visibilityStack.Push((scene, false));
+            while (visibilityStack.TryPop(out var item))
+            {
+                var (node, _) = item;
+                if (!node.visible) continue;
+                if (node is Mesh mesh && node.HasRenderCallbacks && hidden?.Contains(node) != true)
+                {
+                    if (before) mesh.BeforeRender(this, scene, viewer, mesh.geometry, mesh.material);
+                    else mesh.AfterRender(this, scene, viewer, mesh.geometry, mesh.material);
+                }
+                for (int i = node.children.Count - 1; i >= 0; i--) visibilityStack.Push((node.children[i], false));
+            }
         }
 
         private static bool SameSelection(ThreeDraw first, ThreeDraw second)
             => first.Scene == second.Scene && (first.Hidden is { } hidden
                 ? second.Hidden is { } other && hidden.SetEquals(other)
-                : second.Hidden is null);
+                : second.Hidden is null) && SameMaterials(first.Materials, second.Materials);
 
         private ThreeDraw? layerCubeSelection;
 
@@ -92,7 +114,7 @@ public static partial class THREE
                 return;
             }
 
-            bool hasHidden = commands.Any(draw => draw.Hidden is not null) || acceptedCube?.Selection.Hidden is not null;
+            bool hasHidden = commands.Any(draw => draw.Hidden is not null || draw.Materials is not null) || acceptedCube?.Selection.Hidden is not null;
             // Reuse the Scene masks when visibility is unmodified. Otherwise assign one bit
             // per distinct draw selection so the same scene can have different visible objects.
             var selections = new List<ThreeDraw>();
@@ -127,13 +149,22 @@ public static partial class THREE
                     if (node is not Mesh) continue;
                     uint mask = hasHidden ? 0 : sceneLayers[root];
                     for (int i = 0; i < selections.Count; i++)
-                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true) mask |= 1u << i;
+                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true &&
+                            selections[i].Materials?.ContainsKey((Mesh)node) != true) mask |= 1u << i;
                     if (node is Mesh batch && IsBatch(batch))
                     {
                         var entry = batches[batch];
                         for (uint i = 0; i < entry.Worlds.Length; i++) layers.Add(entry.FirstObject + i, mask);
                     }
                     else if (node is Mesh mesh) layers.Add(instances[mesh].ObjectId, mask);
+                }
+                foreach (var ((mesh, material), entry) in swapInstances)
+                {
+                    uint mask = 0;
+                    for (int i = 0; i < selections.Count; i++)
+                        if (selections[i].Materials is { } materials && materials.TryGetValue(mesh, out var used) && used == material)
+                            mask |= 1u << i;
+                    layers.Add(entry.ObjectId, mask);
                 }
             }
             instanceLayers = layers.Select(row => new RenderViewInstanceLayers(row.Key, row.Value)).ToArray();
@@ -176,7 +207,9 @@ public static partial class THREE
             return sequences[index] is { } sequence ? camera with { ThreeSequence = sequence } : camera;
         }
 
-        private static ForwardCamera PerViewCamera(ThreeDraw draw)
+        private static bool OffCenter(System.Numerics.Matrix4x4 projection) => projection.M31 != 0 || projection.M32 != 0;
+
+        private ForwardCamera PerViewCamera(ThreeDraw draw)
         {
             var view = draw.View;
             var x = new System.Numerics.Vector3(view.M11, view.M12, view.M13);
@@ -190,17 +223,23 @@ public static partial class THREE
                     "Additional Three camera renders require a rigid camera transform for the GLSL normalMatrix.");
             var projection = draw.Projection;
             bool orthographic = draw.OrthographicCamera is not null;
+            // A perspective filmOffset / setViewOffset camera shifts the image (M31, M32). Programs read the shift only when
+            // the Cook already had such a camera; a camera that becomes off-center later is rejected here.
+            bool offCenter = !orthographic && offCenterCameras && OffCenter(projection);
             if (projection.M12 != 0 || projection.M13 != 0 || projection.M14 != 0 ||
                 projection.M21 != 0 || projection.M23 != 0 || projection.M24 != 0 ||
-                projection.M31 != 0 || projection.M32 != 0 ||
+                !offCenter && (projection.M31 != 0 || projection.M32 != 0) ||
                 (orthographic ? projection.M34 != 0 || projection.M44 != 1 :
                     projection.M34 != -1 || projection.M41 != 0 || projection.M42 != 0 || projection.M44 != 0))
                 throw new RenderContractException("THREE_VIEW_CAMERA_PROJECTION",
-                    "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
+                    OffCenter(projection) && !orthographic
+                        ? "A camera with filmOffset or setViewOffset in a render sequence with additional cameras must be off-center when the scene is first rendered (Cook). Set it in ThreeScene.Create()."
+                        : "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
             return draw.RenderCamera! with
             {
                 ThreeCamera = new(view, new(projection.M11, projection.M22, projection.M33, projection.M43),
-                    orthographic ? new(projection.M41, projection.M42) : null)
+                    orthographic ? new(projection.M41, projection.M42) : null,
+                    offCenter ? new(projection.M31, projection.M32) : null)
             };
         }
     }

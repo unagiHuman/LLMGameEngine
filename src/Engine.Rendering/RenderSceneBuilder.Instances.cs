@@ -54,7 +54,7 @@ public sealed partial class RenderSceneBuilder
 
     internal RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds,
         uint firstObjectId, ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow,
-        float renderOrder, bool frustumCulled, bool receiveShadow, TransparentInstanceBatch? transparentBatch)
+        float renderOrder, bool frustumCulled, bool receiveShadow, TransparentInstanceBatch? transparentBatch, int firstRow = 0)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var measure = DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.Instance);
@@ -63,7 +63,7 @@ public sealed partial class RenderSceneBuilder
         ValidateRenderOrder(id, renderOrder);
         Id(meshId);
         Id(materialId);
-        if (worlds.IsEmpty || firstObjectId == 0 || (ulong)firstObjectId + (ulong)worlds.Length - 1 > uint.MaxValue)
+        if (firstRow < 0 || worlds.IsEmpty || firstObjectId == 0 || (ulong)firstObjectId + (ulong)firstRow + (ulong)worlds.Length - 1 > uint.MaxValue)
             throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"Instance collection '{id}' requires a nonempty range of nonzero uint object IDs.");
         if (!colors.IsEmpty && colors.Length != worlds.Length)
             throw new RenderContractException("INSTANCE_COLOR_COUNT", $"Instance collection '{id}': {colors.Length} colors for {worlds.Length} matrices.");
@@ -87,7 +87,7 @@ public sealed partial class RenderSceneBuilder
             var ownedWorlds = worlds.ToArray();
             var ownedColors = colors.ToArray();
             var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors,
-                streams, castShadow, renderOrder, frustumCulled, receiveShadow, transparentBatch));
+                streams, castShadow, renderOrder, frustumCulled, receiveShadow, transparentBatch, firstRow));
             if (!result.Applied)
             {
                 var error = result.Diagnostics[0];
@@ -99,15 +99,16 @@ public sealed partial class RenderSceneBuilder
         Span<char> rowIndex = stackalloc char[10];
         for (int i = 0; i < worlds.Length; i++)
         {
-            i.TryFormat(rowIndex, out _, "D10", CultureInfo.InvariantCulture);
+            (firstRow + i).TryFormat(rowIndex, out _, "D10", CultureInfo.InvariantCulture);
             string row = string.Concat(id.AsSpan(), "/", rowIndex);
             var values = streams.Length == 0 ? null : new ForwardInstanceAttribute[streams.Length];
             for (int j = 0; j < streams.Length; j++)
                 values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);
             Vector3? tint = colors.IsEmpty ? null : colors[i];
-            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values,
+            uint objectId = firstObjectId + (uint)(firstRow + i);
+            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], objectId, castShadow, tint, values,
                 true, renderOrder, receiveShadow, !frustumCulled, transparentBatch);
-            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values,
+            else AddInstanceCore(row, meshId, materialId, worlds[i], objectId, castShadow, tint, values,
                 true, renderOrder, receiveShadow, !frustumCulled, transparentBatch);
         }
         return this;

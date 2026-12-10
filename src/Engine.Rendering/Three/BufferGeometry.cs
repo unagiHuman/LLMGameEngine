@@ -11,15 +11,17 @@ public static partial class THREE
     public const BufferUsage StaticDrawUsage = BufferUsage.Static;
     public const BufferUsage DynamicDrawUsage = BufferUsage.Dynamic;
 
-    /// <summary>Mutable float storage. Set needsUpdate after writing directly to the array.</summary>
-    public class Float32BufferAttribute
+    /// <summary>Mutable float32 vertex data (Three.js BufferAttribute; Float32BufferAttribute derives from it). Set needsUpdate after writing directly to the array.</summary>
+    public class BufferAttribute
     {
         public float[] array { get; }
         public int itemSize { get; }
+        /// <summary>Optional name; morph targets use it for morphTargetDictionary.</summary>
+        public string name { get; set; } = "";
         public int count => array.Length / itemSize;
         public bool normalized { get; }
         public BufferUsage usage { get; private set; } = StaticDrawUsage;
-        public Float32BufferAttribute setUsage(BufferUsage value)
+        public BufferAttribute setUsage(BufferUsage value)
         {
             if (value is not (StaticDrawUsage or DynamicDrawUsage))
                 throw new RenderContractException("THREE_ATTRIBUTE_USAGE", "Use StaticDrawUsage or DynamicDrawUsage.");
@@ -30,13 +32,13 @@ public static partial class THREE
         internal int Version { get; private set; }
         public bool needsUpdate { set { if (value) Version++; } }
 
-        public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false)
+        public BufferAttribute(float[] array, int itemSize, bool normalized = false)
             : this((IReadOnlyList<float>)array, itemSize, normalized) { }
 
-        public Float32BufferAttribute(Float32Array array, int itemSize, bool normalized = false)
+        public BufferAttribute(Float32Array array, int itemSize, bool normalized = false)
             : this((array ?? throw new ArgumentNullException(nameof(array))).Storage, itemSize, normalized) { }
 
-        public Float32BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false)
+        public BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false)
         {
             ArgumentNullException.ThrowIfNull(array);
             CheckItemSize(array.Count, itemSize);
@@ -45,7 +47,7 @@ public static partial class THREE
             this.normalized = normalized;
         }
 
-        public Float32BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false)
+        public BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false)
         {
             ArgumentNullException.ThrowIfNull(array);
             CheckItemSize(array.Count, itemSize);
@@ -61,7 +63,7 @@ public static partial class THREE
                 throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute requires complete items.");
         }
 
-        public Float32BufferAttribute setXYZ(int index, double x, double y, double z)
+        public BufferAttribute setXYZ(int index, double x, double y, double z)
         {
             if (itemSize < 3) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute.setXYZ requires itemSize >= 3.");
             index = checked(index * itemSize);
@@ -72,7 +74,7 @@ public static partial class THREE
         public double getX(int index) => array[checked(index * itemSize)];
         public double getY(int index) => array[checked(index * itemSize + 1)];
         public double getZ(int index) => array[checked(index * itemSize + 2)];
-        public Float32BufferAttribute setY(int index, double y)
+        public BufferAttribute setY(int index, double y)
         {
             array[checked(index * itemSize + 1)] = ToFloat(y);
             return this;
@@ -88,30 +90,77 @@ public static partial class THREE
         }
     }
 
-    /// <summary>A BufferAttribute over the float storage supported by BufferGeometry.</summary>
-    public class BufferAttribute : Float32BufferAttribute
+    /// <summary>A BufferAttribute over float32 storage. Assignable to BufferAttribute, as in Three.js.</summary>
+    public class Float32BufferAttribute : BufferAttribute
     {
-        public BufferAttribute(float[] array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
-        public BufferAttribute(Float32Array array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
-        public BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public Float32BufferAttribute(Float32Array array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public Float32BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public Float32BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
 
-        public new BufferAttribute setUsage(BufferUsage value)
+        public new Float32BufferAttribute setUsage(BufferUsage value)
         {
             base.setUsage(value);
             return this;
         }
+        public new Float32BufferAttribute setXYZ(int index, double x, double y, double z)
+        {
+            base.setXYZ(index, x, y, z);
+            return this;
+        }
+        public new Float32BufferAttribute setY(int index, double y)
+        {
+            base.setY(index, y);
+            return this;
+        }
+    }
+
+    /// <summary>Integer vertex data such as skinIndex, stored exactly as float (values up to 65535).</summary>
+    public class Uint16BufferAttribute : BufferAttribute
+    {
+        public Uint16BufferAttribute(IReadOnlyList<int> array, int itemSize, bool normalized = false) : base(Checked(array), itemSize, normalized) { }
+        public Uint16BufferAttribute(ushort[] array, int itemSize, bool normalized = false)
+            : base((array ?? throw new ArgumentNullException(nameof(array))).Select(v => (float)v).ToArray(), itemSize, normalized) { }
+
+        private static float[] Checked(IReadOnlyList<int> array)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var result = new float[array.Count];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = array[i] is >= 0 and <= ushort.MaxValue ? array[i]
+                    : throw new RenderContractException("THREE_ATTRIBUTE_VALUE", $"Uint16BufferAttribute item {i} ({array[i]}) is outside 0..65535.");
+            return result;
+        }
+    }
+
+    /// <summary>Morph target attributes (Three.js geometry.morphAttributes). Each entry is one target with one item per vertex.
+    /// Targets hold absolute positions/normals unless geometry.morphTargetsRelative is true.</summary>
+    public sealed class MorphAttributes
+    {
+        private readonly BufferGeometry geometry;
+        internal MorphAttributes(BufferGeometry geometry) => this.geometry = geometry;
+        public BufferAttribute[]? position { get; set { field = value; geometry.Revision++; } }
+        public BufferAttribute[]? normal { get; set { field = value; geometry.Revision++; } }
+        internal int Count => position?.Length ?? normal?.Length ?? 0;
     }
 
     /// <summary>Indexed or nonindexed triangle geometry with built-in and named float vertex attributes.</summary>
-    public class BufferGeometry
+    public partial class BufferGeometry
     {
-        private readonly Dictionary<string, Float32BufferAttribute> inputs = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, BufferAttribute> inputs = new(StringComparer.Ordinal);
         public BufferAttributes attributes { get; }
 
-        public BufferGeometry() => attributes = new(this);
+        public BufferGeometry()
+        {
+            attributes = new(this);
+            morphAttributes = new(this);
+        }
+
+        public MorphAttributes morphAttributes { get; }
+        public bool morphTargetsRelative { get; set { field = value; Revision++; } }
 
         private readonly ForwardMesh? importedMesh;
-        private readonly (int Geometry, int Position, int Normal, int Uv) importedVersions;
+        private (int Geometry, int Position, int Normal, int Uv) importedVersions;
 
         internal BufferGeometry(ForwardMesh mesh) : this()
         {
@@ -126,10 +175,25 @@ public static partial class THREE
                 (normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]) = (vertex.Normal.X, vertex.Normal.Y, vertex.Normal.Z);
                 (uv[i * 2], uv[i * 2 + 1]) = (vertex.Uv.X, vertex.Uv.Y);
             }
-            setAttribute("position", new(position, 3));
-            setAttribute("normal", new(normal, 3));
-            setAttribute("uv", new(uv, 2));
+            setAttribute("position", new Float32BufferAttribute(position, 3));
+            setAttribute("normal", new Float32BufferAttribute(normal, 3));
+            setAttribute("uv", new Float32BufferAttribute(uv, 2));
             indices = mesh.Indices;
+            importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
+        }
+
+        /// <summary>GLTFLoader: add the cooked joints and weights of a skinned primitive to its imported geometry.</summary>
+        internal void AttachImportedSkin(IReadOnlyList<SkinVertex> vertices)
+        {
+            if (importedMesh is null || vertices.Count != importedMesh.Vertices.Length)
+                throw new RenderContractException("THREE_GLTF_SKIN", "The cooked skin does not match its mesh.");
+            var joints = new float[vertices.Count * 4];
+            var weights = new float[vertices.Count * 4];
+            for (int i = 0; i < vertices.Count; i++)
+                for (int k = 0; k < 4; k++)
+                    (joints[i * 4 + k], weights[i * 4 + k]) = (vertices[i].Joints[k], vertices[i].Weights[k]);
+            inputs["skinIndex"] = new Uint16BufferAttribute(Array.ConvertAll(joints, value => (int)value), 4);
+            inputs["skinWeight"] = new Float32BufferAttribute(weights, 4);
             importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
         }
 
@@ -137,10 +201,10 @@ public static partial class THREE
         {
             private readonly BufferGeometry geometry;
             internal BufferAttributes(BufferGeometry geometry) => this.geometry = geometry;
-            public Float32BufferAttribute position { get => geometry.Positions(); set => geometry.setAttribute("position", value); }
-            public Float32BufferAttribute? normal { get => geometry.getAttribute("normal"); set => geometry.AssignOptional("normal", value); }
-            public Float32BufferAttribute? uv { get => geometry.getAttribute("uv"); set => geometry.AssignOptional("uv", value); }
-            public Float32BufferAttribute this[string name]
+            public BufferAttribute position { get => geometry.Positions(); set => geometry.setAttribute("position", value); }
+            public BufferAttribute? normal { get => geometry.getAttribute("normal"); set => geometry.AssignOptional("normal", value); }
+            public BufferAttribute? uv { get => geometry.getAttribute("uv"); set => geometry.AssignOptional("uv", value); }
+            public BufferAttribute this[string name]
             {
                 get => geometry.inputs[name];
                 set => geometry.setAttribute(name, value);
@@ -149,8 +213,8 @@ public static partial class THREE
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
-        internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv";
-        internal IEnumerable<KeyValuePair<string, Float32BufferAttribute>> VertexAttributes
+        internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv" or "skinIndex" or "skinWeight";
+        internal IEnumerable<KeyValuePair<string, BufferAttribute>> VertexAttributes
             => inputs.Where(pair => pair.Key != "color" && !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
         internal int VertexAttributeCount { get; private set; }
         internal static ShaderValueType AttributeType(int size) => size switch
@@ -207,22 +271,22 @@ public static partial class THREE
         }
 
         public Sphere? boundingSphere { get; private set; }
-        internal IReadOnlyDictionary<string, Float32BufferAttribute> AttributeInputs => inputs;
+        internal IReadOnlyDictionary<string, BufferAttribute> AttributeInputs => inputs;
         internal bool HasImportedMesh => importedMesh is not null;
         public IReadOnlyList<GeometryGroup> groups { get; internal set; } = Array.Empty<GeometryGroup>();
 
-        private void AssignOptional(string name, Float32BufferAttribute? value)
+        private void AssignOptional(string name, BufferAttribute? value)
         {
             if (value is not null) setAttribute(name, value);
             else if (inputs.Remove(name)) Revision++;
         }
-        internal int Revision { get; private set; }
+        internal int Revision { get; set; }
         internal int PositionVersion => getAttribute("position")?.Version ?? 0;
         internal int NormalVersion => getAttribute("normal")?.Version ?? 0;
         internal int UvVersion => getAttribute("uv")?.Version ?? 0;
 
-        public Float32BufferAttribute? getAttribute(string name) => inputs.GetValueOrDefault(name);
-        public BufferGeometry setAttribute(string name, Float32BufferAttribute attribute)
+        public BufferAttribute? getAttribute(string name) => inputs.GetValueOrDefault(name);
+        public BufferGeometry setAttribute(string name, BufferAttribute attribute)
         {
             ArgumentNullException.ThrowIfNull(attribute);
             if (attribute is InstancedBufferAttribute)
@@ -259,6 +323,7 @@ public static partial class THREE
             {
                 "position" or "normal" => 3,
                 "uv" => 2,
+                "skinIndex" or "skinWeight" => 4,
                 _ => 0
             };
             if (expected == 0)
@@ -320,7 +385,7 @@ public static partial class THREE
         private static RenderContractException BadIndex()
             => new("THREE_GEOMETRY_INDEX", "BufferGeometry requires complete triangles with indices in the position attribute.");
 
-        private Float32BufferAttribute Positions() => getAttribute("position") ??
+        private BufferAttribute Positions() => getAttribute("position") ??
             throw new RenderContractException("THREE_GEOMETRY_POSITION", "BufferGeometry requires a position attribute.");
 
         private uint[] Triangles(int vertexCount)
@@ -364,7 +429,7 @@ public static partial class THREE
             var attribute = getAttribute("normal");
             if (attribute?.count != positions.count)
             {
-                attribute = new(new float[checked(positions.count * 3)], 3);
+                attribute = new Float32BufferAttribute(new float[checked(positions.count * 3)], 3);
                 setAttribute("normal", attribute);
             }
             for (int i = 0; i < normals.Length; i++)
@@ -372,7 +437,19 @@ public static partial class THREE
             attribute.needsUpdate = true;
         }
 
-        private static N.Vector3[] ComputeNormals(Float32BufferAttribute positions, uint[] triangles)
+        private static bool[] AreaVertices(BufferAttribute positions, uint[] triangles, int count)
+        {
+            var drawn = new bool[count];
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int a = (int)triangles[i], b = (int)triangles[i + 1], c = (int)triangles[i + 2];
+                if (N.Vector3.Cross(positions.XYZ(b) - positions.XYZ(a), positions.XYZ(c) - positions.XYZ(a)) == N.Vector3.Zero) continue;
+                drawn[a] = drawn[b] = drawn[c] = true;
+            }
+            return drawn;
+        }
+
+        private static N.Vector3[] ComputeNormals(BufferAttribute positions, uint[] triangles)
         {
             var normals = new N.Vector3[positions.count];
             for (int i = 0; i < triangles.Length; i += 3)
@@ -388,7 +465,7 @@ public static partial class THREE
             return normals;
         }
 
-        internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget)
+        internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget, string? owner = null)
         {
             CheckAlive();
             if (importedMesh is { } imported)
@@ -411,8 +488,23 @@ public static partial class THREE
             var triangles = Triangles(count);
             var generated = normals is null ? ComputeNormals(positions, triangles) : null;
             var vertices = new ForwardVertex[count];
+            bool[]? drawn = null;
             for (int i = 0; i < count; i++)
-                vertices[i] = new(positions.XYZ(i), normals?.XYZ(i) ?? generated![i], uv?.XY(i) ?? N.Vector2.Zero);
+            {
+                var normal = normals?.XYZ(i) ?? generated![i];
+                if (!(normal.LengthSquared() >= 1e-8f) && RenderMath.Finite(normal))
+                {
+                    // Three.js keeps a zero normal. A vertex used only by zero-area triangles draws no pixel,
+                    // so any unit normal gives the same image; the Forward contract requires one.
+                    drawn ??= AreaVertices(positions, triangles, count);
+                    if (!drawn[i]) normal = N.Vector3.UnitZ;
+                }
+                if (!RenderMath.Finite(normal) || !(normal.LengthSquared() >= 1e-8f))
+                    throw new RenderContractException("MESH_NONFINITE",
+                        $"{owner ?? "BufferGeometry"} vertex {i}: normal ({normal.X}, {normal.Y}, {normal.Z}) is zero or not finite on a triangle with area. " +
+                        "Give every drawn vertex a non-zero normal: fix the normal attribute, or remove duplicate positions before computeVertexNormals().");
+                vertices[i] = new(positions.XYZ(i), normal, uv?.XY(i) ?? N.Vector2.Zero);
+            }
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
             hash.AppendData(MemoryMarshal.AsBytes(triangles.AsSpan()));
@@ -425,7 +517,7 @@ public static partial class THREE
             return new(mesh with { AssetSha256 = Convert.ToHexStringLower(hash.GetHashAndReset()) });
         }
 
-        private static ForwardAttribute PackAttribute(string name, Float32BufferAttribute attribute, int count)
+        private static ForwardAttribute PackAttribute(string name, BufferAttribute attribute, int count)
         {
             if (attribute.count != count)
                 throw new RenderContractException("THREE_ATTRIBUTE_COUNT",
@@ -480,9 +572,9 @@ public static partial class THREE
                 }
                 first += stride * (face.Y + 1);
             }
-            setAttribute("position", new(positions, 3));
-            setAttribute("normal", new(normals, 3));
-            setAttribute("uv", new(uvs, 2));
+            setAttribute("position", new Float32BufferAttribute(positions, 3));
+            setAttribute("normal", new Float32BufferAttribute(normals, 3));
+            setAttribute("uv", new Float32BufferAttribute(uvs, 2));
             setIndex(topology);
         }
     }

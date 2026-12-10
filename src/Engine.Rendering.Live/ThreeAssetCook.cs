@@ -124,6 +124,8 @@ internal sealed class ThreeAssetCook : IDisposable
         var materialIndices = new Dictionary<int, int>();
         var instances = new List<ForwardInstance>();
         var parents = new List<int>();
+        var placementSkins = new List<int>();
+        var skinVertices = new Dictionary<int, SkinVertex[]>();
         foreach (var at in model.Placements)
         {
             var primitive = model.Primitives[at.PrimitiveIndex];
@@ -131,15 +133,12 @@ internal sealed class ThreeAssetCook : IDisposable
                 throw new AssetImportException("THREE_GLTF_MORPH_UNSUPPORTED", at.NodeId, "This loader cannot play morph targets.");
             int meshIndex;
             var local = Matrix4x4.Identity;
-            if (at.SkinIndex is { } skinIndex)
+            if (at.SkinIndex is not null)
             {
-                // SkinMesh bakes into model space. The child offset cancels the
-                // bind-pose node world so its authored parent remains editable.
-                if (!Matrix4x4.Invert(hierarchy.Get(at.NodeId).WorldTransform, out local))
-                    throw new AssetImportException("THREE_GLTF_SKIN_TRANSFORM", at.NodeId);
-                GLTFLoader.ValidateTransform(local, path);
+                // SkinnedMesh: the mesh keeps its bind-pose vertices and the loader binds the skeleton.
                 meshIndex = meshes.Count;
-                meshes.Add(model.SkinMesh(primitive, model.Skins[skinIndex], hierarchy) with { Id = "mesh" + meshIndex });
+                meshes.Add(primitive.Mesh with { Id = "mesh" + meshIndex });
+                skinVertices.Add(meshIndex, primitive.SkinVertices);
             }
             else if (!geometryIndices.TryGetValue(at.PrimitiveIndex, out meshIndex))
             {
@@ -155,17 +154,51 @@ internal sealed class ThreeAssetCook : IDisposable
             }
             instances.Add(new((uint)instances.Count + 1, meshIndex, materialIndex, local, false, at.NodeId));
             parents.Add(indices[at.NodeId]);
+            placementSkins.Add(at.SkinIndex ?? -1);
         }
 
         var diagnostics = model.Diagnostics.Select(diagnostic => $"{diagnostic.Code} at {diagnostic.Path}: {diagnostic.Message}").ToList();
-        if (model.Skins.Count > 0 || model.Animations.Count > 0)
-            diagnostics.Add("THREE_GLTF_ANIMATION_UNSUPPORTED: bind pose and clip metadata are available; AnimationMixer is not implemented.");
+        var skins = model.Skins.Select(skin => new ThreeGltfSkin(
+            skin.Joints.Select(joint => indices.TryGetValue(joint, out int index) && index >= 0 ? index
+                : throw new AssetImportException("THREE_GLTF_SKIN_JOINT", joint)).ToArray(),
+            skin.InverseBindMatrices.ToArray())).ToArray();
+        var tracks = new List<ThreeGltfTrack[]>();
+        foreach (var clip in model.Animations)
+        {
+            var list = new List<ThreeGltfTrack>();
+            foreach (var track in clip.Tracks)
+            {
+                if (!indices.TryGetValue(track.NodeId, out int node) || node < 0) continue;
+                if (track.Path == GltfAnimationPath.Weights)
+                {
+                    diagnostics.Add($"THREE_GLTF_MORPH_ANIMATION_UNSUPPORTED at {track.NodeId}: morph weight channels are not played.");
+                    continue;
+                }
+                int size = track.Path == GltfAnimationPath.Rotation ? 4 : 3;
+                bool cubic = track.Interpolation == GltfAnimationInterpolation.CubicSpline;
+                if (cubic) diagnostics.Add($"THREE_GLTF_CUBICSPLINE_AS_LINEAR at {track.NodeId}: cubic spline keys play with linear interpolation between key values.");
+                var values = new float[track.Times.Count * size];
+                for (int key = 0; key < track.Times.Count; key++)
+                {
+                    var v = track.Values[cubic ? key * 3 + 1 : key];
+                    for (int c = 0; c < size; c++) values[key * size + c] = v[c];
+                }
+                list.Add(new(node, (byte)track.Path, track.Interpolation == GltfAnimationInterpolation.Step, track.Times.ToArray(), values));
+            }
+            tracks.Add(list.ToArray());
+        }
         if (nodeIds.Skip(1).Any(id => hierarchy.Get(id).Components.Any(component => component.TypeId is "gltf.camera" or "gltf.extensions")))
             diagnostics.Add("THREE_GLTF_NODE_EXTRAS: glTF cameras and node extensions are not instantiated.");
         var document = instances.Count == 0 ? null : RenderSceneDocument.FromScene(
             new(meshes.ToArray(), materials.ToArray(), instances.ToArray(), ForwardCamera.Patch));
         return new(document, nodes.ToArray(), parents.ToArray(),
-            model.Animations.Select(clip => new GLTFAnimationClip(clip.Name, clip.Duration)).ToArray(), diagnostics.ToArray());
+            model.Animations.Select(clip => new GLTFAnimationClip(clip.Name, clip.Duration)).ToArray(), diagnostics.ToArray())
+        {
+            Skins = skins,
+            PlacementSkins = placementSkins.ToArray(),
+            SkinVertices = skinVertices,
+            Tracks = tracks.ToArray()
+        };
     }
 
     public void Dispose() => THREE.AddonAssetCooker = previous;

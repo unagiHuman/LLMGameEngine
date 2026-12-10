@@ -12,6 +12,7 @@ public static partial class THREE
         private readonly bool straightOutput;
         private readonly bool flat;
         private readonly bool mapped;
+        private readonly bool wireframe;
         private readonly ThreeDisplay? display;
         private readonly bool perView;
         private readonly bool instanceColor;
@@ -29,6 +30,7 @@ public static partial class THREE
             straightOutput = blend is not null && !material.premultipliedAlpha;
             flat = material is MeshLitMaterial { flatShading: true };
             mapped = material.map is not null;
+            wireframe = material.wireframe;
             this.display = display;
             this.perView = perView;
             this.instanceColor = instanceColor;
@@ -56,8 +58,9 @@ public static partial class THREE
             var material = Material;
             if (material is MeshStandardMaterial standard) standard.CheckImportedSlots();
             CheckAdvancedMaterial(sampler);
-            if (material.wireframe)
-                throw UnsupportedProperty(material.GetType().Name + ".wireframe", "Use a filled surface (wireframe = false).");
+            if (material.wireframe != wireframe)
+                throw UnsupportedProperty(material.GetType().Name + ".wireframe changed after Cook",
+                    "Create a wireframe and a filled material in ThreeScene.Create() and assign the one to draw to mesh.material.");
             _ = material.CaptureBlend();
             if (transparent != material.UsesTranslucentProgram || flat != (material is MeshLitMaterial { flatShading: true }) || mapped != (material.map is not null))
                 throw UnsupportedProperty(material.GetType().Name + " changed transparent, flatShading or map presence after Cook",
@@ -81,6 +84,8 @@ public static partial class THREE
                     _ => throw UnsupportedProperty(material.GetType().Name + ".side", "Use FrontSide, BackSide or DoubleSide.")
                 },
                 ShadowSide = ForwardShadowSide.ThreeJs,
+                // Triangle edges 1 pixel wide (Vulkan polygon mode line), shaded by the same material.
+                Wireframe = wireframe,
                 DepthCompare = ForwardDepthCompare.LessOrEqual,
                 DepthTest = material.depthTest ? null : false,
                 DepthWrite = !transmissionVariant && material.depthWrite,
@@ -212,6 +217,7 @@ public static partial class THREE
             {
                 MeshPhongMaterial => ForwardClassicLighting.Phong,
                 MeshLambertMaterial => ForwardClassicLighting.Lambert,
+                MeshToonMaterial => ForwardClassicLighting.Toon,
                 _ => (ForwardClassicLighting?)null
             };
             var zero = g.Constant(N.Vector3.Zero, ShaderSemantic.LinearColor);
@@ -221,7 +227,12 @@ public static partial class THREE
                 lit ? g.Uniform<ShaderFloat3>(Emission, ShaderSemantic.LinearColor) : g.Rgb(rgba), normal)
             { GlslLit = lit, GlslOpaque = advanced && !lit && !transparent, ClassicLighting = classic, LightingRadiance = lit ? null : zero };
             if (standard && (mapSlots.Length != 0 || Material is MeshPhysicalMaterial)) surface = ApplyPbr(recipe, g, surface, normal);
+            else if (lit && HasMap("emissiveMap"))
+                surface = surface with { Emission = g.Multiply(surface.Emission, g.Rgb(SampleAuxiliary(recipe, g, "emissiveMap").Texel)) };
 
+            // The classic toon response samples this row by name (MaterialShaderAuthoring.ClassicGradientMap).
+            if (classic == ForwardClassicLighting.Toon && HasMap(MaterialShaderAuthoring.ClassicGradientMap))
+                _ = recipe.Sample!(MaterialShaderAuthoring.ClassicGradientMap, g);
             if (classic == ForwardClassicLighting.Phong)
             {
                 _ = g.Uniform<ShaderFloat3>(MaterialShaderAuthoring.ClassicSpecularUniform);

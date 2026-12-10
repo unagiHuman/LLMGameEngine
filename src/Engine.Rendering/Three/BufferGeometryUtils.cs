@@ -120,7 +120,7 @@ public static class BufferGeometryUtils
         result.setIndex(index);
         return result;
 
-        double Quantize(Float32BufferAttribute? attribute, int vertex, int component) => attribute is null
+        double Quantize(BufferAttribute? attribute, int vertex, int component) => attribute is null
             ? 0 : Math.Truncate(attribute.array[vertex * attribute.itemSize + component] / tolerance + .5);
 
         bool SameCustom(int first, int second)

@@ -257,12 +257,19 @@ public sealed unsafe partial class ForwardRenderer
             data[23] = offset.Y;
             data[27] = 1;
         }
+        else if (c.ThreeCamera?.PerspectiveOffset is { } lens)
+        {
+            // Perspective off-center terms (projection M31, M32) in the same slots; the lens kind stays 0.
+            data[19] = lens.X;
+            data[23] = lens.Y;
+        }
         if (bytes.Length >= ForwardLayout.ThreeColorFrameBytes)
         {
             var view = c.ThreeCamera?.View ?? c.LightViewProjection;
             view.M14 = view.M24 = view.M34 = 0;
+            bool ortho = data[27] != 0;
             var projection = new Matrix4x4(data[52], 0, 0, 0, 0, data[53], 0, 0,
-                0, 0, data[54], data[27] - 1, data[19], data[23], data[55], data[27]);
+                ortho ? 0 : data[19], ortho ? 0 : data[23], data[54], data[27] - 1, ortho ? data[19] : 0, ortho ? data[23] : 0, data[55], data[27]);
             Matrix(data, ForwardLayout.ViewFrameBytes / sizeof(float), view * projection);
         }
         if (bytes.Length == ForwardLayout.ThreeRasterFrameBytes)
