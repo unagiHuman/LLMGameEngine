@@ -251,8 +251,14 @@ public sealed unsafe partial class ForwardRenderer
         if (sharedPreparation is null)
         {
             ValidateUiOverlay(input.Overlay);
-            ValidateMaterialPrograms(input.Scene);
-            ValidateSceneCapacity(input.Scene);
+            // A local frame with the accepted configuration has the same meshes, materials, views and rows
+            // (count) that were validated on acceptance. ExecutePipelineCore still checks changed author values
+            // and a changed capacity before recording; no asset is replaced below for such a frame.
+            if (!(local && _localPipelineConfiguration is not null))
+            {
+                ValidateMaterialPrograms(input.Scene);
+                ValidateSceneCapacity(input.Scene);
+            }
         }
         PrepareSceneEnvironment(input.Scene);
         PrepareAttributeCapacity(input.Scene);

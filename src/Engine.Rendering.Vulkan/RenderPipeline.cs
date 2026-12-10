@@ -558,8 +558,16 @@ public sealed unsafe partial class ForwardRenderer
         PipelineSceneConfiguration? priorConfiguration = sharedPreparation?.PriorConfiguration;
         if (sharedPreparation is null)
         {
-            priorConfiguration = ReusablePipelineConfiguration(input, ownedConfiguration);
-            _renderViewProgramBindings = PreparePipelineViewContract(input.Scene, priorConfiguration);
+            // A local frame admitted with the accepted configuration already holds its view contract. The proof
+            // stays valid only while no material was replaced and the configuration was not re-accepted since.
+            if (RecordingLocalFrame && _localPipelineConfiguration is { } admitted && ownedConfiguration &&
+                ReferenceEquals(admitted, _pipelineSceneConfiguration) && admitted.MaterialRevision == _materialCacheRevision)
+                priorConfiguration = admitted;
+            else
+            {
+                priorConfiguration = ReusablePipelineConfiguration(input, ownedConfiguration);
+                _renderViewProgramBindings = PreparePipelineViewContract(input.Scene, priorConfiguration);
+            }
             ProfileMark("pipeline-frame-contract-validation");
 #if SHADER_DEVELOPMENT_WORKER
             using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.InputValidation))
