@@ -10,7 +10,8 @@ public static partial class THREE
         // Keep the engine's generated inputs and an author's equally named uniform
         // distinct, while preserving the stored names of ordinary uniforms.
         private static string UniformBinding(string name)
-            => name is "glslTime" or "glslResolution" or MaterialShaderAuthoring.FrontFacingInput
+            => name is "glslTime" or "glslResolution" or MaterialShaderAuthoring.FrontFacingInput ||
+                MaterialShaderAuthoring.IsSurfaceWrapperName(name)
                 ? "engineThreeAuthor_" + name : name;
 
         private static ThreeUniformValue FiniteUniform(string name, ShaderValueType type, N.Vector4 value)

@@ -170,13 +170,16 @@ internal static partial class Program
             Check("three-glsl-cutout-defers-unsafe-derivative", !deferredCutout.Fragment.UsesGlslRuntimeControl &&
                 deferredCutout.Fragment.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_DISCARD_DEFERRED", Source.Line: > 0, Hint: not null }),
                 "a branch-local derivative keeps the color cutoff at the end and reports its source");
-            RenderContractException? rejectedCutout = null;
-            try { _ = Cutout("if (dFdx(tex.x) > 0.0) discard; gl_FragColor = vec4(1.0);"); }
-            catch (RenderContractException error) { rejectedCutout = error; }
-            Check("three-glsl-cutout-validates-shadow-predicate",
-                rejectedCutout is { Code: "THREE_SHADER_GLSL", Hint: not null } &&
-                rejectedCutout.Message.Contains("screen-space derivative", StringComparison.Ordinal),
-                "a derivative used by the coverage predicate is still rejected");
+            // Each pass evaluates the cutout as a real fragment shader: derivatives and gl_FragCoord
+            // take that pass's raster values, and a loop after the last discard keeps runtime control.
+            var derivativeCutout = Cutout("if (fwidth(tex.x) + abs(dFdy(tex.y)) > 0.5) discard; gl_FragColor = vec4(1.0);");
+            var fragCoordCutout = Cutout("if (mod(floor(gl_FragCoord.x / 8.0), 2.0) < 0.5) discard; gl_FragColor = vec4(gl_FragCoord.xy * 0.001, 0.0, 1.0);");
+            var loopCutout = Cutout("if (tex.x < 0.25) discard; float s = 0.0; for (int i = -1; i <= 1; i++) s += tex.y * float(i + 2); gl_FragColor = vec4(s, s, s, 1.0);");
+            Check("three-glsl-cutout-pass-local-inputs",
+                MaterialShaderAuthoring.IsGlslDiscard(derivativeCutout.Fragment) && MaterialShaderAuthoring.IsGlslDiscard(fragCoordCutout.Fragment) &&
+                loopCutout.Fragment.ThreeShadowCoverage is { UsesGlslRuntimeControl: true } &&
+                ShaderProgram.ParseJson(loopCutout.Fragment.CanonicalJson).IrSha256 == loopCutout.Fragment.IrSha256,
+                "derivatives and gl_FragCoord in cutout coverage, and a loop after the last discard, cook for color and shadow");
 
             var nestedCalls=Material("varying vec2 vUv;float inner(float x){if(x<0.0)return -x;return x+1.0;}float outer(float x){return inner(x)+inner(x-2.0);}void main(){gl_FragColor=vec4(outer(vUv.x),outer(vUv.y),0.0,1.0);}",out _);
             Check("glsl-nested-calls-values",Eval(nestedCalls,-1,3)==new Vector4(4,6,0,1),"multiple nested calls keep their own arguments and masked returns");

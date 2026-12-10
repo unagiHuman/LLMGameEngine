@@ -32,6 +32,8 @@ public static partial class MaterialShaderAuthoring
     private static string ShadowViewEvaluation(string evaluation, ShaderProgram fragment, out string helpers)
     {
         helpers = "";
+        if (ReadsThreeFragCoord(fragment))
+            evaluation = evaluation.Replace(ThreeFragCoordArgument, ThreeShadowFragCoordArgument, StringComparison.Ordinal);
         if (!fragment.Parameters.Any(p => p.Kind == "input" && IsShadowViewInput(p.Name))) return evaluation;
 
         // The color and depth-prepass entries keep their original frame values. The
