@@ -82,6 +82,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
+            RecordReflectors(scene, camera);
             AddDraw(scene, camera, null);
         }
 

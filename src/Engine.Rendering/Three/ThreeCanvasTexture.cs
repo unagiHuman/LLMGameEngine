@@ -13,6 +13,21 @@ public static partial class THREE
         public CanvasElement createElement(string tagName)
             => string.Equals(tagName, "canvas", StringComparison.OrdinalIgnoreCase) ? new()
                 : throw CanvasError("ELEMENT", "document.createElement supports 'canvas'.");
+
+        /// <summary>
+        /// The page body stands for the presentation surface: the domElement of the WebGLRenderer created last on this
+        /// thread (create the renderer first). Pointer events on the window reach it as they bubble to body in a browser.
+        /// </summary>
+        public DomElement body => lastCreatedRenderer?.domElement ?? throw new RenderContractException("THREE_DOCUMENT_BODY",
+            "document.body is the renderer's input surface. Create the WebGLRenderer before using document.body or document.addEventListener.");
+
+        /// <summary>Pointer events ("click", "pointerdown", ...) on the presentation surface; see <see cref="body"/>.</summary>
+        public void addEventListener(string type, Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            body.addEventListener(type, (PointerEvent _) => callback());
+        }
+        public void addEventListener(string type, Action<PointerEvent> callback) => body.addEventListener(type, callback);
     }
 
     public sealed class CanvasElement
