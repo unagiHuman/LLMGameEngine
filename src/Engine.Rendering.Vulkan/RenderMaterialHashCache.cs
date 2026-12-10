@@ -22,6 +22,10 @@ internal interface IRenderMaterialHashContext
 internal sealed class RenderMaterialHashCache
 {
     internal const int MaximumEntries=128;
+    // Entries are pruned to the validated scene's material ids, so the bound follows that scene:
+    // a scene with more materials than the floor keeps one memo per material instead of rebuilding.
+    private int capacity=MaximumEntries;
+    internal int Capacity=>capacity;
     private sealed record ShadowDependency(RenderDirectionalShadow Source,object Declared,object Current);
     private sealed record FieldDependency(RenderMaterialFieldBinding Field,object? Current);
     private sealed record Entry(MaterialProgramBinding? SourceBinding,object? Program,Texture2DAsset? BaseTexture,ForwardPbrMaps? PbrMaps,
@@ -39,7 +43,7 @@ internal sealed class RenderMaterialHashCache
     {
         if(closed)throw new RenderContractException("MATERIAL_HASH_CACHE_CLOSED");
         if(!legacy&&entries.TryGetValue(material.Id,out var found)
-            &&ReferenceEquals(found.SourceBinding,sourceBinding)&&ReferenceEquals(found.Program,program)
+            &&SameNativeSource(found.SourceBinding,sourceBinding)&&ReferenceEquals(found.Program,program)
             &&ReferenceEquals(found.BaseTexture,material.BaseTexture)
             &&ReferenceEquals(found.PbrMaps,material.PbrMaps)
             &&(material.BaseTexture is not null||material.BaseColorSrgbRgba.AsSpan().SequenceEqual(found.FallbackRgba))
@@ -54,7 +58,7 @@ internal sealed class RenderMaterialHashCache
             if(legacy)return hash;
             // Never copy an unvalidated arbitrary public byte payload into the bounded cache.
             if(material.BaseTexture is null&&material.BaseColorSrgbRgba is not{Length:4})return hash;
-            if(entries.Count==MaximumEntries&&!entries.ContainsKey(material.Id)){capacityFallbacks++;return hash;}
+            if(entries.Count>=capacity&&!entries.ContainsKey(material.Id)){capacityFallbacks++;return hash;}
             var shadowSources=sourceBinding?.Shadows.Values.ToArray()??[];
             var fieldSources=sourceBinding?.Fields.Values.ToArray()??[];
             var shadows=new ShadowDependency[shadowSources.Length];var fields=new FieldDependency[fieldSources.Length];
@@ -70,6 +74,12 @@ internal sealed class RenderMaterialHashCache
         }
         catch{failures++;throw;}
     }
+
+    // The native hash reads no uniform values. Bindings that share AuthorUniformLayout differ only
+    // in those values (MaterialProgramBinding.WithAuthorUniforms), so they have the same hash inputs.
+    private static bool SameNativeSource(MaterialProgramBinding? cached,MaterialProgramBinding? current)
+        =>ReferenceEquals(cached,current)||cached is not null&&current is not null&&
+            ReferenceEquals(cached.AuthorUniformLayout,current.AuthorUniformLayout);
 
     private static bool DependenciesMatch(Entry entry,RenderDirectionalShadow? pending,IRenderMaterialHashContext context)
     {
@@ -87,6 +97,7 @@ internal sealed class RenderMaterialHashCache
         if(closed)throw new RenderContractException("MATERIAL_HASH_CACHE_CLOSED");
         removals.Clear();foreach(var pair in entries)if(!active.Contains(pair.Key))removals.Add(pair.Key);
         foreach(string id in removals){entries.Remove(id);pruned++;}removals.Clear();
+        capacity=Math.Max(MaximumEntries,active.Count);
     }
 
     internal void Clear(){entries.Clear();removals.Clear();removals.Capacity=0;closed=true;}

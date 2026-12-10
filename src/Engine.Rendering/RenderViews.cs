@@ -390,6 +390,35 @@ public sealed class RenderViews
     internal bool IncludesMain(ForwardInstance instance)
         => MainLayers is not { } mask || (mask & LayersOf(instance)) != 0;
 
+    // MaterialSamplerLayout reads only these fields of the material's view and cube inputs, in this
+    // order. Equal routes give the same layout and the same sampler-resource checks for one binding.
+    internal bool SameMaterialSamplerRoutes(string materialId, RenderViews other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        using (var mine = readsByMaterial[materialId].GetEnumerator())
+        using (var theirs = other.readsByMaterial[materialId].GetEnumerator())
+        {
+            while (mine.MoveNext())
+            {
+                if (!theirs.MoveNext()) return false;
+                var a = mine.Current; var b = theirs.Current;
+                if (a.SampleName != b.SampleName || a.Plane != b.Plane || a.Filter != b.Filter) return false;
+            }
+            if (theirs.MoveNext()) return false;
+        }
+        int index = 0;
+        foreach (var input in CubeMaterialInputs)
+        {
+            if (input.MaterialId != materialId) continue;
+            while (index < other.CubeMaterialInputs.Count && other.CubeMaterialInputs[index].MaterialId != materialId) index++;
+            if (index == other.CubeMaterialInputs.Count || other.CubeMaterialInputs[index].SampleName != input.SampleName) return false;
+            index++;
+        }
+        for (; index < other.CubeMaterialInputs.Count; index++)
+            if (other.CubeMaterialInputs[index].MaterialId == materialId) return false;
+        return true;
+    }
+
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
     {
         var cubeReaders = CubeMaterialInputs.Where(input => input.MaterialId == materialId).ToArray();

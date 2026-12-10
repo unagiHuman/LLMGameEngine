@@ -24,6 +24,17 @@ public static partial class MaterialShaderAuthoring
         =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
         =>ValidateBindingCore(program,vertex,binding,checkLink:true);
+    // The value checks of ValidateBindingCore, in the same order. Only for a binding that shares
+    // AuthorUniformLayout with a binding that passed ValidateBindingForMaterial for the same program:
+    // that layout fixes the uniform names and sizes and every non-uniform input (see
+    // MaterialProgramBinding.WithAuthorUniforms), so only the values can differ.
+    internal static void ValidateBindingValues(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding)
+    {
+        var fields=UserUniforms(program,vertex);var values=binding.Uniforms;
+        if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
+        foreach(var field in fields){var v=values[field.Name];if(v.Length!=ShaderTypes.Components(field.Type)||v.Any(x=>!float.IsFinite(x))||field.Type==ShaderValueType.Bool&&v[0] is not(0 or 1))throw new RenderContractException("MATERIAL_UNIFORM_TYPE");}
+        ValidateAuthorUniformValues(program, values, binding.Textures);
+    }
     internal static void ValidateBindingForMaterial(ShaderProgram program, ShaderProgram vertex, MaterialProgramBinding binding,
         string? materialId = null, bool projectedMip = false)
         => ValidateBindingCore(program, vertex, binding, checkLink: true, materialId, projectedMip);

@@ -291,13 +291,15 @@ public sealed unsafe partial class ForwardRenderer
             }
             else
             {
-                var unique = dependencies is not null ? new HashSet<ForwardRasterRequest>() : null;
+                // A request is a pure value of this frame's material and row; preparing an equal request
+                // again finds the same variants. Keep the first occurrence so the same row fails first.
+                var unique = new HashSet<ForwardRasterRequest>();
                 foreach (var instance in scene.Instances)
                 {
                     long start = setupStarted == 0 ? 0 : Stopwatch.GetTimestamp();
                     var request = RasterRequest(scene, instance, separateSamples, capturesCube);
                     long variant = start == 0 ? 0 : Stopwatch.GetTimestamp();
-                    if (unique?.Add(request) != false)
+                    if (unique.Add(request))
                         PrepareForwardRasterPipeline(input, request, reverse, separateSamples);
                     if (start != 0)
                     {
