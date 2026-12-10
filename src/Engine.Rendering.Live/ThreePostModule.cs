@@ -109,6 +109,9 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                     if (!previousWriters.Contains(draw.Id)) continue;
                     var history = colors.NumericHistory(draw.Id + "-prev", dest.Extent);
                     history.Format = dest.Format;
+                    // Like a WebGL texture, the swapped state survives uniform and material value changes (time,
+                    // camera, LOD counts). Explicit resets, run and render-identity changes still clear it.
+                    colors.HistoryResetScope(history, RenderHistoryResetScope.PreserveAppearance);
                     histories.Add(draw.Id, history);
                 }
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))

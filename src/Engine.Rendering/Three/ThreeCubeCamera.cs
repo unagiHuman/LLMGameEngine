@@ -96,7 +96,13 @@ public static partial class THREE
         internal void RecordCube(CubeCamera camera, Scene scene, N.Vector3 origin)
         {
             if (requestedCube is not null || commands.Count != 0)
-                throw new RenderContractException("THREE_CUBE_ORDER", "Call CubeCamera.update once before the scene and fullscreen draws.");
+                throw new RenderContractException("THREE_CUBE_ORDER", requestedCube is not null
+                    ? "CubeCamera.update was already called this frame. Call it once per frame."
+                    : $"CubeCamera.update was called after draw 1 ({commands[0].Label}). Call it once before the scene and fullscreen draws of the frame.")
+                {
+                    Hint = "The cube pass runs first in the frame. Move cubeCamera.update to the start of the frame, before numeric FullScreenQuad steps " +
+                        "(they keep their own order after it); or call it only on frames that need a new capture, since skipping it keeps the last capture."
+                };
             if (!RenderMath.Finite(origin))
                 throw new RenderContractException("THREE_CUBE_CAMERA", "CubeCamera.position must be finite.");
             if (scene.overrideMaterial is not null)

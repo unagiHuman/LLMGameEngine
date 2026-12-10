@@ -99,6 +99,16 @@ public sealed partial class ShaderGlslCompiler
         string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
         if(!(scene?sceneBindings:bindings).TryAdd(name,new(type,()=>ShaderValue.From(value()),Scene:scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
+    /// <summary>A declared sampler that main() never reaches (an inactive uniform in WebGL). Dead functions may still
+    /// name it, so the symbol resolves; lowering a read of it reports the scan that ruled it inactive.</summary>
+    internal void BindInactiveSampler(string name,string type,string material)
+    {
+        if(bindings.ContainsKey(name))return;
+        Exception Fail()=>new RenderContractException("THREE_SAMPLER_INACTIVE",
+            $"{material}: sampler '{name}' was found unreachable from main() and is not bound, but the shader reads it.")
+            {Hint="Name the sampler in main() or in a function that main() calls, outside #ifdef branches that the material's defines remove."};
+        bindings.Add(name,type=="samplerCube"?new(type,null,Cube:()=>throw Fail()):new(type,null,()=>throw Fail()));
+    }
     internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value,bool scene=false)
     {if(!(scene?sceneBindings:bindings).TryAdd(name,new("sampler2D",null,value,scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
 

@@ -7,6 +7,9 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private const int MaximumRasterVariants = 256;
+    // With an explicit DeviceBudget the material programs are budgeted instead of counted (as for G-buffer programs),
+    // so the variant bound follows them: each program may hold this many raster states (sides, views, depth and blend settings).
+    private const int MaximumRasterStatesPerProgram = 64;
 
     private enum ColorDepthPhase { Disabled, Prepass, Equal }
 
@@ -144,8 +147,16 @@ public sealed unsafe partial class ForwardRenderer
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
         if (!_rasterRecipes.TryGetValue(basePipeline.Handle, out var recipe))
             throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED", "Explicit raster state requires a supported Forward triangle pass.");
-        if (_rasterVariants.Count >= MaximumRasterVariants)
-            throw new RenderContractException("MATERIAL_RASTER_PIPELINE_CAPACITY", $"Forward supports {MaximumRasterVariants} live raster variants per renderer.");
+        if (ActiveDeviceBudget is null ? _rasterVariants.Count >= MaximumRasterVariants
+            : _rasterVariants.Keys.Count(variant => variant.BasePipeline == basePipeline.Handle) >= MaximumRasterStatesPerProgram)
+            throw new RenderContractException("MATERIAL_RASTER_PIPELINE_CAPACITY",
+                (ActiveDeviceBudget is null
+                    ? $"Forward supports {MaximumRasterVariants} live raster variants per renderer without a DeviceBudget pipeline. "
+                    : $"With a DeviceBudget pipeline each material program supports {MaximumRasterStatesPerProgram} live raster states. ") +
+                "A variant is one (material program, raster state) pair; " +
+                $"{_rasterVariants.Keys.Select(key => key.BasePipeline).Distinct().Count()} programs already hold {_rasterVariants.Count}. " +
+                $"Next state: side {state.Side}, mirrored {state.Mirrored}, depth-only view {state.DepthOnlyView}, offscreen view {state.SingleSampleView}, depth phase {state.DepthPhase}. " +
+                "Each extra view kind (depth-only target, offscreen color target, mirrored reflection) or side/depth/blend setting of a program adds a variant.");
 
         var fragment = recipe.Fragment;
         var layout = recipe.Layout;

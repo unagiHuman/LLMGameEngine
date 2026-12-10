@@ -159,6 +159,8 @@ public static partial class THREE
                 layeredSources.Clear();
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
+                if (createdResources is { } created)
+                    foreach (var material in created.Materials) material.RefreshCookSamplers();
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
@@ -333,6 +335,13 @@ public static partial class THREE
             instances = new();
             batches = new();
             deformations = new();
+            // A repeated Setup declares a new scene owner. Its geometry takes the ids of the
+            // replaced owner in their original order, so the renderer replaces (or keeps
+            // byte-identical) meshes instead of adding a new id for every geometry each time.
+            var oldFreeGeometryIds = freeGeometryIds.ToArray();
+            foreach (var id in oldGeometry.Values.Select(entry => entry.Id).Concat(oldDeformations.Values.Select(entry => entry.Id))
+                .Distinct(StringComparer.Ordinal).OrderBy(GeometryOrdinal).ThenBy(id => id, StringComparer.Ordinal))
+                freeGeometryIds.Enqueue(id);
             try
             {
                 ApplyEdit(builder, candidate =>
@@ -354,6 +363,8 @@ public static partial class THREE
                 instances = oldInstances;
                 batches = oldBatches;
                 deformations = oldDeformations;
+                freeGeometryIds.Clear();
+                foreach (var id in oldFreeGeometryIds) freeGeometryIds.Enqueue(id);
                 throw;
             }
             RefreshLayers();
@@ -700,6 +711,9 @@ public static partial class THREE
         }
 
         private static string Name(string prefix, uint id) => prefix + id.ToString(CultureInfo.InvariantCulture);
+        private static long GeometryOrdinal(string id) =>
+            id.StartsWith("threeGeometry", StringComparison.Ordinal) &&
+            uint.TryParse(id.AsSpan("threeGeometry".Length), NumberStyles.None, CultureInfo.InvariantCulture, out uint value) ? value : long.MaxValue;
     }
 
     /// <summary>Animation callbacks use presentation time. Outside a callback this clock uses a monotonic timer.</summary>
