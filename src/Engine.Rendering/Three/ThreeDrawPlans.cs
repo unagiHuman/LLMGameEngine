@@ -158,6 +158,7 @@ public static partial class THREE
                 catch
                 {
                     nextSwapInstances = null;
+                    nextSwapBatches = null;
                     discardStagedColor?.Invoke();
                     ApplyDrawPlan(prior);
                     retainInactiveViews = priorRetention;

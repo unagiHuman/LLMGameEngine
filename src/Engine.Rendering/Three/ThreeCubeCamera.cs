@@ -99,6 +99,9 @@ public static partial class THREE
                 throw new RenderContractException("THREE_CUBE_ORDER", "Call CubeCamera.update once before the scene and fullscreen draws.");
             if (!RenderMath.Finite(origin))
                 throw new RenderContractException("THREE_CUBE_CAMERA", "CubeCamera.position must be finite.");
+            if (scene.overrideMaterial is not null)
+                throw new RenderContractException("THREE_OVERRIDE_MATERIAL", "CubeCamera.update does not draw Scene.overrideMaterial.")
+                { Hint = "Set scene.overrideMaterial = null before cubeCamera.update and restore it after." };
             var target = camera.renderTarget;
             target.CheckSampler();
             N.Vector4? clear = scene.background switch

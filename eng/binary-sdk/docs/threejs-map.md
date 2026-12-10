@@ -279,6 +279,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Sprite / SpriteMaterial` | `Engine.Three.THREE.Sprite` | camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。 | [C#](#example-212) |
 | `LOD` | `Engine.Three.THREE.LOD` | addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。 | [C#](#example-213) |
 | `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose` | `Engine.Three.THREE.BufferGeometry.dispose` | scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。 | [C#](#example-214) |
+| `Scene.overrideMaterial` | `Engine.Three.THREE.Scene.overrideMaterial` | render(scene, camera) の時点の値で、その描画の見えている Mesh 全部をこの材質で描く（各 render の材質差し替えと同じ経路）。材質は Create() で作る。上書きした描画は影を落とさない。InstancedMesh・InstancedBufferGeometry は行を上書き材質でもう一度描く（初回フレームに出た組み合わせだけ）。Line・Points・Sprite は THREE_OVERRIDE_MATERIAL、CubeCamera.update は上書き中の Scene を拒否する。 | [C#](#example-215) |
 
 ## Example 1
 
@@ -3068,5 +3069,25 @@ var scene = new THREE.Scene();
 scene.add(mesh);
 scene.remove(mesh);
 geometry.dispose();
+```
+
+## Example 215
+
+`Scene.overrideMaterial`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var scene = new THREE.Scene();
+scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+var normals = new THREE.MeshNormalMaterial();
+var renderer = new THREE.WebGLRenderer();
+var target = new THREE.WebGLRenderTarget(256, 256);
+var camera = new THREE.PerspectiveCamera();
+scene.overrideMaterial = normals;
+renderer.setRenderTarget(target); renderer.render(scene, camera);
+scene.overrideMaterial = null;
+renderer.setRenderTarget(null); renderer.render(scene, camera);
 ```
 

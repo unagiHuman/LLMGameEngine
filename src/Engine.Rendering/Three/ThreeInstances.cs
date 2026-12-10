@@ -262,8 +262,10 @@ public static partial class THREE
                     "Transparent instance batches require castShadow = false. Use a separate opaque mesh to cast a shadow.");
         }
 
-        private static bool UsesGroupedTransparency(Mesh mesh) => mesh.material.UsesTranslucentProgram &&
-            mesh.material is not MeshStandardMaterial { Imported: not null };
+        private static bool UsesGroupedTransparency(Mesh mesh) => UsesGroupedTransparency(mesh.material);
+
+        private static bool UsesGroupedTransparency(Material material) => material.UsesTranslucentProgram &&
+            material is not MeshStandardMaterial { Imported: not null };
 
         private void CheckTransparentBatchQueue()
         {
@@ -300,16 +302,20 @@ public static partial class THREE
             ? instanced.count : mesh.geometry is InstancedBufferGeometry geometry ? geometry.ActiveCount : 0;
 
         private Batch ApplyBatch(RenderSceneBuilder builder, Mesh mesh, string geometry, ThreeMaterialRecipe recipe,
-            Batch? previous, N.Matrix4x4 view)
+            Batch? previous, N.Matrix4x4 view, Material? swap = null)
         {
             var instanced = mesh as InstancedMesh;
             CheckBatch(mesh);
+            // A per-render material (swap) draws the same rows with another program; it casts no shadow, like a swapped Mesh.
+            if (swap is not null && UsesGroupedTransparency(swap) && (UsesGroupedTransparency(mesh) || mesh.castShadow))
+                throw new RenderContractException("THREE_MATERIAL_SWAP_IN_FRAME",
+                    $"{ObjectLabel(mesh)}: a transparent per-render material on instances requires an opaque own material without castShadow.");
             var attributes = recipe.Standard is null ? mesh.geometry.InstanceAttributes.ToArray() : [];
             if (attributes.Length != recipe.InstanceAttributes.Count ||
                 attributes.Any(pair => !recipe.InstanceAttributes.TryGetValue(pair.Key, out var type) || type != pair.Value.Type))
                 throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_LAYOUT", $"{recipe.Id} instance attributes changed after Cook.");
-            bool castShadow = BatchCastShadow(mesh);
-            bool receiveShadow = BatchReceiveShadow(mesh);
+            bool castShadow = swap is null && BatchCastShadow(mesh);
+            bool receiveShadow = swap is null ? BatchReceiveShadow(mesh) : SwapBatchReceiveShadow(mesh, swap);
             float order = BatchOrder(mesh, view);
             if (previous is not null && previous.GeometryId == geometry && !BatchChanged(previous, castShadow, receiveShadow, order))
                 return previous;
@@ -336,7 +342,7 @@ public static partial class THREE
             bool matrices = resize || newLocalRows || mesh.World != previous!.ObjectWorld || count != previous.Drawn;
             var worlds = matrices ? BuildWorlds(mesh, count, localRows, rows) : previous!.Worlds;
             var transparentDraw = previous?.TransparentDraw;
-            if (UsesGroupedTransparency(mesh))
+            if (swap is null ? UsesGroupedTransparency(mesh) : UsesGroupedTransparency(swap))
             {
                 bool boundsChanged = previous is null || mesh.geometry != previous.Geometry ||
                     mesh.geometry.Revision != previous.GeometryVersion || mesh.geometry.PositionVersion != previous.GeometryPositionVersion;

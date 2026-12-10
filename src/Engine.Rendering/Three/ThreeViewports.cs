@@ -9,7 +9,8 @@ public static partial class THREE
 {
     public sealed partial class Scene
     {
-        /// <summary>Not drawn yet: render() rejects a non-null value with THREE_UNSUPPORTED.</summary>
+        /// <summary>When set, render(scene, camera) draws every visible Mesh with this material (Three.js semantics).
+        /// Line, Points and Sprite are rejected with THREE_OVERRIDE_MATERIAL; CubeCamera.update rejects it.</summary>
         public Material? overrideMaterial { get; set; }
     }
 
