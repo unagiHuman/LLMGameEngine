@@ -72,7 +72,7 @@ public static partial class THREE
         internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; }
         private readonly (string Name, int Size)[] matrixLayout;
         private readonly UniformArray[] arrayLayout;
-        public IReadOnlyDictionary<string, Texture> Samplers { get; }
+        public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
         /// <summary>Binds enginePointViewport (target pixels) for screen-space vertex expansion (lines).</summary>
@@ -174,6 +174,21 @@ public static partial class THREE
         }
 
         private static readonly Texture UnboundSampler = new();
+
+        /// <summary>
+        /// Cook reads each sampler's texture at the end of ThreeScene.Create(), as WebGL reads the uniform
+        /// value at the first draw. A uniform assigned another Texture after the material was constructed
+        /// (for example a placeholder replaced by a baked DataTexture) is bound as that texture. The sampler
+        /// names stay fixed; after Cook a changed texture is still checked against the cooked producer.
+        /// </summary>
+        internal void RefreshCookSamplers()
+        {
+            Dictionary<string, Texture>? next = null;
+            foreach (var (name, texture) in Samplers)
+                if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture current && current != texture)
+                    (next ??= new(Samplers, StringComparer.Ordinal))[name] = current;
+            if (next is not null) Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(next);
+        }
 
         internal Texture SamplerValue(string name)
             => uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture texture ? texture
