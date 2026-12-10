@@ -578,7 +578,9 @@ internal static class ShaderJson
                     schema==46&&(String(root,"stage")!="vertex"||sceneEnvelope))
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The material vertex interface must be the outer shader schema.");
                 string[] keys=["schemaVersion","stage","numericChecks","vertexUniforms","vertexSource","vertexLines","varyings","program"];
-                Keys(root,schema is 41 or 46?[..keys,"displacementBound"]:keys);
+                // The writer emits displacementBound only for displaced vertices; schema 46 (vertex field reads) may omit it.
+                bool displaced=schema==41||schema==46&&root.TryGetProperty("displacementBound",out _);
+                Keys(root,displaced?[..keys,"displacementBound"]:keys);
                 var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,sceneEnvelope:sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:schema==46,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
                 if(inner.HasGlslTranslucentMaterial||inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid material vertex interface envelope.");
@@ -599,7 +601,7 @@ internal static class ShaderJson
                     { Flat = flat && interpolation.GetBoolean() });
                 }
                 var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
-                    EnumValue<ShaderNumericChecks>(root,"numericChecks"),schema is 41 or 46?root.GetProperty("displacementBound").GetSingle():null);
+                    EnumValue<ShaderNumericChecks>(root,"numericChecks"),displaced?root.GetProperty("displacementBound").GetSingle():null);
                 if((schema==46)!=program.UsesGlslVertexFields)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","GLSL vertex field reads require shader schema 46.");
                 if(!program.HasMaterialVertexInterface)
