@@ -299,6 +299,11 @@ public static partial class THREE
         }
 
         private BufferGeometry DrawGeometry(Mesh mesh, ThreeMaterialRecipe? recipe = null)
-            => mesh is Points points ? points.Quads(recipe ?? ResolveRecipe(mesh), budget) : mesh.geometry;
+            => mesh switch
+            {
+                Points points => points.Quads(recipe ?? ResolveRecipe(mesh), budget),
+                Line line => line.Quads(budget),
+                _ => mesh.geometry
+            };
     }
 }

@@ -56,7 +56,7 @@ public static partial class THREE
     }
 
     /// <summary>A named Forward shader recipe. Source and pipeline state are selected at Cook time.</summary>
-    public sealed partial class ShaderMaterial : Material
+    public partial class ShaderMaterial : Material
     {
         public Uniforms uniforms { get; }
         public Dictionary<string, object?> defines { get; }
@@ -75,6 +75,10 @@ public static partial class THREE
         public IReadOnlyDictionary<string, Texture> Samplers { get; }
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
+        /// <summary>Binds enginePointViewport (target pixels) for screen-space vertex expansion (lines).</summary>
+        internal bool ViewportExtent { get; init; }
+        /// <summary>Copies owner material values into uniforms before they are read (LineBasicMaterial).</summary>
+        internal Action? BeforeRead { get; init; }
 
         private readonly Side cookedSide;
         private readonly bool cookedTransparent;
@@ -211,6 +215,7 @@ public static partial class THREE
 
         internal IEnumerable<(string Name, ThreeUniformValue Value)> ReadValues()
         {
+            BeforeRead?.Invoke();
             foreach (var (name, binding, type) in UniformLayout) yield return (binding, Read(name, type));
             foreach (var (name, size) in matrixLayout)
             {
@@ -423,7 +428,7 @@ public static partial class THREE
             var vertex = GlslInputs.ThreeVertex(vertexGraph, vertexGraph.Constant(0f), Material.uniforms, PointQuad);
             vertex.EnableThreeVertexBuiltins = true;
             vertex.ThreePointQuad = PointQuad;
-            if (PointQuad)
+            if (PointQuad || Material.ViewportExtent)
                 vertex.BindDeferred("enginePointViewport", () => vertexGraph.ReuseInput<ShaderFloat2>("engineThreeFramePointExtent", ShaderSemantic.None));
             vertex.UseDefaultThreeVertex = !Material.CustomVertexShader;
             vertex.ThreeControlFlow = true;

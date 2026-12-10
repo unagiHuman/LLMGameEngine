@@ -31,6 +31,8 @@ public static partial class THREE
         internal bool LoadsTarget { get; init; }
         /// <summary>A screen draw after clearDepth() with autoClear = false: keeps the color and draws with its own camera.</summary>
         internal bool Overlay { get; init; }
+        /// <summary>setViewport/setScissor rectangle of a screen draw (top-left pixels); null covers the screen. See ThreeViewports.cs.</summary>
+        internal RenderViewportRect? ScreenRect { get; init; }
         internal N.Matrix4x4 View { get; init; }
         internal N.Matrix4x4 Projection { get; init; }
         internal ForwardCamera? RenderCamera { get; init; }
@@ -155,7 +157,13 @@ public static partial class THREE
             if (overlay && scene!.background is not null)
                 throw new RenderContractException("THREE_OVERLAY_BACKGROUND",
                     "An overlay scene drawn after clearDepth() with autoClear = false keeps the screen color. Set its background to null.");
-            bool load = !overlay && !autoClear && !clearRequested && drawn;
+            if (scene?.overrideMaterial is not null)
+                throw ThreeContract.Unsupported("Scene.overrideMaterial", "Assign the material to each mesh (mesh.material) or use a second Scene whose meshes share the geometry.");
+            var screenRect = activeTarget is null ? ScreenRect() : null;
+            if (screenRect is not null && scene is null)
+                throw ThreeContract.Unsupported("A fullscreen pass with setViewport or setScissorTest", "Reset the viewport to the full screen before fullscreen passes.");
+            bool split = screenRect is not null && drawn;
+            bool load = !overlay && !split && !autoClear && !clearRequested && drawn;
             if (load && scene is null && activeTarget is not null)
             {
                 // An opaque fullscreen pass writes every pixel, so loading the earlier content changes nothing
@@ -172,7 +180,8 @@ public static partial class THREE
             var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
             {
                 LoadsTarget = load,
-                Overlay = overlay,
+                Overlay = overlay || split,
+                ScreenRect = screenRect,
                 OrthographicCamera = orthographic,
                 Hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic),
                 Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)

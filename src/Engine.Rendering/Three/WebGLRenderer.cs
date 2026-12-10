@@ -169,7 +169,6 @@ public static partial class THREE
                         registered.material.CheckAlive();
                         CheckCookMaterial(registered.material);
                     }
-                    if (node is Line) throw ThreeContract.Unsupported("Line rendering", "Use mesh geometry for line rendering.");
                     if (node is Points { material: ShaderMaterial pointShader })
                     {
                         CapturePointShader(pointShader);
@@ -480,7 +479,7 @@ public static partial class THREE
                     AddDrawInstance(candidate, mesh, recipe, RegisterDeformation(candidate, mesh, deformed), mesh.geometry, view, nextInstances);
                     continue;
                 }
-                if (mesh is not Points && mesh.geometry.getAttribute("color") is not null)
+                if (mesh is not (Points or Line) && mesh.geometry.getAttribute("color") is not null)
                     throw new RenderContractException("THREE_ATTRIBUTE_NAME",
                         "The 'color' vertex attribute is read only by Points. Use a custom attribute name with ShaderMaterial on a Mesh.");
                 var drawGeometry = DrawGeometry(mesh, recipe);
