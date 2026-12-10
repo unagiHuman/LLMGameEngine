@@ -129,30 +129,64 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordCubeFilter(ForwardCubeTarget target)
     {
         const PipelineStageFlags readers = PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit;
+        // The downsample chain reads the previous mip, so each step waits for the last one. The diffuse and
+        // specular jobs only read the finished source and write distinct mips, so they run without barriers
+        // between them; one barrier before and one after the group give the same results with GPU overlap.
+        int prefilter = 0;
         foreach (var job in target.FilterJobs)
         {
-            // The updated generation discards every destination mip before writing it.
-            CubeMipBarrier(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General,
-                PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit, 0, AccessFlags.ShaderWriteBit);
-            _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, job.Downsample ? _cubeDownsample : _cubePrefilter);
-            var set = job.Set;
-            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _cubeFilterLayout, 0, 1, in set, 0, null);
-            var push = job.Push;
-            _vk.CmdPushConstants(_command, _cubeFilterLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(CubeFilterPush), &push);
-            uint groups = (push.Size + 7) / 8;
-            _vk.CmdDispatch(_command, groups, groups, 6);
-            CubeMipBarrier(job.Output, job.Mip, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal,
-                PipelineStageFlags.ComputeShaderBit, readers, AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit);
+            if (job.Downsample)
+            {
+                // The updated generation discards every destination mip before writing it.
+                CubeMipBarrier(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit, 0, AccessFlags.ShaderWriteBit);
+                DispatchCubeFilter(job);
+                CubeMipBarrier(job.Output, job.Mip, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal,
+                    PipelineStageFlags.ComputeShaderBit, readers, AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit);
+                continue;
+            }
+            prefilter++;
         }
+        if (prefilter == 0) return;
+        var barriers = stackalloc ImageMemoryBarrier[prefilter];
+        int count = 0;
+        foreach (var job in target.FilterJobs)
+            if (!job.Downsample)
+                barriers[count++] = CubeMipTransition(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General, 0, AccessFlags.ShaderWriteBit);
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 0, null, (uint)count, barriers);
+        count = 0;
+        foreach (var job in target.FilterJobs)
+            if (!job.Downsample)
+            {
+                DispatchCubeFilter(job);
+                barriers[count++] = CubeMipTransition(job.Output, job.Mip, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal,
+                    AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit);
+            }
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.ComputeShaderBit, readers, 0, 0, null, 0, null, (uint)count, barriers);
     }
+
+    private void DispatchCubeFilter(CubeFilterJob job)
+    {
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, job.Downsample ? _cubeDownsample : _cubePrefilter);
+        var set = job.Set;
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _cubeFilterLayout, 0, 1, in set, 0, null);
+        var push = job.Push;
+        _vk.CmdPushConstants(_command, _cubeFilterLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(CubeFilterPush), &push);
+        uint groups = (push.Size + 7) / 8;
+        _vk.CmdDispatch(_command, groups, groups, 6);
+    }
+
+    private static ImageMemoryBarrier CubeMipTransition(NativeImage image, uint mip, ImageLayout before, ImageLayout after,
+        AccessFlags read, AccessFlags write)
+        => new() { SType = StructureType.ImageMemoryBarrier,
+            OldLayout = before, NewLayout = after, SrcAccessMask = read, DstAccessMask = write,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image.Handle, SubresourceRange = new(ImageAspectFlags.ColorBit, mip, 1, 0, 6) };
 
     private void CubeMipBarrier(NativeImage image, uint mip, ImageLayout before, ImageLayout after,
         PipelineStageFlags source, PipelineStageFlags dest, AccessFlags read, AccessFlags write)
     {
-        var barrier = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier,
-            OldLayout = before, NewLayout = after, SrcAccessMask = read, DstAccessMask = write,
-            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Image = image.Handle, SubresourceRange = new(ImageAspectFlags.ColorBit, mip, 1, 0, 6) };
+        var barrier = CubeMipTransition(image, mip, before, after, read, write);
         _vk.CmdPipelineBarrier(_command, source, dest, 0, 0, null, 0, null, 1, in barrier);
     }
 

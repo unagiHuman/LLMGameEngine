@@ -47,12 +47,72 @@ public static partial class THREE
         /// <summary>Retained instances that draw a mesh with a material it had at an earlier render of the frame.</summary>
         private Dictionary<(Mesh Mesh, Material Material), InstanceRegistration> swapInstances = new();
         private Dictionary<(Mesh Mesh, Material Material), InstanceRegistration>? nextSwapInstances;
+        /// <summary>Instance batches (InstancedMesh, InstancedBufferGeometry) drawn with another material by some renders.</summary>
+        private Dictionary<(Mesh Mesh, Material Material), Batch> swapBatches = new();
+        private Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwapBatches;
+        private readonly Dictionary<(Mesh Mesh, Material Material), ThreeMaterialRecipe> swapBatchRecipes = new();
+
+        /// <summary>Cook the instanced program of each (batch, material) pair that the first frame draws. Runs before
+        /// the unused created materials are cooked, so a material drawn only on instances (it may read instanceMatrix)
+        /// gets no ordinary program; one that a render also draws on a Mesh gets both.</summary>
+        private void CaptureSwapBatches()
+        {
+            List<(Mesh Mesh, Material Material)>? ordinary = null;
+            foreach (var draw in declaration)
+                if (draw.Materials is { } materials)
+                    foreach (var (mesh, material) in materials)
+                    {
+                        if (material == mesh.material) continue;
+                        if (!IsBatch(mesh)) (ordinary ??= []).Add((mesh, material));
+                        else if (!swapBatchRecipes.ContainsKey((mesh, material)))
+                            swapBatchRecipes.Add((mesh, material), CaptureSwapBatch(mesh, material));
+                    }
+            if (ordinary is null || swapBatchRecipes.Count == 0) return;
+            var instancedOnly = swapBatchRecipes.Keys.Select(pair => pair.Material).ToHashSet();
+            foreach (var (mesh, material) in ordinary)
+                if (instancedOnly.Contains(material))
+                {
+                    if (material is ShaderMaterial shader) CaptureMaterial(shader);
+                    else if (material is MeshColorMaterial standard)
+                        CaptureForwardMaterial(standard, aoUv1: ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry));
+                }
+        }
+
+        private ThreeMaterialRecipe CaptureSwapBatch(Mesh mesh, Material material)
+        {
+            material.CheckAlive();
+            CheckCookMaterial(material);
+            if (mesh is InstancedMesh && material is MeshColorMaterial standard)
+                return CaptureForwardMaterial(standard, instanced: true, aoUv1: ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry));
+            if (material is not ShaderMaterial shader)
+                throw new RenderContractException("THREE_MATERIAL_SWAP_IN_FRAME",
+                    $"{ObjectLabel(mesh)}: InstancedBufferGeometry draws only ShaderMaterial; a render uses {material.GetType().Name}.");
+            var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), shader)
+            {
+                Instanced = mesh as InstancedMesh,
+                PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
+                ScreenOutput = CompensateScreen ? Display : null,
+                InstanceAttributes = mesh.geometry.InstanceAttributes.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal),
+                Sample = (name, graph) => MaterialSampler(graph, name, shader)
+            };
+            hasShaderBatches = true;
+            recipeOrder.Add(recipe);
+            return recipe;
+        }
+
+        private ThreeMaterialRecipe SwapBatchRecipe(Mesh mesh, Material material)
+            => swapBatchRecipes.TryGetValue((mesh, material), out var recipe) ? recipe
+                : throw new RenderContractException("THREE_MATERIAL_NOT_COOKED",
+                    $"{ObjectLabel(mesh)} renders with a material that its instances did not use in the first frame.")
+                { Hint = "Make every per-render material of an InstancedMesh (or override of a scene with one) appear in the first animation frame." };
 
         /// <summary>Three.js draws each render with the materials assigned at that call. The engine records the
         /// frame and draws it later, so each draw keeps the meshes whose material changed after it was recorded.</summary>
         private void ResolveMaterialSwaps()
         {
-            if (MaterialAssignments.Pending is not { } pending) return;
+            var pending = MaterialAssignments.Pending;
+            if (pending is null && !commands.Any(draw => draw.Materials is not null)) return;
+            pending ??= [];
             if (MaterialAssignments.Overflow)
                 throw new RenderContractException("THREE_MATERIAL_SWAP_IN_FRAME",
                     $"More than {MaterialAssignments.Capacity} mesh.material assignments between renders in one frame.")
@@ -63,26 +123,62 @@ public static partial class THREE
                 var draw = commands[i];
                 if (draw.Scene is not { } scene) continue;
                 Dictionary<Mesh, Material>? materials = null;
+                // Scene.overrideMaterial at draw i (recorded in AddDraw) replaces every visible mesh's material.
+                var overridden = draw.Materials;
+                if (overridden is not null)
+                    foreach (var (mesh, material) in overridden)
+                        if (material != mesh.material) (materials ??= [])[mesh] = material;
                 resolved.Clear();
                 foreach (var (mesh, previous, recorded) in pending)
                 {
                     // The first assignment after draw i holds the material that draw i saw.
                     if (recorded <= i || !resolved.Add(mesh) || previous == mesh.material) continue;
+                    if (overridden?.ContainsKey(mesh) == true) continue;
                     Object3D root = mesh;
                     while (root.parent is { } parent) root = parent;
                     if (root != scene || draw.Hidden?.Contains(mesh) == true || !previous.visible) continue;
-                    if (mesh is Points or Sprite || IsBatch(mesh) || previous is BillboardMaterial || mesh.material is BillboardMaterial)
+                    if (mesh is Points or Sprite || previous is BillboardMaterial || mesh.material is BillboardMaterial)
                         throw new RenderContractException("THREE_MATERIAL_SWAP_IN_FRAME",
                             $"{ObjectLabel(mesh)}: mesh.material changed after draw {i + 1} ({draw.Label}) in the same frame. " +
-                            "Per-render materials are supported on Mesh, not on InstancedMesh, InstancedBufferGeometry, Points or Sprite.")
+                            "Per-render materials are supported on Mesh, InstancedMesh and InstancedBufferGeometry, not on Points or Sprite.")
                         {
                             Hint = "Create a second object that shares the geometry with the other material, add both, " +
                                 "and switch visible between the renders, or put the second object in another Scene."
                         };
                     (materials ??= [])[mesh] = previous;
                 }
-                if (materials is not null) commands[i] = draw with { Materials = materials };
+                if (materials is not null || overridden is not null) commands[i] = draw with { Materials = materials };
             }
+        }
+
+        /// <summary>Scene.overrideMaterial: every mesh the draw shows uses the override (the final pruning against
+        /// mesh.material happens in ResolveMaterialSwaps, after the frame's last assignment).</summary>
+        private Dictionary<Mesh, Material> OverrideMaterials(Scene scene, Material material, HashSet<Object3D>? hidden)
+        {
+            material.CheckAlive();
+            if (material is BillboardMaterial)
+                throw new RenderContractException("THREE_OVERRIDE_MATERIAL",
+                    "Scene.overrideMaterial cannot be a SpriteMaterial or PointsMaterial.")
+                { Hint = "Use a mesh material (MeshBasicMaterial, MeshNormalMaterial, ShaderMaterial, ...)." };
+            var result = new Dictionary<Mesh, Material>();
+            var stack = new Stack<Object3D>();
+            stack.Push(scene);
+            while (stack.TryPop(out var node))
+            {
+                if (!node.visible) continue;
+                if (node is Mesh mesh && hidden?.Contains(mesh) != true && mesh.material != material)
+                {
+                    if (mesh is Points or Sprite or Line || mesh.material is BillboardMaterial)
+                        throw new RenderContractException("THREE_OVERRIDE_MATERIAL",
+                            $"{ObjectLabel(mesh)}: Scene.overrideMaterial is drawn on Mesh, InstancedMesh and InstancedBufferGeometry, not on Line, Points or Sprite.")
+                        {
+                            Hint = "Hide those objects (visible = false) for the override render, or put the meshes to override in their own Scene."
+                        };
+                    result[mesh] = material;
+                }
+                for (int i = node.children.Count - 1; i >= 0; i--) stack.Push(node.children[i]);
+            }
+            return result;
         }
 
         private static bool SameMaterials(Dictionary<Mesh, Material>? first, Dictionary<Mesh, Material>? second)
@@ -109,10 +205,11 @@ public static partial class THREE
         private bool SwapInstancesChanged()
         {
             var pairs = SwapPairs();
-            if ((pairs?.Count ?? 0) != swapInstances.Count) return true;
+            if ((pairs?.Count ?? 0) != swapInstances.Count + swapBatches.Count) return true;
             if (pairs is null) return false;
             foreach (var pair in pairs)
-                if (!swapInstances.TryGetValue(pair, out var entry) || !ReferenceEquals(entry.Geometry, pair.Mesh.geometry)) return true;
+                if (swapBatches.TryGetValue(pair, out var batch) ? !ReferenceEquals(batch.Geometry, pair.Mesh.geometry)
+                    : !swapInstances.TryGetValue(pair, out var entry) || !ReferenceEquals(entry.Geometry, pair.Mesh.geometry)) return true;
             return false;
         }
 
@@ -135,9 +232,17 @@ public static partial class THREE
         private void ApplySwapInstances(RenderSceneBuilder candidate, N.Matrix4x4 view, Dictionary<BufferGeometry, GeometryRegistration> geometry)
         {
             var next = new Dictionary<(Mesh Mesh, Material Material), InstanceRegistration>();
+            var nextBatches = new Dictionary<(Mesh Mesh, Material Material), Batch>();
             if (SwapPairs() is { } pairs)
                 foreach (var (mesh, material) in pairs)
                 {
+                    if (IsBatch(mesh))
+                    {
+                        var batchRecipe = SwapBatchRecipe(mesh, material);
+                        nextBatches.Add((mesh, material), ApplyBatch(candidate, mesh, geometry[mesh.geometry].Id, batchRecipe,
+                            swapBatches.GetValueOrDefault((mesh, material)), view, material));
+                        continue;
+                    }
                     var recipe = SwapRecipe(mesh, material);
                     recipe.CheckVertexAttributes(mesh.geometry);
                     var registration = geometry[mesh.geometry];
@@ -164,13 +269,24 @@ public static partial class THREE
                 }
             foreach (var (key, prior) in swapInstances)
                 if (!next.ContainsKey(key)) candidate.RemoveInstance(prior.Id);
+            foreach (var (key, prior) in swapBatches)
+                if (!nextBatches.ContainsKey(key)) RemoveBatch(candidate, prior);
             nextSwapInstances = next;
+            nextSwapBatches = nextBatches;
         }
 
         private void CommitSwapInstances()
         {
             if (nextSwapInstances is { } next) swapInstances = next;
+            if (nextSwapBatches is { } batches) swapBatches = batches;
             nextSwapInstances = null;
+            nextSwapBatches = null;
         }
+
+        private bool SwapBatchChanged(KeyValuePair<(Mesh Mesh, Material Material), Batch> pair, N.Matrix4x4 view)
+            => BatchChanged(pair.Value, false, SwapBatchReceiveShadow(pair.Key.Mesh, pair.Key.Material), BatchOrder(pair.Key.Mesh, view));
+
+        private bool SwapBatchReceiveShadow(Mesh mesh, Material material)
+            => material is ShaderMaterial || mesh.receiveShadow || OmitShadowlessBinding;
     }
 }

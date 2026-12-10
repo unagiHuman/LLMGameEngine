@@ -26,7 +26,7 @@ namespace Engine.Three.Addons
         public object? sunColor { get; init; }
         public object? waterColor { get; init; }
         public double distortionScale { get; init; } = 20;
-        /// <summary>Surface opacity; the shader uniform is <c>uniforms["waterAlpha"]</c> ("alpha" is reserved by the material compiler).</summary>
+        /// <summary>Surface opacity; the shader uniform is <c>uniforms["waterAlpha"]</c> (a fixed name kept for saved programs).</summary>
         public double alpha { get; init; } = 1;
         /// <summary>Normal map tiling: larger values give smaller waves.</summary>
         public double size { get; init; } = 1;

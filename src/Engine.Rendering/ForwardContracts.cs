@@ -400,11 +400,16 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             var eyeDirection = camera.Eye - new Vector3(world.X, world.Y, world.Z);
             if (!RenderMath.Finite(world) || !RenderMath.Finite(Vector4.Transform(position, clip)) ||
                 !RenderMath.Finite(Vector4.Transform(position, lightClip)) || !RenderMath.Finite(n) ||
-                !float.IsFinite(n.LengthSquared()) || n.LengthSquared() < 1e-8f ||
+                !float.IsFinite(n.LengthSquared()) || n.LengthSquared() < MinimumWorldNormalSquared ||
                 !camera.Orthographic && (!RenderMath.Finite(eyeDirection) || !float.IsFinite(eyeDirection.LengthSquared())))
                 throw NonfiniteInstance(instance);
         }
     }
+
+    // The world normal is normalized after the inverse-transpose transform, so a uniform
+    // scale s only shortens it by 1/s. Reject only lengths whose squared value leaves
+    // the normal float range, where normalization is no longer finite.
+    internal const float MinimumWorldNormalSquared = 1e-30f;
 
     private static RenderContractException NonfiniteInstance(ForwardInstance instance)
         => new("INSTANCE_NONFINITE",

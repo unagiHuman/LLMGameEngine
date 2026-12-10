@@ -120,6 +120,112 @@ public sealed partial class CaptureImage
         return new CaptureImage(outputWidth, outputHeight, pixels);
     }
 
+    /// <summary>Area-average reduction to width x height. Each output pixel is the rounded mean of the
+    /// source pixels whose integer column and row ranges map to it, so one capture always gives the same tile.</summary>
+    public CaptureImage Downscale(int width, int height)
+    {
+        if (width <= 0 || height <= 0 || width > Width || height > Height)
+            throw new ArgumentException("CAPTURE_IMAGE_TILE: choose a tile no larger than the capture.");
+        var pixels = new byte[ByteCount(width, height)];
+        var sums = new long[width * 3];
+        var counts = new int[width];
+        var columnStart = new int[width + 1];
+        for (int x = 0; x <= width; x++) columnStart[x] = (int)((long)x * Width / width);
+        for (int y = 0; y < height; y++)
+        {
+            Array.Clear(sums);
+            Array.Clear(counts);
+            int rowStart = (int)((long)y * Height / height), rowEnd = (int)((long)(y + 1) * Height / height);
+            for (int row = rowStart; row < rowEnd; row++)
+            {
+                int source = row * Width * 3;
+                for (int x = 0; x < width; x++)
+                    for (int col = columnStart[x]; col < columnStart[x + 1]; col++)
+                    {
+                        int s = source + col * 3;
+                        sums[x * 3] += rgb[s]; sums[x * 3 + 1] += rgb[s + 1]; sums[x * 3 + 2] += rgb[s + 2];
+                        counts[x]++;
+                    }
+            }
+            int target = y * width * 3;
+            for (int i = 0; i < width * 3; i++)
+            {
+                int count = counts[i / 3];
+                pixels[target + i] = (byte)((sums[i] + count / 2) / count);
+            }
+        }
+        return new CaptureImage(width, height, pixels);
+    }
+
+    /// <summary>True when this image equals <paramref name="tile"/> placed at (x, y).</summary>
+    public bool ContainsAt(CaptureImage tile, int x, int y)
+    {
+        if (x < 0 || y < 0 || tile.Width > Width - x || tile.Height > Height - y) return false;
+        int rowBytes = tile.Width * 3;
+        for (int row = 0; row < tile.Height; row++)
+            if (!rgb.AsSpan(((y + row) * Width + x) * 3, rowBytes).SequenceEqual(tile.rgb.AsSpan(row * rowBytes, rowBytes)))
+                return false;
+        return true;
+    }
+
+    public const int SheetLabelHeight = 16;
+    public const int SheetGap = 2;
+
+    /// <summary>Tiles in row-major order. Each cell has a dark label band above the tile; tile pixels are copied unchanged.</summary>
+    public static CaptureImage Sheet(CaptureImage[] tiles, int columns, out int[] cellX, out int[] cellY)
+    {
+        if (tiles.Length == 0 || columns <= 0) throw new ArgumentException("CAPTURE_IMAGE_SHEET: supply tiles and a positive column count.");
+        int tileWidth = tiles[0].Width, tileHeight = tiles[0].Height;
+        foreach (var tile in tiles)
+            if (tile.Width != tileWidth || tile.Height != tileHeight)
+                throw new ArgumentException("CAPTURE_IMAGE_SHEET: tiles must have the same size; capture the views at one resolution.");
+        columns = Math.Min(columns, tiles.Length);
+        int rows = (tiles.Length + columns - 1) / columns;
+        int cellWidth = tileWidth + SheetGap, cellHeight = tileHeight + SheetLabelHeight + SheetGap;
+        int width = checked(columns * cellWidth - SheetGap), height = checked(rows * cellHeight - SheetGap);
+        var pixels = new byte[ByteCount(width, height)];
+        Array.Fill(pixels, (byte)24);
+        cellX = new int[tiles.Length]; cellY = new int[tiles.Length];
+        int rowBytes = tileWidth * 3;
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            int x = i % columns * cellWidth, y = i / columns * cellHeight + SheetLabelHeight;
+            cellX[i] = x; cellY[i] = y;
+            for (int row = 0; row < tileHeight; row++)
+                Buffer.BlockCopy(tiles[i].rgb, row * rowBytes, pixels, ((y + row) * width + x) * 3, rowBytes);
+        }
+        return new CaptureImage(width, height, pixels);
+    }
+
+    /// <summary>Save with text drawn into the label bands only (one label per cell, above its tile).</summary>
+    public void SaveLabeled(string path, string[] labels, int[] cellX, int[] cellY)
+    {
+        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("CAPTURE_IMAGE_OUTPUT: choose a new .png path.");
+        using var bitmap = new Bitmap(Width, Height, PixelFormat.Format24bppRgb);
+        CopyRows(bitmap, rgb, write: true);
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var font = new Font(FontFamily.GenericSansSerif, 9f, FontStyle.Bold, GraphicsUnit.Pixel))
+        {
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                var band = new RectangleF(cellX[i] + 2, cellY[i] - SheetLabelHeight + 2, Width - cellX[i] - 2, SheetLabelHeight - 3);
+                graphics.SetClip(band);
+                graphics.DrawString(labels[i], font, Brushes.White, band.Location);
+                graphics.ResetClip();
+            }
+        }
+        string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                bitmap.Save(stream, ImageFormat.Png);
+            File.Move(staging, path);
+        }
+        finally { File.Delete(staging); }
+    }
+
     public object Compare(CaptureImage other, string path, int threshold, int gain)
         => Compare(other, path, threshold, gain, includeBounds: false);
 

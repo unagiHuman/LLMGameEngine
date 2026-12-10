@@ -104,7 +104,8 @@ public static partial class MaterialShaderAuthoring
                 ThreeFragCoord => fragment.UsesThreeNumericPolicy && p.Kind == "input" && p.Type == ShaderValueType.Float4 && p.Semantic == ShaderSemantic.None,
                 _=>ThreeVertexInputs.CameraArgument(p) is not null || IsGlslVaryingInput(fragment,p)||p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
             };
-            if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
+            if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER",
+                $"Material {p.Kind} '{p.Name}' ({p.Type}) is not accepted by this surface"+(p.Kind=="uniform"&&(Reserved(p.Name)||FixedMaterialInputs.Contains(p.Name))?": the name is reserved by the material wrapper; rename the uniform.":"."));
         }
         ValidateVertexParameters(fragment,vertex);
     }
@@ -112,6 +113,8 @@ public static partial class MaterialShaderAuthoring
     /// GLSL materials read it as uniform vec4 uRenderView.</summary>
     public const string RenderViewInput="materialRenderView";
     internal static bool ReadsRenderView(ShaderProgram fragment)=>fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name==RenderViewInput);
+    // A Three uniform keeps its GLSL name; only its bound parameter name avoids these wrapper names.
+    internal static bool IsSurfaceWrapperName(string name)=>SurfaceReserved.Contains(name)&&!FixedMaterialInputs.Contains(name)&&name!="sampled";
     private static readonly HashSet<string> SurfaceReserved=new(StringComparer.Ordinal)
     {
         "FrameParameters","frame","shadowMap","shadowSampler","baseMap","baseSampler","VertexInput","VertexOutput","FragmentOutput",
@@ -275,7 +278,7 @@ public static partial class MaterialShaderAuthoring
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
             "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
-            ThreeFragCoord => "float4(i.position.x,frame.threeRaster.x-i.position.y,i.position.z,i.position.w)",
+            ThreeFragCoord => ThreeFragCoordArgument,
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
             MaterialSceneSampling.ScreenUv when p.Kind=="input"=>"(i.position.xy*_engineSceneFrame.inverseExtent.xy)",
             MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>"_engineFragmentViewDepth(i.world-frame.eyeExposure.xyz)",

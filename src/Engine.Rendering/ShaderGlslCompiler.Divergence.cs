@@ -15,7 +15,7 @@ public sealed partial class ShaderGlslCompiler
         private bool TryPrepareRegion(Statement statement, out List<Call> prepared, bool beforeCutout = false)
         {
             prepared = [];
-            if (unit.HasDiscard && !cutoutColorTail)
+            if (unit.HasDiscard && !cutoutColorTail && !coverageTailRuntime)
             {
                 if (!ThreeCutoutColor)
                     NoteEagerControl(statement, "discard coverage must remain available to the masked shadow shader",

@@ -151,6 +151,7 @@ public static partial class THREE
                 instancedUv1Recipes.Clear();
                 forwardRecipeOrder.Clear();
                 batchRecipes.Clear();
+                swapBatchRecipes.Clear();
                 hasShaderBatches = false;
                 hasGroupedTransparency = false;
                 sources.Clear();
@@ -198,6 +199,7 @@ public static partial class THREE
                         CaptureForwardMaterial(standard, aoUv1: ThreeForwardMaterial.UseSecondaryUv(standard, mesh.geometry));
                 }
                 CheckTransparentBatchQueue();
+                CaptureSwapBatches();
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
@@ -253,6 +255,7 @@ public static partial class THREE
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
             var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped, bool InvertFacing),
                 ThreeMaterialRecipe>();
+            var instancedPrograms = new Dictionary<(ShaderMaterial Material, bool InstanceColor, string InstanceAttributes), ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
             {
                 var material = recipe.Material;
@@ -263,6 +266,17 @@ public static partial class THREE
                     var shape = standard.Shape(map);
                     if (forwardPrograms.TryGetValue(shape, out var shared)) recipe.SharedProgram = shared;
                     else forwardPrograms.Add(shape, recipe);
+                    continue;
+                }
+                if (recipe.Instanced is { } instanced && !recipe.PointQuad)
+                {
+                    // InstancedMeshes that draw one ShaderMaterial with the same instance inputs cook the same GLSL.
+                    // Each keeps its own material ID, object matrix and values; only the Cook program is shared,
+                    // so splitting a list into many InstancedMeshes does not multiply distinct Cook entries.
+                    var instancedKey = (material, instanced.HasInstanceColor, string.Join(';', recipe.InstanceAttributes
+                        .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + ":" + pair.Value)));
+                    if (instancedPrograms.TryGetValue(instancedKey, out var first)) recipe.SharedProgram = first;
+                    else instancedPrograms.Add(instancedKey, recipe);
                     continue;
                 }
                 if (recipe.PointQuad || recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;
@@ -311,6 +325,7 @@ public static partial class THREE
             catch
             {
                 nextSwapInstances = null;
+                nextSwapBatches = null;
                 geometries = oldGeometry;
                 instances = oldInstances;
                 batches = oldBatches;
@@ -352,10 +367,13 @@ public static partial class THREE
                     entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
                     poseUpdates.Add((entry, world, order));
             }
-            if (swapInstances.Count != 0 || commands.Any(static draw => draw.Materials is not null))
+            bool swapBatchChanged = false;
+            if (swapInstances.Count != 0 || swapBatches.Count != 0 || commands.Any(static draw => draw.Materials is not null))
             {
                 if (SwapInstancesChanged()) topologyChanged = true;
                 else
+                {
+                    swapBatchChanged = swapBatches.Count != 0 && swapBatches.Any(pair => SwapBatchChanged(pair, view));
                     foreach (var entry in swapInstances.Values)
                     {
                         var world = DrawWorld(entry.Mesh);
@@ -364,6 +382,7 @@ public static partial class THREE
                             entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
                             poseUpdates.Add((entry, world, order));
                     }
+                }
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
             bool deformationChanged = deformations.Count != 0 && DeformationsChanged();
@@ -384,6 +403,7 @@ public static partial class THREE
                 catch
                 {
                     nextSwapInstances = null;
+                    nextSwapBatches = null;
                     throw;
                 }
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
@@ -394,10 +414,11 @@ public static partial class THREE
                 RefreshLayers();
                 topologyEdits++;
             }
-            else if (geometryChanged || batchChanged || deformationChanged || poseUpdates.Count != 0)
+            else if (geometryChanged || batchChanged || swapBatchChanged || deformationChanged || poseUpdates.Count != 0)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, Batch>? nextBatches = null;
+                Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwap = null;
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -422,6 +443,14 @@ public static partial class THREE
                             if (BatchChanged(batch, BatchCastShadow(mesh), BatchReceiveShadow(mesh), BatchOrder(mesh, view)))
                                 nextBatches[mesh] = ApplyBatch(candidate, mesh, batch.GeometryId, batchRecipes[mesh], batch, view);
                     }
+                    if (swapBatchChanged)
+                    {
+                        nextSwap = new(swapBatches);
+                        foreach (var pair in swapBatches)
+                            if (SwapBatchChanged(pair, view))
+                                nextSwap[pair.Key] = ApplyBatch(candidate, pair.Key.Mesh, pair.Value.GeometryId, SwapBatchRecipe(pair.Key.Mesh, pair.Key.Material),
+                                    pair.Value, view, pair.Key.Material);
+                    }
                 });
                 if (nextGeometry is not null) geometries = nextGeometry;
                 if (nextBatches is not null)
@@ -430,6 +459,12 @@ public static partial class THREE
                     batches = nextBatches;
                     // Rows only carry view layers when a frame selects visibility per draw or scene.
                     if (membershipChanged && useInstanceLayers) RefreshLayers();
+                }
+                if (nextSwap is not null)
+                {
+                    bool swapRowsChanged = nextSwap.Any(pair => pair.Value.Worlds.Length != swapBatches[pair.Key].Worlds.Length);
+                    swapBatches = nextSwap;
+                    if (swapRowsChanged && useInstanceLayers) RefreshLayers();
                 }
                 foreach (var (entry, world, order) in poseUpdates)
                 {

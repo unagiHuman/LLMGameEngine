@@ -116,6 +116,10 @@ public static partial class MaterialShaderAuthoring
     internal const string ThreeAuthorViewProjection = "threeAuthorViewProjection";
     internal const string ThreeRaster = "threeRaster";
     internal const string ThreeFragCoord = "engineThreeFragCoord";
+    // Color passes flip y to the OpenGL bottom-left origin of the color raster. A shadow
+    // evaluation reads its own shadow-map raster position (Vulkan top-left origin).
+    internal const string ThreeFragCoordArgument = "float4(i.position.x,frame.threeRaster.x-i.position.y,i.position.z,i.position.w)";
+    private const string ThreeShadowFragCoordArgument = "float4(i.position.x,i.position.y,i.position.z,i.position.w)";
     private const string ThreeJitter = "frame.threeRaster.yz";
 
     internal static bool ReadsThreeFragCoord(ShaderProgram fragment) =>

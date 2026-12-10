@@ -158,6 +158,14 @@ public static partial class THREE
                     }
                     else if (node is Mesh mesh) layers.Add(instances[mesh].ObjectId, mask);
                 }
+                foreach (var ((mesh, material), entry) in swapBatches)
+                {
+                    uint mask = 0;
+                    for (int i = 0; i < selections.Count; i++)
+                        if (selections[i].Materials is { } materials && materials.TryGetValue(mesh, out var used) && used == material)
+                            mask |= 1u << i;
+                    for (uint i = 0; i < entry.Worlds.Length; i++) layers.Add(entry.FirstObject + i, mask);
+                }
                 foreach (var ((mesh, material), entry) in swapInstances)
                 {
                     uint mask = 0;

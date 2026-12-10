@@ -25,6 +25,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private bool profileInitialization, screenDataRecook;
     private string? pipelineCache;
     private DevelopmentUpdateTiming? timing;
+    // The session client times out an update only when this count stops changing.
+    private readonly string progressFile;
+    private System.Threading.Timer? progressTimer;
+    private long progressWritten = -1;
     public AuthorShaderComposition Composition => composition;
     public Engine.Three.ThreeAssetSnapshot? ThreeAssets => acceptedPost.ThreeAssets;
 
@@ -47,6 +51,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         threeSceneFile = ThreeShaderSources.Companion(materialFile);
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         diagnosticReceipt = Path.Combine(work, "material-nonfinite.json");
+        progressFile = Path.Combine(work, "update-progress.txt");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
         // Use the product's verified Slang executable and optimization options.
         // The low-optimization resident worker remains available to other authoring tools.
@@ -63,6 +68,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             residentWorkerPath: null, profile: ShaderCookProfile.ProductParityIteration, threeSceneFile: threeSceneFile);
         try
         {
+            StartProgress();
             material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
             var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
             ReportStartupTiming("PostModule", initialPost.Timing);
@@ -88,6 +94,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             }
             passId = composition.PostPassId;
             paths = composition.Forward;
+            StopProgress();
             DevelopmentStartupTiming.Mark("shader-modules-ready");
         }
         catch { Dispose(); throw; }
@@ -284,6 +291,28 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             postRequest = post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets);
         }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
+        StartProgress();
+    }
+
+    private void StartProgress()
+    {
+        StopProgress();
+        WriteProgress();
+        progressTimer = new System.Threading.Timer(_ => WriteProgress(), null, 1000, 1000);
+    }
+    private void StopProgress() { progressTimer?.Dispose(); progressTimer = null; }
+    private void WriteProgress()
+    {
+        long value = material.WorkProgress + post.WorkProgress;
+        if (Interlocked.Exchange(ref progressWritten, value) == value) return;
+        try
+        {
+            string temporary = progressFile + ".tmp";
+            File.WriteAllText(temporary, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(temporary, progressFile, true);
+        }
+        catch (IOException) { Interlocked.Exchange(ref progressWritten, -1); }
+        catch (UnauthorizedAccessException) { Interlocked.Exchange(ref progressWritten, -1); }
     }
 
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
@@ -318,6 +347,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     }
                 }
                 materialRequest = null; postRequest = null;
+                StopProgress();
                 if (logicRejection is not null)
                 {
                     var failed = materialPrepared is { Prepared: false } ? materialPrepared :
@@ -586,6 +616,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         Finish(false, false, FormatDiagnostic(diagnostic), diagnostic);
 
     private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
-    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
-    public void Dispose() { material.Dispose(); post.Dispose(); }
+    { StopProgress(); materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
+    public void Dispose() { StopProgress(); material.Dispose(); post.Dispose(); }
 }
