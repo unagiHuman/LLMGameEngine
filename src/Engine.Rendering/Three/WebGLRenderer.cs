@@ -49,7 +49,7 @@ public static partial class THREE
         }
 
         private sealed record GeometryRegistration(string Id, int Revision, int Position, int Normal, int Uv,
-            (Float32BufferAttribute Attribute, int Version)[] Attributes)
+            (BufferAttribute Attribute, int Version)[] Attributes)
         {
             internal static GeometryRegistration From(string id, BufferGeometry g)
                 => new(id, g.Revision, g.PositionVersion, g.NormalVersion, g.UvVersion, g.VertexAttributeCount == 0 ? [] :
@@ -63,6 +63,7 @@ public static partial class THREE
         private sealed record InstanceRegistration(string Id, uint ObjectId, Mesh Mesh, BufferGeometry Geometry, Material Material)
         {
             internal N.Matrix4x4 World { get; set; }
+            internal string? GeometryId { get; init; }
             internal float Order { get; set; }
             internal bool FrustumCulled { get; set; }
             internal bool CastShadow { get; set; }
@@ -81,6 +82,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
+            RecordReflectors(scene, camera);
             AddDraw(scene, camera, null);
         }
 
@@ -148,6 +150,7 @@ public static partial class THREE
                 hasGroupedTransparency = false;
                 sources.Clear();
                 dataLayouts.Clear();
+                layeredSources.Clear();
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
                 Advance(0);
@@ -155,6 +158,7 @@ public static partial class THREE
                 declaration = commands.ToArray();
                 ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
+                offCenterCameras = declaration.Any(draw => draw.Camera is not null && OffCenter(draw.Projection));
                 RegisterCookResources();
                 FreezeCube();
                 FreezeSceneLayers();
@@ -167,7 +171,6 @@ public static partial class THREE
                         registered.material.CheckAlive();
                         CheckCookMaterial(registered.material);
                     }
-                    if (node is Line) throw ThreeContract.Unsupported("Line rendering", "Use mesh geometry for line rendering.");
                     if (node is Points { material: ShaderMaterial pointShader })
                     {
                         CapturePointShader(pointShader);
@@ -216,7 +219,7 @@ public static partial class THREE
             if (recipes.ContainsKey(material)) return;
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
-                PerViewCamera = usesOffscreenCameras,
+                PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, material)
             };
@@ -282,9 +285,11 @@ public static partial class THREE
             var oldGeometry = geometries;
             var oldInstances = instances;
             var oldBatches = batches;
+            var oldDeformations = deformations;
             geometries = new();
             instances = new();
             batches = new();
+            deformations = new();
             try
             {
                 ApplyEdit(builder, candidate =>
@@ -295,12 +300,14 @@ public static partial class THREE
                             : recipe.Material.Forward(recipe.Id, attributeOffsets: recipe.InstanceAttributes.Count != 0 || recipe.UsesVertexAttributes));
                     ApplyTopology(candidate, render.View, out geometries, out instances, out batches);
                 });
+                deformations = nextDeformations!;
             }
             catch
             {
                 geometries = oldGeometry;
                 instances = oldInstances;
                 batches = oldBatches;
+                deformations = oldDeformations;
                 throw;
             }
             RefreshLayers();
@@ -331,7 +338,7 @@ public static partial class THREE
             foreach (var entry in instances.Values)
             {
                 var mesh = entry.Mesh;
-                if (!entry.Matches(mesh, DrawGeometry(mesh))) { topologyChanged = true; continue; }
+                if (!entry.Matches(mesh, DrawGeometry(mesh)) || DeformedDraw(mesh) != deformations.ContainsKey(mesh)) { topologyChanged = true; continue; }
                 var world = DrawWorld(mesh);
                 float order = Order(mesh, view);
                 if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled ||
@@ -339,6 +346,7 @@ public static partial class THREE
                     poseUpdates.Add((entry, world, order));
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
+            bool deformationChanged = deformations.Count != 0 && DeformationsChanged();
             bool batchChanged = batches.Values.Any(entry => BatchChanged(entry,
                 BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
             topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
@@ -351,12 +359,13 @@ public static partial class THREE
                 retiredGeometryIds = [];
                 ApplyEdit(builder, candidate => ApplyTopology(candidate, view, out nextGeometry, out nextInstances, out nextBatches));
                 (geometries, instances, batches) = (nextGeometry!, nextInstances!, nextBatches!);
+                deformations = nextDeformations!;
                 foreach (var retired in retiredGeometryIds) freeGeometryIds.Enqueue(retired);
                 retiredGeometryIds = null;
                 RefreshLayers();
                 topologyEdits++;
             }
-            else if (geometryChanged || batchChanged || poseUpdates.Count != 0)
+            else if (geometryChanged || batchChanged || deformationChanged || poseUpdates.Count != 0)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, Batch>? nextBatches = null;
@@ -375,6 +384,7 @@ public static partial class THREE
                             }
                     }
                     foreach (var (entry, world, order) in poseUpdates) ApplyPose(candidate, entry, world, order);
+                    if (deformationChanged) ApplyDeformations(candidate);
                     if (batchChanged)
                     {
                         nextBatches = new(batches);
@@ -458,11 +468,20 @@ public static partial class THREE
             nextGeometry = new();
             nextInstances = new();
             nextBatches = new();
+            var deformed = nextDeformations = new();
             foreach (var (node, _) in nodes)
             {
                 if (node is not Mesh mesh) continue;
                 var recipe = ResolveRecipe(mesh);
-                if (mesh is not Points && mesh.geometry.getAttribute("color") is not null)
+                if (mesh.Deforms && !DeformedDraw(mesh))
+                    throw ThreeContract.Unsupported($"{mesh.GetType().Name} '{mesh.name}' with morph targets or a skeleton", "Use a Mesh or SkinnedMesh for GPU deformation.");
+                if (DeformedDraw(mesh))
+                {
+                    recipe.CheckVertexAttributes(mesh.geometry);
+                    AddDrawInstance(candidate, mesh, recipe, RegisterDeformation(candidate, mesh, deformed), mesh.geometry, view, nextInstances);
+                    continue;
+                }
+                if (mesh is not (Points or Line) && mesh.geometry.getAttribute("color") is not null)
                     throw new RenderContractException("THREE_ATTRIBUTE_NAME",
                         "The 'color' vertex attribute is read only by Points. Use a custom attribute name with ShaderMaterial on a Mesh.");
                 var drawGeometry = DrawGeometry(mesh, recipe);
@@ -491,28 +510,7 @@ public static partial class THREE
                     nextBatches.Add(mesh, ApplyBatch(candidate, mesh, geometry.Id, recipe, batches.GetValueOrDefault(mesh), view));
                     continue;
                 }
-                float order = Order(mesh, view);
-                if (instances.TryGetValue(mesh, out var previous))
-                {
-                    var entry = previous with { Geometry = drawGeometry, Material = mesh.material, World = DrawWorld(mesh), Order = order };
-                    if (!ReferenceEquals(previous.Geometry, drawGeometry)) candidate.SetInstanceGeometry(entry.Id, geometry.Id);
-                    if (!ReferenceEquals(previous.Material, mesh.material)) candidate.SetInstanceMaterial(entry.Id, recipe.Id);
-                    ApplyPose(candidate, previous, entry.World, entry.Order);
-                    SetPoseFlags(entry);
-                    nextInstances.Add(mesh, entry);
-                }
-                else
-                {
-                    uint objectId = nextObjectId++;
-                    string id = Name("threeMesh", objectId);
-                    // The shared explicit-stream pipeline requires the standard frame bindings.
-                    // Three materials are unlit, so selecting those bindings adds no shadow response.
-                    var entry = new InstanceRegistration(id, objectId, mesh, drawGeometry, mesh.material) { World = DrawWorld(mesh), Order = order };
-                    SetPoseFlags(entry);
-                    candidate.AddInstance(id, geometry.Id, recipe.Id, entry.World, objectId, castShadow: entry.CastShadow,
-                        renderOrder: order, receiveShadow: entry.ReceiveShadow, frustumCulled: entry.FrustumCulled);
-                    nextInstances.Add(mesh, entry);
-                }
+                AddDrawInstance(candidate, mesh, recipe, geometry.Id, drawGeometry, view, nextInstances);
             }
             foreach (var (mesh, prior) in instances)
                 if (!nextInstances.ContainsKey(mesh)) candidate.RemoveInstance(prior.Id);
@@ -524,6 +522,45 @@ public static partial class THREE
                     candidate.RemoveGeometry(prior.Id);
                     retiredGeometryIds?.Add(prior.Id);
                 }
+            foreach (var (mesh, prior) in deformations)
+                if (!deformed.ContainsKey(mesh))
+                {
+                    candidate.RemoveGeometry(prior.Id);
+                    retiredGeometryIds?.Add(prior.Id);
+                }
+        }
+
+        private Dictionary<Mesh, Deformation>? nextDeformations;
+        private bool DeformedDraw(Mesh mesh) => mesh.Deforms && mesh is not Points && !IsBatch(mesh);
+
+        private void AddDrawInstance(RenderSceneBuilder candidate, Mesh mesh, ThreeMaterialRecipe recipe, string geometryId,
+            BufferGeometry drawGeometry, N.Matrix4x4 view, Dictionary<Mesh, InstanceRegistration> nextInstances)
+        {
+            float order = Order(mesh, view);
+            if (instances.TryGetValue(mesh, out var previous))
+            {
+                var entry = previous with { Geometry = drawGeometry, Material = mesh.material, World = DrawWorld(mesh), Order = order };
+                if (!ReferenceEquals(previous.Geometry, drawGeometry) || previous.GeometryId != geometryId)
+                    candidate.SetInstanceGeometry(entry.Id, geometryId);
+                entry = entry with { GeometryId = geometryId };
+                if (!ReferenceEquals(previous.Material, mesh.material)) candidate.SetInstanceMaterial(entry.Id, recipe.Id);
+                ApplyPose(candidate, previous, entry.World, entry.Order);
+                SetPoseFlags(entry);
+                nextInstances.Add(mesh, entry);
+            }
+            else
+            {
+                uint objectId = nextObjectId++;
+                string id = Name("threeMesh", objectId);
+                // The shared explicit-stream pipeline requires the standard frame bindings.
+                // Three materials are unlit, so selecting those bindings adds no shadow response.
+                var entry = new InstanceRegistration(id, objectId, mesh, drawGeometry, mesh.material)
+                    { World = DrawWorld(mesh), Order = order, GeometryId = geometryId };
+                SetPoseFlags(entry);
+                candidate.AddInstance(id, geometryId, recipe.Id, entry.World, objectId, castShadow: entry.CastShadow,
+                    renderOrder: order, receiveShadow: entry.ReceiveShadow, frustumCulled: entry.FrustumCulled);
+                nextInstances.Add(mesh, entry);
+            }
         }
 
         private void CaptureRenderOrder()
@@ -579,6 +616,8 @@ public static partial class THREE
         private double previous, elapsed;
         public bool autoStart { get; set; } = autoStart;
         public bool running { get; private set; }
+        /// <summary>Seconds accumulated by getDelta/getElapsedTime calls (updated only by those calls, as in Three.js).</summary>
+        public double elapsedTime => elapsed;
 
         private static double Now() => FrameMilliseconds ??
             System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency);

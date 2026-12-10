@@ -54,6 +54,37 @@ public static partial class THREE
         }
 
         public static double randFloatSpread(double range) => ToFloat(range) * (.5f - Random.Shared.NextSingle());
+
+        public const double DEG2RAD = Math.PI / 180;
+        public const double RAD2DEG = 180 / Math.PI;
+        public static double degToRad(double degrees) => degrees * DEG2RAD;
+        public static double radToDeg(double radians) => radians * RAD2DEG;
+        public static double clamp(double value, double min, double max) => Math.Max(min, Math.Min(max, value));
+        public static double inverseLerp(double x, double y, double value) => x != y ? (value - x) / (y - x) : 0;
+        public static double mapLinear(double x, double a1, double a2, double b1, double b2) => b1 + (x - a1) * (b2 - b1) / (a2 - a1);
+        public static double damp(double x, double y, double lambda, double dt) => lerp(x, y, 1 - Math.Exp(-lambda * dt));
+        public static double euclideanModulo(double n, double m) => ((n % m) + m) % m;
+        public static double pingpong(double x, double length = 1) => length - Math.Abs(euclideanModulo(x, length * 2) - length);
+        /// <summary>Hermite step: 0 at or below min, 1 at or above max.</summary>
+        public static double smoothstep(double x, double min, double max)
+        {
+            if (x <= min) return 0;
+            if (x >= max) return 1;
+            x = (x - min) / (max - min);
+            return x * x * (3 - 2 * x);
+        }
+        public static double smootherstep(double x, double min, double max)
+        {
+            if (x <= min) return 0;
+            if (x >= max) return 1;
+            x = (x - min) / (max - min);
+            return x * x * x * (x * (x * 6 - 15) + 10);
+        }
+        public static int randInt(int low, int high) => low + Random.Shared.Next(high - low + 1);
+        public static bool isPowerOfTwo(int value) => value > 0 && (value & (value - 1)) == 0;
+        public static int ceilPowerOfTwo(int value) => value <= 1 ? 1 : 1 << (32 - System.Numerics.BitOperations.LeadingZeroCount((uint)(value - 1)));
+        public static int floorPowerOfTwo(int value) => value <= 1 ? 1 : 1 << (31 - System.Numerics.BitOperations.LeadingZeroCount((uint)value));
+        public static string generateUUID() => Guid.NewGuid().ToString().ToUpperInvariant();
     }
 
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
@@ -98,6 +129,46 @@ public static partial class THREE
 
         public Vector3 applyQuaternion(Quaternion q) => set(N.Vector3.Transform(value, q.value));
         public Vector3 lerp(Vector3 v, double alpha) => set(value + (v.value - value) * ToFloat(alpha));
+        public Vector3 lerpVectors(Vector3 a, Vector3 b, double alpha) => set(a.value + (b.value - a.value) * ToFloat(alpha));
+        public Vector3 addVectors(Vector3 a, Vector3 b) => set(a.value + b.value);
+        public Vector3 subVectors(Vector3 a, Vector3 b) => set(a.value - b.value);
+        public Vector3 multiply(Vector3 v) => set(value * v.value);
+        public Vector3 divideScalar(double s) => multiplyScalar(1 / s);
+        public Vector3 negate() => set(-value);
+        public double lengthSq() => value.LengthSquared();
+        public double distanceToSquared(Vector3 v) => N.Vector3.DistanceSquared(value, v.value);
+        public Vector3 setLength(double length) => normalize().multiplyScalar(length);
+        public Vector3 transformDirection(Matrix4 m) => set(N.Vector3.Normalize(N.Vector3.TransformNormal(value, m.value)));
+        /// <summary>Read the translation column of a matrix, such as Object3D.matrixWorld.</summary>
+        public Vector3 setFromMatrixPosition(Matrix4 m) => set(m.value.Translation);
+        public Vector3 setFromMatrixScale(Matrix4 m)
+        {
+            var v = m.value;
+            return set(new N.Vector3(v.M11, v.M12, v.M13).Length(), new N.Vector3(v.M21, v.M22, v.M23).Length(), new N.Vector3(v.M31, v.M32, v.M33).Length());
+        }
+        public Vector3 setFromMatrixColumn(Matrix4 m, int index) => set(m.elements[index * 4], m.elements[index * 4 + 1], m.elements[index * 4 + 2]);
+        /// <summary>phi is the polar angle from +Y and theta the azimuth around +Y measured from +Z.</summary>
+        public Vector3 setFromSphericalCoords(double radius, double phi, double theta)
+        {
+            double sinPhiRadius = Math.Sin(phi) * radius;
+            return set(sinPhiRadius * Math.Sin(theta), Math.Cos(phi) * radius, sinPhiRadius * Math.Cos(theta));
+        }
+        public Vector3 setFromCylindricalCoords(double radius, double theta, double y)
+            => set(radius * Math.Sin(theta), y, radius * Math.Cos(theta));
+        /// <summary>Read item index of an attribute with itemSize 2 or more (z is 0 for itemSize 2).</summary>
+        public Vector3 fromBufferAttribute(BufferAttribute attribute, int index)
+        {
+            ArgumentNullException.ThrowIfNull(attribute);
+            return set(attribute.getX(index), attribute.getY(index), attribute.itemSize > 2 ? attribute.getZ(index) : 0);
+        }
+        public Vector3 fromArray(IReadOnlyList<double> array, int offset = 0) => set(array[offset], array[offset + 1], array[offset + 2]);
+        public double[] toArray() => [x, y, z];
+        public bool equals(Vector3 v) => value == v.value;
+        public double angleTo(Vector3 v)
+        {
+            double denominator = Math.Sqrt(lengthSq() * v.lengthSq());
+            return denominator == 0 ? Math.PI / 2 : Math.Acos(Math.Clamp(dot(v) / denominator, -1, 1));
+        }
     }
 
     /// <summary>A mutable XYZW vector with float32 components.</summary>
@@ -403,6 +474,54 @@ public static partial class THREE
         public Quaternion multiply(Quaternion q) => set(current * q.value);
         public Quaternion premultiply(Quaternion q) => set(q.value * current);
         public Quaternion normalize() => set(current.LengthSquared() == 0 ? N.Quaternion.Identity : N.Quaternion.Normalize(current));
+        public Quaternion invert() => set(N.Quaternion.Conjugate(current));
+        public Quaternion conjugate() => set(N.Quaternion.Conjugate(current));
+        public Quaternion multiplyQuaternions(Quaternion a, Quaternion b) => set(a.value * b.value);
+        public double dot(Quaternion q) => N.Quaternion.Dot(current, q.value);
+        public double angleTo(Quaternion q)
+        {
+            // atan2 of the relative rotation keeps small angles accurate in float storage (acos of a dot near 1 does not).
+            var d = N.Quaternion.Conjugate(current) * q.value;
+            return 2 * Math.Atan2(new N.Vector3(d.X, d.Y, d.Z).Length(), Math.Abs(d.W));
+        }
+        public Quaternion setFromRotationMatrix(Matrix4 m) => set(N.Quaternion.CreateFromRotationMatrix(m.value));
+        public Quaternion setFromUnitVectors(Vector3 from, Vector3 to)
+        {
+            var a = from.value; var b = to.value;
+            float r = N.Vector3.Dot(a, b) + 1;
+            N.Vector3 axis;
+            if (r < 1e-6f)
+            {
+                r = 0;
+                axis = MathF.Abs(a.X) > MathF.Abs(a.Z) ? new(-a.Y, a.X, 0) : new(0, -a.Z, a.Y);
+            }
+            else axis = N.Vector3.Cross(a, b);
+            return set(N.Quaternion.Normalize(new(axis, r)));
+        }
+        /// <summary>Spherical linear interpolation along the shorter arc from this rotation toward q.</summary>
+        public Quaternion slerp(Quaternion q, double t) => set(Slerp(current, q.value, t));
+        public Quaternion slerpQuaternions(Quaternion a, Quaternion b, double t) => set(Slerp(a.value, b.value, t));
+
+        private static N.Quaternion Slerp(N.Quaternion a, N.Quaternion b, double t)
+        {
+            if (t <= 0) return a;
+            if (t >= 1) return b;
+            double cos = N.Quaternion.Dot(a, b);
+            if (cos < 0) { b = N.Quaternion.Negate(b); cos = -cos; }
+            if (cos >= 1) return a;
+            double wa, wb;
+            if (cos > .9995)
+            {
+                // Nearly parallel: a normalized linear blend has the same direction to float precision.
+                (wa, wb) = (1 - t, t);
+                var blend = new N.Quaternion((float)(a.X * wa + b.X * wb), (float)(a.Y * wa + b.Y * wb), (float)(a.Z * wa + b.Z * wb), (float)(a.W * wa + b.W * wb));
+                return N.Quaternion.Normalize(blend);
+            }
+            double angle = Math.Acos(cos), sin = Math.Sin(angle);
+            wa = Math.Sin((1 - t) * angle) / sin;
+            wb = Math.Sin(t * angle) / sin;
+            return new((float)(a.X * wa + b.X * wb), (float)(a.Y * wa + b.Y * wb), (float)(a.Z * wa + b.Z * wb), (float)(a.W * wa + b.W * wb));
+        }
     }
 
     /// <summary>Mutable intrinsic Euler angles in radians.</summary>
@@ -433,6 +552,18 @@ public static partial class THREE
 
         public Euler copy(Euler e) => set(e.x, e.y, e.z, e.order);
         public Euler clone() => new(ax, ay, az, axes);
+        /// <summary>Set the angles that reproduce q in the given order (or the current order).</summary>
+        public Euler setFromQuaternion(Quaternion q, string? order = null)
+        {
+            ArgumentNullException.ThrowIfNull(q);
+            axes = ValidateOrder(order ?? axes);
+            Read(q.value);
+            Changed?.Invoke();
+            return this;
+        }
+        public Euler setFromRotationMatrix(Matrix4 m, string? order = null)
+            => setFromQuaternion(new Quaternion().setFromRotationMatrix(m), order);
+        public Euler reorder(string order) => setFromQuaternion(new Quaternion().set(ToQuaternion()), order);
 
         private static string ValidateOrder(string order) => order is "XYZ" or "YXZ" or "ZXY" or "ZYX" or "YZX" or "XZY"
             ? order : throw new ArgumentException("THREE_UNSUPPORTED: Euler.order " + order, nameof(order));

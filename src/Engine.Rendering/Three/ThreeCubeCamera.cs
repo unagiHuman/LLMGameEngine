@@ -108,7 +108,7 @@ public static partial class THREE
                 null => clearValue ?? new N.Vector4(0, 0, 0, 1),
                 _ => throw new RenderContractException("THREE_CUBE_BACKGROUND", "Use a Color or the main scene's HDR background for cube capture.")
             };
-            requestedCube = new(camera, new(CubeId, null, scene, null, null, clear) { Hidden = HiddenMeshes(scene) },
+            requestedCube = new(camera, new(CubeId, null, scene, null, null, clear) { Hidden = HiddenMeshes(scene, camera) },
                 origin, target.width, target.texture.Layout);
         }
 

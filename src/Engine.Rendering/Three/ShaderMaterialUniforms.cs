@@ -5,7 +5,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public sealed partial class ShaderMaterial
+    public partial class ShaderMaterial
     {
         // Keep the engine's generated inputs and an author's equally named uniform
         // distinct, while preserving the stored names of ordinary uniforms.

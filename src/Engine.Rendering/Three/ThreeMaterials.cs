@@ -64,6 +64,8 @@ public static partial class THREE
     {
         public Color emissive { get; init; } = new(0x000000);
         public double emissiveIntensity { get; init; } = 1;
+        /// <summary>Multiplies emissive by the map's sRGB color (Lambert, Phong and Standard).</summary>
+        public Texture? emissiveMap { get; init; }
         public bool flatShading { get; init; }
     }
 
@@ -78,7 +80,6 @@ public static partial class THREE
         public Texture? metalnessMap { get; init; }
         public Texture? normalMap { get; init; }
         public Vector2 normalScale { get; init; } = new(1, 1);
-        public Texture? emissiveMap { get; init; }
         public Texture? aoMap { get; init; }
         public double aoMapIntensity { get; init; } = 1;
         public Texture? bumpMap { get; init; }
@@ -127,10 +128,11 @@ public static partial class THREE
     public abstract class MeshLitMaterial : MeshColorMaterial
     {
         private protected MeshLitMaterial(MeshLitMaterialParameters parameters) : base(parameters)
-            => (emissive, emissiveIntensity, flatShading) =
-                (parameters.emissive.clone(), parameters.emissiveIntensity, parameters.flatShading);
+            => (emissive, emissiveIntensity, flatShading, emissiveMap) =
+                (parameters.emissive.clone(), parameters.emissiveIntensity, parameters.flatShading, parameters.emissiveMap);
 
         public Color emissive { get; set; }
+        public Texture? emissiveMap { get; set; }
         public double emissiveIntensity { get; set; }
         public bool flatShading { get; set; }
     }
@@ -159,7 +161,6 @@ public static partial class THREE
         public Texture? metalnessMap { get; set; }
         public Texture? normalMap { get; set; }
         public Vector2 normalScale { get; set; }
-        public Texture? emissiveMap { get; set; }
         public Texture? aoMap { get; set; }
         public double aoMapIntensity { get; set; }
         public Texture? bumpMap { get; set; }

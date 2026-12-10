@@ -143,8 +143,8 @@ public sealed class RenderViews
     internal static RenderViews ForThree(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput> materials,
         IEnumerable<RenderViewInstanceLayers> layers, IEnumerable<RenderViewPostInput> post, uint? mainLayers, bool retainInactive,
         RenderColorSchedule? colorSchedule, RenderCubeCapture? cube = null, RenderCubeMaterialInput[]? cubeInputs = null,
-        object? inheritedContract = null)
-        => new(views, materials, layers, post, cube, cubeInputs, null, mainLayers, retainInactive, colorSchedule)
+        object? inheritedContract = null, IEnumerable<RenderOutputView>? outputViews = null)
+        => new(views, materials, layers, post, cube, cubeInputs, outputViews, mainLayers, retainInactive, colorSchedule)
             { inheritedContract = inheritedContract };
 
     /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>

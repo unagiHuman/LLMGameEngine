@@ -79,12 +79,12 @@ public static partial class THREE
         internal int ActiveCount => (int)Math.Min(instanceCount, Capacity);
     }
 
-    public sealed class InstancedMesh : Mesh
+    public sealed partial class InstancedMesh : Mesh
     {
-        public Float32BufferAttribute instanceMatrix { get; }
-        private Float32BufferAttribute? colors;
+        public BufferAttribute instanceMatrix { get; }
+        private BufferAttribute? colors;
         /// <summary>The linear RGB rows. The first access creates a white stream.</summary>
-        public Float32BufferAttribute instanceColor => colors ??= CreateColors();
+        public BufferAttribute instanceColor => colors ??= CreateColors();
         internal bool HasInstanceColor => colors is not null;
         internal int ColorVersion => colors?.Version ?? -1;
         internal int Capacity => instanceMatrix.count;
@@ -110,7 +110,7 @@ public static partial class THREE
             if (count < 0 || count > int.MaxValue / 16)
                 throw new RenderContractException("THREE_INSTANCE_COUNT", "InstancedMesh requires a nonnegative capacity.");
             RenderDeclarationBudget.Check(checked((long)count * 256));
-            instanceMatrix = new(new float[count * 16], 16);
+            instanceMatrix = new Float32BufferAttribute(new float[count * 16], 16);
             MemoryMarshal.Cast<float, N.Matrix4x4>(instanceMatrix.array.AsSpan()).Fill(N.Matrix4x4.Identity);
             this.count = count;
         }
@@ -152,11 +152,11 @@ public static partial class THREE
             if ((uint)index >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(index));
         }
 
-        private Float32BufferAttribute CreateColors()
+        private BufferAttribute CreateColors()
         {
             var rows = new float[Capacity * 3];
             Array.Fill(rows, 1f);
-            return new(rows, 3);
+            return new Float32BufferAttribute(rows, 3);
         }
 
         internal N.Vector3 ColorAt(int index) => colors?.XYZ(index) ?? N.Vector3.One;
@@ -199,7 +199,7 @@ public static partial class THREE
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
                 Instanced = mesh as InstancedMesh,
-                PerViewCamera = usesOffscreenCameras,
+                PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
                 ScreenOutput = CompensateScreen ? Display : null,
                 InstanceAttributes = mesh.geometry.InstanceAttributes.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal),
                 Sample = (name, graph) => MaterialSampler(graph, name, material)

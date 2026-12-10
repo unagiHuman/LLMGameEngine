@@ -17,6 +17,13 @@ public static partial class THREE
         }
 
         public void Set(string key, object? value) => this[key] = new(value, key);
+        public int Count => values.Count;
+        public bool ContainsKey(string key) => values.ContainsKey(key);
+        // Object3D.copy shares entry values (Three.js copies JSON data; C# reference values are shared).
+        internal void CopyFrom(ObjectUserData source)
+        {
+            foreach (var (key, value) in source.values) values[key] = value;
+        }
         public T Get<T>(string key) => this[key].Get<T>();
     }
 

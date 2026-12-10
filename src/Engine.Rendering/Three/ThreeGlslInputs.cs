@@ -192,6 +192,12 @@ internal static class ThreeVertexInputs
             ("engineThreeFrameProjection1", ShaderValueType.Float4) => "float4(0,frame.viewParameters.y,0,0)",
             ("engineThreeFrameProjection2", ShaderValueType.Float4) => "float4(0,0,frame.viewParameters.z,frame.lightRows[2].w-1)",
             ("engineThreeFrameProjection3", ShaderValueType.Float4) => "float4(frame.lightRows[0].w,frame.lightRows[1].w,frame.viewParameters.w,frame.lightRows[2].w)",
+            // Off-center views: lightRows[0..1].w carry the perspective column-2 terms (flag lightRows[2].w = 0)
+            // or the orthographic translation (flag 1). Used only when a Cook has an off-center per-view camera.
+            ("engineThreeFrameOffCenterProjection2", ShaderValueType.Float4) =>
+                "float4(frame.lightRows[0].w*(1-frame.lightRows[2].w),frame.lightRows[1].w*(1-frame.lightRows[2].w),frame.viewParameters.z,frame.lightRows[2].w-1)",
+            ("engineThreeFrameOffCenterProjection3", ShaderValueType.Float4) =>
+                "float4(frame.lightRows[0].w*frame.lightRows[2].w,frame.lightRows[1].w*frame.lightRows[2].w,frame.viewParameters.w,frame.lightRows[2].w)",
             _ => null
         };
     }

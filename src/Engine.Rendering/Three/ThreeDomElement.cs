@@ -68,8 +68,8 @@ public static partial class THREE
         public void removeEventListener(string type, Action<WheelEvent> callback)
             => wheelListeners.Remove(WheelType(type), callback);
 
-        private static string PointerType(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel"
-            ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup or pointercancel.");
+        private static string PointerType(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click"
+            ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup, pointercancel or click.");
         private static string WheelType(string type) => type == "wheel"
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use wheel.");
 
@@ -94,6 +94,9 @@ public static partial class THREE
             };
             int button = input.Action is PointerAction.Down or PointerAction.Up ? (int)input.Button : -1;
             Dispatch(pointerListeners, type, input with { button = button, buttons = mouseButtons });
+            // A primary-button press and release on the surface is a click.
+            if (input.Action == PointerAction.Up && input.Button == MouseButton.Left && (before & 1) != 0)
+                Dispatch(pointerListeners, "click", input with { button = 0, buttons = mouseButtons });
         }
 
         public void DispatchWheel(double steps)
