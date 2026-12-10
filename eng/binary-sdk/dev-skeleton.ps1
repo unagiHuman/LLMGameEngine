@@ -556,8 +556,13 @@ function Wait-Ready($hostInfo){
 $devCommandIdleSeconds=90
 function Get-DevHostProgress($hostInfo){
     $path=Join-Path $hostInfo.control 'shader-work/update-progress.txt'
-    try{if([IO.File]::Exists($path)){return [IO.File]::ReadAllText($path)}}catch{}
-    return $null
+    $progress=$null
+    try{if([IO.File]::Exists($path)){$progress=[IO.File]::ReadAllText($path)}}catch{}
+    # A capture batch reports no shader work; each written view image is its progress.
+    if($script:devCaptureBatchDirectory){
+        try{if([IO.Directory]::Exists($script:devCaptureBatchDirectory)){$progress="$progress capture=$([IO.Directory]::GetFiles($script:devCaptureBatchDirectory).Length)"}}catch{}
+    }
+    return $progress
 }
 function Wait-DevHostResponse($hostInfo,[string]$response,[string]$command){
     $clock=[Diagnostics.Stopwatch]::StartNew();$idle=[Diagnostics.Stopwatch]::StartNew()
@@ -608,7 +613,9 @@ function Send-Capture($hostInfo,[string]$path,[string]$view,[string]$views,[stri
     $script:devCaptureTiming=$null
     if($views){
         [IO.File]::WriteAllLines((Join-Path $hostInfo.control 'capture-batch.txt'),[string[]]@($path,$views,$ticks))
-        $script:devCaptureTiming=Send-Host $hostInfo 'capture-batch' -CaptureTiming
+        $script:devCaptureBatchDirectory=$path
+        try{$script:devCaptureTiming=Send-Host $hostInfo 'capture-batch' -CaptureTiming}
+        finally{$script:devCaptureBatchDirectory=$null}
         return
     }
     [IO.File]::WriteAllText((Join-Path $hostInfo.control 'capture-view.txt'),$view)
