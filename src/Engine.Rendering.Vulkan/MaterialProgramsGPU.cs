@@ -72,10 +72,21 @@ public sealed unsafe partial class ForwardRenderer
     // A proof covers only an immutable program/binding on this Device owner. It is not a receipt
     // for a successful Draw: current Camera/Shadow, mutable Mesh/Material and total budget still
     // pass their usual checks before an upload, native cache update or History swap/reset.
-    private bool TryMaterialValidationProof(string id,ShaderProgram program,MaterialProgramBinding binding,out MaterialValidationProof proof)
+    // A binding that shares AuthorUniformLayout with the proven one differs only in uniform values;
+    // the caller that accepts it re-runs the value checks (validateValues) before using the proof.
+    private bool TryMaterialValidationProof(string id,MaterialShaderPackage package,MaterialProgramBinding binding,out MaterialValidationProof proof,bool validateValues=false)
     {
+        var program=package.Fragment;
         if(!_fullFrameValidation&&!_legacyCpuPreparation&&!_legacyMaterialValidation&&_materialValidationProofs.TryGetValue(id,out var found)
-            &&ReferenceEquals(found.Program,program)&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
+            &&ReferenceEquals(found.Program,program))
+        {
+            if(ReferenceEquals(found.Binding,binding)){proof=found;return true;}
+            if(ReferenceEquals(found.Binding.AuthorUniformLayout,binding.AuthorUniformLayout))
+            {
+                if(validateValues)MaterialShaderAuthoring.ValidateBindingValues(program,package.Vertex,binding);
+                proof=found;return true;
+            }
+        }
         proof=null!;return false;
     }
     private float[] ForwardDisplacementBounds(ForwardScene scene, bool resolveIncoming = false)
@@ -296,7 +307,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var package=_materialProgramLibrary!.Package(binding.ProgramId);var program=package.Fragment;ValidateDeviceMaterialBinding(program,package.Vertex,binding);
                 ValidateMaterialFieldOwner(package,binding);
-                if(TryMaterialValidationProof(material.Id,program,binding,out var proof)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
+                if(TryMaterialValidationProof(material.Id,package,binding,out var proof,validateValues:true)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
                 else
                 {
                     _materialBindingValidationRuns++;package.ValidateBinding(binding,material.Id);
@@ -318,7 +329,7 @@ public sealed unsafe partial class ForwardRenderer
             var binding=ResolveMaterialProgram(material,pendingShadow);if(binding is null)continue;
             var package=_materialProgramLibrary.Package(binding.ProgramId);
             var program=package.Fragment;
-            if(TryMaterialValidationProof(material.Id,program,binding,out _)){_materialBackendValidationReuses++;continue;}
+            if(TryMaterialValidationProof(material.Id,package,binding,out _)){_materialBackendValidationReuses++;continue;}
             _materialBackendValidationRuns++;
             var textures=binding.Textures;var cubes=binding.Cubes;
             var samplers = package.ImageSamplers();
@@ -336,7 +347,7 @@ public sealed unsafe partial class ForwardRenderer
             // Store exact references only after both binding and immutable backend checks pass.
             // The per-material bound and removal above prevent retaining arbitrary old assets.
             if(!_legacyCpuPreparation&&!_legacyMaterialValidation&&binding.Shadows.Count==0
-                &&(_materialValidationProofs.ContainsKey(material.Id)||_materialValidationProofs.Count<MaterialProgramLibrary.MaximumMaterials))
+                &&(_materialValidationProofs.ContainsKey(material.Id)||_materialValidationProofs.Count<Math.Max(MaterialProgramLibrary.MaximumMaterials,ids.Count)))
                 _materialValidationProofs[material.Id]=new(program,binding,textures.Values.Sum(t=>(long)t.LogicalBytes)+cubes.Values.Sum(t=>(long)t.LogicalBytes));
         }
         _materialHashes.Prune(ids);
@@ -441,7 +452,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_materialBlendHashes.TryGetValue(material.Id,out var old)&&old.NativeInputHash==hash&&old.Blend==material.Blend&&old.AttributeOffsets==attributeOffsets)return old.Hash;
         string blendIdentity=hash+"\nforward-material-blend="+material.Blend+(attributeOffsets?"\nattribute-offsets-v1":"");
         string blendHash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(blendIdentity)));
-        if(_materialBlendHashes.ContainsKey(material.Id)||_materialBlendHashes.Count<RenderMaterialHashCache.MaximumEntries)
+        if(_materialBlendHashes.ContainsKey(material.Id)||_materialBlendHashes.Count<_materialHashes.Capacity)
             _materialBlendHashes[material.Id]=new(hash,material.Blend,attributeOffsets,blendHash);
         return blendHash;
     }
