@@ -184,7 +184,7 @@ public static partial class THREE
             if (pointRecipes.TryGetValue(shader, out var existing)) return existing;
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), shader)
             {
-                PointQuad = true, PerViewCamera = usesOffscreenCameras,
+                PointQuad = true, PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, shader)
             };
@@ -249,7 +249,7 @@ public static partial class THREE
             }, register: false);
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), shader)
             {
-                PointQuad = points is not null, PerViewCamera = usesOffscreenCameras, Billboard = material,
+                PointQuad = points is not null, PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras, Billboard = material,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, shader)
             };

@@ -198,7 +198,9 @@ public static partial class THREE
             return sequences[index] is { } sequence ? camera with { ThreeSequence = sequence } : camera;
         }
 
-        private static ForwardCamera PerViewCamera(ThreeDraw draw)
+        private static bool OffCenter(System.Numerics.Matrix4x4 projection) => projection.M31 != 0 || projection.M32 != 0;
+
+        private ForwardCamera PerViewCamera(ThreeDraw draw)
         {
             var view = draw.View;
             var x = new System.Numerics.Vector3(view.M11, view.M12, view.M13);
@@ -212,17 +214,23 @@ public static partial class THREE
                     "Additional Three camera renders require a rigid camera transform for the GLSL normalMatrix.");
             var projection = draw.Projection;
             bool orthographic = draw.OrthographicCamera is not null;
+            // A perspective filmOffset / setViewOffset camera shifts the image (M31, M32). Programs read the shift only when
+            // the Cook already had such a camera; a camera that becomes off-center later is rejected here.
+            bool offCenter = !orthographic && offCenterCameras && OffCenter(projection);
             if (projection.M12 != 0 || projection.M13 != 0 || projection.M14 != 0 ||
                 projection.M21 != 0 || projection.M23 != 0 || projection.M24 != 0 ||
-                projection.M31 != 0 || projection.M32 != 0 ||
+                !offCenter && (projection.M31 != 0 || projection.M32 != 0) ||
                 (orthographic ? projection.M34 != 0 || projection.M44 != 1 :
                     projection.M34 != -1 || projection.M41 != 0 || projection.M42 != 0 || projection.M44 != 0))
                 throw new RenderContractException("THREE_VIEW_CAMERA_PROJECTION",
-                    "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
+                    OffCenter(projection) && !orthographic
+                        ? "A camera with filmOffset or setViewOffset in a render sequence with additional cameras must be off-center when the scene is first rendered (Cook). Set it in ThreeScene.Create()."
+                        : "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
             return draw.RenderCamera! with
             {
                 ThreeCamera = new(view, new(projection.M11, projection.M22, projection.M33, projection.M43),
-                    orthographic ? new(projection.M41, projection.M42) : null)
+                    orthographic ? new(projection.M41, projection.M42) : null,
+                    offCenter ? new(projection.M31, projection.M32) : null)
             };
         }
     }

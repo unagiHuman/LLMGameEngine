@@ -120,6 +120,7 @@ public static partial class THREE
                 vertexShader = ThreeGlsl3.Vertex(vertexShader);
                 fragmentShader = ThreeGlsl3.Fragment(fragmentShader);
             }
+            (vertexShader, fragmentShader) = (IntUniforms(vertexShader), IntUniforms(fragmentShader));
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
                 (parameters.side, parameters.transparent, parameters.depthWrite, parameters.forceSinglePass, parameters.displacementBound);
             depthTest = parameters.depthTest;
@@ -202,7 +203,7 @@ public static partial class THREE
         public void BindValues(ShaderGraphBuilder graph, ShaderGlslCompiler glsl)
         {
             foreach (var (name, binding, type) in UniformLayout)
-                ThreeMaterialRecipe.BindUniform(graph, glsl, name, binding, type);
+                ThreeMaterialRecipe.BindUniform(graph, glsl, GlslUniformName(name), binding, type);
             foreach (var (name, size) in matrixLayout)
                 if (size == 3)
                     glsl.BindMatrix(name, Enumerable.Range(0, 3)
@@ -264,6 +265,22 @@ public static partial class THREE
             }
             return (source.ToString(), lines);
         }
+
+        // 'uniform int name;' reads a number uniform (Three.js uniform1i). Uniforms are stored as floats, so the declaration
+        // line becomes a macro that converts the float uniform engineThreeInt<name>; the line count stays the same.
+        private const string IntUniformPrefix = "engineThreeInt";
+        private readonly HashSet<string> intUniforms = new(StringComparer.Ordinal);
+
+        private string IntUniforms(string source)
+            => Regex.Replace(source, @"^[ \t]*uniform[ \t]+(?:(?:highp|mediump|lowp)[ \t]+)?int[ \t]+(\w+)[ \t]*;[ \t]*$", match =>
+            {
+                string name = match.Groups[1].Value;
+                if (uniforms.GetValueOrDefault(name)?.rawValue is not (int or double or float)) return match.Value;
+                intUniforms.Add(name);
+                return $"#define {name} int({IntUniformPrefix}{name})";
+            }, RegexOptions.Multiline);
+
+        private string GlslUniformName(string name) => intUniforms.Contains(name) ? IntUniformPrefix + name : name;
 
         internal string CookVertexSource => definePrefix + vertexShader;
         internal int DefineLines => defineLines;
@@ -367,6 +384,8 @@ public static partial class THREE
         internal bool PointQuad { get; init; }
         internal BillboardMaterial? Billboard { get; init; }
         internal bool PerViewCamera { get; init; }
+        /// <summary>A per-view camera of this Cook has an off-center perspective (filmOffset / setViewOffset).</summary>
+        internal bool OffCenterCamera { get; init; }
         internal ThreeDisplay? ScreenOutput { get; init; }
         internal IReadOnlyDictionary<string, ShaderValueType> InstanceAttributes { get; init; } = new Dictionary<string, ShaderValueType>();
         internal ThreeMaterialRecipe? SharedProgram { get; set; }
@@ -440,7 +459,8 @@ public static partial class THREE
             Material.BindValues(vertexGraph, vertex);
             if (Sample is { } sample)
                 foreach (var (name, texture) in Material.Samplers)
-                    if (texture is not CubeRenderTargetTexture)
+                    if (LayeredOf(texture) is { } layered) vertex.BindVolume(name, sample(name, vertexGraph), layered.Layout());
+                    else if (texture is not CubeRenderTargetTexture)
                         vertex.BindResource(name, sample(name, vertexGraph));
 
             int prefixLines = Material.DefineLines;
@@ -478,7 +498,8 @@ public static partial class THREE
                         {
                             var sampler = Sample ?? throw new RenderContractException("THREE_SAMPLER_PRODUCER",
                                 $"Capture ShaderMaterial '{Id}' through its WebGLRenderer before cooking a texture sampler.");
-                            fragment.BindResource(name, sampler(name, graph));
+                            if (LayeredOf(texture) is { } layered) fragment.BindVolume(name, sampler(name, graph), layered.Layout());
+                            else fragment.BindResource(name, sampler(name, graph));
                         }
                     }
                     BindCamera(graph, fragment);
@@ -533,7 +554,12 @@ public static partial class THREE
                     : graph.Uniform<ShaderFloat4>(ColumnName("engineThree" + name, i))).ToArray();
             var view = Columns("View");
             compiler.BindMatrix("viewMatrix", view);
-            compiler.BindMatrix("projectionMatrix", Columns("Projection"));
+            var projection = Columns("Projection");
+            if (PerViewCamera && OffCenterCamera)
+                projection = [projection[0], projection[1],
+                    graph.Input<ShaderFloat4>("engineThreeFrameOffCenterProjection2", ShaderSemantic.None),
+                    graph.Input<ShaderFloat4>("engineThreeFrameOffCenterProjection3", ShaderSemantic.None)];
+            compiler.BindMatrix("projectionMatrix", projection);
             if (PerViewCamera)
                 compiler.Bind("cameraPosition", graph.Input<ShaderFloat3>("engineThreeFrameEye", ShaderSemantic.None));
             else

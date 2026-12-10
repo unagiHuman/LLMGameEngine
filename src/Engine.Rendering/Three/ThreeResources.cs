@@ -13,6 +13,7 @@ public static partial class THREE
     {
         private readonly Dictionary<Texture, ThreeTextureSource> sources = new();
         private readonly Dictionary<DataTexture, (TextureLayout Layout, bool FlipRows, double Anisotropy, int Version)> dataLayouts = new();
+        private readonly List<LayeredData> layeredSources = new();
         private readonly Dictionary<ImageTexture, ThreeImageLayout> imageLayouts = new();
         private readonly Dictionary<CanvasTexture, (int Width, int Height, int Version)> canvasLayouts = new();
         private RenderViewMaterialInput[] materialViewInputs = [];
@@ -107,6 +108,7 @@ public static partial class THREE
         public ThreeTextureSource TextureSource(Texture texture)
         {
             CapturePrograms();
+            if (LayeredOf(texture) is { } layered) texture = layered.Backing;
             return sources.TryGetValue(texture, out var source) ? source
                 : throw new RenderContractException("THREE_SAMPLER_PRODUCER", "The texture has no producer in the recorded frame.");
         }
@@ -274,6 +276,13 @@ public static partial class THREE
         {
             if (texture is RenderTargetTexture { Target.DepthOnly: true })
                 throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", $"Sampler '{name}' needs depthTexture for a depth-only target.");
+            if (LayeredOf(texture) is { } layered)
+            {
+                // sampler3D / sampler2DArray read the converted rows of the backing DataTexture.
+                layered.Refresh();
+                if (!layeredSources.Contains(layered)) layeredSources.Add(layered);
+                texture = layered.Backing;
+            }
             if (sources.TryGetValue(texture, out var source)) return source;
             if (texture is DepthTexture composerDepth && composer?.Target?.depthTexture == composerDepth)
             {
@@ -328,6 +337,12 @@ public static partial class THREE
 
         private ShaderSampled2D MaterialSampler(ShaderGraphBuilder graph, string name, ShaderMaterial material, bool auxiliaryMap = false)
         {
+            if (LayeredOf(material.Samplers[name]) is { } layered)
+            {
+                // Raw texel loads; ShaderGlslCompiler.BindVolume adds the filtering of the declared layout.
+                _ = sources[layered.Backing];
+                return graph.StorageBuffer(name, layered.Backing.SamplingMip);
+            }
             var source = sources[material.Samplers[name]];
             if (!graph.ThreeAuthoredGlsl && !auxiliaryMap && source.Texture is DataTexture data) data.CheckSampler("DataTexture");
             var sampler = source.Kind switch
@@ -362,6 +377,7 @@ public static partial class THREE
         public void UpdateTextures(Action<string, float[]> setData)
         {
             if (frameRejected) return;
+            foreach (var layered in layeredSources) layered.Refresh();
             foreach (var (data, cached) in dataLayouts)
             {
                 if (data.Version == cached.Version) continue;

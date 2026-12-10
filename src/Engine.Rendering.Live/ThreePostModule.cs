@@ -127,10 +127,12 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             foreach (var (name, texture) in recipe.Material.Samplers)
             {
                 var source = renderer.TextureSource(texture);
+                // sampler3D / sampler2DArray read raw texels of their backing DataTexture (filtered in the shader).
+                var sampled = texture is THREE.Data3DTexture or THREE.DataArrayTexture ? source.Texture : texture;
                 if (buffers.TryGetValue(source.Id, out var field))
                     colors.ThreeMaterialField(recipe.Id, name, field,
-                        texture is THREE.ImageTexture image ? image.FieldFilter : texture.SamplingFilter,
-                        texture is THREE.ImageTexture wrapped ? wrapped.FieldAddress : texture.SamplingAddress);
+                        texture is THREE.ImageTexture image ? image.FieldFilter : sampled.SamplingFilter,
+                        texture is THREE.ImageTexture wrapped ? wrapped.FieldAddress : sampled.SamplingAddress);
             }
 
         if (renderer.CookedComposer is { } composer) return ConfigureComposer(composer, colors, cooker, buffers);

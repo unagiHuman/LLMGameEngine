@@ -145,14 +145,42 @@ public static partial class THREE
     {
         public Color color { get; init; } = new(0x000000);
         public double opacity { get; init; } = 1;
+        /// <summary>Must stay true: the surface is drawn with alpha = opacity * shadow.</summary>
         public bool transparent { get; init; } = true;
+        public Side side { get; init; } = FrontSide;
+        public bool visible { get; init; } = true;
+        public bool fog { get; init; } = true;
+        public bool depthWrite { get; init; } = true;
+        public bool depthTest { get; init; } = true;
     }
 
-    /// <summary>Not drawn yet: the Forward shadow term is not exposed as a material output.</summary>
-    public sealed class ShadowMaterial : Material
+    /// <summary>A transparent surface that shows only the shadows it receives (set mesh.receiveShadow = true), for
+    /// example a floor under a model over any background. Drawn by the Forward shadow-only surface
+    /// (ForwardMaterial.Shadow): alpha = opacity * (amount of shadow), color = color. color and opacity may change
+    /// every frame. The class derives from MeshStandardMaterial only to share that native Forward surface; its map,
+    /// emissive and PBR inputs are not used (setting a map is rejected).</summary>
+    public sealed class ShadowMaterial : MeshStandardMaterial
     {
-        public ShadowMaterial(ShadowMaterialParameters? parameters = null)
-            => throw ThreeContract.Unsupported("ShadowMaterial (shadow-only surface)",
-                "Use a MeshLambertMaterial floor whose color matches the background, or MeshStandardMaterial with receiveShadow.");
+        public ShadowMaterial(ShadowMaterialParameters? parameters = null) : base(Surface(parameters ??= new()), "ShadowMaterial")
+        {
+            color = parameters.color.clone();
+            opacity = parameters.opacity;
+            side = parameters.side;
+            visible = parameters.visible;
+            fog = parameters.fog;
+            depthWrite = parameters.depthWrite;
+            depthTest = parameters.depthTest;
+            InitializeBlend(parameters);
+        }
+
+        public bool isShadowMaterial => true;
+
+        private static ForwardMaterial Surface(ShadowMaterialParameters parameters)
+        {
+            if (!parameters.transparent)
+                throw UnsupportedProperty("ShadowMaterial with transparent: false",
+                    "Keep transparent: true (the default); the surface only darkens what is behind it.");
+            return ForwardMaterial.Shadow("threeShadowMaterial", parameters.color.value, (float)parameters.opacity);
+        }
     }
 }

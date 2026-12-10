@@ -150,6 +150,7 @@ public static partial class THREE
                 hasGroupedTransparency = false;
                 sources.Clear();
                 dataLayouts.Clear();
+                layeredSources.Clear();
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
                 Advance(0);
@@ -157,6 +158,7 @@ public static partial class THREE
                 declaration = commands.ToArray();
                 ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
+                offCenterCameras = declaration.Any(draw => draw.Camera is not null && OffCenter(draw.Projection));
                 RegisterCookResources();
                 FreezeCube();
                 FreezeSceneLayers();
@@ -217,7 +219,7 @@ public static partial class THREE
             if (recipes.ContainsKey(material)) return;
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
-                PerViewCamera = usesOffscreenCameras,
+                PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, material)
             };

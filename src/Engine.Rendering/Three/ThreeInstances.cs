@@ -199,7 +199,7 @@ public static partial class THREE
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), material)
             {
                 Instanced = mesh as InstancedMesh,
-                PerViewCamera = usesOffscreenCameras,
+                PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras,
                 ScreenOutput = CompensateScreen ? Display : null,
                 InstanceAttributes = mesh.geometry.InstanceAttributes.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal),
                 Sample = (name, graph) => MaterialSampler(graph, name, material)

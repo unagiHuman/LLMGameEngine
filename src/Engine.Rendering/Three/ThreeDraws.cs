@@ -85,6 +85,7 @@ public static partial class THREE
         private int mainDraw;
         private int[] groupEnds = [];
         private bool usesOffscreenCameras;
+        private bool offCenterCameras;
 
         public bool autoClear { get; set; } = true;
 
