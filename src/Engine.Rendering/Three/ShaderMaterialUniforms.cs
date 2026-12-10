@@ -25,9 +25,12 @@ public static partial class THREE
                 if (array is not (float[] or Vector2[] or Vector3[] or Vector4[] or Matrix4[]))
                     throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE",
                         $"ShaderMaterial.uniforms['{name}'].value requires float[], Vector2[], Vector3[], Vector4[] or Matrix4[].");
-                if (array.Length is < 1 or > ShaderGlslSyntax.MaximumArrayLength)
+                int maximum = ShaderGlslSyntax.MaximumUniformArrayLength(array is Matrix4[] ? "mat4" : "vec4");
+                if (array.Length < 1 || array.Length > maximum)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_ARRAY_LENGTH",
-                        $"ShaderMaterial.uniforms['{name}'].value has {array.Length} elements. Use between 1 and {ShaderGlslSyntax.MaximumArrayLength}.");
+                        $"ShaderMaterial.uniforms['{name}'].value has {array.Length} elements. Use between 1 and {maximum} " +
+                        $"({ShaderGlslSyntax.MaximumUniformArraySlots} 16-byte uniform slots; a Matrix4 uses 4).")
+                    { Hint = "Split the array, or store larger tables in a DataTexture and read them with texture2D or texelFetch." };
                 return new(name, array.GetType(), array.Length);
             }
 

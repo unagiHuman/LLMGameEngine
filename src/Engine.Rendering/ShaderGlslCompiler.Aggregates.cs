@@ -7,8 +7,8 @@ public sealed partial class ShaderGlslCompiler
     public void BindArray<T>(string name, params ShaderExpr<T>[] elements) where T : struct
     {
         ArgumentNullException.ThrowIfNull(elements);
-        if (elements.Length is < 1 or > MaximumArrayLength)
-            throw ShaderErrors.Fail("SHADER_GLSL_ARRAY_BOUND", $"Bind between 1 and {MaximumArrayLength} array elements.");
+        if (elements.Length is < 1 or > MaximumUniformArraySlots)
+            throw ShaderErrors.Fail("SHADER_GLSL_ARRAY_BOUND", $"Bind between 1 and {MaximumUniformArraySlots} array elements.");
         var type = ShaderTypes.Type<T>() switch
         {
             ShaderValueType.Float => "float", ShaderValueType.Float2 => "vec2", ShaderValueType.Float3 => "vec3",
