@@ -104,7 +104,7 @@ public static partial class MaterialShaderAuthoring
             fixedSource=GlslVertexFragmentBody(fixedSource,"fragmentMain",vertex);
         }
         fixedSource = MaterialAttributeInputs.VertexSource(fixedSource, vertex, fragment);
-        string source=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+fixedSource
+        string source=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex,fs.GeneratedSource)+fixedSource
             .Replace(baseExpression,"engineMaterial("+fragmentArguments+").rgb");
         // Explicit float interpolation keeps color-space and precision semantics inspectable; sampler hardware weight quantization is not the authoring contract.
         string sampling="""

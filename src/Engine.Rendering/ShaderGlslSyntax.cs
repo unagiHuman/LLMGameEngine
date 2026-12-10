@@ -53,6 +53,13 @@ internal static partial class ShaderGlslSyntax
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "iFrame", "iMouse" };
     internal const int MaximumArrayLength = 16;
+    /// <summary>A uniform array is bound element by element as 16-byte uniform slots of the material
+    /// parameter buffer, so its bound counts slots (4 KiB), not the cost of local array copies.</summary>
+    internal const int MaximumUniformArraySlots = 256;
+    internal static int MaximumUniformArrayLength(string elementType) => MaximumUniformArraySlots / (elementType switch
+    {
+        "mat4" => 4, "mat3" => 3, "mat2" => 2, _ => 1
+    });
     internal static bool MatrixType(string type) => type is "mat2" or "mat3" or "mat4";
     internal static bool ArrayType(string type, out string element, out int length)
     {
@@ -223,12 +230,16 @@ internal static partial class ShaderGlslSyntax
         private Token Identifier(){var t=Current;if(t.Text.Length is <1 or >64 || !(char.IsAsciiLetter(t.Text[0]) || t.Text[0]=='_') || t.Text.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='_'))throw Error("SHADER_GLSL_SYNTAX",t,"Expected an identifier.");return Next();}
         private bool KnownType(string name) => types.Contains(name) || structureNames.Contains(name);
         private Token Type(){var t=Current;if(!KnownType(t.Text))throw Error("SHADER_GLSL_TYPE",t,"Expected a supported GLSL type.");return Next();}
-        private Token ArraySuffix(Token type)
+        private Token ArraySuffix(Token type, bool uniform = false)
         {
             if (!Take("[")) return type;
             var bound = Current;
-            if (!int.TryParse(bound.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int length) || length < 1 || length > MaximumArrayLength)
-                throw Error("SHADER_GLSL_ARRAY_BOUND", bound, $"Array size must be a decimal integer in 1..{MaximumArrayLength}.", "Use a fixed-size array or separate buffers and textures for larger collections.");
+            int maximum = uniform ? MaximumUniformArrayLength(type.Text) : MaximumArrayLength;
+            if (!int.TryParse(bound.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int length) || length < 1 || length > maximum)
+                throw uniform
+                    ? Error("SHADER_GLSL_ARRAY_BOUND", bound, $"A uniform {type.Text} array size must be a decimal integer in 1..{maximum} ({MaximumUniformArraySlots} 16-byte uniform slots).",
+                        "Split the uniform array, or put larger tables in a DataTexture and read it with texture2D or texelFetch.")
+                    : Error("SHADER_GLSL_ARRAY_BOUND", bound, $"Array size must be a decimal integer in 1..{MaximumArrayLength}.", "Use a fixed-size array or separate buffers and textures for larger collections.");
             Next(); Expect("]");
             if (Current.Text == "[") throw Error("SHADER_GLSL_ARRAY_BOUND", Current, "Nested array dimensions are not supported.", "Use a single flattened array.");
             return type with { Text = $"{type.Text}[{length.ToString(CultureInfo.InvariantCulture)}]" };
@@ -303,7 +314,7 @@ internal static partial class ShaderGlslSyntax
                         var id=Identifier();
                         if (q.Text == "out" && layout is not null && locationIndex is null)
                             throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=n) with consecutive integer values starting at zero.");
-                        declarations.Add(new(q,ArraySuffix(t),id) { OutputLocation = q.Text == "out" ? locationIndex : null, Flat = flat });
+                        declarations.Add(new(q,ArraySuffix(t,q.Text=="uniform"),id) { OutputLocation = q.Text == "out" ? locationIndex : null, Flat = flat });
                     } while(Take(","));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();

@@ -253,7 +253,7 @@ public static partial class THREE
             // Material IDs keep independent values and textures. For stock shaders,
             // fog and shadow/side selection are uniforms, instance flags or Cook variants.
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
-            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped, bool InvertFacing),
+            var programs = new Dictionary<(string Vertex, string Fragment, string Uniforms, bool Transparent, bool StraightBlend, float? Displacement, bool ToneMapped, bool InvertFacing, string Samplers),
                 ThreeMaterialRecipe>();
             var instancedPrograms = new Dictionary<(ShaderMaterial Material, bool InstanceColor, string InstanceAttributes), ThreeMaterialRecipe>();
             foreach (var recipe in recipeOrder)
@@ -279,12 +279,36 @@ public static partial class THREE
                     else instancedPrograms.Add(instancedKey, recipe);
                     continue;
                 }
-                if (recipe.PointQuad || recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0 || material.Samplers.Count != 0) continue;
+                if (recipe.PointQuad || recipe.Instanced is not null || recipe.InstanceAttributes.Count != 0) continue;
+                if (SamplerProgramSignature(recipe) is not { } samplers) continue;
                 var key = (material.CookVertexSource, material.fragmentShader, material.UniformSignature(), material.UsesTranslucentProgram,
-                    material.CaptureBlend() is not null, material.displacementBound, material.toneMapped, material.InvertFrontFacing);
+                    material.CaptureBlend() is not null, material.displacementBound, material.toneMapped, material.InvertFrontFacing, samplers);
                 if (programs.TryGetValue(key, out var existing)) recipe.SharedProgram = existing;
                 else programs.Add(key, recipe);
             }
+        }
+
+        /// <summary>
+        /// The Cook-visible declaration of each sampler: what MaterialSampler binds into the program
+        /// (resource kind, numeric layout, image sampler and storage, target and compare flags).
+        /// The texture itself is bound per material ID, so materials whose samplers declare the same
+        /// resources share one Cook program. Cube and layered samplers keep their own program.
+        /// </summary>
+        private static string? SamplerProgramSignature(ThreeMaterialRecipe recipe)
+        {
+            var samplers = recipe.Material.Samplers;
+            if (samplers.Count == 0) return "";
+            if (recipe.Sample is not { } sample) return null;
+            var parts = new List<string>(samplers.Count);
+            foreach (var (name, texture) in samplers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (texture is CubeRenderTargetTexture || LayeredOf(texture) is not null) return null;
+                var sampler = sample(name, ThreeGlslMath.Graph());
+                var binding = sampler.Binding;
+                parts.Add(string.Join('|', name, binding.Kind, binding.Type, binding.Semantic, binding.NumericTexture, binding.ThreeSampler,
+                    sampler.ThreeTarget, sampler.CompareLessOrEqual, sampler.ThreeImage, sampler.NativePostImage));
+            }
+            return string.Join(';', parts);
         }
 
         /// <summary>Register the first retained scene on a new skeleton scene owner.</summary>

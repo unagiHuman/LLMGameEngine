@@ -9,11 +9,16 @@ public static partial class MaterialShaderAuthoring
     internal const string ThreePbrMapSource = "<three-pbr-map>";
     internal static bool IsThreeAoVertex(ShaderProgram vertex) => vertex.GlslVertexSource?.File == ThreePbrMapSource;
 
-    private static string ScopeGlslVertexFunctions(string source,ShaderProgram program)
+    private static string ScopeGlslVertexFunctions(string source,ShaderProgram program,string fragmentSource)
     {
         if(!program.HasGlslVertex)return source;
         foreach(var function in program.GraphFunctionData)
             source=Regex.Replace(source,"\\b"+Regex.Escape(function.Name)+"\\b","_engineVertexGraph_"+function.Name);
+        // Both stages declare the per-invocation GLSL control state in one Slang module. Give the
+        // vertex copy its own names only when the fragment also declares them, so single-stage sources stay unchanged.
+        foreach(string state in (string[])[ShaderGlslControl.LimitReached,ShaderGlslControl.InvocationIterations,"_engineWhenInvalid","_engineWhenCheck"])
+            if(Regex.IsMatch(fragmentSource,"\\b"+state+"\\b")&&Regex.IsMatch(source,"\\b"+state+"\\b"))
+                source=Regex.Replace(source,"\\b"+state+"\\b","_engineVertex"+state[7..]);
         return source;
     }
     private static bool IsGlslVaryingInput(ShaderProgram fragment,ShaderParameter parameter)
