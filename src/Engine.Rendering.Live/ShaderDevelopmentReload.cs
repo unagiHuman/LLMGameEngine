@@ -197,6 +197,24 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private bool applying;
     private ShaderDevelopmentResult? latestPrepared;
     private ShaderCookCacheSnapshot? previousCook;
+    private ShaderDevelopmentCooker? progressCooker;
+    private long requestProgress;
+
+    /// <summary>
+    /// A count that grows while the worker completes Cook work: accepted requests, compiler starts,
+    /// Cook products and cache reuses. A development client compares successive values to tell a long
+    /// update that is still working from a stalled one. The value has no other meaning.
+    /// </summary>
+    public long WorkProgress
+    {
+        get
+        {
+            long value = Volatile.Read(ref requestProgress);
+            var cooker = Volatile.Read(ref progressCooker);
+            return cooker is null ? value
+                : value + cooker.CompilerStarts + cooker.CookCount + cooker.CacheHits + cooker.PersistentCacheHits;
+        }
+    }
 
     public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
         string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind
@@ -440,6 +458,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 CookColorDepthCoverage = SkeletonMaterialSetting("skeleton-depth-prepass.txt") is "Main"
             };
             compiler = live;
+            Volatile.Write(ref progressCooker, cooker);
             if (profile != ShaderCookProfile.ProductParityIteration)
                 cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER
@@ -462,6 +481,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     }
 #endif
                     var source = (SourceRequest)request;
+                    Interlocked.Increment(ref requestProgress);
                     using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget);
                     var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
@@ -476,7 +496,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             ready.TrySetException(error);
             while (requests.TryTake(out var pending)) pending.Fail(error);
         }
-        finally { compiler = null; }
+        finally { compiler = null; Volatile.Write(ref progressCooker, null); }
     }
 
     private string? SkeletonMaterialSetting(string name)

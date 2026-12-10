@@ -115,9 +115,13 @@ variable for the runtime defaults used by the normal development path.
 
 | Restart cache | Default folder | Absolute path override |
 | --- | --- | --- |
-| SDK verification | `%LOCALAPPDATA%/LLMGameEngine/dev-sdk-verification-v1` | `ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY` |
+| SDK verification | `.cache/dev-sdk-verification-v1/` in the game | `ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY` |
 | Generated host | `.cache/dev-host-v1/` in the game | `ENGINE_DEV_HOST_CACHE_DIRECTORY` |
-| Static texels | `%LOCALAPPDATA%/LLMGameEngine/dev-data-texture-v1` | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
+| Static texels | `.cache/dev-data-texture-v1/` in the game | `ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY` |
+
+A long update is not cut off while the host keeps working. A cold Cook of every material can take several minutes; the session log then shows `GAME_DEV_PROGRESS` lines. `GAME_DEV_COMMAND_TIMEOUT` means the host showed no Cook progress for 90 seconds (the outer client waits 300 seconds without any session log output). The host may still finish that command: the next command waits for it, discards its answer and logs `GAME_DEV_STALE_RESPONSE_DISCARDED`, so it is not rejected as `GAME_DEV_COMMAND_PENDING`. `GAME_DEV_COMMAND_STALLED` means the earlier command still shows no progress; run `stop`, then `start`.
+
+The `.cache/` folder in the game holds all default development caches. Remove it only while no session uses the game.
 
 SDK verification reuse requires matching paths, lengths, Windows file identities and timestamps, including change time. SDK files remain read-locked during the session. A mismatch or unavailable file-version data triggers full verification. Direct `--verify-binary-sdk` and release verification retain the full byte check. Customized MSBuild projects use the ordinary build. Startup static texel reuse requires a matching declaration, factory dependency hash and SDK. The session publishes new texels after successful startup and regenerates corrupt entries.
 

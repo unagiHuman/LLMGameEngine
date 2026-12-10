@@ -370,7 +370,14 @@ if($ProductStatsLog){
 $clientLock=[IO.File]::Open((Join-Path $control 'client.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try {
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
+    # Start may Cook for minutes; time out after 300 s without session log output.
+    $startLog=Join-Path $control 'session.log';$startLogLength=-1;$startIdle=[Diagnostics.Stopwatch]::StartNew()
+    while($state.state -ceq 'starting'){
+        if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'}
+        $length=if([IO.File]::Exists($startLog)){(Get-Item -LiteralPath $startLog).Length}else{0}
+        if($length -ne $startLogLength){$startLogLength=$length;$startIdle.Restart()}
+        if($startIdle.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State
+    }
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     $pngOutput=$null
@@ -416,11 +423,15 @@ try {
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') ($request|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     $nextAliveCheck=0
+    # Time out only after 300 s without session output; a working host reports progress.
+    $idleSince=0;$logLength=if([IO.File]::Exists($sessionLog)){(Get-Item -LiteralPath $sessionLog).Length}else{0}
     while(-not [IO.File]::Exists($response)){
         $elapsed=$clock.ElapsedMilliseconds
         if($elapsed -ge $nextAliveCheck){
             if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'}
-            if($elapsed -gt 300000){throw 'GAME_DEV_COMMAND_TIMEOUT'}
+            $length=if([IO.File]::Exists($sessionLog)){(Get-Item -LiteralPath $sessionLog).Length}else{0}
+            if($length -ne $logLength){$logLength=$length;$idleSince=$elapsed}
+            if($elapsed-$idleSince -gt 300000){throw 'GAME_DEV_COMMAND_TIMEOUT'}
             $nextAliveCheck=$elapsed+250
         }
         [Threading.Thread]::Sleep(10)

@@ -50,12 +50,10 @@ try{
         if($env:ENGINE_BUILD_TIMING -eq '1'){Write-Host ('SDK_FLOW_LOCK_MS {0:F3}' -f $clock.Elapsed.TotalMilliseconds)};$clock.Restart()
         $verification=@('--verify-binary-sdk',$sdk,'--profile',$binding.profileId,'--manifest-sha256',$binding.manifestSha256,'--write-receipt',$receipt)
         if($DevelopmentVerificationCache){
+            # Default inside the game folder; an absolute override may move it.
             $cache=$env:ENGINE_DEV_SDK_VERIFICATION_CACHE_DIRECTORY
-            if(!$cache){
-                $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-                if($local){$cache=Join-Path $local 'LLMGameEngine/dev-sdk-verification-v1'}
-            }
-            if($cache){$verification+=@('--development-cache',$cache)}
+            if(!$cache){$cache=Join-Path $game '.cache/dev-sdk-verification-v1'}
+            $verification+=@('--development-cache',$cache)
         }
         & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') @verification
         if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}

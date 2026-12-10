@@ -224,16 +224,9 @@ if($PreparedHostAction -ceq 'prepare-host'){
 }
 $textureCache=$null
 if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DISABLE -ne '1'){
-    $textureRoot=$null
-    if($env:ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY){
-        $textureRoot=Get-DevCacheDirectory 'ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY' ''
-    }else{
-        $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-        if($local){$textureRoot=Join-Path $local 'LLMGameEngine/dev-data-texture-v1'}
-    }
-    if($textureRoot){
-        $textureCache=Join-Path $textureRoot (Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$manifest.binarySdk.manifestSha256)).Substring(0,24)
-    }
+    # The game owns its development caches; an absolute override may move them.
+    $textureRoot=Get-DevCacheDirectory 'ENGINE_DEV_DATA_TEXTURE_CACHE_DIRECTORY' '.cache/dev-data-texture-v1'
+    $textureCache=Join-Path $textureRoot (Get-DevRestoreHash ($game.ToUpperInvariant()+"`n"+$manifest.binarySdk.manifestSha256)).Substring(0,24)
 }
 function Get-DevSharedPackageVersions($hostInfo) {
     $path=Join-Path $hostInfo.product ($manifest.gameName+'.deps.json')
@@ -538,25 +531,69 @@ function Wait-Ready($hostInfo){
             Start-Sleep -Milliseconds 5
         }
     }
+    # A startup Cook may take minutes; the limit restarts whenever the host reports Cook progress.
     $startupLimit=if($hostInfo.shaderEnabled){180}else{90}
+    $idle=[Diagnostics.Stopwatch]::StartNew();$progress=$null;$nextCheck=1000;$nextReport=10000
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before Present."}
-        if($clock.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
+        if($hostInfo.shaderEnabled -and $clock.ElapsedMilliseconds -ge $nextCheck){
+            $nextCheck=$clock.ElapsedMilliseconds+1000
+            $current=Get-DevHostProgress $hostInfo
+            if($null -ne $current -and $current -cne $progress){
+                $progress=$current;$idle.Restart()
+                if($clock.ElapsedMilliseconds -ge $nextReport){$nextReport=$clock.ElapsedMilliseconds+10000;Write-Host ('GAME_DEV_PROGRESS start {0:F0}s work={1}' -f $clock.Elapsed.TotalSeconds,$progress)}
+            }
+        }
+        if($idle.Elapsed.TotalSeconds -gt $startupLimit){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevPreparedLog $hostInfo
     Write-DevTiming 'wait-first-present-receipt' $timing
 }
+# A host command may run for minutes (for example a cold Cook of every material).
+# The wait ends only when the host shows no progress for $devCommandIdleSeconds;
+# the host's update progress file changes while Cook work completes.
+$devCommandIdleSeconds=90
+function Get-DevHostProgress($hostInfo){
+    $path=Join-Path $hostInfo.control 'shader-work/update-progress.txt'
+    try{if([IO.File]::Exists($path)){return [IO.File]::ReadAllText($path)}}catch{}
+    return $null
+}
+function Wait-DevHostResponse($hostInfo,[string]$response,[string]$command){
+    $clock=[Diagnostics.Stopwatch]::StartNew();$idle=[Diagnostics.Stopwatch]::StartNew()
+    $progress=Get-DevHostProgress $hostInfo;$nextCheck=1000;$nextReport=10000
+    while(-not [IO.File]::Exists($response)){
+        if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
+        if($clock.ElapsedMilliseconds -ge $nextCheck){
+            $nextCheck=$clock.ElapsedMilliseconds+1000
+            $current=Get-DevHostProgress $hostInfo
+            if($null -ne $current -and $current -cne $progress){
+                $progress=$current;$idle.Restart()
+                # Each line also tells the session client that the command is still working.
+                if($clock.ElapsedMilliseconds -ge $nextReport){$nextReport=$clock.ElapsedMilliseconds+10000;Write-Host ('GAME_DEV_PROGRESS {0} {1:F0}s work={2}' -f $command,$clock.Elapsed.TotalSeconds,$progress)}
+            }
+        }
+        if($idle.Elapsed.TotalSeconds -gt $devCommandIdleSeconds){return $false};Start-Sleep -Milliseconds 5
+    }
+    return $true
+}
 function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTiming){
     if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
     $request=Join-Path $hostInfo.control 'request.txt';$response=Join-Path $hostInfo.control 'response.txt'
+    if($hostInfo.staleCommand){
+        # An earlier command timed out while the host kept working. Wait for its
+        # answer and discard it so this command is not rejected as pending.
+        $stale=$hostInfo.staleCommand
+        if(-not (Wait-DevHostResponse $hostInfo $response $stale)){throw "GAME_DEV_COMMAND_STALLED: '$stale' has shown no progress for $devCommandIdleSeconds s. Run stop, then start."}
+        Invoke-ControlIo {[IO.File]::Delete($response)};$hostInfo.staleCommand=$null
+        Write-Host "GAME_DEV_STALE_RESPONSE_DISCARDED: $stale"
+    }
     if(Test-Path -LiteralPath $request){throw 'GAME_DEV_COMMAND_PENDING'}
     if(Test-Path -LiteralPath $response){Invoke-ControlIo {[IO.File]::Delete($response)}}
     [IO.File]::WriteAllText($request+'.tmp',$command);[IO.File]::Move($request+'.tmp',$request)
-    $clock=[Diagnostics.Stopwatch]::StartNew()
-    while(-not [IO.File]::Exists($response)){
-        if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw "GAME_DEV_COMMAND_TIMEOUT: $command"};Start-Sleep -Milliseconds 5
+    if(-not (Wait-DevHostResponse $hostInfo $response $command)){
+        $hostInfo.staleCommand=$command
+        throw "GAME_DEV_COMMAND_TIMEOUT: $command showed no progress for $devCommandIdleSeconds s. The next command waits for it to finish."
     }
     $answer=Invoke-ControlIo {[IO.File]::ReadAllText($response)}
     if($CaptureTiming -and $answer.StartsWith('{')){return ($answer|ConvertFrom-Json)}
