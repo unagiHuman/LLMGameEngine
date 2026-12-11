@@ -29,6 +29,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private readonly string progressFile;
     private System.Threading.Timer? progressTimer;
     private long progressWritten = -1;
+    // Install stages completed on the window thread after Cook (composition, renderer, binding, first frame).
+    private long installSteps;
     public AuthorShaderComposition Composition => composition;
     public Engine.Three.ThreeAssetSnapshot? ThreeAssets => acceptedPost.ThreeAssets;
 
@@ -301,9 +303,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         progressTimer = new System.Threading.Timer(_ => WriteProgress(), null, 1000, 1000);
     }
     private void StopProgress() { progressTimer?.Dispose(); progressTimer = null; }
+    private void InstallStep() => Interlocked.Increment(ref installSteps);
     private void WriteProgress()
     {
-        long value = material.WorkProgress + post.WorkProgress;
+        long value = material.WorkProgress + post.WorkProgress + Volatile.Read(ref installSteps);
         if (Interlocked.Exchange(ref progressWritten, value) == value) return;
         try
         {
@@ -347,7 +350,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     }
                 }
                 materialRequest = null; postRequest = null;
-                StopProgress();
+                InstallStep();
                 if (logicRejection is not null)
                 {
                     var failed = materialPrepared is { Prepared: false } ? materialPrepared :
@@ -404,6 +407,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     var next = CreateComposition(nextMaterial, nextPost,
                         ReferenceEquals(nextMaterial, acceptedMaterial) ? paths.MaterialPrograms : null);
                     timing?.Record("compositionCheck", checkStart);
+                    InstallStep();
                     if (bindCombined is null && renderScale == 1 && materialPrepared is null && postPrepared is not null &&
                         ReferenceEquals(next.Forward.MaterialPrograms, paths.MaterialPrograms) &&
                         ReferenceEquals(next.Forward.MaterialPackage, paths.MaterialPackage) &&
@@ -426,6 +430,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     try
                     {
                         timing?.Record("rendererCreation", rendererStart);
+                        InstallStep();
                         if (timing is not null)
                         {
                             timing.Renderer = candidateRenderer.InitializationTimings();
@@ -437,12 +442,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                             : next.BindDevelopmentCandidateFrame(candidateRenderer,
                                 (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).WithOverlay(overlay));
                         timing?.Record("candidateFrameBinding", bindStart);
+                        InstallStep();
                         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         long adoptionStart = 0;
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, AuthorShaderComposition.SceneId, owner =>
                         {
                             long validationStart = System.Diagnostics.Stopwatch.GetTimestamp();
                             timing?.Record("firstFrame", frameStart, validationStart);
+                            InstallStep();
                             try
                             {
                                 next.ValidateFrame(owner, rejectMarkedOutput: bindCombined is not null);

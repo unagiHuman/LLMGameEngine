@@ -819,6 +819,8 @@ string CaptureDevelopmentBatch(string control)
             renderer.ResetColorHistory("fixed-tick-capture");
         while (true)
         {
+            // Each presented tick is capture progress for the session client's no-progress limit.
+            DevelopmentCommandProgress.Advance(control);
             game.ValidateProductView(batch.View, allowUndeclared: true);
             game.DevelopmentCaptureView = batch.View;
             bool shot = game.Tick - startTick == batch.Tick;

@@ -552,12 +552,16 @@ function Wait-Ready($hostInfo){
 }
 # A host command may run for minutes (for example a cold Cook of every material).
 # The wait ends only when the host shows no progress for $devCommandIdleSeconds;
-# the host's update progress file changes while Cook work completes.
+# the host's update progress file changes while Cook work completes, and its host
+# progress file changes while window-thread steps (capture ticks, install stages) complete.
 $devCommandIdleSeconds=90
 function Get-DevHostProgress($hostInfo){
     $path=Join-Path $hostInfo.control 'shader-work/update-progress.txt'
     $progress=$null
     try{if([IO.File]::Exists($path)){$progress=[IO.File]::ReadAllText($path)}}catch{}
+    # Steps the host completes on its window thread (capture ticks, combined-update install stages).
+    $hostPath=Join-Path $hostInfo.control 'host-progress.txt'
+    try{if([IO.File]::Exists($hostPath)){$progress="$progress host=$([IO.File]::ReadAllText($hostPath))"}}catch{}
     # A capture batch reports no shader work; each written view image is its progress.
     if($script:devCaptureBatchDirectory){
         try{if([IO.Directory]::Exists($script:devCaptureBatchDirectory)){$progress="$progress capture=$([IO.Directory]::GetFiles($script:devCaptureBatchDirectory).Length)"}}catch{}
