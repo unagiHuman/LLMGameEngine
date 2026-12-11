@@ -19,10 +19,19 @@ public sealed unsafe partial class ForwardRenderer
         !_fullFrameValidation && !_legacyCpuPreparation && !_legacyMaterialValidation && !IsDeferred &&
         !HasGeneratedGeometry && _directionalShadows.Count == 0 && scene.GpuGrassWindTick is null &&
         !(HasMaterialFields && _gpuFrames.Count > 1 && !HasLocalSlots) &&
-        !scene.LodCrossfadeEnabled && (scene.Views is null || scene.Views is { CubeCapture: null, OutputViews.Count: 0 });
+        !scene.LodCrossfadeEnabled && (scene.Views is null || scene.Views is { OutputViews.Count: 0 } views && ReusableCube(views.CubeCapture));
+
+    // A retained cube that this frame does not capture: its completed target exists, so the owner-state check in
+    // ValidateRenderCube passes and the raster requests carry no cube-capture variants. A capturing frame (Update,
+    // or a missing completed cube) takes the full path. Device size and format support do not change on this owner;
+    // the declaration itself is compared by value in SameViewContract.
+    private bool ReusableCube(RenderCubeCapture? capture) =>
+        capture is null || !capture.Update && HasCompletedCube(capture);
 
     private static bool SameViewContract(RenderViews? before, RenderViews? after) =>
-        ReferenceEquals(before?.ContractIdentity, after?.ContractIdentity);
+        ReferenceEquals(before?.ContractIdentity, after?.ContractIdentity) &&
+        before?.CubeCapture == after?.CubeCapture &&
+        (before is null || before.CubeMaterialInputs.SequenceEqual(after!.CubeMaterialInputs));
 
     private static bool SameMaterialConfiguration(ForwardMaterial before, ForwardMaterial after) =>
         ReferenceEquals(before, after) ||
