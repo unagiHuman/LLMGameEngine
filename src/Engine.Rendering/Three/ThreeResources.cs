@@ -20,6 +20,7 @@ public static partial class THREE
         private RenderViewPostInput[] postViewInputs = [];
         private RenderViewMaterialInput[]? contractMaterialInputs;
         private RenderViewPostInput[]? contractPostInputs;
+        private RenderCubeMaterialInput[]? contractCubeInputs;
         private RenderViews? views;
         private DrawPlan? viewPlan;
         private RenderView2D[] offscreenViews = [];
@@ -415,7 +416,10 @@ public static partial class THREE
                 layersChanged && !previousViews.InstanceLayers.SequenceEqual(instanceLayers);
             // Membership and sampler routes are owned by the active draw plan. A new
             // camera pose can keep the contract, even though the draw needs a fresh view.
-            bool contractChanged = dirty || cube is not null || !ReferenceEquals(viewPlan, activePlan) ||
+            // The cube capture is part of the contract by value (dirty compares it) and its
+            // sampler readers by the plan's array, like the 2D view readers.
+            bool contractChanged = dirty || !ReferenceEquals(viewPlan, activePlan) ||
+                !ReferenceEquals(contractCubeInputs, cubeMaterialInputs) ||
                 !ReferenceEquals(contractMaterialInputs, materialViewInputs) ||
                 !ReferenceEquals(contractPostInputs, postViewInputs);
             for (int i = 0; i < mainDraw; i++)
@@ -466,6 +470,7 @@ public static partial class THREE
             viewPlan = activePlan;
             contractMaterialInputs = materialViewInputs;
             contractPostInputs = postViewInputs;
+            contractCubeInputs = cubeMaterialInputs;
             activePlan.ViewCache = activePlan.LayerCache is not null ? views : null;
             layersChanged = false;
             return views;
