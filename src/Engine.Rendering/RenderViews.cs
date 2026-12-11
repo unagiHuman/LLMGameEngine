@@ -79,7 +79,7 @@ internal readonly record struct PreviousRenderView(RenderViewExtent Extent, Rend
 public sealed record RenderViewMaterialInput(string MaterialId, string? SampleName, string ViewId,
     RenderViewPlane Plane = RenderViewPlane.Color)
 {
-    /// <summary>Optional filtering for a named sampler. Depth and unnamed slots use their existing sampling contracts.</summary>
+    /// <summary>Optional filtering for a named sampler. Linear depth requires a comparison shader.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TextureFilter? Filter { get; init; }
     // A dormant cooked view uses the sampler's existing one-pixel layout texture until a producer is active.
@@ -133,6 +133,8 @@ public sealed class RenderViews
         TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     private static readonly Texture2DAsset DepthSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Data,
         TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
+    private static readonly Texture2DAsset FilteredDepthSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Data,
+        TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     private static readonly Lazy<TextureCubeAsset> CubeSlot = new(() =>
         new TextureCubeAsset(1, Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 }).ToArray()));
 
@@ -432,6 +434,7 @@ public sealed class RenderViews
             if (!resources.Any(resource => resource.Name == sample && resource.Kind == "texture2D" && resource.Semantic == semantic)
                 || !textures.TryAdd(sample, SamplerLayout(input.Plane, input.Filter)))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"{materialId}/{sample} requires an unbound {semantic} sampler2D.");
+            ValidateDepthFilter(program, sample, input.Plane, input.Filter);
         }
         // The standard descriptor ABI includes texture metadata. The native renderer overrides
         // these image descriptors with the produced images before recording any reader.
@@ -445,7 +448,14 @@ public sealed class RenderViews
     }
 
     private static bool SupportsFilter(RenderViewPlane plane, TextureFilter filter)
-        => filter == TextureFilter.Nearest || plane == RenderViewPlane.Color && filter == TextureFilter.Linear;
+        => filter == TextureFilter.Nearest || (plane is RenderViewPlane.Color or RenderViewPlane.Depth) && filter == TextureFilter.Linear;
+
+    internal static void ValidateDepthFilter(ShaderProgram program, string name, RenderViewPlane plane, TextureFilter? filter)
+    {
+        if (plane == RenderViewPlane.Depth && filter == TextureFilter.Linear && !ThreeDepthCompareSampling.Uses(program, name))
+            throw new RenderContractException("THREE_DEPTH_COMPARE_SOURCE", $"Linear depth sampler '{name}' requires a comparison shader.")
+                { Hint = "Use nearest for a raw depth read, or bind LessEqualCompare and read it with sampler2DShadow." };
+    }
 
     private static bool StoresPlane(RenderView2D view, RenderViewPlane plane)
         => plane == RenderViewPlane.Depth ? view.RetainDepth : !view.DepthOnly;
@@ -454,6 +464,7 @@ public sealed class RenderViews
     {
         RenderViewPlane.Color when filter == TextureFilter.Linear => FilteredColorSlot,
         RenderViewPlane.Color => LinearColorSlot,
+        RenderViewPlane.Depth when filter == TextureFilter.Linear => FilteredDepthSlot,
         RenderViewPlane.Depth => DepthSlot,
         _ => throw new RenderContractException("RENDER_VIEW_PLANE")
     };
@@ -461,8 +472,11 @@ public sealed class RenderViews
     internal static TextureCubeAsset CubeSamplerLayout => CubeSlot.Value;
 
     internal static bool IsPostSamplerLayout(Texture2DAsset? asset)
-        => asset is not null && (asset.ContentSha256 == DepthSlot.ContentSha256 ||
+        => asset is not null && (asset.ContentSha256 == DepthSlot.ContentSha256 || IsFilteredDepthSlot(asset) ||
             asset.ContentSha256 == LinearColorSlot.ContentSha256 || asset.ContentSha256 == FilteredColorSlot.ContentSha256);
+
+    internal static bool IsFilteredDepthSlot(Texture2DAsset? asset)
+        => asset?.ContentSha256 == FilteredDepthSlot.ContentSha256;
 
     internal long ValidateAttachments(int outputWidth, int outputHeight, int maxDimension, RenderBudgetPolicy? policy)
     {

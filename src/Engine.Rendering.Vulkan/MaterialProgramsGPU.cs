@@ -571,7 +571,10 @@ public sealed unsafe partial class ForwardRenderer
         var imageSamplers = program.Package.ImageSamplers();
         foreach(var resource in MaterialShaderAuthoring.TextureResources(program.Package.Fragment))
         {
-            var image=resource.Kind=="textureCube"?UploadMaterialProgramCube(binding.Cubes[resource.Name]):UploadMaterialProgramTexture(textures[resource.Name]);
+            var image = resource.Kind == "textureCube" ? UploadMaterialProgramCube(binding.Cubes[resource.Name])
+                : ThreeDepthCompareSampling.Uses(program.Package.Fragment, resource.Name)
+                    ? CreateThreeDepthFallback(textures[resource.Name], resource.Name)
+                    : UploadMaterialProgramTexture(textures[resource.Name]);
             target.ProgramImages.Add(resource.Name,image);
         }
         var materialFields = MaterialShaderAuthoring.FieldResources(program.Package.Fragment, program.Package.Vertex);
@@ -602,7 +605,8 @@ public sealed unsafe partial class ForwardRenderer
         for(uint i=0;i<textureCount;i++)
         {
             var image=i<resources.Length?target.ProgramImages[resources[i].Name]:target.Image;
-            images[i]=new(){ImageView=image.View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};
+            images[i]=new(){ImageView=image.View,ImageLayout=image.Aspect == ImageAspectFlags.DepthBit
+                ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.ShaderReadOnlyOptimal};
             writes[i+1]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=(uint)MaterialShaderAuthoring.TextureBinding(program.Package.Fragment,(int)i),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[i]};
         }
         uint writeCount=checked((uint)textureCount+1);DescriptorBufferInfo lights=default;
@@ -616,7 +620,7 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < imageSamplers.Length; i++)
         {
             var row = imageSamplers[i];
-            var sampler = CreateImageSampler(textures[row.Name]);
+            var sampler = CreateImageSampler(textures[row.Name], ThreeDepthCompareSampling.Uses(program.Package.Fragment, row.Name));
             target.ProgramSamplers.Add(sampler);
             samplerPointers[i] = new() { Sampler = sampler };
             writes[writeCount++] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.ProgramSet,

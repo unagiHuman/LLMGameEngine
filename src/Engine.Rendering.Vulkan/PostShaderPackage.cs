@@ -86,16 +86,18 @@ public sealed class PostShaderPackage
             }
         }
         ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit,
-            program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program));
+            program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program),
+            program.ThreeComparisonDepthNames);
         var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth};
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));
     private static byte[] Read(string path,int limit)=>ShaderProductLimits.Read(path,limit);
     public static void ValidateReflection(string json,bool color=false,ShaderResourceBinding[]? resources=null,bool storageCompute=false,bool pairedCompute=false,long maximumBytes=1048576)
-        => ValidateReflection(json,color,resources,storageCompute,pairedCompute,maximumBytes,0, []);
+        => ValidateReflection(json,color,resources,storageCompute,pairedCompute,maximumBytes,0, [], null);
 
-    private static void ValidateReflection(string json,bool color,ShaderResourceBinding[]? resources,bool storageCompute,bool pairedCompute,long maximumBytes,int extras,string[] imageSamplers)
+    private static void ValidateReflection(string json,bool color,ShaderResourceBinding[]? resources,bool storageCompute,bool pairedCompute,
+        long maximumBytes,int extras,string[] imageSamplers,IReadOnlySet<string>? depthComparisons)
     {
         if(pairedCompute&&(!color||!storageCompute))throw new RenderContractException("POST_DESCRIPTOR");
         if(System.Text.Encoding.UTF8.GetByteCount(json)>maximumBytes)throw new RenderContractException("POST_REFLECTION_SIZE");
@@ -129,6 +131,7 @@ public sealed class PostShaderPackage
                     combined && (!t.TryGetProperty("combined", out var flag) || !flag.GetBoolean())) throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
                 if(t.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("COLOR_SAMPLE_ACCESS");
                 if(!combined && r.NumericTexture.HalfFloat) Scalar(t.GetProperty("resultType"),"uint32");
+                else if (depthComparisons?.Contains(r.Name) == true) Scalar(t.GetProperty("resultType"), "float32");
                 else if(r.NumericTexture.IsExtended||r.Kind is "texture2D" or "textureCube"||RenderSurfaceSampling.IsSurfaceResource(r.Kind)||(r.Kind is "colorBuffer" or "storageBuffer")&&t.GetProperty("resultType").GetProperty("kind").GetString()=="vector"){var v=t.GetProperty("resultType");if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4)throw new RenderContractException("COLOR_SAMPLE_TYPE");Scalar(v.GetProperty("elementType"),"float32");}
                 else Scalar(t.GetProperty("resultType"),r.Kind==RenderMotionSampling.Kind?"uint32":"float32");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");

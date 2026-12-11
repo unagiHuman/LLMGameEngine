@@ -63,6 +63,11 @@ public sealed unsafe partial class ForwardRenderer
             data[offset+3]=(float)binding.Filter;data[offset+4]=(float)binding.Address;
             if(ComputeShaderAuthoring.UsesPackedBuffers(pass.Shader.Manifest.BindingAbi))data[offset+5]=(float)(binding.BufferProducer?.Format??RenderBufferFormat.Rgba32Float);
             if(texture is not null||cube is not null)EnsureColorSampleImage(binding);
+            if (ThreeDepthCompareSampling.Uses(pass.Shader.Program, resource.Name))
+            {
+                EnsureThreePostDepthFallback(texture, resource.Name);
+                continue;
+            }
             if (nativeImages.Contains(resource.Name, StringComparer.Ordinal) && !_colorImageSamplers.ContainsKey(binding.Resource))
             {
                 ValidateTextureAnisotropy(texture!, resource.Name);
@@ -200,7 +205,23 @@ public sealed unsafe partial class ForwardRenderer
 #endif
                 buffers[i]=new(buffer.Handle,0,buffer.Bytes);writes[i].DescriptorType=DescriptorType.StorageBuffer;writes[i].PBufferInfo=&buffers[i]; }
             else
-            { var image=binding.ImageProducer?.ForwardTemporalAttachment is {} temporal?TransparentTemporalImage(temporal):binding.ImageProducer?.DeferredAttachment is {} attachment?DeferredAttachmentImage(attachment):binding.Kind is "depth2D" or RenderIdentitySampling.Kind?PipelineDepthResource(binding.Resource):binding.Kind==RenderMotionSampling.Kind?PipelineObjectIds:RenderSurfaceSampling.IsSurfaceResource(binding.Kind)?_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"):_authoredImages.GetValueOrDefault(binding.Resource)??_colorSampleImages[binding.Resource];images[i]=new(){ImageView=image.View,ImageLayout=binding.Kind is "depth2D" or RenderIdentitySampling.Kind?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i]; }
+            {
+                bool depth = binding.Kind is "depth2D" or RenderIdentitySampling.Kind;
+                var image = binding.ImageProducer?.ForwardTemporalAttachment is { } temporal ? TransparentTemporalImage(temporal)
+                    : binding.ImageProducer?.DeferredAttachment is { } attachment ? DeferredAttachmentImage(attachment)
+                    : depth ? PipelineDepthResource(binding.Resource)
+                    : binding.Kind == RenderMotionSampling.Kind ? PipelineObjectIds
+                    : RenderSurfaceSampling.IsSurfaceResource(binding.Kind) ? _surfaceData ?? throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED")
+                    : _authoredImages.GetValueOrDefault(binding.Resource) ?? ColorViewSampleFallback(step.Custom, resource.Name);
+                images[i] = new()
+                {
+                    ImageView = image.View,
+                    ImageLayout = depth || image.Aspect == ImageAspectFlags.DepthBit
+                        ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.ShaderReadOnlyOptimal
+                };
+                writes[i].DescriptorType = DescriptorType.SampledImage;
+                writes[i].PImageInfo = &images[i];
+            }
         }
         if(step.Custom.ReadsMotion)
         {var buffer=_pipelineBuffers[RenderMotionSampling.TableResourceId];buffers[resources]=new(buffer.Handle,0,buffer.Bytes);writes[resources]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+resources),DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[resources]};}
@@ -226,12 +247,18 @@ public sealed unsafe partial class ForwardRenderer
         {
             int slot = PostImageSampling.FirstSamplerBinding(program) + i;
             int index = count - nativeImages.Length + i;
-            images[index] = new() { Sampler = _colorImageSamplers[step.Custom.Samples[nativeImages[i]].Resource] };
+            string sample = nativeImages[i];
+            images[index] = new() { Sampler = ThreeDepthCompareSampling.Uses(program, sample) ? _threePostDepthSampler
+                : _colorImageSamplers[step.Custom.Samples[sample].Resource] };
             writes[index] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = (uint)slot,
                 DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &images[index] };
         }
         _vk.UpdateDescriptorSets(_device,checked((uint)count),writes,0,null);}
     }
+
+    private NativeImage ColorViewSampleFallback(ColorPassDefinition pass, string name)
+        => ThreeDepthCompareSampling.Uses(pass.Shader!.Program, name)
+            ? _threePostDepthFallback! : _colorSampleImages[pass.Samples[name].Resource];
     private NativeImage DeferredAttachmentImage(RenderDeferredAttachmentInput input)
     {
         if(_deferredGeometry is null)throw new RenderContractException("DEFERRED_ATTACHMENT_PRODUCER_REQUIRED");

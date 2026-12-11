@@ -611,7 +611,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {
         BeginFrameCommand(_command);
         if (gpuInterval) BeginGpuInterval(_command);
-        BeginGpuFrameTiming();
+        BeginGpuFrameTiming(gpuInterval, _command);
         RecordGpuFrameUploads();
     }
     private void BeginFrameCommand(CommandBuffer command)
@@ -675,6 +675,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 }
             }
             CollectSynchronousGpuInterval();
+            CollectSynchronousFrameTiming();
             CompletePendingSharedFrame();
             FlushDeferredUniformWrites();
         }
@@ -713,6 +714,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();DestroySharedPreparationCommands();
             DestroyGpuInterval(_synchronousIntervalCommands);
+            DestroySynchronousFrameTiming();
             DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();
             DestroyOpaqueDepthPhase();
             DestroyMsaaGuideResolve();

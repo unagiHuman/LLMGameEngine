@@ -2067,6 +2067,13 @@ public sealed partial class ShaderGlslCompiler
                     var coordinate = math.As<ShaderFloat3>(Numeric(Evaluate(call.Arguments[1]), at), at);
                     var depthUv = graph.Vector2(graph.Component(coordinate, 0), graph.Component(coordinate, 1), at);
                     if (resource.ThreeTarget) depthUv = graph.ToThreeTargetUv(depthUv, at);
+                    if (resource.ThreeLinearDepthCompare)
+                    {
+                        if (vertexEntry)
+                            throw Error("SHADER_GLSL_DEPTH_COMPARE_SAMPLE", at, "Sample a linear comparison depth texture in the fragment shader.");
+                        var visibility = graph.SampleThreeDepthCompare(resource, depthUv, graph.Component(coordinate, 2), at);
+                        return new("float", ShaderGlslArithmetic.From(visibility));
+                    }
                     var levelZero = graph.Constant(0f, at);
                     var texel = ReferenceEquals(resource, postViewDepth)
                         ? ShaderGlslPostView.Sample(graph, resource, depthUv, levelZero, at)

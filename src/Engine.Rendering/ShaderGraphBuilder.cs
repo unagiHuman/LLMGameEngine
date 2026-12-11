@@ -235,6 +235,11 @@ public sealed partial class ShaderGraphBuilder
         return Append<ShaderFloat4>(ShaderOperation.Sample2D, binding.Semantic, [Own(uv).Id, Own(lod).Id],
             resource.NativePostImage ? [1f] : [], binding.Name, Source(source, file, line));
     }
+
+    internal ShaderExpr<ShaderFloat> SampleThreeDepthCompare(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderExpr<ShaderFloat> reference, ShaderSourceSpan source)
+        => Append<ShaderFloat>(ShaderOperation.ThreeDepthCompare, ShaderSemantic.None,
+            [Own(uv).Id, Own(reference).Id], [], Own(resource).Name, source);
     /// <summary>Windows Vulkan Color or Compute image with the bound Texture2DAsset sampler.
     /// Select the mip explicitly with textureLod (GLSL texture in Post or Compute uses level zero).</summary>
     public ShaderSampled2D PostTexture2D(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)

@@ -29,7 +29,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var candidate = new ForwardRenderer(_windowShaderPaths, settings, _pipelinePaths, null, true, _profileInitialization,
             _windowPipelineCacheDirectory, _gpuFrameTimingDirectory, (width, height), this, resizeCandidate: true)
-        { _windowRenderScale = scale };
+        { _windowRenderScale = scale, ProductGpuStatistics = ProductGpuStatistics };
         try
         {
             foreach (var (pass, uniforms) in _colorUniformValues) candidate.SetColorUniforms(pass, uniforms);

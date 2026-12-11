@@ -187,6 +187,20 @@ public static partial class THREE
             frozen = true;
             return Layout;
         }
+
+        internal bool UsesLinearComparison => compareFunction == LessEqualCompare && magFilter == LinearFilter;
+
+        internal void CheckSceneSampler(string label, bool offscreen)
+        {
+            const string nearest = "Set minFilter and magFilter to NearestFilter, both wraps to ClampToEdgeWrapping, and generateMipmaps to false.";
+            if (wrapS != ClampToEdgeWrapping || wrapT != ClampToEdgeWrapping || generateMipmaps ||
+                minFilter != magFilter || magFilter is not (NearestFilter or LinearFilter))
+                throw new RenderContractException("THREE_DEPTH_SAMPLER", $"{label}: depthTexture requires matching filters, clamp and no mipmaps.")
+                    { Hint = nearest };
+            if (magFilter == LinearFilter && (!offscreen || !UsesLinearComparison))
+                throw new RenderContractException("THREE_DEPTH_SAMPLER", $"{label}: linear depth filtering requires a comparison sampler on an offscreen scene target.")
+                    { Hint = nearest + " For a filtered shadow, use an offscreen DepthTexture with LessEqualCompare and sample it as sampler2DShadow." };
+        }
         public int width { get; private set; }
         public int height { get; private set; }
         internal WebGLRenderTarget? Owner { get; set; }

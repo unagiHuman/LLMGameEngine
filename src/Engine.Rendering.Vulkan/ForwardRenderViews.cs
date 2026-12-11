@@ -290,6 +290,7 @@ public sealed unsafe partial class ForwardRenderer
             var step = _effectSteps.SingleOrDefault(step => step.Id == passId)?.Custom;
             if (step?.Samples.GetValueOrDefault(input.SampleName)?.Asset?.ContentSha256 != RenderViews.SamplerLayout(input.Plane, input.Filter).ContentSha256)
                 throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", $"{input.PassId}/{input.SampleName} requires a matching RenderViewInput.");
+            RenderViews.ValidateDepthFilter(step!.Shader!.Program, input.SampleName, input.Plane, input.Filter);
             int reader = Array.FindIndex(graph.Passes, pass => pass.Id == passId);
             if (forward < 0 || reader <= forward)
                 throw new RenderContractException("RENDER_VIEW_POST_ORDER", input.PassId);
@@ -681,7 +682,7 @@ public sealed unsafe partial class ForwardRenderer
             int index = Array.FindIndex(step.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
             bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
-                _colorSampleImages[step.Samples[input.SampleName].Resource], image));
+                ColorViewSampleFallback(step, input.SampleName), image));
         }
         if (RecordingLocalFrame)
         {
