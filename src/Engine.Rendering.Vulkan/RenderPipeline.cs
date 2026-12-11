@@ -613,7 +613,7 @@ public sealed unsafe partial class ForwardRenderer
         bool appearanceChange=resetReason=="appearance-change"&&input.TemporalResetReason is null;
         bool preserveTaa=appearanceChange&&PreservesTaaAppearance&&!taaIdentityChanged;
         bool resetMotion=resetReason is not null&&!preserveTaa;
-        var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input,assignments);
+        var appearanceDetails=appearance is null?null:AppearanceDetails(input,assignments,appearance);
         var appearanceCauses=appearanceChange&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):
             resetTaaOnly?["TAA producer identity"]:null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");

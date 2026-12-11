@@ -14,6 +14,7 @@ public sealed unsafe partial class ForwardRenderer
     private long _motionFrames,_motionGeneration;
     private string _motionResetReason="created";
     private byte[]? _completedAppearance;
+    private int[] _appearanceRowScratch=[];
     private readonly record struct CompletedTemporalBinding(string RunId,string BuildHash,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
     private CompletedTemporalBinding? _completedTemporalBinding;
     private bool _usesPreviousViewRay;
@@ -64,12 +65,17 @@ public sealed unsafe partial class ForwardRenderer
         if (assignments is not null) hash.AppendData(assignments.Values);
         else
         {
-            Span<int> assignment=stackalloc int[3];
-            foreach(var instance in input.Scene.Instances)
+            // The same bytes in one append: an incremental hash of a concatenation equals the per-row appends.
+            var instances=input.Scene.Instances;
+            int count=checked(instances.Length*3);
+            if(_appearanceRowScratch.Length<count)_appearanceRowScratch=new int[count];
+            var assignment=_appearanceRowScratch.AsSpan(0,count);
+            for(int index=0;index<instances.Length;index++)
             {
-                assignment[0]=unchecked((int)instance.ObjectId);assignment[1]=instance.MaterialIndex;assignment[2]=instance.CastShadow?1:0;
-                hash.AppendData(MemoryMarshal.AsBytes(assignment));
+                var instance=instances[index];
+                assignment[index*3]=unchecked((int)instance.ObjectId);assignment[index*3+1]=instance.MaterialIndex;assignment[index*3+2]=instance.CastShadow?1:0;
             }
+            hash.AppendData(MemoryMarshal.AsBytes(assignment));
         }
         Integer(_deferredLighting is null?0:1);if(_deferredLighting is {} main)Lighting(main);
         Integer(_deferredOutputs.Count);foreach(var output in _deferredOutputs)Lighting(output.Value);
