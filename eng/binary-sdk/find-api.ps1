@@ -15,6 +15,7 @@ $searchHelp = "Try -Query 'planar reflection', -ThreeJs Reflector, -Code <diagno
 # The coast builder lives on WaterFoamAuthoring, not on a WaterCoastAuthoring type.
 # Resolve the common conceptual name to real metadata; never invent a type signature.
 if(-not $Regex -and $Type -ieq 'WaterCoastAuthoring'){$Type='WaterFoamAuthoring'}
+if($Type -and -not $Regex){$Type=$Type.Replace('+','.')}
 $typePattern=$null;$memberPattern=$null
 if($Regex){
     try{
@@ -102,15 +103,21 @@ if($ThreeJs){
         Expression = { if (!$Regex -and $_.row.engine -clike 'Engine.Three.*' -and
             (Get-ThreeJsKey $_.row.name) -ceq (Get-ThreeJsKey $ThreeJs)) { 0 } else { 1 } }
     })
-    if(-not $mapped -and -not $Regex){
-        # Preserve literal mapping order. Free-text topics can still reach the performance guide.
-        $mapped=@(Find-ApiPerformanceGuidance $ThreeJs | Sort-Object @{Expression='score';Descending=$true}, title | ForEach-Object {
-            $guide=$_
-            [pscustomobject]@{path=$guide.path;row=@{
-                name=$guide.title;category='Rendering performance';engine=$guide.path
-                difference=$guide.summary;examplePath=$guide.related;noEquivalent=$false
-            }}
-        })
+    if(-not $Regex){
+        # A porting guide can answer a named element more directly than an incidental map match.
+        $guides=@(Find-ApiGuidance $ThreeJs 'docs/threejs-differences.md' -ExactAlias)
+        if(!$mapped -and !$guides){$guides=@(Find-ApiGuidance $ThreeJs)}
+        if($guides){
+            $guideRows=@($guides | Sort-Object @{Expression='score';Descending=$true}, title | ForEach-Object {
+                $guide=$_
+                [pscustomobject]@{path=$guide.path;row=@{
+                    name=$guide.title;category='Guide';engine=$guide.path
+                    difference=$guide.summary;examplePath=$guide.related;noEquivalent=$false
+                }}
+            })
+            $exact=@($mapped | Where-Object { $_.row.engine -clike 'Engine.Three.*' -and (Get-ThreeJsKey $_.row.name) -ceq (Get-ThreeJsKey $ThreeJs) })
+            $mapped=$exact + $guideRows + @($mapped | Where-Object { $_ -notin $exact })
+        }
     }
     if(-not $mapped){
         $empty=[ordered]@{code='API_FIND_EMPTY';query=$ThreeJs;matchedTypes=0;suggestions=@();hint="No mapping row matched. $searchHelp"}
@@ -262,7 +269,7 @@ if($Type -or $Member){
 }
 if ($diagnostic) {
     Write-Output "$($diagnostic.code): $($diagnostic.meaning)"
-    Write-Output "  Fix: $($diagnostic.fix)"
+    if($diagnostic.fix -cne $diagnostic.meaning){Write-Output "  Fix: $($diagnostic.fix)"}
     Write-Output "  See: $($diagnostic.path)"
     foreach ($example in $diagnostic.examples) { Write-Output "  Example: $example" }
 }

@@ -1,8 +1,10 @@
 # Quickstart
 
-Use PowerShell 7. Point `$sdk` at the extracted SDK directory and start one development session per scene. Save a C# or GLSL edit and capture the views from the running game.
+Use PowerShell 7. Point `$sdk` at the extracted SDK directory. Save a C# or GLSL edit and run `dev-game.ps1 iterate` to apply it and capture a sheet from the running game.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
+
+Porting a Three.js scene? Start with [geometry and instancing](docs/threejs-differences.md#geometry-and-instancing), [shader materials](docs/threejs-differences.md#shadermaterial-and-uniforms), [depth targets](docs/threejs-differences.md#render-targets-and-light-depth), [fullscreen passes](docs/threejs-differences.md#fullscreen-passes-and-feedback) or [input events](docs/threejs-differences.md#keyboard-and-pointer-events).
 
 ~~~powershell
 & "$sdk/new-game.ps1" -Name MyGame # add -Physics for a rigid World
@@ -10,9 +12,8 @@ Set-Location MyGame
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 # Choose a new directory outside the game and SDK for this session.
 $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
-& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0 -ProductPacing
-# Save GameRules.cs and any AuthorShaders edits while the session is open.
-& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1' -CaptureFormat Png
+# Save edits in GameRules.cs or AuthorShaders, then repeat this command after each edit.
+& "$sdk/dev-game.ps1" iterate -Project $PWD.Path -SessionDirectory $session -FixedTick 0
 & "$sdk/dev-game.ps1" stats 5 -SessionDirectory $session
 & "$sdk/dev-game.ps1" status -SessionDirectory $session
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
@@ -40,7 +41,7 @@ $game = $locator.DirectoryName
 
 The wrappers select fixed .NET 10.0.403. Build prints a new product directory; use -ProductDirectory to run it again after validation. For NativeAOT delivery, use `release-game.ps1` (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
 
-For a real-window representative input check use -Script <input.json> -Frames 12 after registering window.InspectState = game.Inspect; see [input format](docs/window-input.md). Script receipts include actual send times and the current Inspect state after the final input plus the specified frame count. Smoke receipts certify the frame bound and normal exit.
+For a product input check, launch the built executable with `--input-replay input.json --out end.png --state-out end.json`. The product replays keyboard and mouse events in a hidden window and writes the final image and `GameRules.Inspect` state. Use this path for input tests and avoid synthesizing OS keyboard or mouse input. See [product input replay](docs/window-input.md#product-input-replay).
 
 If a workspace supplies a formal self-check, see [workspace self-check](docs/evaluation-workspace.md).
 
@@ -50,6 +51,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 | --- | --- |
 | Choose a named camera | `--view 1` selects a name declared by `ISkeletonProductOptions.ViewNames`. Read it in `SceneDraw.CaptureView`. |
 | Save a still or motion frame | `--view 1 --capture 5 --frames 2 --out still.png` draws from tick 0, advances History and skips the host HUD. |
+| Test keyboard and mouse | `--input-replay input.json --out end.png --state-out end.json` replays the test inside the product and saves the result. |
 | Set window and image dimensions | `--width 1280 --height 720` sets the window and its output pixels at launch. |
 | Measure the running product | `--view 1 --stats` measures 30 seconds after the first Present and warmup, and prints mean, p95, present mode and peak pending frames. |
 

@@ -1,8 +1,24 @@
 # Fast edit and full delivery
 
+## Build a Windows product
+<!-- Search terms: build-game product; release-game; NativeAOT package; product folder; game products; SDK build CoreCLR; product verification -->
+
+Use `build-game.ps1 -Project <game>` to compile a CoreCLR product against its pinned SDK. Use the product directory printed by the command for capture, input replay and performance measurements. `release-game.ps1` builds NativeAOT and packages the verified product for delivery.
+
 Use the development session for intermediate checks. Run `release-game.ps1` once for delivery (NativeAOT, full validation and ZIP); after a change run it again. An unchanged product can reuse its matching full-validation receipt and reference images, while packaging always runs. `-NoReuse` runs every check. In a custom flow pair `verify-game.ps1 -ReceiptOut <outside-product-path>` with `package-game.ps1 -FullValidationReceipt <path>`.
 
-Start a local session once, save an edit, and request an update and a new capture. The capture path must not already exist. `start` returns while the host initializes; `update` waits for readiness and prints the result JSON. The old foreground stdin protocol also remains available by omitting the command.
+## Iterate on a scene
+<!-- Search terms: dev-game iterate; one command capture; development loop; build capture sheet; 3x3 sheet; contact sheet; save edit capture; reload shader; dev-game present mode; dev start update; capture views -->
+
+After saving an edit, `dev-game.ps1 iterate` starts a Windows skeleton session if the session path is new, applies the edit and returns a sheet for views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset, `-Capture` for a new output directory, and `-Json` for a machine-readable result.
+
+~~~powershell
+& "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
+~~~
+
+With no `-Capture` the files go under `<session>.commands`. The second successful capture with matching views, ticks and sheet layout produces a difference image. A rejected compile or trial frame returns a diagnostic and leaves the accepted version running. Use a fresh path after stopping a session. `-FixedTick` and `-PresentMode Immediate` configure a new session. Add `-Review` for the full per-view review.
+
+To run the steps separately, `start` waits for the host by default, `-NoWait` returns during startup, and `update` waits for readiness before applying edits and capturing.
 
 ~~~powershell
 $game = 'C:/path/MyGame'
@@ -187,7 +203,7 @@ Use the generated Windows skeleton host. Read `SceneDraw.CaptureView` in `SetupS
 & "$product/MyGame.exe" --capture-views 'C:/path/product-motion' 'wide,near' "$sdk/shaders" 'C:/path/product-motion-run' --capture-ticks '0..3'
 ~~~
 
-Add `-Sheet` to a `-Views` update to get one PNG of all captured views: `update -SessionDirectory $session -Capture 'C:/path/edit-2' -Views '1..9' -Sheet [-SheetColumns 3] [-SheetTileWidth 480]` writes `edit-2-sheet.png` next to the directory. Each tile is the area-averaged reduction of that view's capture, labeled above the tile. From the second sheet of a session, `edit-2-sheet-diff.png` shows the per-pixel difference from the previous sheet (gain 8). `-Crop '<view>:<x>,<y>,<width>,<height>'` saves that rectangle of the view at native resolution as `edit-2-crop-<view>.png`; without `-Views` use `-Crop '<x>,<y>,<width>,<height>'`.
+Add `-Sheet` to a `-Views` update to get one PNG of all captured views: `update -SessionDirectory $session -Capture 'C:/path/edit-2' -Views '1..9' -Sheet [-SheetColumns 3] [-SheetTileWidth 480]` writes `edit-2-sheet.png` next to the directory. Each tile is the area-averaged reduction of that view's capture, labeled above the tile. `edit-2-sheet-diff.png` shows the per-pixel difference from the latest sheet with the same layout, views and ticks (gain 8). `-Crop '<view>:<x>,<y>,<width>,<height>'` saves that rectangle of the view at native resolution as `edit-2-crop-<view>.png`; without `-Views` use `-Crop '<x>,<y>,<width>,<height>'`.
 
 Use a new directory for each capture. Views accept comma-separated IDs and increasing numeric ranges. Ticks accept increasing lists or ranges from 0 through 38,400 at 64 ticks per second. Defaults capture every requested view at tick 0. Each call captures at most 256 images, in view order at each requested tick. The completed `captures.tsv` lists the PPM filenames. Inspect the command result and receipt before using the images.
 
@@ -196,7 +212,7 @@ Product ticks start at launch. Session offsets start at the current tick, which 
 Use `-View name -Capture <new.ppm>` or `--capture-view` for the existing single-image workflows. For the foreground development protocol, send `{"command":"update","capture":"C:/path/edit-2","views":"1..9","captureTicks":"0..3"}`. Discover this workflow with `find-api.ps1 -Code scene-capture`.
 
 ## Evaluation and distribution launch options
-<!-- Search terms: --view; --stats; --capture; --width; --height; setSize; resolution; window size -->
+<!-- Search terms: --view; --stats; --capture; --width; --height; setSize; resolution; window size; product launch options; product stats; fps-cap; present immediate -->
 
 Run the generated Windows skeleton executable directly. With automatic paths, the standard shaders are in `shaders` beside the EXE. Each launch creates a new directory under `runs` beside the product directory. The existing `<shaders> <new-output>` positionals can also precede the new options.
 

@@ -14,18 +14,22 @@ function Get-ApiSearchLinks([string]$Text) {
 function Get-ApiDiagnostics([string]$Code, [switch]$IncludeTextGuides) {
     $path = 'docs/render-diagnostics.md'
     foreach ($section in Get-ApiSearchSections (Join-Path $PSScriptRoot $path)) {
-        $meaning, $fix, $api, $examples, $codes = $section.body -split '(?:\r?\n){2,}'
-        $shared = $codes -clike 'Codes: *'
+        $paragraphs = $section.body -split '(?:\r?\n){2,}'
+        $meaning = $paragraphs[0]
+        $fix = $paragraphs | Where-Object { $_ -clike 'Fix: *' } | Select-Object -First 1
+        $api = ($paragraphs | Where-Object { $_ -clike 'API: *' }) -join ' '
+        $example = ($paragraphs | Where-Object { $_ -clike 'Example: *' -or $_ -clike 'Examples: *' }) -join ' '
+        $codes = $paragraphs | Where-Object { $_ -clike 'Codes: *' } | Select-Object -First 1
         # Shared repair procedures are matched by exact code even during free-text search.
-        $values = if ($shared) { $codes.Substring('Codes: '.Length) -split ', ' } else { $section.title }
-        if ($shared -or !$IncludeTextGuides) { $values = $values | Where-Object { $_ -ieq $Code } }
+        $values = if ($codes) { $codes.Substring('Codes: '.Length) -split ', ' } else { $section.title }
+        if ($codes -or !$IncludeTextGuides) { $values = $values | Where-Object { $_ -ieq $Code } }
         foreach ($value in $values) {
             [ordered]@{
                 code = $value
                 meaning = $meaning
-                fix = $fix.Substring('Fix: '.Length)
+                fix = if ($fix) { $fix.Substring('Fix: '.Length) } else { $meaning }
                 types = @([regex]::Matches($api, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-                examples = @(Get-ApiSearchLinks $examples)
+                examples = @(Get-ApiSearchLinks $example)
                 path = $path + '#' + $section.title.ToLowerInvariant().Replace(' ', '-')
             }
         }
@@ -64,7 +68,7 @@ function New-ApiSearchResult([string]$Kind, [string]$Title, [string]$Path, [stri
     [pscustomobject]@{kind=$Kind; title=$Title; path=$Path; summary=$Summary; related=$Related; score=$Score}
 }
 
-function Find-ApiPerformanceGuidance([string]$Text, [string]$Path='docs/render-performance.md') {
+function Find-ApiGuidance([string]$Text, [string]$Path='docs/render-performance.md', [switch]$ExactAlias) {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
@@ -72,6 +76,7 @@ function Find-ApiPerformanceGuidance([string]$Text, [string]$Path='docs/render-p
         $aliases = [regex]::Match($section.body, '^<!-- Search terms: ([^\r\n]+) -->')
         if (-not $aliases.Success) { continue }
         $tags = $aliases.Groups[1].Value -split ';\s*'
+        if ($ExactAlias -and $normalized -cnotin @($tags | ForEach-Object { ConvertTo-ApiSearchText $_ })) { continue }
         $body = $section.body.Substring($aliases.Length).Trim()
         $anchor = $section.title.ToLowerInvariant().Replace(' ', '-')
         $summary = ($body -split '(?:\r?\n){2,}', 2)[0]
@@ -85,11 +90,15 @@ function Find-ApiText([string]$Text) {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
-    Find-ApiPerformanceGuidance $Text
-    Find-ApiPerformanceGuidance $Text 'docs/fast-edit-and-delivery.md'
+    Find-ApiGuidance $Text
+    Find-ApiGuidance $Text 'docs/fast-edit-and-delivery.md'
+    Find-ApiGuidance $Text 'docs/threejs-differences.md'
+    Find-ApiGuidance $Text 'docs/window-input.md'
+    Find-ApiGuidance $Text 'docs/examples-by-purpose.md'
     $diagnostics = @(Get-ApiDiagnostics $Text -IncludeTextGuides)
     foreach ($diagnostic in $diagnostics) {
-        $body = $diagnostic.meaning + ' Fix: ' + $diagnostic.fix
+        $body = $diagnostic.meaning
+        if ($diagnostic.fix -cne $body) { $body += ' Fix: ' + $diagnostic.fix }
         $score = if ($Text -ieq $diagnostic.code) { 200 } else {
             Get-ApiSearchScore $diagnostic.code ($body + ' ' + ($diagnostic.types -join ' ')) @()
         }

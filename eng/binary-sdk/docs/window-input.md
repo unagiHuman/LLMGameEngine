@@ -1,12 +1,41 @@
 # Scripted window input
 
-Use the pinned SDK launcher:
+## Product input replay
+<!-- Search terms: input replay; product input test; replay keyboard mouse; InspectState; game inspect; test input without focus; run-game input; native input test -->
+
+For a Windows `game-skeleton` or `game-three` product, use `--input-replay` on the built executable. The product sends the input through its own action map and presentation callbacks in a hidden window. Use this path for input tests and avoid synthesizing OS keyboard or mouse input.
+
+~~~powershell
+& "$product/MyGame.exe" --input-replay './input.json' --out './end.png' --state-out './end.json'
+~~~
+
+Write a version 1 JSON file. `ticks` is the total number of 1/64-second simulation steps. Events are sorted by `tick` from 0 through `ticks - 1`; events on the same tick run in file order. Each event runs before the corresponding step. The product captures the frame after the last step.
+
+~~~json
+{"version":1,"ticks":32,"events":[
+  {"tick":0,"type":"keyDown","code":"KeyW"},
+  {"tick":12,"type":"keyUp","code":"KeyW"},
+  {"tick":14,"type":"keyDown","code":"Digit2"},
+  {"tick":15,"type":"keyUp","code":"Digit2"},
+  {"tick":18,"type":"pointerDown","button":"left","x":300,"y":240},
+  {"tick":22,"type":"pointerMove","x":410,"y":270},
+  {"tick":26,"type":"pointerUp","button":"left","x":410,"y":270}
+]}
+~~~
+
+Use physical codes such as `KeyW`, `Digit2`, `ArrowUp` and `Space`. `key` optionally supplies the layout-dependent value. Letters default to lowercase and digits to their digit character. A repeated `keyDown` for a held code sets `repeat`. Pointer coordinates are signed client pixels. Down and up accept `left`, `right` or `middle` (default `left`). A `wheel` event takes integer `steps`, positive for downward scrolling. An empty `events` array gives a baseline with the same duration. Limits are 1 MiB, 4,096 events and 38,400 ticks.
+
+Choose new `.png` or `.ppm` and `.json` paths. The state file includes the executed tick and event counts, output dimensions, window focus and the JSON from `GameRules.Inspect`. Include important gameplay state in `Inspect` so the test can compare it. Choose the same `--width` and `--height` for a baseline and a replay. To test camera switching, bind the digit in the game and omit a fixed `--view`.
+
+## Legacy scripted launcher
+
+Existing custom `GameWindow` hosts can use the original pinned SDK launcher contract:
 
 ~~~powershell
 & "$sdk/run-game.ps1" -Project <game> -Script <input.json> -Frames 12
 ~~~
 
-This Windows mode sends real Win32 keyboard/pointer messages to the one visible window owned by the launched process. The launcher detects it, waits up to 30 seconds, focuses it, and supervises normal exit. It is separate from synthetic frame-based -Smoke/-Keys. Input times are milliseconds after window readiness. After the final input reaches the adapter, the host runs exactly -Frames further event-pump frames before inspection and close; these are not simulation ticks. The remaining process has a 120-second deadline. An early exit, missing state receipt or nonzero exit fails.
+This legacy Windows mode requires a visible, focused window. Input times are milliseconds after window readiness. After the final input reaches the adapter, the host runs exactly `-Frames` further event-pump frames before inspection and close. The remaining process has a 120-second deadline. An early exit, missing state receipt or nonzero exit fails.
 
 The game registers its owner-thread state projection once:
 

@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve','stats','pause','resume')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume')][string]$Action,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
@@ -88,6 +88,11 @@ function Format-Update($result) {
     if($result.review){"Review: $($result.review.summary ?? $result.review.folder)"}
     if($result.sheet){"Sheet: $($result.sheet)"}
     if($result.sheetDiff.path){"Sheet diff: $($result.sheetDiff.path) (changed pixels $($result.sheetDiff.pixelsAboveThreshold))"}
+    if($result.sheetDiff.error){"Sheet diff: $(Short-Reason $result.sheetDiff.error)"}
+    if($result.iteration){
+        if($result.sheet -and $result.sheetDiff.status -eq 'no-previous'){"Sheet diff: no previous capture for this layout."}
+        "Iterate: $([Math]::Round($result.iteration.elapsedMs)) ms (session started=$($result.iteration.started))."
+    }
     if($result.crop){"Crop: $($result.crop)"}
     "Result: $($result.resultPath)"
 }
@@ -131,7 +136,7 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
 }
 function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
     # Client-side views of the capture: a downscaled grid of every captured view, its difference from the
-    # previous sheet of this session, and a native-resolution crop. The capture itself is left unchanged.
+    # previous matching sheet of this session, and a native-resolution crop.
     if(-not $Sheet -and -not $Crop){return}
     if(-not $result.capture){$result.sheetError='GAME_DEV_SHEET: the update did not produce a capture.';return}
     $tool=Join-Path $PSScriptRoot 'capture-image.ps1'
@@ -141,14 +146,16 @@ function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
         if($Sheet){
             $layout=& $tool sheet -InputPath $result.capture -Output ($base+'-sheet.png') -Columns $SheetColumns -TileWidth $SheetTileWidth | ConvertFrom-Json -AsHashtable
             $result.sheet=$layout.output;$result.sheetLayout=$layout
-            $last=Join-Path $control 'last-sheet.txt'
+            $layoutIdentity=ConvertTo-Json -InputObject @($layout.width,$layout.height,$layout.columns,$layout.tileWidth,$layout.tileHeight,$layout.tiles) -Depth 5 -Compress
+            $layoutHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($layoutIdentity)))
+            $last=Join-Path $control "last-sheet-$layoutHash.txt"
             $previous=if([IO.File]::Exists($last)){[IO.File]::ReadAllText($last).Trim()}
             if($previous -and [IO.File]::Exists($previous)){
                 try{
                     $stats=& $tool diff -InputPath $previous -Second $layout.output -Output ($base+'-sheet-diff.png') | ConvertFrom-Json -AsHashtable
                     $result.sheetDiff=@{path=$base+'-sheet-diff.png';previous=$previous;pixelsAboveThreshold=$stats.PixelsAboveThreshold;gain=$stats.Gain}
                 }catch{$result.sheetDiff=@{previous=$previous;error=$_.Exception.Message}}
-            }
+            }else{$result.sheetDiff=@{status='no-previous'}}
             Write-Atomic $last $layout.output
         }
         if($Crop){
@@ -383,7 +390,46 @@ if($Action -ceq 'serve') {
     finally {if($watcher){$watcher.Dispose()};foreach($subscription in $watchSubscriptions){Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue};if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()};Write-Atomic $statePath ($state|ConvertTo-Json -Depth 12 -Compress)}
     exit
 }
+$iterate=$Action -ceq 'iterate'
+if($iterate){
+    $iterationClock=[Diagnostics.Stopwatch]::StartNew()
+    $started=$false
+    if(!$Capture){$Capture=Join-Path $control ('capture-'+[guid]::NewGuid().ToString('N'))}
+    $Capture=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Capture))
+    $sheetBase=Join-Path ([IO.Path]::GetDirectoryName($Capture)) ([IO.Path]::GetFileNameWithoutExtension($Capture))
+    if([IO.Path]::Exists($Capture) -or [IO.Path]::Exists($sheetBase+'-sheet.png') -or [IO.Path]::Exists($sheetBase+'-sheet-diff.png')){
+        throw 'GAME_DEV_CAPTURE_EXISTS: choose a new capture directory and sheet prefix.'
+    }
+    if(!$Views){$Views='1..9'}
+    $Sheet=$true
+    if(!$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference){$NoReview=$true}
+    if(![IO.Path]::Exists($control) -and ![IO.Path]::Exists($session)){
+        $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+        if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_ITERATE_PROFILE: use a Windows game-skeleton session.'}
+        $launch=@{Action='start';SessionDirectory=$session;Project=$Project;Json=$true}
+        foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedTick','FixedView','PresentMode','Watch','ProductPacing')){
+            if($PSBoundParameters.ContainsKey($name)){$launch[$name]=Get-Variable -Name $name -ValueOnly}
+        }
+        $startResult=& $PSCommandPath @launch | ConvertFrom-Json -AsHashtable
+        if($LASTEXITCODE -ne 0){
+            $startResult.elapsedMs=$iterationClock.Elapsed.TotalMilliseconds
+            $startResult.sessionLog=Join-Path $control 'session.log'
+            if($Json){$startResult | ConvertTo-Json -Depth 12 -Compress}
+            else{
+                "Start: $($startResult.state) after $($iterationClock.ElapsedMilliseconds) ms. $(Short-Reason $startResult.error)"
+                Format-Diagnostic $startResult.diagnostic
+                "Log: $($startResult.sessionLog)"
+            }
+            exit 1
+        }
+        $started=$true
+    }
+    $Action='update'
+}
 $state=Read-State
+if($iterate -and $PSBoundParameters.ContainsKey('Project') -and [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Project)) -ine [IO.Path]::TrimEndingDirectorySeparator($state.project)){
+    throw 'GAME_DEV_ITERATE_PROJECT: the session belongs to a different project.'
+}
 if($Action -ceq 'status') {if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'};$state|ConvertTo-Json -Compress;exit}
 if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
@@ -500,6 +546,7 @@ try {
             }
             if($diagnostic){$result.diagnostic=$diagnostic}
         }
+        if($iterate){$result.iteration=@{started=$started;elapsedMs=$iterationClock.Elapsed.TotalMilliseconds}}
     }
     if($productStats -and $result.mode -ceq 'stats'){
         $sample=$result.stats
@@ -534,4 +581,8 @@ try {
     }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
     if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}
+    if($iterate){
+        if($result.applied -eq $false -or !$result.sheet -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
+        exit 0
+    }
 } finally {$clientLock.Dispose()}
