@@ -15,7 +15,7 @@ public sealed partial class ShaderGlslCompiler
         private sealed class HelperFootprints
         {
             internal readonly Dictionary<Call, HelperFootprints> Calls = new(ReferenceEqualityComparer.Instance);
-            internal readonly Dictionary<Call, HoistedFootprint> Derivatives = new(ReferenceEqualityComparer.Instance);
+            internal readonly Dictionary<Call, HoistedFootprint> Values = new(ReferenceEqualityComparer.Instance);
         }
 
         private sealed class FootprintCall(Call call, Function function, FootprintCall? parent, HelperFootprints? existing)
@@ -31,10 +31,11 @@ public sealed partial class ShaderGlslCompiler
 
         private readonly HelperFootprints regionFootprints = new();
         private readonly HashSet<string> functionsWithGradientFootprints = new(StringComparer.Ordinal);
+        private readonly HashSet<string> functionsWithImplicitFootprints = new(StringComparer.Ordinal);
         private HelperFootprints? invokingFootprints;
 
         private HoistedFootprint? PreparedFootprint(Call call)
-            => invokingFootprints?.Derivatives.GetValueOrDefault(call) ?? hoistedFootprints.GetValueOrDefault(call);
+            => invokingFootprints?.Values.GetValueOrDefault(call) ?? hoistedFootprints.GetValueOrDefault(call);
 
         private void ReleaseFootprints(List<Call> prepared)
         {
@@ -69,13 +70,14 @@ public sealed partial class ShaderGlslCompiler
             ShaderSourceSpan? fallbackSource = null;
             bool independent = true;
             bool unconditional = true;
-            // Try the additional proof only for opaque Three fragment branches. Explicit gradients
-            // keep the sampler read in the arm while allowing its derivative operand to move.
-            bool prepareHelpers = functionsWithGradientFootprints.Count != 0 && !functionBody && !beforeCutout &&
-                statement is If && runtimeConstructionDepth == 0 && loopDepth == 0;
-            var helperSites = new List<(Call Derivative, FootprintCall Invocation)>();
+            // Prepare each invocation in the parent region. A sample always stays in its arm.
+            bool prepareHelpers = !functionBody && !beforeCutout && statement is If &&
+                runtimeConstructionDepth == 0 && loopDepth == 0;
+            bool prepareImplicit = prepareHelpers && !litMaterial;
+            var helperSites = new List<(Call Call, FootprintCall Invocation, ShaderSampled2D? Resource)>();
             var helperPath = new HashSet<string>(StringComparer.Ordinal);
             FootprintCall? invocation = null;
+            int inspectedLoopDepth = 0;
 
             void RecordWrite(string name)
             {
@@ -159,7 +161,8 @@ public sealed partial class ShaderGlslCompiler
                             var caller = invocation;
                             var current = caller is null ? invokingFootprints ?? regionFootprints : caller.Existing;
                             var existing = current?.Calls.GetValueOrDefault(call);
-                            bool scoped = existing is not null || prepareHelpers && functionsWithGradientFootprints.Contains(name);
+                            bool scoped = existing is not null || prepareHelpers && functionsWithGradientFootprints.Contains(name) ||
+                                prepareImplicit && functionsWithImplicitFootprints.Contains(name);
                             if (scoped ? helperPath.Add(name) : visited.Add(name))
                             {
                                 bool previous = independent;
@@ -172,7 +175,7 @@ public sealed partial class ShaderGlslCompiler
                             }
                             break;
                         }
-                        if (!materialFragment || invocation?.Existing?.Derivatives.ContainsKey(call) == true ||
+                        if (!materialFragment || invocation?.Existing?.Values.ContainsKey(call) == true ||
                             hoistedFootprints.ContainsKey(call) || preCutoutValues.ContainsKey(call)) break;
                         if (name == "textureGrad" && invocation is not null)
                             invocation.GradientSamples++;
@@ -184,9 +187,10 @@ public sealed partial class ShaderGlslCompiler
                         }
                         if (name is "dFdx" or "dFdy" or "fwidth")
                         {
-                            if (prepareHelpers && !unconditional && invocation is not null && (name is "dFdx" or "dFdy") &&
+                            if (prepareHelpers && !unconditional && invocation is not null &&
+                                functionsWithGradientFootprints.Contains(invocation.Function.Identifier.Text) && (name is "dFdx" or "dFdy") &&
                                 call.Arguments is [Name])
-                                helperSites.Add((call, invocation));
+                                helperSites.Add((call, invocation, null));
                             else if (call.Arguments.Length == 1) AddSite(call, null);
                             break;
                         }
@@ -210,7 +214,12 @@ public sealed partial class ShaderGlslCompiler
                             slot.Value.Resource is { } resource &&
                             (resource.Binding.Kind == "texture2D" || resource.Binding.NumericTexture.MipFilter != TextureMipFilter.None ||
                              resource.Binding.ThreeSampler is { } native && native.Sampler.MinFilter != native.Sampler.MagFilter))
-                            AddSite(call, resource);
+                        {
+                            if (prepareImplicit && !unconditional && invocation is not null && inspectedLoopDepth == 0)
+                                helperSites.Add((call, invocation, resource));
+                            else
+                                AddSite(call, resource);
+                        }
                         break;
                 }
             }
@@ -242,13 +251,17 @@ public sealed partial class ShaderGlslCompiler
                         ConditionalPart(() => { InspectStatement(branch.Yes); if (branch.No is { } other) InspectStatement(other); });
                         break;
                     case For loop:
+                        inspectedLoopDepth++;
                         ConditionalPart(() => {
                             InspectStatement(loop.Initial); InspectExpression(loop.Condition);
                             InspectStatement(loop.Increment); InspectStatement(loop.Body);
                         });
+                        inspectedLoopDepth--;
                         break;
                     case While loop:
+                        inspectedLoopDepth++;
                         ConditionalPart(() => { InspectExpression(loop.Condition); InspectStatement(loop.Body); });
+                        inspectedLoopDepth--;
                         break;
                     case Jump { Value: { } value }:
                         InspectExpression(value); break;
@@ -269,17 +282,32 @@ public sealed partial class ShaderGlslCompiler
             static Expression Coordinate(Call call) => call.Arguments[^1];
 
             InspectStatement(statement);
-            var helperCoordinates = new List<(Call Derivative, FootprintCall Invocation, Expression Coordinate)>();
+            var helperCoordinates = new List<(Call Call, FootprintCall Invocation, ShaderSampled2D? Resource, Expression Coordinate)>();
             if (fallback is null)
-                foreach (var (derivative, context) in helperSites)
+                foreach (var (call, context, resource) in helperSites)
                 {
-                    var coordinate = context.GradientSamples >= 2 ? ResolveHelperInput(Coordinate(derivative), context) : null;
+                    Expression? coordinate;
+                    if (resource is null)
+                    {
+                        int budget = int.MaxValue;
+                        coordinate = context.GradientSamples >= 2 ? ResolveHelperInput(Coordinate(call), context, ref budget) : null;
+                    }
+                    else
+                    {
+                        // Limit implicit-to-explicit conversion to one footprint per region.
+                        // Multiple filtered reads can amplify the rounding difference in the color result.
+                        string sampler = ((Name)call.Arguments[0]).Value.Text;
+                        int budget = 128;
+                        coordinate = helperSites.Count != 1 || sites.Count != 0 || context.Writes.Contains(sampler) ||
+                            context.Function.Parameters.Any(parameter => parameter.Identifier.Text == sampler)
+                            ? null : ResolveHelperInput(Coordinate(call), context, ref budget);
+                    }
                     if (coordinate is null || !Available(coordinate))
                     {
-                        RejectFootprint("the derivative is evaluated in a called function", derivative.Span);
+                        RejectFootprint("the derivative is evaluated in a called function", call.Span);
                         break;
                     }
-                    helperCoordinates.Add((derivative, context, coordinate));
+                    helperCoordinates.Add((call, context, resource, coordinate));
                 }
             // Existing lit materials already use runtime sample branches. Three representative lit
             // materials changed rendered pixels when these branches moved their footprints or became
@@ -312,13 +340,17 @@ public sealed partial class ShaderGlslCompiler
             // region in its parent scope, before the first branch can cache a derived value.
             foreach (string name in derivedInputs)
                 if (globals.TryGetValue(name, out var input)) _ = input.Value;
-            foreach (var (derivative, context, expression) in helperCoordinates)
+            foreach (var (call, context, resource, expression) in helperCoordinates)
             {
                 var coordinate = Evaluate(expression, True);
-                var footprint = derivative.Identifier.Text == "dFdx"
-                    ? new HoistedFootprint(coordinate, Derivative(coordinate, true, derivative.Span), default)
-                    : new HoistedFootprint(coordinate, default, Derivative(coordinate, false, derivative.Span));
-                PrepareCall(context).Derivatives.Add(derivative, footprint);
+                HoistedFootprint footprint;
+                if (resource is null)
+                    footprint = call.Identifier.Text == "dFdx"
+                        ? new(coordinate, Derivative(coordinate, true, call.Span), default)
+                        : new(coordinate, default, Derivative(coordinate, false, call.Span));
+                else
+                    footprint = SampleFootprint(coordinate, resource, call.Span);
+                PrepareCall(context).Values.Add(call, footprint);
             }
             foreach (var (call, resource, isUnconditional) in sites)
             {
@@ -334,14 +366,7 @@ public sealed partial class ShaderGlslCompiler
                 var coordinate = Evaluate(Coordinate(call), True);
                 if (coordinate.Type is not ("float" or "vec2" or "vec3" or "vec4"))
                     throw TypeError(call.Span, "Derivative requires a float or a floating-point vector.", coordinate.Type);
-                if (numericalBuffer)
-                {
-                    var uv = math.As<ShaderFloat2>(coordinate.Number, call.Span);
-                    hoistedFootprints.Add(call, new(coordinate, default, default, graph.TextureFootprintLod(resource!, uv, call.Span)));
-                }
-                else
-                    hoistedFootprints.Add(call, new(coordinate, Derivative(coordinate, true, call.Span),
-                        Derivative(coordinate, false, call.Span)));
+                hoistedFootprints.Add(call, SampleFootprint(coordinate, resource, call.Span));
                 prepared.Add(call);
             }
             return true;
@@ -358,8 +383,19 @@ public sealed partial class ShaderGlslCompiler
             }
         }
 
-        private static Expression? ResolveHelperInput(Expression expression, FootprintCall? invocation)
+        private HoistedFootprint SampleFootprint(Data coordinate, ShaderSampled2D? resource, ShaderSourceSpan at)
         {
+            if (resource?.Binding is { Kind: "storageBuffer", ThreeSampler: null })
+            {
+                var uv = math.As<ShaderFloat2>(coordinate.Number, at);
+                return new(coordinate, default, default, graph.TextureFootprintLod(resource, uv, at));
+            }
+            return new(coordinate, Derivative(coordinate, true, at), Derivative(coordinate, false, at));
+        }
+
+        private static Expression? ResolveHelperInput(Expression expression, FootprintCall? invocation, ref int budget)
+        {
+            if (--budget < 0) return null;
             if (invocation is null) return expression;
             switch (expression)
             {
@@ -370,17 +406,17 @@ public sealed partial class ShaderGlslCompiler
                     for (int i = 0; i < parameters.Length && i < invocation.Call.Arguments.Length; i++)
                         if (parameters[i].Identifier.Text == name.Value.Text && parameters[i].Qualifier.Text == "in" &&
                             parameters[i].Type.Text is "float" or "vec2" or "vec3" or "vec4" &&
-                            ResolveHelperInput(invocation.Call.Arguments[i], invocation.Parent) is { } argument)
+                            ResolveHelperInput(invocation.Call.Arguments[i], invocation.Parent, ref budget) is { } argument)
                             // A scalar argument may have been converted from int on entry.
                             return parameters[i].Type.Text == "float" ? new Call(parameters[i].Type, [argument]) : argument;
                     return null;
-                case Member member when ResolveHelperInput(member.Target, invocation) is { } target:
+                case Member member when ResolveHelperInput(member.Target, invocation, ref budget) is { } target:
                     return member with { Target = target };
-                case Unary { Operator.Text: "+" or "-" } unary when ResolveHelperInput(unary.Value, invocation) is { } value:
+                case Unary { Operator.Text: "+" or "-" } unary when ResolveHelperInput(unary.Value, invocation, ref budget) is { } value:
                     return unary with { Value = value };
                 case Binary { Operator.Text: "+" or "-" or "*" or "/" } binary
-                    when ResolveHelperInput(binary.Left, invocation) is { } left &&
-                         ResolveHelperInput(binary.Right, invocation) is { } right:
+                    when ResolveHelperInput(binary.Left, invocation, ref budget) is { } left &&
+                         ResolveHelperInput(binary.Right, invocation, ref budget) is { } right:
                     return binary with { Left = left, Right = right };
                 default:
                     return null;

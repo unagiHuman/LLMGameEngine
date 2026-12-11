@@ -178,6 +178,43 @@ internal static class GlslBranchSampleChecks
         Check("helper-write-fallback", ShaderAuthoringInspection.InspectGlslControl(HelperBranch("p *= 2.0;")) is
             { Branches: 0, EagerSites.Length: > 0 },
             "A helper that writes to its coordinate still falls back to eager evaluation.");
+
+        ShaderProgram ImplicitHelper(string preparation, string coordinate, string result)
+        {
+            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.ThreeGpu);
+            var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+            glsl.ThreeControlFlow = true;
+            glsl.BindResource("image", graph.Texture2D("image"));
+            var rgba = glsl.CompileMaterial($$"""
+                uniform sampler2D image;
+                varying vec2 vUv;
+                vec4 readImage(vec2 p) { {{preparation}} return texture(image, {{coordinate}}); }
+                vec4 readLayer(vec2 p) { return readImage(p * 2.0); }
+                void main() {
+                    vec4 color = vec4(0.0);
+                    if (vUv.x > 0.25) color = {{result}};
+                    gl_FragColor = color;
+                }
+                """, "implicit-helper-branch.glsl");
+            return graph.BuildSurface("implicitHelper", GlslOutputs.Material(graph, rgba), deviceMaterialAbi: true);
+        }
+        var implicitHelper = ImplicitHelper("", "p", "readLayer(vUv)");
+        int implicitBranch = implicitHelper.Nodes.First(n => n.Name == "if").Id;
+        var implicitSample = implicitHelper.Nodes.Single(n => n.Operation == nameof(ShaderOperation.SampleImageImplicit));
+        Check("implicit-helper-footprint", ShaderAuthoringInspection.InspectGlslControl(implicitHelper) is { Branches: 1, Eager: 0 } &&
+            implicitSample.Id > implicitBranch && implicitSample.Arguments is [_, var dx, var dy] &&
+            dx < implicitBranch && dy < implicitBranch &&
+            implicitHelper.Nodes[dx].Operation == nameof(ShaderOperation.GlslDerivativeX) &&
+            implicitHelper.Nodes[dy].Operation == nameof(ShaderOperation.GlslDerivativeY),
+            "A nested image helper takes derivatives before the branch and reads the texture inside it.");
+        Check("implicit-helper-fallback",
+            ShaderAuthoringInspection.InspectGlslControl(ImplicitHelper("p *= 2.0;", "p", "readLayer(vUv)")) is { Branches: 0, Eager: > 0 } &&
+            ShaderAuthoringInspection.InspectGlslControl(ImplicitHelper("vec2 q = p * p;", "q", "readLayer(vUv)")) is { Branches: 0, Eager: > 0 },
+            "Modified parameters and helper-local coordinates keep eager evaluation.");
+        Check("implicit-helper-multiple-reads",
+            ShaderAuthoringInspection.InspectGlslControl(ImplicitHelper("", "p", "readLayer(vUv) + readLayer(vUv * 3.0)"))
+                is { Branches: 0, Eager: > 0 },
+            "A region with multiple implicit footprints keeps the original filtering.");
         return checks.ToArray();
     }
 }
