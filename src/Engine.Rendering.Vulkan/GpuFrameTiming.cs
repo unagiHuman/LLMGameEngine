@@ -32,6 +32,15 @@ public sealed unsafe partial class ForwardRenderer
     private bool _gpuFrameCalibrated;
     private GpuProfileOutputWriter? _gpuFrameTimingOutput;
     private string? _gpuFrameTimingFailure;
+    internal GpuFrameStatistics? ProductGpuStatistics { get; set; }
+    private QueryPool _synchronousFrameTimingQueries;
+    private bool _synchronousFrameTimingActive, _synchronousFrameTimingStarted;
+    private (long Serial, Guid Connection, long Sequence)? _synchronousFrameTimingPending;
+    internal void SetProductGpuStatistics(GpuFrameStatistics statistics)
+    {
+        CheckOwner();
+        ProductGpuStatistics = statistics;
+    }
     private static string? GpuFrameTimingEnvironment()
     {
         var path=Environment.GetEnvironmentVariable("ENGINE_GPU2_TIMING_DIRECTORY");
@@ -39,38 +48,79 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void CreateGpuFrameTiming(GpuFrameSlot slot)
     {
-        if(_gpuFrameTimingDirectory is null || _timestampBits==0)return;
-        var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=2};
-        Check(_vk.CreateQueryPool(_device,in create,null,out slot.TimingQueries),"Gpu2TimingQueryPool");Created();
+        if((_gpuFrameTimingDirectory is null && ProductGpuStatistics is null) || _timestampBits==0)return;
+        slot.TimingQueries = CreateFrameTimingQueries();
     }
-    private void BeginGpuFrameTiming()
+    private QueryPool CreateFrameTimingQueries()
     {
-        if(_recordingGpuFrame is not {} slot || slot.TimingQueries.Handle==0)return;
-        _vk.CmdResetQueryPool(_command,slot.TimingQueries,0,2);
-        _vk.CmdWriteTimestamp(_command,slot.Local ? PipelineStageFlags.AllCommandsBit : PipelineStageFlags.TopOfPipeBit,slot.TimingQueries,0);
+        var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=2};
+        Check(_vk.CreateQueryPool(_device,in create,null,out QueryPool pool),"Gpu2TimingQueryPool");Created();
+        return pool;
+    }
+    private void BeginGpuFrameTiming(bool sharedFrame, CommandBuffer command)
+    {
+        var slot = _recordingGpuFrame;
+        QueryPool queries;
+        if (slot is null)
+        {
+            if (!sharedFrame || !_synchronousFrameTimingActive || _synchronousFrameTimingStarted) return;
+            if (_synchronousFrameTimingQueries.Handle == 0) _synchronousFrameTimingQueries = CreateFrameTimingQueries();
+            queries = _synchronousFrameTimingQueries;
+            _synchronousFrameTimingStarted = true;
+        }
+        else queries = slot.TimingQueries;
+        if (queries.Handle == 0) return;
+        _vk.CmdResetQueryPool(command,queries,0,2);
+        _vk.CmdWriteTimestamp(command,slot is null || slot.Local ? PipelineStageFlags.AllCommandsBit : PipelineStageFlags.TopOfPipeBit,queries,0);
     }
     private void EndGpuFrameTiming()
     {
-        if(_recordingGpuFrame is {} slot && slot.TimingQueries.Handle!=0)
-            _vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,slot.TimingQueries,1);
+        var queries = _recordingGpuFrame?.TimingQueries ??
+            (_synchronousFrameTimingStarted ? _synchronousFrameTimingQueries : default);
+        if (queries.Handle != 0)
+            _vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,queries,1);
     }
+
+    private void AcceptSynchronousFrameTiming(SharedGpuPublication publication)
+    {
+        if (!_synchronousFrameTimingStarted) return;
+        _synchronousFrameTimingStarted = false;
+        _synchronousFrameTimingPending = (_submitted, publication.Frame.ConnectionId, publication.Frame.Sequence);
+    }
+
+    private void CollectSynchronousFrameTiming()
+    {
+        if (_synchronousFrameTimingPending is not { } pending || pending.Serial > _completed) return;
+        _synchronousFrameTimingPending = null;
+        var (start, end, _) = ReadFrameTiming(_synchronousFrameTimingQueries);
+        if (start is { } first && end is { } last)
+            ProductGpuStatistics?.Add(pending.Connection, pending.Sequence, Stopwatch.GetTimestamp(), first, last, _timestampBits, _timestampPeriod);
+    }
+
+    private (ulong? Start, ulong? End, int? Result) ReadFrameTiming(QueryPool pool)
+    {
+        if (pool.Handle == 0) return (null, null, null);
+        ulong* ticks = stackalloc ulong[2];
+        // The frame fence has already completed. The query itself never waits.
+        var result = _vk.GetQueryPoolResults(_device, pool, 0, 2, 16, ticks, 8, QueryResultFlags.Result64Bit);
+        if (result == Result.ErrorDeviceLost) Check(result, "Gpu2TimingQuery");
+        return result == Result.Success ? (ticks[0], ticks[1], (int)result) : (null, null, (int)result);
+    }
+
     private void CollectGpuFrameTiming(GpuFrameSlot slot,long fenceObserved)
     {
-        if(_gpuFrameTimingDirectory is null || _gpuFrameTimingFailure is not null)return;
-        double drawFenceAndCommit = slot.Local
+        bool trace = _gpuFrameTimingDirectory is not null && _gpuFrameTimingFailure is null;
+        if (!trace && ProductGpuStatistics is null) return;
+        double drawFenceAndCommit = trace && slot.Local
             ? slot.FenceWaitMilliseconds + Stopwatch.GetElapsedTime(fenceObserved).TotalMilliseconds : 0;
-        ulong* ticks=stackalloc ulong[2];int? queryResult=null;double? milliseconds=null;
-        ulong? start=null,end=null;
-        if(slot.TimingQueries.Handle!=0)
-        {
-            var result=_vk.GetQueryPoolResults(_device,slot.TimingQueries,0,2,16,ticks,8,QueryResultFlags.Result64Bit);
-            if(result==Result.ErrorDeviceLost)Check(result,"Gpu2TimingQuery");queryResult=(int)result;
-            if(result==Result.Success)
-            {
-                start=ticks[0];end=ticks[1];ulong mask=_timestampBits==64?ulong.MaxValue:(1UL<<(int)_timestampBits)-1;
-                milliseconds=((ticks[1]-ticks[0])&mask)*_timestampPeriod/1_000_000.0;
-            }
-        }
+        long observed = ProductGpuStatistics is null ? 0 : Stopwatch.GetTimestamp();
+        var (start, end, queryResult) = ReadFrameTiming(slot.TimingQueries);
+        if (start is { } first && end is { } last)
+            ProductGpuStatistics?.Add(slot.Publication.Frame.ConnectionId, slot.Publication.Frame.Sequence, observed,
+                first, last, _timestampBits, _timestampPeriod);
+        if (!trace) return;
+        double? milliseconds = start is { } begin && end is { } finish
+            ? GpuFrameStatistics.Milliseconds(begin, finish, _timestampBits, _timestampPeriod) : null;
         var (calibratedGpu, calibratedQpc, deviation, calibrationResult) = CalibrateGpuQpc();
         static double Ms(long a,long b)=>a>0&&b>=a?(b-a)*1000.0/Stopwatch.Frequency:0;
         GpuProfilePhase[] phases=[new("owner-assets",Ms(slot.PreparationStarted,slot.AssetsReady)),
@@ -97,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             _gpuFrameTimingOutput??=new((slot.Local ? "producer-local-" : "producer-gpu2-")+Environment.ProcessId+".ndjson");
-            _gpuFrameTimingOutput.Append(_gpuFrameTimingDirectory,record,GpuFrameTimingJson.Default.GpuFrameTimingRecord);
+            _gpuFrameTimingOutput.Append(_gpuFrameTimingDirectory!,record,GpuFrameTimingJson.Default.GpuFrameTimingRecord);
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { _gpuFrameTimingFailure=error.GetType().Name+": "+error.Message; }
@@ -142,4 +192,11 @@ public sealed unsafe partial class ForwardRenderer
     }
     internal string? InspectGpuFrameTimingFailure() { Own();return _gpuFrameTimingFailure; }
     private void DisposeGpuFrameTiming()=>_gpuFrameTimingOutput?.Dispose();
+
+    private void DestroySynchronousFrameTiming()
+    {
+        if (_synchronousFrameTimingQueries.Handle == 0) return;
+        _vk.DestroyQueryPool(_device, _synchronousFrameTimingQueries, null);
+        Destroyed();
+    }
 }

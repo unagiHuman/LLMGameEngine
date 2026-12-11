@@ -783,7 +783,7 @@ public sealed unsafe partial class ForwardRenderer
             var slot = _sharedPreparationCommands[sharedCommandIndex]!;
             _command = slot.Command;
             _recordingIntervalCommand = _gpuIntervalOutputFailed ? null : slot.IntervalCommands;
-            BeginGpuFrameTiming();
+            BeginGpuFrameTiming(gpuOnly, _command);
             if (sharedPreparation!.UploadUniform)
             {
                 RecordSharedUniformCopy(slot);
@@ -1346,6 +1346,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_colorCubeSampler.Handle!=0){_vk.DestroySampler(_device,_colorCubeSampler,null);Destroyed();_colorCubeSampler=default;}
         foreach (var sampler in _colorImageSamplers.Values) { _vk.DestroySampler(_device, sampler, null); Destroyed(); }
         _colorImageSamplers.Clear();
+        DestroyThreePostDepthFallback();
         if(_authoredPostPipeline.Handle!=0){_vk.DestroyPipeline(_device,_authoredPostPipeline,null);Destroyed();}if(_imagePackingPipeline.Handle!=0){_vk.DestroyPipeline(_device,_imagePackingPipeline,null);Destroyed();}if(_effectPipeline.Handle!=0){_vk.DestroyPipeline(_device,_effectPipeline,null);Destroyed();}if(_effectLayout.Handle!=0){_vk.DestroyPipelineLayout(_device,_effectLayout,null);Destroyed();}if(_effectDescriptorLayout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,_effectDescriptorLayout,null);Destroyed();}if(_pipelineQueries.Handle!=0){_vk.DestroyQueryPool(_device,_pipelineQueries,null);Destroyed();}
         if(_neuralPipeline.Handle!=0){_vk.DestroyPipeline(_device,_neuralPipeline,null);Destroyed();}
         if(_spatialPipeline.Handle!=0){_vk.DestroyPipeline(_device,_spatialPipeline,null);Destroyed();}

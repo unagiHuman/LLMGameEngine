@@ -308,7 +308,7 @@ public static partial class THREE
                 var sampler = sample(name, ThreeGlslMath.Graph());
                 var binding = sampler.Binding;
                 parts.Add(string.Join('|', name, binding.Kind, binding.Type, binding.Semantic, binding.NumericTexture, binding.ThreeSampler,
-                    sampler.ThreeTarget, sampler.CompareLessOrEqual, sampler.ThreeImage, sampler.NativePostImage));
+                    sampler.ThreeTarget, sampler.CompareLessOrEqual, sampler.ThreeImage, sampler.NativePostImage, sampler.ThreeLinearDepthCompare));
             }
             return string.Join(';', parts);
         }

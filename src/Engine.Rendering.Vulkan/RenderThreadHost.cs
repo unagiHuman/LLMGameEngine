@@ -16,6 +16,7 @@ public sealed class RenderThreadRendererDescriptor
     public string? PipelineCacheDirectory { get; }
     public int GpuFramesInFlight { get; }
     public string? GpuFrameTimingDirectory { get; }
+    internal GpuFrameStatistics? GpuStatistics { get; init; }
     internal (int Width, int Height)? WindowExtent { get; init; }
     public RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings = null,
         RenderPipelineShaderPaths? pipelinePaths = null, bool gpuPresentation = false,
@@ -237,7 +238,8 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             var renderer = new ForwardRenderer(descriptor.OwnedPaths, descriptor.Settings, descriptor.PipelinePaths, model:null,
                 gpuPresentation: descriptor.GpuPresentation, profileInitialization: descriptor.ProfileInitialization,
                 pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory,
-                presentationExtent: descriptor.WindowExtent);
+                presentationExtent: descriptor.WindowExtent)
+            { ProductGpuStatistics = descriptor.GpuStatistics };
             return RegisterRenderer(s, renderer, descriptor.GpuFramesInFlight);
         });
     }
@@ -275,12 +277,14 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
         bool gpuPresentation = true, string? pipelineCacheDirectory = null,int gpuFramesInFlight=1)
         => CreateRendererWithTimingAsync(package,gpuPresentation,pipelineCacheDirectory,gpuFramesInFlight,null);
     internal Task<RenderThreadRenderer> CreateRendererWithTimingAsync(DevelopmentPipelinePackage package,
-        bool gpuPresentation,string? pipelineCacheDirectory,int gpuFramesInFlight,string? gpuFrameTimingDirectory,UiOverlayShaderPaths? overlayShaders=null)
+        bool gpuPresentation,string? pipelineCacheDirectory,int gpuFramesInFlight,string? gpuFrameTimingDirectory,
+        UiOverlayShaderPaths? overlayShaders=null,GpuFrameStatistics? gpuStatistics=null)
     {
         ArgumentNullException.ThrowIfNull(package);
         var paths = package.OwnedRuntimePaths();
         var settings = gpuPresentation ? package.Settings with { RenderWidth = 1920, RenderHeight = 1080, OutputWidth = 1920, OutputHeight = 1080 } : package.Settings;
-        return CreateRendererAsync(new(paths.Forward with{OverlayShaders=overlayShaders}, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory,gpuFramesInFlight,gpuFrameTimingDirectory));
+        return CreateRendererAsync(new(paths.Forward with{OverlayShaders=overlayShaders}, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory,gpuFramesInFlight,gpuFrameTimingDirectory)
+        { GpuStatistics = gpuStatistics });
     }
     internal Task<RenderThreadRenderer> AdoptIdleAsync(ForwardRenderer.IdleTransfer transfer,int gpuFramesInFlight=1)
     {

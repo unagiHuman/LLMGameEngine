@@ -201,6 +201,8 @@ public static class ShaderCompiler
                 lines.Add(resource.Kind=="sceneLights"?"float3 _engineDirectLighting(float4 color,float metallic,float roughness,float3 normal,float3 position,float3 viewDirection);":$"{ShaderTypes.Slang(resource.Type)} _engineSample_{resource.Name}({(resource.Kind=="textureCube"?"float3 direction":"float2 uv")}, float lod);");
                 ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
+                if (ThreeDepthCompareSampling.Uses(program, resource.Name))
+                    lines.Add($"float {ThreeDepthCompareSampling.Function(resource.Name)}(float2 uv, float reference);");
                 if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
                     lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.HasTexelLevel ? "float lod" : "")});");
                 var implicitImage = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == resource.Name);
@@ -658,6 +660,7 @@ public static class ShaderCompiler
             ShaderOperation.SampleImageImplicit when node.Arguments.Length == 3 => $"_engineSampleImage_{node.Name}({A(0)}, {A(1)}, {A(2)})",
             ShaderOperation.SampleImageImplicit => $"_engineSampleImage_{node.Name}({A(0)})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
+            ShaderOperation.ThreeDepthCompare => $"{ThreeDepthCompareSampling.Function(node.Name!)}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
             ShaderOperation.SampleSurfaceIdentity => $"_engineSurfaceIdentity_{node.Name}({A(0)})",
             ShaderOperation.DirectLighting => "_engineDirectLighting("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
@@ -740,6 +743,10 @@ internal static class ShaderValidation
         {
             if (PostImageSampling.IsNative(node) && (program.Stage != ShaderStage.Compute || RenderGBufferSampling.RequiresGBuffer(program)))
                 throw ShaderErrors.Fail("SHADER_POST_TEXTURE2D_STAGE", "PostTexture2D requires a Color or ordinary Compute pass.", node);
+            if (node.Operation == ShaderOperation.ThreeDepthCompare &&
+                !(program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null ||
+                  program.Stage == ShaderStage.Compute && !RenderGBufferSampling.RequiresGBuffer(program)))
+                throw ShaderErrors.Fail("SHADER_GLSL_DEPTH_COMPARE_SAMPLE", "Use linear depth comparison in a Three material fragment or fullscreen pass.", node);
             if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null) &&
                 !(node.Arguments.Length == 3 && program.Stage is ShaderStage.Compute or ShaderStage.Vertex && node.Name is { } imageName &&
                   resources.GetValueOrDefault(imageName)?.ThreeSampler is not null))
@@ -928,7 +935,7 @@ internal static class ShaderValidation
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
         void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
         void Merge(int left, int right) => Require(node.Semantic == ShaderGraphBuilder.Merge(A(left), A(right)), "SHADER_SEMANTIC_MISMATCH");
-        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.SampleImageImplicit or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
+        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.ThreeDepthCompare or ShaderOperation.SampleImageImplicit or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
         switch (node.Operation)
         {
             case ShaderOperation.Call:
@@ -1053,6 +1060,15 @@ internal static class ShaderValidation
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None);
                 if (imageFootprint) Require(A(1).Type == ShaderValueType.Float2 && A(2).Type == ShaderValueType.Float2 &&
                     A(1).Semantic == ShaderSemantic.None && A(2).Semantic == ShaderSemantic.None);
+                break;
+            case ShaderOperation.ThreeDepthCompare:
+                Count(2);
+                Require(node.Name is { } depthName && resources?.GetValueOrDefault(depthName) is
+                        { Kind: "texture2D", Semantic: ShaderSemantic.None } &&
+                    A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
+                    A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None &&
+                    node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None,
+                    "SHADER_GLSL_DEPTH_COMPARE_SAMPLE");
                 break;
             case ShaderOperation.Sample2D:
             case ShaderOperation.Sample2DWhen:

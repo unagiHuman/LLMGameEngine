@@ -82,12 +82,20 @@ public static partial class ColorShaderAuthoring
             }
             bool buffer=resource.Kind is "colorBuffer" or "storageBuffer";
             bool packed=packedBuffers&&resource.Kind=="storageBuffer";
-            string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind is "depth2D" or RenderIdentitySampling.Kind||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
+            bool depthCompare = ThreeDepthCompareSampling.Uses(program, resource.Name);
+            string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":depthCompare||resource.Kind is "depth2D" or RenderIdentitySampling.Kind||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
             text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
             int postImage = Array.IndexOf(postImages, resource.Name);
             if (postImage >= 0)
             {
                 string sampler = PostImageSampling.Sampler(resource.Name);
+                if (depthCompare)
+                {
+                    text.Append(ThreeDepthCompareSampling.Source(resource.Name, v, sampler,
+                        $"{PostImageSampling.FirstSamplerBinding(program) + postImage},0"));
+                    slot++;
+                    continue;
+                }
                 text.AppendLine($"[[vk::binding({PostImageSampling.FirstSamplerBinding(program) + postImage},0)]] SamplerState {sampler};");
                 string invalid = finalOnly ? "return float4(asfloat(2143289344));" : "_engineSampleInvalid=true;return float4(0);";
                 string valueGuard = finalOnly ? "" : "if(!_engineSampleFinite(value)){_engineSampleInvalid=true;return float4(0);}";

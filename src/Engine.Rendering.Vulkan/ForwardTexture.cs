@@ -81,10 +81,10 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("TEXTURE_ANISOTROPY_TARGET", $"Texture '{name}' requests anisotropic filtering, which requires Windows Forward.");
     }
 
-    private Sampler CreateImageSampler(Texture2DAsset texture)
-        => CreateImageSampler(texture.Sampler, texture.GenerateMips ? texture.MipCount : 1, texture.GenerateMips);
+    private Sampler CreateImageSampler(Texture2DAsset texture, bool compareDepth = false)
+        => CreateImageSampler(texture.Sampler, texture.GenerateMips ? texture.MipCount : 1, texture.GenerateMips, compareDepth);
 
-    private Sampler CreateImageSampler(TextureSampler settings, int mipCount, bool? generateMips = null)
+    private Sampler CreateImageSampler(TextureSampler settings, int mipCount, bool? generateMips = null, bool compareDepth = false)
     {
         static SamplerAddressMode Wrap(TextureWrap mode) => mode switch
         {
@@ -102,6 +102,8 @@ public sealed unsafe partial class ForwardRenderer
             AddressModeU = Wrap(settings.WrapU),
             AddressModeV = Wrap(settings.WrapV),
             AddressModeW = SamplerAddressMode.ClampToEdge,
+            CompareEnable = compareDepth,
+            CompareOp = compareDepth ? CompareOp.LessOrEqual : default,
             AnisotropyEnable = settings.Anisotropy > 1 && useMips,
             MaxAnisotropy = settings.Anisotropy,
             // A small positive clamp preserves the min/mag decision for non-mip filters.

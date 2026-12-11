@@ -253,6 +253,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             };
             sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
             sampler.CompareLessOrEqual = texture is THREE.DepthTexture { compareFunction: THREE.LessEqualCompare };
+            sampler.ThreeLinearDepthCompare = texture is THREE.DepthTexture { UsesLinearComparison: true };
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);
             glsl.BindResource(name, sampler);
         }

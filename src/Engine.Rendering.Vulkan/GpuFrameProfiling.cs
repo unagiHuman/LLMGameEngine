@@ -341,6 +341,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         _gpuProfileRasterInstances = null;
         var intervalFrame = BeginSynchronousGpuInterval(sequence);
+        // GPU1 may publish in another command when using the legacy copy or an image overlay.
+        // Keep the first draw timestamp through to the publication fence in that case.
+        _synchronousFrameTimingActive = ProductGpuStatistics is not null && _timestampBits != 0;
         try
         {
             SharedGpuFrame frame;
@@ -405,6 +408,7 @@ public sealed unsafe partial class ForwardRenderer
             _pendingDevelopmentMaterialDiagnostic = null;
 #endif
             _recordingIntervalCommand=null;_synchronousIntervalFrame=null;
+            _synchronousFrameTimingActive = _synchronousFrameTimingStarted = false;
             _gpuProfileActive=false;_splitSharedRecording=false;
         }
     }
