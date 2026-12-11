@@ -164,6 +164,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $session1c=$true
     $changedHostFiles=@()
     $beforeMemoryStats=$true
+    $beforeInputReplay=$true
+    $beforeInputReplayHashes=@{'Program.cs'='d4073527db53c0b84bb346ec9a4d1f4df2791d2a3f3fdb0e2e1f68254fffb679';'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
     # Host before window-thread command progress (host-progress.txt).
     $beforeCommandProgress=$true
     $beforeCommandProgressHashes=@{'Program.cs'='2a450d3e61babe9ea188815d45a8105c3a96298e746e81acbd69d12d0b8b8edf';'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
@@ -182,6 +184,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
+        if($canonicalHash -cne $beforeInputReplayHashes[$name]){$beforeInputReplay=$false}
         if($canonicalHash -cne $beforeCommandProgressHashes[$name]){$beforeCommandProgress=$false}
         if($canonicalHash -cne $beforeMemoryStatsHashes[$name]){$beforeMemoryStats=$false}
         if($canonicalHash -cne $beforeWindowResolutionHashes[$name]){$beforeWindowResolution=$false}
@@ -223,7 +226,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    $useCurrentDevelopmentHost=$beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
     if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

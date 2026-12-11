@@ -10,4 +10,6 @@ Keep `ThreeSceneRules.cs` as generated. The standard host supplies input, Inspec
 
 Start with the pinned SDK's `docs/threejs-differences.md` and use `find-api.ps1 -ThreeJs ShaderMaterial` to find the authoring API.
 
-To review every view at once after an edit, run `dev-game.ps1 update -SessionDirectory $session -Capture 'C:/path/edit-2' -Views '1..9' -Sheet`. It writes `edit-2-sheet.png` (all views downscaled in one grid), `edit-2-sheet-diff.png` against the previous sheet of the session, and with `-Crop '4:800,400,320,180'` a native-resolution crop of view 4.
+To review every view after an edit, run `dev-game.ps1 iterate -Project $game -SessionDirectory $session`. It starts the session if needed and produces the nine-view sheet and a difference image once there is a previous capture with the same layout. Use `-View 4` for a single view or `-Crop '4:800,400,320,180'` for a native-resolution crop.
+
+Test the built product with `--input-replay input.json --out end.png --state-out end.json`. The replay sends input to the scene listeners and saves the final image and Inspect state. Use product replay and avoid synthesizing OS keyboard or mouse input. See the pinned SDK's `docs/window-input.md` for the file format.

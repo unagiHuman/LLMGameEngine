@@ -43,6 +43,7 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Outdoor sky, fog, exposure and tone | [outdoor sky and fog](../examples/outdoor-sky-fog/README.md): `AtmosphereSkyAuthoring`, `VolumeFogAuthoring`, `RenderAuthoringComposer` | Small Windows Forward composition; parameters and appearance are starting points, not an accepted photorealistic default. |
 
 ## Choose an API before building your own
+<!-- Search terms: examples by purpose; Three.js examples; technique examples -->
 
 | Need | Available support and limits |
 | --- | --- |

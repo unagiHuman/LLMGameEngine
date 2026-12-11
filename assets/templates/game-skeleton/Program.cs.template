@@ -1,10 +1,13 @@
 using System.Diagnostics;
+using System.Numerics;
+using System.Text.Json;
 using Engine.Assets;
 using Engine.Gameplay;
 using Engine.Gameplay.Scene;
 using Engine.Platform.Windows;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+using ReplayPointerSample = Engine.Gameplay.PointerSample;
 
 #if DEBUG
 long developmentEntry = Stopwatch.GetTimestamp(), developmentLastPresent = 0;
@@ -248,9 +251,14 @@ string? releaseCaptureView = null, releaseCapturePath = null;
 long releaseCaptureTicks = 0;
 SkeletonCaptureBatch? releaseBatch = null;
 SkeletonProductOptions? product = null;
+SkeletonInputReplay? inputReplay = null;
 if (args.Length == 0 || args[0] is not ("--capture-view" or "--capture-views" or "--release-stats" or "--dev-host"))
 {
-    try { product = SkeletonProductOptions.Parse(ref args); }
+    try
+    {
+        product = SkeletonProductOptions.Parse(ref args);
+        if (product.ReplayPath is { } replayPath) inputReplay = SkeletonInputReplay.Read(replayPath);
+    }
     catch (ArgumentException error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 2; return; }
     if (product?.CapturePath is { } capturePath)
     {
@@ -358,6 +366,7 @@ Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","
 bindings.Add(new("pointer",InputSource.Mouse,"left"));
 bindings.Add(new("orbit-wheel", InputSource.Mouse, "wheel", InputActionMode.Delta, -1_000_000, 1_000_000));
 var map = new InputActionMap(bindings);
+var replayMap = inputReplay is null ? null : new InputActionMap(bindings);
 int productWidth = product?.Width ?? 1920, productHeight = product?.Height ?? 1080;
 bool matchWindow = product?.MatchWindow == true;
 var windowOptions = matchWindow
@@ -369,9 +378,9 @@ DevelopmentTiming(devControl, "managed-entry", developmentEntry);
 long developmentStage = Stopwatch.GetTimestamp();
 #endif
 #if DEBUG
-using var window = new GameWindow(map, windowOptions with { Visible = !developmentPrewarm });
+using var window = new GameWindow(map, windowOptions with { Visible = !developmentPrewarm && inputReplay is null });
 #else
-using var window = new GameWindow(map, windowOptions);
+using var window = new GameWindow(map, inputReplay is null ? windowOptions : windowOptions with { Visible = false });
 #endif
 bool allowSurfaceFit = productWidth > 1920 || productHeight > 1080;
 if (matchWindow && !allowSurfaceFit && (window.Width != productWidth || window.Height != productHeight))
@@ -394,6 +403,16 @@ void PresentPointers(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, doubl
     if (game.PresentationInput is { UsesNativePresentationInput: false } input)
         input.PresentPointerInput(pointers, wheelSteps);
 }
+#if !SKELETON_DEV
+void QueueWindowInput(InputActionSnapshot snapshot, (int X, int Y) pointer)
+{
+    game.QueueInput(SkeletonProgramPolicy.MapInput(new(
+        (snapshot["right"].Active ? 1 : 0) - (snapshot["left"].Active ? 1 : 0),
+        (snapshot["forward"].Active ? 1 : 0) - (snapshot["back"].Active ? 1 : 0),
+        snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
+        pointer.X, pointer.Y, snapshot["pointer"].Active, snapshot["pointer"].Pressed)));
+}
+#endif
 #if SKELETON_DEV
 Action<Engine.Gameplay.PointerSample[], double> presentPointerInput =
     (pointers, wheel) => PresentPointers(pointers, wheel);
@@ -402,12 +421,13 @@ game.WindowOutput = (outputWidth, outputHeight);
 try
 {
     if (product?.View is { } view) game.ValidateProductView(view);
-    if (product?.CaptureSeconds is not null)
+    if (inputReplay is not null) releaseCaptureTicks = inputReplay.Ticks;
+    else if (product?.CaptureSeconds is not null)
         releaseCaptureTicks = product.ResolveCaptureTicks(game.ProductCaptureTicksPerSecond);
 }
 catch (ArgumentException error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 2; return; }
 game.ReleaseCaptureView = releaseCaptureView ?? product?.View ?? "";
-game.IsFixedCapture = releaseCaptureView is not null;
+game.IsFixedCapture = releaseCaptureView is not null && inputReplay is null;
 game.HideCaptureOverlay = product?.CapturePath is not null;
 #if SKELETON_DEV
 // SKELETON_DEV_FIXED_VIEW_V1
@@ -1292,10 +1312,7 @@ while (window.IsOpen)
 #if SKELETON_DEV
     SubmitDevelopmentInput();
 #else
-    var pointer = window.PointerPosition;
-    if (!devPaused && devFixedTick < 0) game.QueueInput(SkeletonProgramPolicy.MapInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
-        snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
-        pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed)));
+    if (!devPaused && devFixedTick < 0) QueueWindowInput(snapshot, window.PointerPosition);
     if (!devPaused && !game.HideCaptureOverlay && snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
     if (!devPaused && !game.HideCaptureOverlay && snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
 #endif
@@ -1506,9 +1523,22 @@ while (window.IsOpen)
             else
             {
                 releaseBatch?.Complete(releaseBatchReceipt!);
+                if (inputReplay is not null)
+                    inputReplay.WriteReceipt(product!.ReplayStatePath!, capture.Width, capture.Height, window.Focused, game.Inspect());
                 window.Close();
             }
         }
+#if !SKELETON_DEV
+        else if (inputReplay is not null)
+        {
+            var presentation = game.PresentationInput;
+            var replayInput = inputReplay.Advance(replayMap!, window.Width, window.Height,
+                presentation is { UsesNativePresentationInput: true } ? presentation : null);
+            PresentPointers(inputReplay.Pointers, -replayInput["orbit-wheel"].Value / 120d);
+            QueueWindowInput(replayInput, inputReplay.PointerPosition);
+            game.StepQueued();
+        }
+#endif
         else if (releaseCaptureView is not null) game.Step(default);
 #if SKELETON_DEV
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
@@ -1817,6 +1847,8 @@ internal sealed class SkeletonProductOptions
     internal string? View { get; private set; }
     internal double? CaptureSeconds { get; private set; }
     internal string? CapturePath { get; private set; }
+    internal string? ReplayPath { get; private set; }
+    internal string? ReplayStatePath { get; private set; }
     internal bool WritePng { get; private set; }
     internal int ExtraFrames { get; private set; }
     internal double StatsSeconds { get; private set; }
@@ -1856,7 +1888,7 @@ internal sealed class SkeletonProductOptions
         while (index < source.Length)
         {
             string flag = source[index++];
-            if (flag is "--view" or "--capture" or "--out" or "--frames" or "--stats" or "--width" or "--height")
+            if (flag is "--view" or "--capture" or "--out" or "--frames" or "--stats" or "--width" or "--height" or "--input-replay" or "--state-out")
                 if (!seen.Add(flag)) throw new ArgumentException($"GAME_PRODUCT_ARGUMENT: {flag} is repeated.");
             switch (flag)
             {
@@ -1865,6 +1897,8 @@ internal sealed class SkeletonProductOptions
                 case "--height": options.Height = Axis(Next(flag), flag); options.MatchWindow = true; break;
                 case "--capture": options.CaptureSeconds = Seconds(Next(flag), 0, 600, flag); break;
                 case "--out": options.CapturePath = Path.GetFullPath(Next(flag)); break;
+                case "--input-replay": options.ReplayPath = Path.GetFullPath(Next(flag)); break;
+                case "--state-out": options.ReplayStatePath = Path.GetFullPath(Next(flag)); break;
                 case "--frames":
                     if (!int.TryParse(Next(flag), System.Globalization.NumberStyles.None, Invariant, out int frames) || frames > MaxCaptureTicks)
                         throw new ArgumentException($"GAME_CAPTURE_FRAMES: --frames requires an integer from 0 to {MaxCaptureTicks}.");
@@ -1882,10 +1916,19 @@ internal sealed class SkeletonProductOptions
                 default: host.Add(flag); break;
             }
         }
-        if (options.CaptureSeconds is not null)
+        if (options.ReplayPath is not null)
+        {
+            if (options.ReplayStatePath is not { } state || !Path.GetExtension(state).Equals(".json", StringComparison.OrdinalIgnoreCase) || Path.Exists(state))
+                throw new ArgumentException("GAME_INPUT_REPLAY_STATE: --input-replay requires --state-out <new.json>.");
+            if (options.CaptureSeconds is not null || seen.Contains("--frames") || options.StatsSeconds > 0)
+                throw new ArgumentException("GAME_INPUT_REPLAY_OPTIONS: the replay supplies its own tick count. Use --out <new.png|new.ppm>.");
+        }
+        else if (options.ReplayStatePath is not null)
+            throw new ArgumentException("GAME_INPUT_REPLAY_OPTIONS: --state-out requires --input-replay <file.json>.");
+        if (options.CaptureSeconds is not null || options.ReplayPath is not null)
         {
             if (options.CapturePath is null)
-                throw new ArgumentException("GAME_CAPTURE_OUT: --capture <seconds> requires --out <file.png|file.ppm>.");
+                throw new ArgumentException("GAME_CAPTURE_OUT: --capture and --input-replay require --out <new.png|new.ppm>.");
             if (options.StatsSeconds > 0)
                 throw new ArgumentException("GAME_PRODUCT_ARGUMENT: choose either --capture or --stats.");
             string extension = Path.GetExtension(options.CapturePath);
@@ -1923,6 +1966,177 @@ internal sealed class SkeletonProductOptions
         if (ticks > MaxCaptureTicks)
             throw new ArgumentException($"GAME_CAPTURE_FRAMES: the requested capture exceeds {MaxCaptureTicks} ticks.");
         return ticks;
+    }
+}
+
+internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[] events)
+{
+    private const int MaxFileBytes = 1024 * 1024;
+    private const int MaxTicks = 600 * 64;
+    private const int MaxEvents = 4096;
+    private const string Device = "replay";
+    private readonly HashSet<string> heldKeys = new(StringComparer.Ordinal);
+    private readonly List<ReplayPointerSample> pointers = [];
+    private int nextEvent, tick;
+    private long sequence;
+    private (int X, int Y) position;
+
+    internal int Ticks => ticks;
+    internal (int X, int Y) PointerPosition => position;
+    internal ReadOnlySpan<ReplayPointerSample> Pointers => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pointers);
+
+    internal enum Kind { KeyDown, KeyUp, PointerDown, PointerMove, PointerUp, Wheel }
+    internal readonly record struct Event(int Tick, Kind Kind, string Code = "", string Key = "", int X = 0, int Y = 0,
+        PointerButton Button = PointerButton.Primary, int Steps = 0);
+
+    internal static SkeletonInputReplay Read(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length > MaxFileBytes) throw new ArgumentException("input file exceeds 1 MiB.");
+            using var json = JsonDocument.Parse(file);
+            var root = json.RootElement;
+            CheckFields(root, "version", "ticks", "events");
+            if (root.GetProperty("version").GetInt32() != 1) throw new ArgumentException("version must be 1.");
+            int duration = root.GetProperty("ticks").GetInt32();
+            if (duration is < 1 or > MaxTicks) throw new ArgumentException($"ticks must be 1..{MaxTicks}.");
+            var timeline = root.GetProperty("events");
+            if (timeline.GetArrayLength() > MaxEvents) throw new ArgumentException($"at most {MaxEvents} events are allowed.");
+            var entries = new Event[timeline.GetArrayLength()];
+            int index = 0, previousTick = 0;
+            foreach (var item in timeline.EnumerateArray())
+            {
+                int at = item.GetProperty("tick").GetInt32();
+                if (at < previousTick || at >= duration) throw new ArgumentException($"event {index} must have a tick in 0..{duration - 1} in ascending order.");
+                entries[index++] = ParseEvent(item, at);
+                previousTick = at;
+            }
+            return new(duration, entries);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException)
+        {
+            throw new ArgumentException($"GAME_INPUT_REPLAY_FILE: {path}: {error.Message}", error);
+        }
+    }
+
+    private static Event ParseEvent(JsonElement item, int at)
+    {
+        string type = item.GetProperty("type").GetString() ?? "";
+        Kind kind = type switch
+        {
+            "keyDown" => Kind.KeyDown, "keyUp" => Kind.KeyUp, "pointerDown" => Kind.PointerDown,
+            "pointerMove" => Kind.PointerMove, "pointerUp" => Kind.PointerUp, "wheel" => Kind.Wheel,
+            _ => throw new ArgumentException($"unknown event type '{type}'.")
+        };
+        if (kind is Kind.KeyDown or Kind.KeyUp)
+        {
+            CheckFields(item, "tick", "type", "code", "key");
+            string code = item.GetProperty("code").GetString() ?? "";
+            if (code.Length is < 1 or > 32 || code.Any(c => !char.IsAsciiLetterOrDigit(c)))
+                throw new ArgumentException("code must be a physical key name such as KeyW or Digit2.");
+            string key = item.TryGetProperty("key", out var value) ? value.GetString() ?? "" : DefaultKey(code);
+            if (key.Length is < 1 or > 32 || key.Any(char.IsControl)) throw new ArgumentException("key must be 1..32 printable characters.");
+            return new(at, kind, code, key);
+        }
+        if (kind == Kind.Wheel)
+        {
+            CheckFields(item, "tick", "type", "steps");
+            int steps = item.GetProperty("steps").GetInt32();
+            if (steps is < -1000 or > 1000) throw new ArgumentException("wheel steps must be -1000..1000.");
+            return new(at, kind, Steps: steps);
+        }
+        CheckFields(item, "tick", "type", "x", "y", "button");
+        int x = item.GetProperty("x").GetInt32(), y = item.GetProperty("y").GetInt32();
+        if (x is < short.MinValue or > short.MaxValue || y is < short.MinValue or > short.MaxValue)
+            throw new ArgumentException("pointer coordinates must be signed 16-bit client pixels.");
+        PointerButton button = item.TryGetProperty("button", out var buttonValue) ? buttonValue.GetString() switch
+        {
+            "left" => PointerButton.Primary, "right" => PointerButton.Secondary, "middle" => PointerButton.Middle,
+            _ => throw new ArgumentException("button must be left, right or middle.")
+        } : PointerButton.Primary;
+        return new(at, kind, X: x, Y: y, Button: button);
+    }
+
+    private static void CheckFields(JsonElement item, params string[] allowed)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in item.EnumerateObject())
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
+                throw new ArgumentException($"unexpected or repeated field '{property.Name}'.");
+    }
+
+    private static string DefaultKey(string code) => code switch
+    {
+        ['K', 'e', 'y', >= 'A' and <= 'Z'] => char.ToLowerInvariant(code[3]).ToString(),
+        ['D', 'i', 'g', 'i', 't', >= '0' and <= '9'] => code[5].ToString(),
+        "Space" => " ",
+        _ => code
+    };
+
+    private static string ActionControl(string code) => code switch
+    {
+        "ArrowLeft" => "left", "ArrowRight" => "right", "ArrowUp" => "up", "ArrowDown" => "down",
+        "F5" => "key-74", "F9" => "key-78", "Space" => "space",
+        "ShiftLeft" or "ShiftRight" => "shift", "ControlLeft" or "ControlRight" => "control", "AltLeft" or "AltRight" => "alt",
+        _ => DefaultKey(code).ToLowerInvariant()
+    };
+
+    internal InputActionSnapshot Advance(InputActionMap map, int width, int height, ISkeletonPresentationInput? presentation)
+    {
+        pointers.Clear();
+        while (nextEvent < events.Length && events[nextEvent].Tick == tick)
+        {
+            var entry = events[nextEvent++];
+            switch (entry.Kind)
+            {
+                case Kind.KeyDown:
+                case Kind.KeyUp:
+                    bool down = entry.Kind == Kind.KeyDown;
+                    bool repeat = down && !heldKeys.Add(entry.Code);
+                    if (!down) heldKeys.Remove(entry.Code);
+                    Submit(map, InputSource.Keyboard, ActionControl(entry.Code), down ? 1 : 0);
+                    presentation?.PresentKeyboardInput(new(down, entry.Code, entry.Key, repeat));
+                    break;
+                case Kind.Wheel:
+                    Submit(map, InputSource.Mouse, "wheel", -120 * entry.Steps);
+                    if (entry.Steps != 0) presentation?.PresentWheelInput(entry.Steps);
+                    break;
+                default:
+                    position = (entry.X, entry.Y);
+                    var kind = entry.Kind switch { Kind.PointerDown => PointerEventKind.Down, Kind.PointerUp => PointerEventKind.Up, _ => PointerEventKind.Move };
+                    if (kind != PointerEventKind.Move)
+                    {
+                        string control = entry.Button switch { PointerButton.Secondary => "right", PointerButton.Middle => "middle", _ => "left" };
+                        Submit(map, InputSource.Mouse, control, kind == PointerEventKind.Down ? 1 : 0);
+                    }
+                    var sample = new ReplayPointerSample(++sequence, new(InputSource.Mouse, Device), kind,
+                        new Vector2(entry.X, entry.Y), entry.Button, width, height);
+                    pointers.Add(sample);
+                    presentation?.PresentPointerSample(sample);
+                    break;
+            }
+        }
+        tick++;
+        return map.TakeSnapshot();
+    }
+
+    private static void Submit(InputActionMap map, InputSource source, string control, int value)
+    {
+        if (map.Accepts(source, control)) map.Submit(new(source, Device, control, value));
+    }
+
+    internal void WriteReceipt(string path, uint width, uint height, bool focused, string inspect)
+    {
+        using var state = JsonDocument.Parse(inspect);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        using var writer = new Utf8JsonWriter(stream);
+        writer.WriteStartObject(); writer.WriteNumber("version", 1);
+        writer.WriteNumber("ticks", tick); writer.WriteNumber("events", nextEvent);
+        writer.WriteNumber("width", width); writer.WriteNumber("height", height);
+        writer.WriteBoolean("windowFocused", focused);
+        writer.WritePropertyName("inspect"); state.RootElement.WriteTo(writer); writer.WriteEndObject();
     }
 }
 

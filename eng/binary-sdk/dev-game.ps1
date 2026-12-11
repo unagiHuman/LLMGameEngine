@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
@@ -15,26 +15,34 @@ if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
     Write-Host ('GAME_DEV_STARTUP_ENTRY {0} timestamp={1} frequency={2}' -f
         $entry,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
 }
+$iterate=$Command -eq 'iterate'
+if($iterate){
+    if($View -and $Views){throw 'GAME_DEV_ITERATE_VIEWS: pass either -View or -Views.'}
+    if(!$Views){$Views=if($View){@($View)}else{@('1..9')};$View=$null;$null=$PSBoundParameters.Remove('View')}
+    $Sheet=$true
+    if(!$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference){$NoReview=$true}
+}
+$update=$Command -in @('update','iterate')
 $statsViews=$Command -ceq 'stats' -and $ProductPacing -and $Views -and -not $View -and -not $CaptureTicks
-if(($Views -or $CaptureTicks) -and -not $statsViews -and ($Command -cne 'update' -or -not $Views -or $View)){
+if(($Views -or $CaptureTicks) -and -not $statsViews -and (!$update -or -not $Views -or $View)){
     throw 'GAME_DEV_CAPTURE_BATCH: use update -Capture <new-directory> -Views <list> [-CaptureTicks <list>].'
 }
 if($ProductStatsLog -and $Command -cne 'stats'){throw 'GAME_DEV_PRODUCT_STATS_LOG: pass -ProductStatsLog to stats.'}
-if($ProductPacing -and $Command -and $Command -cnotin @('start','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats -ProductPacing or start -ProductPacing.'}
-if($PresentMode -and $Command -and $Command -cne 'start'){throw 'GAME_DEV_PRESENT_MODE: pass -PresentMode to start.'}
-if($CaptureFormat -and $Command -cne 'update'){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update.'}
+if($ProductPacing -and $Command -and $Command -cnotin @('start','iterate','stats')){throw 'GAME_DEV_PRODUCT_PACING: use stats, iterate or start -ProductPacing.'}
+if($PresentMode -and $Command -and $Command -cnotin @('start','iterate')){throw 'GAME_DEV_PRESENT_MODE: pass -PresentMode to start or iterate.'}
+if($CaptureFormat -and !$update){throw 'GAME_DEV_CAPTURE_FORMAT: pass -CaptureFormat to update or iterate.'}
 if($NoWait -and $Command -cne 'start'){throw 'GAME_DEV_NO_WAIT: pass -NoWait to start.'}
-if((($Review -or $NoReview -or $ReviewReference) -and $Command -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
+if((($Review -or $NoReview -or $ReviewReference) -and !$update) -or ($NoReview -and ($Review -or $ReviewReference))){
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
-if($RebuildScene -and $Command -cne 'update'){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update.'}
-if(($Sheet -or $SheetColumns -or $SheetTileWidth) -and ($Command -cne 'update' -or -not $Views -or -not $Sheet)){
+if($RebuildScene -and !$update){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update or iterate.'}
+if(($Sheet -or $SheetColumns -or $SheetTileWidth) -and (!$update -or -not $Views -or -not $Sheet)){
     throw 'GAME_DEV_SHEET: use update -Capture <new-directory> -Views <list, e.g. 1..9> -Sheet [-SheetColumns 3] [-SheetTileWidth 480].'
 }
-if($Crop -and ($Command -cne 'update' -or $Crop -cnotmatch $(if($Views){'\A[A-Za-z0-9_-]{1,64}:[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}else{'\A[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}))){
+if($Crop -and (!$update -or $Crop -cnotmatch $(if($Views){'\A[A-Za-z0-9_-]{1,64}:[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}else{'\A[0-9]+,[0-9]+,[0-9]+,[0-9]+\z'}))){
     throw 'GAME_DEV_CROP: use update -Capture <path> -Crop <x>,<y>,<width>,<height>, or with -Views, -Crop <view>:<x>,<y>,<width>,<height> (native pixels).'
 }
-if($FixedView -and (($Command -and $Command -cne 'start') -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start -FixedTick <tick> -FixedView <name>.'}
+if($FixedView -and (($Command -and $Command -cnotin @('start','iterate')) -or $null -eq $FixedTick -or $FixedView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z')){throw 'GAME_DEV_FIXED_VIEW: use start or iterate -FixedTick <tick> -FixedView <name>.'}
 $preparedAction=$Command -cin 'prepare-host','stop-prepared-host'
 if($PSBoundParameters.ContainsKey('PreparedHostLifetime') -and $Command -cne 'prepare-host'){throw 'GAME_DEV_PREPARED_HOST_LIFETIME'}
 if(!$preparedAction -and !$SessionDirectory){throw 'GAME_DEV_SESSION_DIRECTORY_REQUIRED'}
@@ -43,7 +51,8 @@ if($preparedAction -and ($SessionDirectory -or $SdkRoot -or $DevToolsDirectory -
     throw 'GAME_DEV_PREPARED_HOST_OPTIONS: supply Project, Dotnet and, for prepare-host, PreparedHostLifetime.'
 }
 if($Command -and !$preparedAction){
-    $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
+    $forward=@{Action=$Command.ToLowerInvariant();SessionDirectory=$SessionDirectory}
+    if(!$iterate -or $PSBoundParameters.ContainsKey('Project')){$forward.Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
     foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene','PresentMode')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Views){$forward.Views=$Views -join ','}

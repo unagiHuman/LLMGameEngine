@@ -4,22 +4,22 @@ In the pinned SDK, use `find-api.ps1 -ThreeJs Reflector` for a Three.js name or 
 
 ## Edit and review the scene
 
-Open PowerShell 7 in the game directory. Start one development session and leave it running while you edit `GameRules.cs` or the GLSL in `AuthorShaders`.
+Open PowerShell 7 in the game directory. Save an edit to `GameRules.cs` or the GLSL in `AuthorShaders` and run `iterate`. It will start the development session if needed and show a sheet with the changes.
 
 ~~~powershell
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
-& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session -FixedTick 0 -Summary
-# Save an edit, then use a fresh capture directory.
-& "$sdk/dev-game.ps1" update -SessionDirectory $session -Views '1..9' -Capture '../MyGame-edit-1' -Summary
+& "$sdk/dev-game.ps1" iterate -Project $PWD.Path -SessionDirectory $session -FixedTick 0
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Open the returned `overview.png` to locate the crops, then open the original-size `crop-*.png` files at 100% to check 1–2 pixel detail. Use `-NoReview` to skip review or `-ReviewReference <folder>` for a reference comparison.
+Open the sheet and its difference from the previous matching capture. Add `-Review` for original-size crops or `-ReviewReference <folder>` for a reference comparison.
 
 Read `SceneDraw.CaptureView` in `SetupScene` to choose each camera. Use `-Views 'wide,near'` for named presets or `-CaptureTicks '0..3'` for consecutive ticks. Look for `captures.tsv` and the PPMs in the capture directory. For large static meshes, opt in by reusing a `RetainedForwardMesh` and calling `draw.Builder.AddRetainedMesh`. Find the commands with `find-api.ps1 -Code scene-capture` and the API with `find-api.ps1 -Type RenderSceneBuilder -Member AddRetainedMesh`.
 
 Use `build-game.ps1` and `check-game.ps1 -Smoke` when checking a standalone product. Use `release-game.ps1` to build, verify and package NativeAOT for delivery. See [scene capture and delivery](../../docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
+
+Test product input with `--input-replay input.json --out end.png --state-out end.json`. The product captures the final frame and records `GameRules.Inspect`. Use this replay and avoid synthesizing OS keyboard or mouse input. See [product input replay](../../docs/window-input.md#product-input-replay).
 
 ## Rendering and game rules
 
