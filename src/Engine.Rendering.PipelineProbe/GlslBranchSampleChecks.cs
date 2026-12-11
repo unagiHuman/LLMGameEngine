@@ -133,6 +133,51 @@ internal static class GlslBranchSampleChecks
         Check("lit-derivative-compatibility", lit.CanonicalJson == LitBranch(true).CanonicalJson &&
             ShaderAuthoringInspection.InspectGlslControl(lit) is { LegacyDerivativeSites.Length: 1, EagerSites.Length: 0 },
             "A previously optimized lit branch retains its derivative placement and canonical IR.");
+
+        const string helperSource = """
+            uniform sampler2D image;
+            varying vec2 vUv;
+            void readPair(sampler2D tex, vec2 p, out vec4 color) {
+                MUTATE
+                vec2 dx = dFdx(p);
+                vec2 dy = dFdy(p);
+                color = 0.5 * (textureGrad(tex, p, dx, dy) + textureGrad(tex, p + 0.25, dx, dy));
+            }
+            void readLayer(sampler2D tex, vec2 p, out vec4 color) {
+                if (p.y > 0.25) readPair(tex, p * 2.0, color);
+                else color = vec4(0.0);
+            }
+            void main() {
+                vec4 a = vec4(0.0), b = vec4(0.0);
+                if (vUv.x > 0.25) {
+                    readLayer(image, vUv, a);
+                    readLayer(image, vUv * 3.0, b);
+                }
+                gl_FragColor = a + b;
+            }
+            """;
+        ShaderProgram HelperBranch(string mutation)
+        {
+            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.ThreeGpu);
+            var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+            glsl.ThreeControlFlow = true;
+            glsl.BindResource("image", graph.Texture2D("image"));
+            var rgba = glsl.CompileMaterial(helperSource.Replace("MUTATE", mutation, StringComparison.Ordinal), "helper-branch.glsl");
+            return graph.BuildSurface("helperBranch", GlslOutputs.Material(graph, rgba), deviceMaterialAbi: true);
+        }
+        var helperBranch = HelperBranch("");
+        var derivatives = helperBranch.Nodes.Where(n => n.Operation is nameof(ShaderOperation.GlslDerivativeX) or nameof(ShaderOperation.GlslDerivativeY)).ToArray();
+        var samples = helperBranch.Nodes.Where(n => n.Operation == nameof(ShaderOperation.SampleImageImplicit)).ToArray();
+        int branchStart = helperBranch.Nodes.First(n => n.Name == "if").Id;
+        var helperControl = ShaderAuthoringInspection.InspectGlslControl(helperBranch);
+        Check("helper-footprints", helperControl is { Branches: 3, EagerSites.Length: 0 } &&
+            derivatives.Length == 4 && derivatives.All(n => n.Id < branchStart) &&
+            samples.Length == 4 && samples.All(n => n.Id > branchStart) &&
+            samples.Select(n => (n.Arguments[1], n.Arguments[2])).Distinct().Count() >= 2,
+            "Two nested invocations compute separate quad footprints before the branch and read textures inside it.");
+        Check("helper-write-fallback", ShaderAuthoringInspection.InspectGlslControl(HelperBranch("p *= 2.0;")) is
+            { Branches: 0, EagerSites.Length: > 0 },
+            "A helper that writes to its coordinate still falls back to eager evaluation.");
         return checks.ToArray();
     }
 }

@@ -99,7 +99,7 @@ public sealed partial class ShaderGlslCompiler
             flow = default;
             if (!TryPrepareRegion(statement, out var prepared)) return false;
             try { flow = ExecuteRuntimeLoop(statement, mask); }
-            finally { foreach (var call in prepared) hoistedFootprints.Remove(call); }
+            finally { ReleaseFootprints(prepared); }
             return true;
         }
 
@@ -120,7 +120,7 @@ public sealed partial class ShaderGlslCompiler
             }
             fixedIterations += (int)count;
             try { flow = ExecuteRuntimeLoop(loop, mask, (int)count); }
-            finally { foreach (var call in prepared) hoistedFootprints.Remove(call); }
+            finally { ReleaseFootprints(prepared); }
             return true;
 
             bool StraightLine(Statement statement) => statement switch
@@ -204,7 +204,7 @@ public sealed partial class ShaderGlslCompiler
             finally
             {
                 runtimeConstructionDepth--;
-                foreach (var call in prepared) hoistedFootprints.Remove(call);
+                ReleaseFootprints(prepared);
             }
             RestoreRuntimeLocals(locals);
             diagnostics.Add(new("SHADER_GLSL_BRANCH_RUNTIME", "info", "Emits a GPU branch for ?:", Source: at));

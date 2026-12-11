@@ -548,6 +548,7 @@ public sealed partial class ShaderGlslCompiler
         private void ValidateFunctions()
         {
             var state=new Dictionary<string,int>(StringComparer.Ordinal);
+            bool collectGradientFootprints = materialFragment && ThreeControlFlow && !unit.HasDiscard;
             IEnumerable<Call> Calls(Expression expression)
             {
                 if(expression is Call call){yield return call;foreach(var a in call.Arguments)foreach(var nested in Calls(a))yield return nested;}
@@ -617,12 +618,23 @@ public sealed partial class ShaderGlslCompiler
                     functionsWithWriteback.Add(function.Identifier.Text);
                     catalog.Reasons[function.Identifier.Text] = "parameter-writeback";
                 }
+                int gradientSamples = 0;
+                bool inputDerivative = false;
                 foreach(var call in Statements(function.Body,function.Identifier.Text))
+                {
                     if(functions.TryGetValue(call.Identifier.Text,out var target))
                     {
                         Visit(target,depth+1);
                         if (functionsWithWriteback.Contains(target.Identifier.Text)) functionsWithWriteback.Add(function.Identifier.Text);
+                        if (functionsWithGradientFootprints.Contains(target.Identifier.Text)) functionsWithGradientFootprints.Add(function.Identifier.Text);
                     }
+                    else if (collectGradientFootprints)
+                    {
+                        gradientSamples += call.Identifier.Text == "textureGrad" ? 1 : 0;
+                        inputDerivative |= call.Identifier.Text is "dFdx" or "dFdy" && call.Arguments is [Name];
+                    }
+                }
+                if (inputDerivative && gradientSamples >= 2) functionsWithGradientFootprints.Add(function.Identifier.Text);
                 state[function.Identifier.Text]=2;
             }
             foreach(var f in unit.Functions)Visit(f,0);
@@ -1623,7 +1635,7 @@ public sealed partial class ShaderGlslCompiler
                 throw TypeError(at, "Cube sampling argument count differs.", operation);
             var cube = Evaluate(call.Arguments[0]).Cube
                 ?? throw TypeError(at, "Cube sampling requires a bound samplerCube.");
-            hoistedFootprints.TryGetValue(call, out var footprint);
+            var footprint = PreparedFootprint(call);
             var numeric = Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]), at);
             var direction = math.As<ShaderFloat3>(numeric, at);
             if (graph.Node(direction.NodeId).Semantic is not (ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal))
@@ -1887,12 +1899,14 @@ public sealed partial class ShaderGlslCompiler
                 if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
                 var arguments=libraryArguments??ReadArguments(call, function);
                 if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
+                var callerFootprints = invokingFootprints;
+                invokingFootprints = (callerFootprints ?? regionFootprints).Calls.GetValueOrDefault(call);
                 try
                 {
                     if(loopDepth>0&&!function.Library&&HasLoop(function))catalog.LoopInlined.Add(name);
                     else if (materialFragment && unit.HasDiscard && graph.NumericChecks == ShaderNumericChecks.FinalOutput &&
                         function.Type.Text == "bool") catalog.Reasons.TryAdd(name, "discard-predicate");
-                    else if(Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
+                    else if(invokingFootprints is null && Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
                     var writeback = function.Parameters.Any(p => p.Qualifier.Text != "in");
                     var results = writeback ? new Data?[arguments.Length] : null;
                     Data returned;
@@ -1921,7 +1935,14 @@ public sealed partial class ShaderGlslCompiler
                         for (int i = 0; i < results.Length; i++)
                             if (results[i] is { } updated) WriteTarget(call.Arguments[i], updated, expressionMask, call.Arguments[i].Span);
                     return returned;
-                }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
+                }
+                finally
+                {
+                    invokingFootprints = callerFootprints;
+                    activeCalls.Remove(name);
+                    functionCosts.TryGetValue(name, out var previous);
+                    functionCosts[name] = (function.Identifier.Span, previous.Calls + 1, previous.Nodes + graph.NodeCount - functionStart);
+                }
             }
             if (name == "shadowVisibility")
             {
@@ -1943,7 +1964,7 @@ public sealed partial class ShaderGlslCompiler
                 RequireMaterialDerivative(at, name);
                 if (unit.HasDiscard) discardCalls.TryAdd(at, name);
                 if (call.Arguments.Length != 1) throw TypeError(at, "Derivative requires one argument.", name);
-                hoistedFootprints.TryGetValue(call, out var footprint);
+                var footprint = PreparedFootprint(call);
                 var value = footprint?.Coordinate ?? Evaluate(call.Arguments[0]);
                 if (value.Type is not ("float" or "vec2" or "vec3" or "vec4"))
                     throw Error("SHADER_GLSL_TYPE", at, "Derivative requires a float or a floating-point vector.", value.Type,
@@ -2053,7 +2074,7 @@ public sealed partial class ShaderGlslCompiler
                     var pass = graph.Not(graph.Less(graph.Component(texel, 0), graph.Component(coordinate, 2), at), at);
                     return new("float", ShaderGlslArithmetic.From(graph.Select(pass, graph.Constant(1f, at), levelZero, at)));
                 }
-                hoistedFootprints.TryGetValue(call, out var footprint);
+                var footprint = PreparedFootprint(call);
                 var uv=math.As<ShaderFloat2>(Numeric(footprint?.Coordinate ?? Evaluate(call.Arguments[1]),at),at);
                 if (resource.Binding.ThreeSampler is { } native)
                 {
