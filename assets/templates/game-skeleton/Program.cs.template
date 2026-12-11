@@ -536,6 +536,7 @@ ForwardRenderer? CreateProductRenderer()
     }
 }
 if (useGpu1 && renderer is null) return;
+var productGpuStats = product is { StatsSeconds: > 0 } ? new GpuFrameStatistics() : null;
 T CreatePresenter<T>(Func<RenderPresentMode, T> create)
 {
     try { return create(presentMode); }
@@ -552,7 +553,8 @@ using var synchronous = renderer is null ? null : CreatePresenter(mode => render
 using var synchronous = renderer is null ? null : CreatePresenter(mode => renderer.CreateWindowPresenter(window.Handle, mode));
 #endif
 using var threaded = useGpu1 ? null : CreatePresenter(mode => RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(),
-    new() { PresentMode = mode, Width = productWidth, Height = productHeight }));
+    new() { PresentMode = mode, Width = productWidth, Height = productHeight, GpuStatistics = productGpuStats }));
+if (productGpuStats is not null) synchronous?.MeasureGpuFrames(productGpuStats);
 string presentSummary = $"GAME_PRESENT gpu={(useGpu1 ? 1 : 2)} mode={(threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode)} cap={(capEnabled ? capRate?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "display" : "off")} hz={framePacer?.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}";
 if (releaseBatch?.ReviewEnabled != true) Console.WriteLine(presentSummary);
 if (matchWindow)
@@ -1786,7 +1788,7 @@ if (releaseSeconds > 0)
         Console.WriteLine($"DISTRIBUTION_FRAME_PACING max={pacing.MaxFramesInFlight} fallback={pacing.FallbackReason ?? "none"} submitted={pacing.SubmittedFrames} peakPending={pacing.PeakPendingFrames} ownerFenceWaits={pacing.OwnerFenceWaits} temporalResetDrains={pacing.TemporalResetDrains}");
     Console.WriteLine("DISTRIBUTION_RESOURCES_RELEASED renderer=0 presenter=0 handles=0");
 }
-productStats?.Report(productFramePacing?.PeakPendingFrames);
+productStats?.Report(productFramePacing?.PeakPendingFrames, productGpuStats!);
 }
 catch (Exception e)
 {
@@ -2181,12 +2183,14 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         return (Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / ordered.Length, ordered[(int)Math.Ceiling(ordered.Length * .95) - 1]);
     }
 
-    internal void Report(int? gpu1PeakPending)
+    internal void Report(int? gpu1PeakPending, GpuFrameStatistics gpuStatistics)
     {
         if (!Complete) throw new InvalidOperationException("GAME_STATS_INCOMPLETE: the window closed before the measurement finished.");
         var (mean, p95) = Summary();
+        var (intervalMean, intervalP95, gpuMean, gpuP95) = gpuStatistics.Summarize(start, last);
+        static string Format(double? value) => value?.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a";
         Console.WriteLine(FormattableString.Invariant(
-            $"GAME_STATS frames={intervals.Count} requestedSeconds={seconds:F6} seconds={Stopwatch.GetElapsedTime(start, last).TotalSeconds:F6} warmupSeconds={Stopwatch.GetElapsedTime(firstPresent, start).TotalSeconds:F6} startQpc={start} endQpc={last} qpcFrequency={Stopwatch.Frequency} meanMs={mean:F6} p95Ms={p95:F6} presentMode={presentMode} peakPending={gpu1PeakPending ?? threadedPeakPending} measurement=product-submission"));
+            $"GAME_STATS frames={intervals.Count} requestedSeconds={seconds:F6} seconds={Stopwatch.GetElapsedTime(start, last).TotalSeconds:F6} warmupSeconds={Stopwatch.GetElapsedTime(firstPresent, start).TotalSeconds:F6} startQpc={start} endQpc={last} qpcFrequency={Stopwatch.Frequency} meanMs={mean:F6} p95Ms={p95:F6} presentMode={presentMode} peakPending={gpu1PeakPending ?? threadedPeakPending} measurement=product-submission gpuIntervalMeanMs={Format(intervalMean)} gpuIntervalP95Ms={Format(intervalP95)} gpuMeanMs={Format(gpuMean)} gpuP95Ms={Format(gpuP95)}"));
     }
 }
 

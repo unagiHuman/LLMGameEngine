@@ -10,7 +10,7 @@ internal static class PostImageSampling
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in program.NodeData)
-            if (IsNative(node)) used.Add(node.Name!);
+            if (IsNative(node) || node.Operation == ShaderOperation.ThreeDepthCompare) used.Add(node.Name!);
         return program.Resources.Where(resource => used.Contains(resource.Name)).Select(resource => resource.Name).ToArray();
     }
     internal static int FirstSamplerBinding(ShaderProgram program)

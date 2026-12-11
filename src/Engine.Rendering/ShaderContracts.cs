@@ -46,6 +46,7 @@ public sealed class ShaderSampled2D
     internal bool NativePostImage { get; init; }
     internal bool ThreeTarget { get; set; }
     internal bool CompareLessOrEqual { get; set; }
+    internal bool ThreeLinearDepthCompare { get; set; }
     internal Engine.Three.THREE.ThreeImageLayout? ThreeImage { get; set; }
     public string Name => Binding.Name;
     public string Kind => Binding.Kind;
@@ -88,7 +89,7 @@ public readonly struct ShaderExpr<T> where T : struct
     public static ShaderExpr<T> operator /(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Divide(a, b);
 }
 
-internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call, BufferExtent, FragmentDerivativeX, FragmentDerivativeY, TextureFootprintLod, GlslDerivativeX, GlslDerivativeY, GlslGradientLod, SampleImageImplicit, GlslTypedNumeric, GlslControl, ViewMatrixColumn }
+internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call, BufferExtent, FragmentDerivativeX, FragmentDerivativeY, TextureFootprintLod, GlslDerivativeX, GlslDerivativeY, GlslGradientLod, SampleImageImplicit, GlslTypedNumeric, GlslControl, ViewMatrixColumn, ThreeDepthCompare }
 internal sealed record ShaderNode(int Id, ShaderOperation Operation, ShaderValueType Type, ShaderSemantic Semantic,
     int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
 public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueType Type, ShaderSemantic Semantic,
@@ -287,6 +288,7 @@ public sealed class ShaderProgram
     public int TotalNodeCount => checked(nodes.Length + graphFunctions.Sum(f => f.NodeData.Length));
     public ShaderResourceBinding[] Resources => [.. resources];
     internal ReadOnlySpan<ShaderNode> NodeData => nodes;
+    internal IReadOnlySet<string>? ThreeComparisonDepthNames { get; }
     internal ReadOnlySpan<ShaderNativeFunction> NativeData => nativeFunctions;
     internal ReadOnlySpan<ShaderResourceBinding> ResourceData => resources;
     internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
@@ -348,6 +350,11 @@ public sealed class ShaderProgram
         if(usesComputeConstantProofs&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_PROOF_STAGE","Finite literal proof reuse requires the Compute stage.",actual:stage.ToString());
         UsesComputeConstantProofs=usesComputeConstantProofs;
         this.nodes = nodes.Select(node => node with { Arguments = [.. node.Arguments], Values = [.. node.Values] }).ToArray();
+        HashSet<string>? comparisonDepthNames = null;
+        foreach (var node in this.nodes)
+            if (node is { Operation: ShaderOperation.ThreeDepthCompare, Name: { } depthName })
+                (comparisonDepthNames ??= new(StringComparer.Ordinal)).Add(depthName);
+        ThreeComparisonDepthNames = comparisonDepthNames;
         if(colorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(output<0||output>=this.nodes.Length||this.nodes[output].Semantic!=ShaderSemantic.LinearColor))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_COLOR_REQUIRED");
         nativeFunctions = functions.Select(ShaderTypes.Copy).ToArray();
         this.graphFunctions = graphFunctions?.Select(f => f.Copy()).ToArray() ?? [];

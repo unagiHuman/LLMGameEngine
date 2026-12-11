@@ -302,9 +302,13 @@ public static partial class THREE
                 if (i > main && target.texture.generateMipmaps)
                     throw new RenderContractException("THREE_TARGET_COLOR_PASS_SAMPLER",
                         $"{draw.Label}: mipmaps require a fullscreen numerical target before the first scene render.");
-                if (target.depthTexture is { } depth && (depth.Layout != DepthSampler ||
-                    i > main || draw.Scene is null))
-                    throw ThreeContract.Unsupported(draw.Label + " depthTexture", "Use a scene target with nearest clamp depth sampling.");
+                if (target.depthTexture is { } depth)
+                {
+                    if (i > main || draw.Scene is null)
+                        throw new RenderContractException("THREE_DEPTH_TARGET", $"{draw.Label}: only a scene draw can produce a DepthTexture.")
+                            { Hint = "Render a scene and camera to the depth target before the fullscreen passes." };
+                    depth.CheckSceneSampler(draw.Label, offscreen: i < main);
+                }
             }
             return (main, ends, additionalCameras);
         }

@@ -7,6 +7,8 @@ public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,s
 {
     /// <summary>Optional renderer-owned driver cache directory; null preserves the uncached default.</summary>
     public string? PipelineCacheDirectory { get; init; }
+    /// <summary>Optional producer timestamp collector for a statistics run.</summary>
+    public GpuFrameStatistics? GpuStatistics { get; init; }
     /// <summary>Surface presentation mode; FIFO remains the default.</summary>
     public RenderPresentMode PresentMode { get; init; } = RenderPresentMode.Fifo;
     /// <summary>Optional fixed image-overlay shaders, separate from the owned pipeline package.</summary>
@@ -35,7 +37,7 @@ public sealed partial class DevelopmentPipelinePackage
         var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
         try
         {
-            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory,options.OverlayShaders).GetAwaiter().GetResult();
+            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory,options.OverlayShaders,options.GpuStatistics).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             // As with the synchronous presenter, the importing constructor owns all duplicated
             // handles, including its failure cleanup. Do not revoke those handles twice.
@@ -73,7 +75,8 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         {
             var descriptor=new RenderThreadRendererDescriptor(paths with{OverlayShaders=options.OverlayShaders??paths.OverlayShaders},null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory)
             {
-                WindowExtent = options.Width == 1920 && options.Height == 1080 ? null : (options.Width, options.Height)
+                WindowExtent = options.Width == 1920 && options.Height == 1080 ? null : (options.Width, options.Height),
+                GpuStatistics = options.GpuStatistics
             };
             renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();

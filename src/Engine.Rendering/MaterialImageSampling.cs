@@ -8,7 +8,7 @@ public static partial class MaterialShaderAuthoring
     /// <summary>Image samplers used by the implicit image operations in the material program.</summary>
     internal static (string Name, int Binding)[] ImageSamplers(ShaderProgram program, ShaderProgram vertex, bool projectedMip = false)
     {
-        var names = program.NodeData.ToArray().Where(node => node.Operation == ShaderOperation.SampleImageImplicit)
+        var names = program.NodeData.ToArray().Where(node => node.Operation is ShaderOperation.SampleImageImplicit or ShaderOperation.ThreeDepthCompare)
             .Select(node => node.Name!).ToHashSet(StringComparer.Ordinal);
         var textures = TextureResources(program);
         if (program.UsesThreeGpuMath) names.UnionWith(textures.Where(texture => texture.Kind == "texture2D").Select(texture => texture.Name));

@@ -304,8 +304,12 @@ public static partial class THREE
                 if (target.format == RedFormat || target.texture.generateMipmaps)
                     throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
                         "Record RedFormat or mipmapped targets as fullscreen draws before the first scene render.");
-                if (texture is DepthTexture depth && (depth != cooked.Layout.Depth || depth.Layout != DepthSampler))
-                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use a cooked nearest-clamp depth attachment.");
+                if (texture is DepthTexture depth)
+                {
+                    if (depth != cooked.Layout.Depth || depth.Layout != cooked.Layout.DepthSampler)
+                        throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Use the cooked depth attachment and its original sampler.");
+                    depth.CheckSceneSampler($"Sampler '{name}'", offscreen: true);
+                }
                 source = new(cooked.Id, SourceKind.View, texture, texture is DepthTexture ? RenderViewPlane.Depth : RenderViewPlane.Color);
                 sources.Add(texture, source);
                 return source;
@@ -356,6 +360,7 @@ public static partial class THREE
             };
             sampler.ThreeTarget = source.Kind != SourceKind.Data;
             sampler.CompareLessOrEqual = source.Texture is DepthTexture { compareFunction: LessEqualCompare };
+            sampler.ThreeLinearDepthCompare = source.Texture is DepthTexture { UsesLinearComparison: true };
             if (source.Texture is ImageTexture image) image.BindSampler(sampler);
             return sampler;
         }

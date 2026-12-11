@@ -214,7 +214,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **GLSL inputs** | | | |
 | `ShaderMaterial.uniforms / ShaderPass.uniforms` | `SkeletonPostPass.Uniforms / AuthorShaderComposition.QueuePostShaderValue` | 骨組みの最終 post では GLSL と同じ名前・型を Bind し、SkeletonPostPass.Uniforms に初期値を与え、UpdateScene の SceneDraw.SetPostShaderValue で更新する。glslTime と glslResolution はホストが供給する。post の画像は PostTexture2D と SkeletonPostPass.Samples を組み合わせる。材質の sampler2D は [名前付き画像](render-diagnostics.md#material_texture_binding)を使う。 | [C#](#example-164) |
 | `projectionMatrix * viewMatrix in a fragment shader` | `ShaderGlslCompiler.BindMaterialCameraProjection` | Windows Forward の材質で mat4 cameraViewProjection が描画中の view を参照する。GLSL の行列とベクトルの積でワールド座標を clip へ変換する。NDC の深度は 0〜1、上端の NDC y は -1。 | [C#](#example-165) |
-| `OrthographicCamera / DepthTexture.compareFunction` | `RenderView2D` | 別カメラから nearest clamp の深度を出力する。LessEqualCompare は sampler2DShadow で比較する。 | [C#](#example-166) |
+| `OrthographicCamera / DepthTexture.compareFunction` | `RenderView2D` | 別カメラから深度を出力する。LessEqualCompare は sampler2DShadow で比較する。別カメラの深度で minFilter と magFilter を LinearFilter にすると、対応デバイスで比較結果を補間する。既定は nearest clamp。 | [C#](#example-166) |
 | `WebGLRenderTarget.texture / DepthTexture in a later material` | `GlslInputs.Material / ShaderGlslCompiler.CompileTranslucentMaterial` | Windows HDR Forward の premultiplied 材質で opaqueColor と opaqueViewDepth を宣言すると、先に描いた不透明面を vScreenUv で読める。深度は device depth ではなく線形の view depth。比較には同じ単位の vViewDepth を使う。 | [C#](#example-167) |
 | `GLSL refract / reflect` | `ShaderGlslCompiler.CompileMaterial` | GLSL の reflect と refract を使える。refract は入射・法線・屈折率の比を受け、全反射のときゼロベクトルを返す。 | [C#](#example-168) |
 | **Light and shadow** | | | |

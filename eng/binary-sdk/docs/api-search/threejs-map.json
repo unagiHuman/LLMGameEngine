@@ -2486,7 +2486,7 @@
       "category": "GLSL inputs",
       "name": "OrthographicCamera / DepthTexture.compareFunction",
       "engine": "RenderView2D",
-      "difference": "別カメラから nearest clamp の深度を出力する。LessEqualCompare は sampler2DShadow で比較する。",
+      "difference": "別カメラから深度を出力する。LessEqualCompare は sampler2DShadow で比較する。別カメラの深度で minFilter と magFilter を LinearFilter にすると、対応デバイスで比較結果を補間する。既定は nearest clamp。",
       "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar depth = new THREE.DepthTexture(64, 64, THREE.FloatType) { compareFunction = THREE.LessEqualCompare };\nvar target = new THREE.WebGLRenderTarget(64, 64, new() { depthTexture = depth, depthBuffer = true });\nvar camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0, 8);\ncamera.position.set(0, 4, 3);\ncamera.lookAt(0, 0, 0);\nrenderer.setRenderTarget(target);\nrenderer.render(new THREE.Scene(), camera);\nrenderer.setRenderTarget(null);\nrenderer.render(new THREE.Scene(), new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
       "refs": [
         "T:Engine.Rendering.RenderView2D"

@@ -149,7 +149,11 @@ public sealed unsafe partial class ForwardRenderer
             slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
             _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;
         }
-        else if(!_splitSharedRecording)Wait();
+        else
+        {
+            AcceptSynchronousFrameTiming(publication);
+            if(!_splitSharedRecording)Wait();
+        }
     }
     private SharedGpuFrame CommitSharedGpuPublication(SharedGpuPublication publication)
     {

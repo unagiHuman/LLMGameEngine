@@ -166,6 +166,12 @@ public static partial class MaterialShaderAuthoring
                     s.AppendLine($"float4 _engineSampleCubeImplicit_{name}(float3 direction,float3 dx,float3 dy){{float len=dot(direction,direction);if(!_engineSurfaceFinite(direction)||!_engineSurfaceFinite(len)||len<1e-12||!_engineSurfaceFinite(dx)||!_engineSurfaceFinite(dy)){{_engineSurfaceInvalid=true;return float4(0);}}float4 value={texture}.SampleGrad(_engineMaterialCubeSampler,direction,dx,dy);if(!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return value;}}");
                 continue;
             }
+            if (ThreeDepthCompareSampling.Uses(program, name))
+            {
+                s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] Texture2D<float> {texture};");
+                s.Append(ThreeDepthCompareSampling.Source(name, texture, "_engineMaterialImageSampler_" + name, $"{samplers[name]},2"));
+                continue;
+            }
             s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] Texture2D<float4> {texture};");
             if (program.UsesThreeGpuMath)
             {
@@ -236,7 +242,27 @@ public static partial class MaterialShaderAuthoring
             }
             if(RenderShadowSampling.RequiresCascades(program))ValidateCascadeShadowReflection(parameters);
             if(resources.Any(r=>r.Kind=="textureCube")){var sampler=P("_engineMaterialCubeSampler");Binding(sampler,5);if(sampler.GetProperty("type").GetProperty("kind").GetString()!="samplerState")throw new RenderContractException("MATERIAL_CUBE_REFLECTION");}
-            for(int i=0;i<resources.Length;i++){var p=P("_engineMaterialTexture"+i);Binding(p,TextureBinding(program,i));var type=p.GetProperty("type");if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!=(resources[i].Kind=="textureCube"?"textureCube":"texture2D"))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");Float4(type.GetProperty("resultType"));var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+            for (int i = 0; i < resources.Length; i++)
+            {
+                var resource = resources[i];
+                var reflected = P("_engineMaterialTexture" + i);
+                Binding(reflected, TextureBinding(program, i));
+                var type = reflected.GetProperty("type");
+                if (type.GetProperty("kind").GetString() != "resource" ||
+                    type.GetProperty("baseShape").GetString() != (resource.Kind == "textureCube" ? "textureCube" : "texture2D"))
+                    throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+                var resultType = type.GetProperty("resultType");
+                if (ThreeDepthCompareSampling.Uses(program, resource.Name))
+                {
+                    if (resultType.GetProperty("kind").GetString() != "scalar" || resultType.GetProperty("scalarType").GetString() != "float32")
+                        throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+                }
+                else Float4(resultType);
+                var sizes = type.GetProperty("sizes");
+                if (sizes.GetArrayLength() != 1 || sizes[0].GetProperty("kind").GetString() != "descriptorTableSlot" ||
+                    sizes[0].GetProperty("value").GetInt32() != 1)
+                    throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+            }
             for(int index=0;index<fieldResources.Length;index++)
             {
                 var fieldResource=P("_engineMaterialField"+index);Binding(fieldResource,FieldBinding(program,index));var type=fieldResource.GetProperty("type");

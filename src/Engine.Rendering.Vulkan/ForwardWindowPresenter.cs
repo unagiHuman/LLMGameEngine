@@ -82,6 +82,15 @@ public sealed class ForwardWindowPresenter : IDisposable
     private readonly bool distributionAuditRegistered;
     internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing)
     { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
+
+    /// <summary>Enable collection before submitting the first frame.</summary>
+    public void MeasureGpuFrames(GpuFrameStatistics statistics)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(statistics);
+        if (sequence != 0) throw new InvalidOperationException("Enable GPU frame statistics before the first frame.");
+        renderer.SetProductGpuStatistics(statistics);
+    }
     /// <summary>Submit a validated authoring frame and return before the GPU finishes it, so the caller can prepare the
     /// next frame meanwhile. EndPresent waits for it, shows it and acknowledges its release; the next BeginPresent,
     /// Present, Resize or capture does that first. Any renderer call made in between first completes the frame, so it

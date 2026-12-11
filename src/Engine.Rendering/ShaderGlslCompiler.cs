@@ -549,6 +549,7 @@ public sealed partial class ShaderGlslCompiler
         {
             var state=new Dictionary<string,int>(StringComparer.Ordinal);
             bool collectGradientFootprints = materialFragment && ThreeControlFlow && !unit.HasDiscard;
+            bool collectImplicitFootprints = collectGradientFootprints && graph.NumericChecks == ShaderNumericChecks.ThreeGpu && !litMaterial;
             IEnumerable<Call> Calls(Expression expression)
             {
                 if(expression is Call call){yield return call;foreach(var a in call.Arguments)foreach(var nested in Calls(a))yield return nested;}
@@ -627,11 +628,14 @@ public sealed partial class ShaderGlslCompiler
                         Visit(target,depth+1);
                         if (functionsWithWriteback.Contains(target.Identifier.Text)) functionsWithWriteback.Add(function.Identifier.Text);
                         if (functionsWithGradientFootprints.Contains(target.Identifier.Text)) functionsWithGradientFootprints.Add(function.Identifier.Text);
+                        if (functionsWithImplicitFootprints.Contains(target.Identifier.Text)) functionsWithImplicitFootprints.Add(function.Identifier.Text);
                     }
                     else if (collectGradientFootprints)
                     {
                         gradientSamples += call.Identifier.Text == "textureGrad" ? 1 : 0;
                         inputDerivative |= call.Identifier.Text is "dFdx" or "dFdy" && call.Arguments is [Name];
+                        if (collectImplicitFootprints && call.Identifier.Text is ("texture" or "texture2D") && call.Arguments is [Name, _])
+                            functionsWithImplicitFootprints.Add(function.Identifier.Text);
                     }
                 }
                 if (inputDerivative && gradientSamples >= 2) functionsWithGradientFootprints.Add(function.Identifier.Text);
@@ -2067,6 +2071,13 @@ public sealed partial class ShaderGlslCompiler
                     var coordinate = math.As<ShaderFloat3>(Numeric(Evaluate(call.Arguments[1]), at), at);
                     var depthUv = graph.Vector2(graph.Component(coordinate, 0), graph.Component(coordinate, 1), at);
                     if (resource.ThreeTarget) depthUv = graph.ToThreeTargetUv(depthUv, at);
+                    if (resource.ThreeLinearDepthCompare)
+                    {
+                        if (vertexEntry)
+                            throw Error("SHADER_GLSL_DEPTH_COMPARE_SAMPLE", at, "Sample a linear comparison depth texture in the fragment shader.");
+                        var visibility = graph.SampleThreeDepthCompare(resource, depthUv, graph.Component(coordinate, 2), at);
+                        return new("float", ShaderGlslArithmetic.From(visibility));
+                    }
                     var levelZero = graph.Constant(0f, at);
                     var texel = ReferenceEquals(resource, postViewDepth)
                         ? ShaderGlslPostView.Sample(graph, resource, depthUv, levelZero, at)
