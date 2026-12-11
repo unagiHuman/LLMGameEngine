@@ -98,7 +98,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         public ForwardMesh? OwnedSource;
         public MeshTarget CopyReceipt() => (MeshTarget)MemberwiseClone();
     }
-    private sealed class MaterialTarget{public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;}
+    private sealed class MaterialTarget
+    {
+        public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;
+        public Dictionary<int, uint>? CubeMipCounts;
+    }
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     /// <summary>Create the default renderer without a pipeline settings/paths pair.
     /// Minimal construction: ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true).</summary>

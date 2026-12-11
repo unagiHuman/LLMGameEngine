@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -702,6 +703,12 @@ public sealed unsafe partial class ForwardRenderer
         if (values is null || target.ValueHash == values.Binding.ContentSha256) return;
         if (values.Uniforms is { } uniforms)
         {
+            if (target.CubeMipCounts is { Count: > 0 } cubeMips)
+            {
+                uniforms = (byte[])uniforms.Clone();
+                foreach (var (offset, mipCount) in cubeMips)
+                    BinaryPrimitives.WriteSingleLittleEndian(uniforms.AsSpan(offset, sizeof(float)), mipCount);
+            }
             Write(target.ProgramUniform!, uniforms);
             target.UniformWrites++;
         }

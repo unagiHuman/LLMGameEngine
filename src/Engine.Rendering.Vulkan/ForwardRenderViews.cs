@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Engine.Rendering;
 using ThreeRenderer = Engine.Three.THREE.WebGLRenderer;
 using System.Runtime.InteropServices;
@@ -70,7 +71,8 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardRenderViewInspection[] _renderViewInspection = [];
     private RenderPass _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass, _fullColorViewDepthPass;
     private RenderPass _byteColorViewPass, _byteColorViewDepthPass;
-    private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View);
+    private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View,
+        MaterialTarget? CubeMaterial = null, int CubeMipOffset = 0);
     private sealed record LocalViewPost(NativeBuffer Source, NativeBuffer Target, List<ViewPostExtent> Extents);
     private readonly record struct ViewPostExtent(ulong Offset, float Width, float Height);
     private sealed record RenderViewDrawValidation(ForwardScene Scene, RenderViews Views, bool DrawingCube, bool Split);
@@ -690,7 +692,7 @@ public sealed unsafe partial class ForwardRenderer
             RestoreLocalRenderViewBindings();
             _renderViewImageBindings.AddRange(bindings);
         }
-        foreach (var binding in bindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+        foreach (var binding in bindings) WriteRenderViewProgramImage(binding);
     }
 
     private void RestoreLocalRenderViewBindings()
@@ -702,7 +704,7 @@ public sealed unsafe partial class ForwardRenderer
     private void RestoreRenderViewProgramImages()
     {
         if (_poisoned || _submitted != _completed) return;
-        foreach (var binding in _renderViewImageBindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.Original);
+        foreach (var binding in _renderViewImageBindings) WriteRenderViewProgramImage(binding, restore: true);
         _renderViewImageBindings.Clear();
         foreach (var binding in _renderViewPostBufferBindings) WriteRenderViewPostBuffer(binding.Set, binding.Original);
         _renderViewPostBufferBindings.Clear();
@@ -816,6 +818,24 @@ public sealed unsafe partial class ForwardRenderer
         var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 3,
             DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &descriptor };
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+    }
+
+    private void WriteRenderViewProgramImage(RenderViewImageBinding binding, bool restore = false)
+    {
+        var image = restore ? binding.Original : binding.View;
+        WriteRenderViewProgramImage(binding.Set, binding.Slot, image);
+        if (binding.CubeMaterial is not { } material || binding.Original.MipLevels == binding.View.MipLevels) return;
+
+        // The descriptor replaces the one-mip fallback. Its LOD guard must read the
+        // replacement's mip count, including on frames that retain the same image.
+        int offset = binding.CubeMipOffset;
+        if (restore) material.CubeMipCounts?.Remove(offset);
+        else (material.CubeMipCounts ??= [])[offset] = image.MipLevels;
+        Span<byte> metadata = stackalloc byte[sizeof(float)];
+        BinaryPrimitives.WriteSingleLittleEndian(metadata, image.MipLevels);
+        // Restoring the descriptor also takes effect if the current local recording is abandoned.
+        if (restore && RecordingLocalFrame) WriteImmediate(material.ProgramUniform!, metadata, (ulong)offset);
+        Write(material.ProgramUniform!, metadata, (ulong)offset);
     }
 
     private void WriteRenderViewProgramImage(DescriptorSet set, uint slot, NativeImage image)

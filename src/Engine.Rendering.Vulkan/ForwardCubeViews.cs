@@ -190,7 +190,7 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = first; i < _renderViewImageBindings.Count; i++)
         {
             var binding = _renderViewImageBindings[i];
-            WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+            WriteRenderViewProgramImage(binding);
         }
     }
 
@@ -199,11 +199,13 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var input in views.CubeMaterialInputs)
         {
             var material = _materials[input.MaterialId];
-            var program = material.Program!.Package.Fragment;
+            var package = material.Program!.Package;
+            var program = package.Fragment;
             int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == input.SampleName);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var original = material.ProgramImages[input.SampleName];
-            bindings.Add(new(material.ProgramSet, slot, original, target.SampleImage));
+            int mipOffset = checked(16 * (MaterialShaderAuthoring.TextureMetadataSlot(program, package.Vertex) + index));
+            bindings.Add(new(material.ProgramSet, slot, original, target.SampleImage, material, mipOffset));
         }
     }
 
