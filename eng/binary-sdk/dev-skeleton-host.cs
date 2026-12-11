@@ -5,6 +5,31 @@ using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 
+// A command that runs on the window thread (a capture that advances many ticks, a combined update
+// that installs its candidate) reports each completed step here. The count is published to
+// host-progress.txt at most twice per second; the session client treats a changed count as progress,
+// so a working command is not discarded by the no-progress limit and a stopped one still is.
+internal static class DevelopmentCommandProgress
+{
+    private static long count, lastWrite;
+
+    internal static void Advance(string control)
+    {
+        count++;
+        long now = Stopwatch.GetTimestamp();
+        if (lastWrite != 0 && Stopwatch.GetElapsedTime(lastWrite, now).TotalMilliseconds < 500) return;
+        lastWrite = now;
+        string path = Path.Combine(control, "host-progress.txt"), temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(temporary, path, true);
+        }
+        catch (IOException) { lastWrite = 0; }
+        catch (UnauthorizedAccessException) { lastWrite = 0; }
+    }
+}
+
 internal static class DevelopmentStartupTiming
 {
     private static readonly bool Enabled = Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1";

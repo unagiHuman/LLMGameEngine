@@ -22,6 +22,21 @@ public sealed unsafe partial class ForwardRenderer
     private int _appearanceResetFrames;
     private Dictionary<string,string>? TemporalAppearanceDetails=>_scheduledTemporalValid?_scheduledAppearanceDetails:_completedAppearanceDetails;
 
+    // The last captured details and the appearance hash of the same frame. The hash covers every input of the
+    // details (light and camera values, material values and identities, assignments, lights, pass uniforms and
+    // shadows), so an equal hash yields equal details. The transparent-layer hash covers fewer inputs and is excluded.
+    private (byte[] Appearance, Dictionary<string,string> Details)? _appearanceDetailsMemo;
+
+    private Dictionary<string,string> AppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments, byte[] appearance)
+    {
+        if (_pipelinePaths?.ColorPipeline?.UsesTransparentLayerHistoryAppearance != true &&
+            _appearanceDetailsMemo is { } memo && appearance.AsSpan().SequenceEqual(memo.Appearance))
+            return memo.Details;
+        var details = CaptureAppearanceDetails(input, assignments);
+        _appearanceDetailsMemo = (appearance, details);
+        return details;
+    }
+
     private Dictionary<string,string> CaptureAppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments)
     {
         var result=new Dictionary<string,string>(StringComparer.Ordinal);
