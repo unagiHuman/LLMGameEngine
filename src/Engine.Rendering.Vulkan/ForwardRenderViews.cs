@@ -188,6 +188,40 @@ public sealed unsafe partial class ForwardRenderer
         return null;
     }
 
+    // The last accepted sampler layout per material. A layout is a pure function of the material's
+    // program, its declared binding and its view/cube sampler routes, so an equal input reuses the
+    // same object (keeping its validation proof and native hash memo). A binding that differs only in
+    // author uniform values (same AuthorUniformLayout) keeps the layout and replaces the values.
+    private sealed record ViewSamplerLayout(RenderViews Views, ShaderProgram Program, MaterialProgramBinding Source,
+        MaterialProgramBinding Layout);
+    private readonly Dictionary<string, ViewSamplerLayout> _viewSamplerLayouts = new(StringComparer.Ordinal);
+
+    private MaterialProgramBinding CachedMaterialSamplerLayout(RenderViews views, string id, ShaderProgram program,
+        MaterialProgramBinding binding)
+    {
+        if (_fullFrameValidation || _legacyCpuPreparation || _legacyMaterialValidation)
+            return views.MaterialSamplerLayout(id, program, binding);
+        if (_viewSamplerLayouts.TryGetValue(id, out var cached) && ReferenceEquals(cached.Program, program) &&
+            views.SameMaterialSamplerRoutes(id, cached.Views))
+        {
+            if (ReferenceEquals(cached.Source, binding))
+            {
+                if (!ReferenceEquals(cached.Views, views)) _viewSamplerLayouts[id] = cached with { Views = views };
+                return cached.Layout;
+            }
+            if (ReferenceEquals(cached.Source.AuthorUniformLayout, binding.AuthorUniformLayout))
+            {
+                var refreshed = ReferenceEquals(cached.Layout, cached.Source) ? binding : cached.Layout.WithAuthorUniforms(binding);
+                _viewSamplerLayouts[id] = new(views, program, binding, refreshed);
+                return refreshed;
+            }
+        }
+        var layout = views.MaterialSamplerLayout(id, program, binding);
+        if (_viewSamplerLayouts.ContainsKey(id) || _viewSamplerLayouts.Count < Math.Max(MaterialProgramLibrary.MaximumMaterials, views.MaterialInputs.Count + views.CubeMaterialInputs.Count))
+            _viewSamplerLayouts[id] = new(views, program, binding, layout);
+        return layout;
+    }
+
     private Dictionary<string, MaterialProgramBinding>? RenderViewProgramBindings(ForwardScene scene)
     {
         if (scene.Views is not { } views) return null;
@@ -195,16 +229,25 @@ public sealed unsafe partial class ForwardRenderer
         var materialIds = views.MaterialInputs.Where(input => input.SampleName is not null).Select(input => input.MaterialId)
             .Concat(views.CubeMaterialInputs.Select(input => input.MaterialId)).Distinct();
         HashSet<string>? castingMaterialIds = null;
+        // One index replaces a scan of every material per reader. A repeated id keeps the original
+        // SingleOrDefault lookup and its failure.
+        var byId = new Dictionary<string, ForwardMaterial?>(scene.Materials.Length, StringComparer.Ordinal);
+        foreach (var item in scene.Materials)
+            if (!byId.TryAdd(item.Id, item)) byId[item.Id] = null;
         foreach (string id in materialIds)
         {
-            var material = scene.Materials.SingleOrDefault(item => item.Id == id);
+            var material = byId.TryGetValue(id, out var indexed) && indexed is not null ? indexed :
+                scene.Materials.SingleOrDefault(item => item.Id == id);
             var binding = material is null ? null : _materialProgramLibrary?.Resolve(material);
             if (binding is null) throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"Material '{id}' requires a named GLSL program.");
             var package = _materialProgramLibrary!.Package(binding.ProgramId);
             if (package.Manifest.MaskedShadowVersion == 1 && (castingMaterialIds ??= CastingMaterialIds(scene)).Contains(id))
                 throw new RenderContractException("RENDER_VIEW_SHADOW_READ_ORDER", $"Masked caster '{id}' would read a view before it is rendered.");
-            bindings.Add(id, views.MaterialSamplerLayout(id, package.Fragment, binding));
+            bindings.Add(id, CachedMaterialSamplerLayout(views, id, package.Fragment, binding));
         }
+        if (_viewSamplerLayouts.Count > bindings.Count)
+            foreach (string id in _viewSamplerLayouts.Keys.Where(id => !bindings.ContainsKey(id)).ToArray())
+                _viewSamplerLayouts.Remove(id);
         return bindings;
     }
 
