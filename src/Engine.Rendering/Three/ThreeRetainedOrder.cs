@@ -30,22 +30,54 @@ public sealed partial class RenderSceneBuilder
 
     private RenderSceneBuilder? batchValueSource;
 
-    internal void SetThreeBatchValues(string id, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
+    // CPU-only staging. A committed frame receives immutable payloads and
+    // private copies of the changed indices and subjects, never these maps.
+    private sealed class BatchScratch
     {
-        BeginEdit(RenderSceneElementKind.Instance, id, batchValue: true);
-        if (batchValueSource is { } source && !instances.ContainsKey(id))
+        internal readonly Dictionary<string, InstanceEntry> Entries = new(StringComparer.Ordinal);
+        internal readonly Dictionary<(RenderSceneElementKind? Kind, string Id), RenderSceneChangeImpact> Changes = [];
+        internal readonly Dictionary<(RenderSceneElementKind Kind, string Id), long> Generations = [];
+        internal readonly HashSet<string> Subjects = new(StringComparer.Ordinal);
+
+        internal void Clear()
         {
-            instances.Add(id, Find(source.instances, id, "instance"));
-            generations.Add((RenderSceneElementKind.Instance, id), source.Generation(RenderSceneElementKind.Instance, id));
+            Entries.Clear();
+            Generations.Clear();
+            Changes.Clear();
+            Subjects.Clear();
         }
-        var entry = Find(instances, id, "instance");
-        var check = new ForwardInstance(entry.ObjectId, 0, 0, entry.World, false, id)
+    }
+    private BatchScratch? batchScratch;
+
+    internal sealed class BatchKey(string id)
+    {
+        internal readonly string Id = id;
+        internal readonly string[] Path = ["Instance:" + id];
+    }
+
+    internal void SetThreeBatchValues(string id, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
+        => SetOwnedThreeBatchValues(new(id), color, (ForwardInstanceAttribute[])attributes.Clone());
+
+    internal void SetOwnedThreeBatchValues(BatchKey key, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
+    {
+        string id = key.Id;
+        BeginEdit(RenderSceneElementKind.Instance, id, key);
+        InstanceEntry entry;
+        if (batchValueSource is { } source)
         {
-            InstanceColor = color,
-            InstanceAttributes = attributes
-        };
-        check.ValidateInstanceValues();
-        instances[id] = entry with { Color = color, Attributes = check.InstanceAttributes };
+            if (!batchScratch!.Entries.TryGetValue(id, out var pending))
+            {
+                entry = Find(source.instances, id, "instance");
+                // The ordinary full-row path still resolves motion identity from the registration.
+                generations.Add((RenderSceneElementKind.Instance, id), source.Generation(RenderSceneElementKind.Instance, id));
+            }
+            else entry = pending;
+        }
+        else entry = Find(instances, id, "instance");
+        ForwardInstance.ValidateInstanceValues(id, color, attributes);
+        var next = entry with { Color = color, Attributes = attributes.Length == 0 ? null : Array.AsReadOnly(attributes) };
+        if (batchValueSource is null) instances[id] = next;
+        else batchScratch!.Entries[id] = next;
         Changed(RenderSceneChangeImpact.Values);
     }
 }

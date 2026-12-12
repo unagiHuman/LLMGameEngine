@@ -153,7 +153,9 @@ public static partial class THREE
             if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
             // The owned target starts a new lifetime each frame. The first draw must
             // initialize its attachments even when subsequent draws will load them.
-            bool drawn = commands.Any(draw => draw.Target == activeTarget);
+            bool drawn = false;
+            foreach (var command in commands)
+                if (command.Target == activeTarget) { drawn = true; break; }
             bool overlay = depthClearRequested && !autoClear && !clearRequested && drawn;
             if (overlay && (scene is null || activeTarget is not null))
                 throw OverlayUnsupported(scene is null ? "clearDepth() before a fullscreen pass" : "clearDepth() before a render-target draw");
@@ -178,37 +180,30 @@ public static partial class THREE
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearValue;
-            var draw = new ThreeDraw(Name("threePass", (uint)commands.Count), activeTarget, scene, camera, material, color)
-            {
-                LoadsTarget = load,
-                Overlay = overlay || split,
-                ScreenRect = screenRect,
-                OrthographicCamera = orthographic,
-                Hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic),
-                Layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget)
-            };
-            if (scene?.overrideMaterial is { } overrideMaterial)
-                draw = draw with { Materials = OverrideMaterials(scene, overrideMaterial, draw.Hidden) };
+            string id = commands.Count < declaration.Length ? declaration[commands.Count].Id : Name("threePass", (uint)commands.Count);
+            var previous = commands.Count < layerDraws.Length ? layerDraws[commands.Count] : null;
+            var hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic, previous?.Hidden);
+            TargetLayout? layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget);
+            var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden) : null;
+            N.Matrix4x4 view = default, projection = default;
+            ForwardCamera? renderCamera = null;
             if (camera is not null)
             {
-                var view = camera.View();
-                var projection = camera.projectionMatrix.value;
-                draw = draw with
-                {
-                    View = view, Projection = projection,
-                    RenderCamera = camera.Forward(view, projection) with { ClearColor = color }
-                };
+                view = camera.View();
+                projection = camera.projectionMatrix.value;
+                renderCamera = camera.Forward(view, projection) with { ClearColor = color };
             }
             if (orthographic is not null)
             {
-                var view = orthographic.View();
-                var projection = orthographic.projectionMatrix.value;
-                draw = draw with
-                {
-                    View = view, Projection = projection,
-                    RenderCamera = orthographic.Forward(view, projection) with { ClearColor = color }
-                };
+                view = orthographic.View();
+                projection = orthographic.projectionMatrix.value;
+                renderCamera = orthographic.Forward(view, projection) with { ClearColor = color };
             }
+            var draw = new ThreeDraw(id, activeTarget, scene, camera, material, color)
+            {
+                LoadsTarget = load, Overlay = overlay || split, ScreenRect = screenRect, OrthographicCamera = orthographic,
+                Hidden = hidden, Layout = layout, Materials = overrides, View = view, Projection = projection, RenderCamera = renderCamera
+            };
             if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);
             MaterialAssignments.Begin(commands.Count);

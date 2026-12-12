@@ -37,7 +37,8 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Actio
         Own(); Require(State.Idle); state = State.Recording;
     }
 
-    internal void Append(TTarget target, ulong targetOffset, ulong targetBytes, ReadOnlySpan<byte> source)
+    internal void Append(TTarget target, ulong targetOffset, ulong targetBytes, ReadOnlySpan<byte> source,
+        Dictionary<int, uint>? cubeMipCounts = null)
     {
         Own(); Require(State.Recording); ArgumentNullException.ThrowIfNull(target);
         if (targetOffset > targetBytes || (ulong)source.Length > targetBytes - targetOffset)
@@ -61,6 +62,14 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Actio
             }
             else reuses++;
             source.CopyTo(storage.AsSpan(bytes, source.Length));
+        }
+        // Patch the slot-owned snapshot before recording. Never mutate a
+        // binding's template or a previous slot still waiting for its fence.
+        if (cubeMipCounts is not null)
+        {
+            Span<byte> destination = snapshot is null ? storage.AsSpan(bytes, source.Length) : snapshot;
+            foreach (var (offset, count) in cubeMipCounts)
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(destination.Slice(offset, sizeof(float)), count);
         }
         writes.Add(new(target, targetOffset, bytes, source.Length, snapshot));
         bytes = next; appends++; copiedBytes += source.Length;

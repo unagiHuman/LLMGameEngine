@@ -713,12 +713,12 @@ public sealed class RenderSceneFrame
         var scene = input.Scene with { Materials = materials };
         var next = input with { Scene = scene };
         var previous = input.Scene.Materials;
-        if (materials.Length != previous.Length) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
+        if (materials.Length != previous.Length) return Revalidated(next with { Scene = scene.WithoutRetainedVersion() });
         if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
         bool instanceRulesChanged = false;
         for (int i = 0; i < materials.Length; i++)
         {
-            if (materials[i]?.Id != previous[i].Id) return Revalidated(next with { Scene = scene with { RetainedVersion = null } });
+            if (materials[i]?.Id != previous[i].Id) return Revalidated(next with { Scene = scene.WithoutRetainedVersion() });
             instanceRulesChanged |= materials[i].Blend != previous[i].Blend ||
                 materials[i].AuthorOrderedPremultiplied != previous[i].AuthorOrderedPremultiplied;
         }
@@ -751,7 +751,7 @@ public sealed class RenderSceneFrame
             RetainedVersion = null,
             Meshes = copyMeshes is null?input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray():copyMeshes(input.Scene.Meshes),
             Materials = copyMaterials is null?input.Scene.Materials.Select(RenderSceneBuilder.CopyMaterial).ToArray():copyMaterials(input.Scene.Materials),
-            Instances = input.Scene.Instances.ToArray()
+            Instances = input.Scene.CopyRows()
         },
         Ui = input.Ui.ToArray()
     };

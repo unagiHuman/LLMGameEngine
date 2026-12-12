@@ -74,6 +74,7 @@ public sealed partial class RenderSceneBuilder
         ForwardMesh[]? meshArray = null;
         ForwardMaterial[]? materialArray = null;
         ForwardInstance[]? rows = null;
+        Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? attributeRows = null;
         var changedMeshes = new List<int>();
         var changedRows = new HashSet<int>();
         var changedMaterials = new HashSet<string>(StringComparer.Ordinal);
@@ -95,10 +96,31 @@ public sealed partial class RenderSceneBuilder
             {
                 int index = previous.Rows[key.Id];
                 var old = oldScene.Instances[index];
-                var edit = instances[key.Id];
+                var edit = batchValueSource is null ? instances[key.Id] : batchScratch!.Entries[key.Id];
                 if (edit.CastShadow != old.CastShadow) return null;
-                (rows ??= (ForwardInstance[])oldScene.Instances.Clone())[index] =
-                    ResolveFrameInstance(key.Id, edit, old.MeshIndex, old.MaterialIndex);
+                // The private batch edit scope changes only tint and attributes.
+                // A color or layout change takes the ordinary complete row path.
+                if (batchValueSource is not null && rows is null && SameBatchLayout(old, edit) &&
+                    (attributeRows?.Count ?? oldScene.RetainedVersion!.AttributeRows?.Count ?? 0) < Math.Max(64, oldScene.Instances.Length / 8))
+                {
+                    attributeRows ??= oldScene.RetainedVersion!.AttributeRows is { } prior ? new(prior) : [];
+                    attributeRows[old.ObjectId] = edit.Attributes!;
+                }
+                else
+                {
+                    if (rows is null)
+                    {
+                        rows = oldScene.CopyRows();
+                        if (attributeRows is not null)
+                            foreach (var (id, attributes) in attributeRows)
+                            {
+                                int slot = oldScene.RetainedVersion!.Layout.Objects[id];
+                                rows[slot] = rows[slot] with { OwnedInstanceAttributes = attributes };
+                            }
+                        attributeRows = null;
+                    }
+                    rows[index] = ResolveFrameInstance(key.Id, edit, old.MeshIndex, old.MaterialIndex);
+                }
                 changedRows.Add(index);
             }
             else if (key.Kind == RenderSceneElementKind.Material)
@@ -132,6 +154,7 @@ public sealed partial class RenderSceneBuilder
         foreach (int index in changedRows.Order())
         {
             var row = scene.Instances[index];
+            // SetThreeBatchValues already validated attribute payloads. These checks use the invariant row fields.
             var mesh = scene.Meshes[row.MeshIndex];
             // Neither a row-value edit nor an in-place geometry replacement can change
             // the count or order of premultiplied instances.
@@ -143,16 +166,30 @@ public sealed partial class RenderSceneBuilder
         if (deviceBudget is not null)
             deviceBudget.ValidateInput(checked(RenderSceneBudget.OwnedInputBytes(scene) + previous.Frame.OwnedUiBytes));
 
-        return PublishRetainedPatch(previous.Frame, scene, binding, previous, changedMeshes.ToArray(), changedRows.Order().ToArray());
+        return PublishRetainedPatch(previous.Frame, scene, binding, previous, changedMeshes.ToArray(), changedRows.Order().ToArray(), attributeRows);
+    }
+
+    private static bool SameBatchLayout(ForwardInstance row, InstanceEntry edit)
+    {
+        if (row.InstanceColor is not { } a || edit.Color is not { } b ||
+            BitConverter.SingleToInt32Bits(a.X) != BitConverter.SingleToInt32Bits(b.X) ||
+            BitConverter.SingleToInt32Bits(a.Y) != BitConverter.SingleToInt32Bits(b.Y) ||
+            BitConverter.SingleToInt32Bits(a.Z) != BitConverter.SingleToInt32Bits(b.Z) ||
+            row.InstanceAttributes is not { } before || edit.Attributes is not { } after ||
+            before.Count != after.Count) return false;
+        for (int i = 0; i < before.Count; i++)
+            if (before[i].Name != after[i].Name || before[i].Type != after[i].Type) return false;
+        return true;
     }
 
     private RenderSceneFrame PublishRetainedPatch(RenderSceneFrame source, ForwardScene scene, ForwardBinding binding,
-        RetainedFrame previous, int[] changedMeshes, int[] changedRows)
+        RetainedFrame previous, int[] changedMeshes, int[] changedRows, Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? attributeRows = null)
     {
         var changes = retainedChanges!;
         var previousVersion = previous.Frame.OwnedScene.RetainedVersion!;
         var version = new RetainedSceneVersion(new object(), previousVersion.Identity, previousVersion.Layout, scene.Instances,
-            changedMeshes, changedRows);
+            changedMeshes, changedRows, attributeRows ??
+                (ReferenceEquals(scene.Instances, previousVersion.LayoutRows) ? previousVersion.AttributeRows : null));
         var frame = source.WithRetainedRevision(scene, binding, Revision,
             changes.Values.Aggregate(RenderSceneChangeImpact.None, (mask, value) => mask | value), version);
         Verify(frame);
@@ -166,7 +203,7 @@ public sealed partial class RenderSceneBuilder
         if (verifyRetainedFrame)
         {
             var input = frame.BorrowForRendering().Input;
-            ForwardFrameValidation.Validate(input with { Scene = input.Scene with { RetainedVersion = null } });
+            ForwardFrameValidation.Validate(input with { Scene = input.Scene.WithoutRetainedVersion() });
         }
         return frame;
     }

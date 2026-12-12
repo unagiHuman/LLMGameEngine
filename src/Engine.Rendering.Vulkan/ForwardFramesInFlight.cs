@@ -40,6 +40,7 @@ public sealed unsafe partial class ForwardRenderer
         internal RenderOwnedMaterialCopyCache.Batch? MaterialCopies;
         internal SharedGpuPublication Publication;
         internal Action? Finish;
+        internal Dictionary<string, AppearanceDetail>? AppearanceReader;
         internal long Serial, RendererId, Enqueued, Started;
         internal long PreparationStarted,AssetsReady,Prepared,SubmittedAt;
         internal long SubmitStarted;
@@ -217,7 +218,7 @@ public sealed unsafe partial class ForwardRenderer
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
             _uploadedRigidMotion = null;
             _uploadedAttributeStorage = [];
-            foreach(var material in _materials.Values)material.ValueHash="";
+            foreach(var material in _materials.Values)material.ValueDigest=null;
             slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;slot.MaterialCopies=null;
             if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
             else
@@ -411,6 +412,7 @@ public sealed unsafe partial class ForwardRenderer
         if(slot.MaterialCopies is{} materialCopies)_ownedMaterialCopies!.Commit(materialCopies);
         slot.MeshCopies=null;slot.MaterialCopies=null;
         slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
+        slot.AppearanceReader = null;
         _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
         var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
             _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);

@@ -201,7 +201,7 @@ public sealed unsafe partial class ForwardRenderer
             var material = _materials[input.MaterialId];
             var package = material.Program!.Package;
             var program = package.Fragment;
-            int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == input.SampleName);
+            int index = TextureResourceIndex(program, input.SampleName);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var original = material.ProgramImages[input.SampleName];
             int metadata = material.Program.TextureMetadataSlot ??= MaterialShaderAuthoring.TextureMetadataSlot(program, package.Vertex);

@@ -184,7 +184,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         _directionalShadowValues[next.Id]=next;_directionalShadowValueRevisions[next.Id]=revision;_directionalSunValues.Add(next.Id);_directionalShadowComposition=nextPlan.Composition;
         foreach(var target in shadowTargets)target.Definition=next;
-        foreach(var item in materials){item.Target.Binding=item.Binding;item.Target.ValueHash=item.Binding.ContentSha256;item.Target.UniformWrites++;}
+        foreach(var item in materials){item.Target.Binding=item.Binding;item.Target.ValueDigest=UniformDigest.From(item.Binding);item.Target.UniformWrites++;}
         foreach(var item in deferredWrites){item.Target.Binding=item.Binding;item.Target.UniformWrites++;item.Target.ValuesPending=true;}
         foreach(var uniform in uniforms.Values){_uniformPreparation[uniform.Id].CommitPublic(uniform.Values,uniform.Owned);_colorUniformValues[uniform.Id]=uniform.Owned;InvalidateTaaUniformAppearance(uniform.Id);ComputeReuseUniformsChanged(uniform.Id,uniform.Values);_uniformPublicUpdates++;}
         _developmentInput=development;_developmentFrame=null;_preparedPreview=null;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;
