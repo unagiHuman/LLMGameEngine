@@ -52,6 +52,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         public required string Id;
         public required MaterialShaderPackage Package;
+        public int? TextureMetadataSlot;
         public required bool Bound;
         public bool HasShadow,HasCascades;
         public Pipeline Forward,Shadow;
@@ -700,22 +701,26 @@ public sealed unsafe partial class ForwardRenderer
                 target.Program!.Package.Fragment, target.Program.Package.Vertex, binding));
     }
 
+    private void WriteMaterialUniforms(MaterialTarget target, byte[] uniforms)
+    {
+        // A retained view can still override the fallback cube. Keep cached
+        // metadata pristine so restoring its descriptor restores its LOD limit.
+        if (target.CubeMipCounts is { Count: > 0 } cubeMips)
+        {
+            uniforms = (byte[])uniforms.Clone();
+            foreach (var (offset, mipCount) in cubeMips)
+                BinaryPrimitives.WriteSingleLittleEndian(uniforms.AsSpan(offset, sizeof(float)), mipCount);
+        }
+        Write(target.ProgramUniform!, uniforms);
+        target.UniformWrites++;
+    }
+
     private void UpdateMaterialProgramUniforms(MaterialTarget target, ForwardMaterial material,
         PreparedMaterialValues? prepared = null)
     {
         var values = prepared?.TargetHash == target.Hash ? prepared : PrepareMaterialValues(target, material);
         if (values is null || target.ValueHash == values.Binding.ContentSha256) return;
-        if (values.Uniforms is { } uniforms)
-        {
-            if (target.CubeMipCounts is { Count: > 0 } cubeMips)
-            {
-                uniforms = (byte[])uniforms.Clone();
-                foreach (var (offset, mipCount) in cubeMips)
-                    BinaryPrimitives.WriteSingleLittleEndian(uniforms.AsSpan(offset, sizeof(float)), mipCount);
-            }
-            Write(target.ProgramUniform!, uniforms);
-            target.UniformWrites++;
-        }
+        if (values.Uniforms is { } uniforms) WriteMaterialUniforms(target, uniforms);
         if (values.Lights is { } lights) Write(target.ProgramLights!, lights);
         if (values.Shadow is { } shadow) Write(target.ProgramShadow!, shadow);
         target.Binding = values.Binding;

@@ -204,7 +204,8 @@ public sealed unsafe partial class ForwardRenderer
             int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == input.SampleName);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var original = material.ProgramImages[input.SampleName];
-            int mipOffset = checked(16 * (MaterialShaderAuthoring.TextureMetadataSlot(program, package.Vertex) + index));
+            int metadata = material.Program.TextureMetadataSlot ??= MaterialShaderAuthoring.TextureMetadataSlot(program, package.Vertex);
+            int mipOffset = checked(16 * (metadata + index));
             bindings.Add(new(material.ProgramSet, slot, original, target.SampleImage, material, mipOffset));
         }
     }

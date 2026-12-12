@@ -967,7 +967,7 @@ public sealed unsafe partial class ForwardRenderer
         var previous = ownedRows ? target.Selection : null;
         var previousInput = target.Input;
         bool sameMembership = previous is not null && previousInput is not null && target.SkipReason is null &&
-            ReferenceEquals(previous.Main.Instances, main.Scene.Instances) &&
+            SameSelectionRows(previous.Main, main.Scene) &&
             SameAdditionalViewMembership(previous.Main.Views!, views) && SameViewMaterials(previous.Main, main.Scene, raster: false);
         (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
             sameMembership ? previousInput!.Scene.Instances : selectedInstances);

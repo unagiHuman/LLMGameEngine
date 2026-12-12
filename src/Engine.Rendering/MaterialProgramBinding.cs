@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 namespace Engine.Rendering;
 
@@ -14,7 +16,9 @@ public sealed class MaterialProgramBinding
     private readonly Dictionary<string,TextureCubeAsset> cubes;
     private readonly Dictionary<string,RenderDirectionalShadow> shadows;
     private readonly Dictionary<string,RenderMaterialFieldBinding> fields;
-    private object? authorUniformLayout;
+    private readonly MaterialProgramBinding? authorUniformLayout;
+    private readonly byte[] contentTemplate;
+    private readonly (string Name, int Offset)[] uniformSlots;
     public RenderBudgetPolicy? DeviceBudget {get;}
     private readonly RenderBudgetPolicy? fieldExtentBudget;
     internal RenderBudgetPolicy? FieldExtentBudget => fieldExtentBudget;
@@ -29,6 +33,20 @@ public sealed class MaterialProgramBinding
     public IReadOnlyDictionary<string,RenderMaterialFieldBinding> Fields=>new Dictionary<string,RenderMaterialFieldBinding>(fields,StringComparer.Ordinal);
     internal bool HasShadowBindings => shadows.Count != 0;
     internal bool HasShadowOrFieldBindings => shadows.Count != 0 || fields.Count != 0;
+    internal bool HasTexture(string name) => textures.ContainsKey(name);
+    internal bool HasCube(string name) => cubes.ContainsKey(name);
+
+    // Public accessors copy dictionaries and uniform arrays for callers. Budgeting only needs sizes.
+    internal long SceneInputBytes()
+    {
+        checked
+        {
+            long bytes = uniforms.Count * 96L + fields.Count * 128L + (Lighting?.BufferBytes ?? 0);
+            foreach (var texture in textures.Values) bytes += texture.LogicalBytes;
+            foreach (var cube in cubes.Values) bytes += cube.LogicalBytes;
+            return bytes;
+        }
+    }
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,Texture2DAsset>? textures=null,RenderLighting? lighting=null,IReadOnlyDictionary<string,TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows=null)
         :this(programId,uniforms,textures,lighting,cubes,shadows,null){}
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,Texture2DAsset>? textures,RenderLighting? lighting,IReadOnlyDictionary<string,TextureCubeAsset>? cubes,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields)
@@ -70,7 +88,7 @@ public sealed class MaterialProgramBinding
         }
         Lighting=lighting;
         string staticIdentity=string.Join('\n',programId,string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)));
-        string contentIdentity=string.Join('\n',programId,string.Join('\n',this.uniforms.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+string.Join(',',p.Value.Select(v=>BitConverter.SingleToInt32Bits(v).ToString("x8",CultureInfo.InvariantCulture))))),string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)));
+        string contentIdentity=string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256));
         if(lighting is not null){staticIdentity+=deviceBudget is null?"\nlighting=v1":"\nlighting-device-bytes="+lighting.BufferBytes.ToString(CultureInfo.InvariantCulture);contentIdentity+="\nlighting="+lighting.ContentSha256;}
         if(this.cubes.Count>0)
         {
@@ -88,7 +106,81 @@ public sealed class MaterialProgramBinding
             staticIdentity+=fieldIdentity;contentIdentity+=fieldIdentity;
         }
         if(deviceBudget is not null){staticIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;contentIdentity+="\n"+MaterialShaderAuthoring.DeviceMaterialCapability;}
-        StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);
+        (contentTemplate, uniformSlots) = CreateContentTemplate(contentIdentity);
+        StaticContentSha256=ShaderTypes.Hash(staticIdentity);
+        ContentSha256=Convert.ToHexStringLower(SHA256.HashData(contentTemplate));
+    }
+
+    // The identity is UTF-8, with ordinal names and eight lower-case hex digits per
+    // float. Only the digits can change during a layout-preserving author update.
+    private (byte[], (string, int)[]) CreateContentTemplate(string suffix)
+    {
+        var slots = new (string, int)[uniforms.Count];
+        var result = new StringBuilder(ProgramId).Append('\n');
+        int offset = Encoding.UTF8.GetByteCount(ProgramId) + 1;
+        int slot = 0;
+        foreach (var (name, components) in uniforms.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (slot != 0) result.Append('\n');
+            result.Append(name).Append('=');
+            offset = checked(offset + Encoding.UTF8.GetByteCount(name) + 1);
+            slots[slot++] = (name, offset);
+            for (int i = 0; i < components.Length; i++)
+            {
+                if (i != 0) result.Append(',');
+                result.Append(CultureInfo.InvariantCulture, $"{BitConverter.SingleToInt32Bits(components[i]):x8}");
+            }
+            offset = checked(offset + components.Length * 9); // last separator is a newline
+        }
+        return (Encoding.UTF8.GetBytes(result.Append('\n').Append(suffix).ToString()), slots);
+    }
+
+    private string UpdatedContentHash()
+    {
+        byte[]? rented = null;
+        Span<byte> bytes = contentTemplate.Length <= 2048 ? stackalloc byte[contentTemplate.Length]
+            : (rented = ArrayPool<byte>.Shared.Rent(contentTemplate.Length)).AsSpan(0, contentTemplate.Length);
+        try
+        {
+            contentTemplate.CopyTo(bytes);
+            foreach (var (name, offset) in uniformSlots)
+            {
+                var components = uniforms[name];
+                for (int i = 0; i < components.Length; i++)
+                {
+                    uint bits = BitConverter.SingleToUInt32Bits(components[i]);
+                    if (!bits.TryFormat(bytes.Slice(offset + i * 9, 8), out _, "x8", CultureInfo.InvariantCulture))
+                        throw new InvalidOperationException("MATERIAL_UNIFORM_IDENTITY");
+                }
+            }
+            Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(bytes, digest);
+            return Convert.ToHexStringLower(digest);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    // All declaration inputs are privately owned and unchanged. Keep a single root
+    // across updates, including when a view supplies a different set of samplers.
+    private MaterialProgramBinding(MaterialProgramBinding layout, Dictionary<string,float[]> owned)
+    {
+        authorUniformLayout = layout.authorUniformLayout ?? layout;
+        ProgramId = layout.ProgramId;
+        DeviceBudget = layout.DeviceBudget;
+        fieldExtentBudget = layout.fieldExtentBudget;
+        Lighting = layout.Lighting;
+        textures = layout.textures;
+        cubes = layout.cubes;
+        shadows = layout.shadows;
+        fields = layout.fields;
+        uniforms = owned;
+        uniformSlots = layout.uniformSlots;
+        contentTemplate = layout.contentTemplate;
+        StaticContentSha256 = layout.StaticContentSha256;
+        ContentSha256 = UpdatedContentHash();
     }
     private RenderContractException InvalidTextureInput(string name, string kind, bool isNull)
     {
@@ -99,18 +191,47 @@ public sealed class MaterialProgramBinding
             $"Material program '{ProgramId}'. Declared samplers are unavailable until shader validation. Supplied '{name}' ({kind}). {reason} {NamedDataTextureHint}");
     }
     public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields,DeviceBudget,fieldExtentBudget);
-    // Only the typed author update path may carry a layout proof across values. The
-    // constructor still owns the values and rejects malformed or nonfinite inputs.
+    // Only the typed author update path may carry a layout proof across values.
     internal object AuthorUniformLayout => authorUniformLayout ?? this;
     internal MaterialProgramBinding WithAuthorUniforms(IReadOnlyDictionary<string, float[]> values)
     {
-        var next = WithUniforms(values);
-        if (next.uniforms.Count == uniforms.Count &&
-            uniforms.All(pair => next.uniforms.TryGetValue(pair.Key, out var value) && value.Length == pair.Value.Length))
-            next.authorUniformLayout = AuthorUniformLayout;
-        return next;
+        if (values.Count != uniforms.Count) return WithUniforms(values);
+        var owned = new Dictionary<string,float[]>(values.Count, StringComparer.Ordinal);
+        foreach (var (key, value) in values)
+        {
+            if (value is null || !uniforms.TryGetValue(key, out var prior) || prior.Length != value.Length)
+                return WithUniforms(values);
+            foreach (float component in value)
+                if (!float.IsFinite(component)) throw new RenderContractException("MATERIAL_UNIFORM_VALUE");
+            owned.Add(key, (float[])value.Clone());
+        }
+        return new(this, owned);
     }
-    internal MaterialProgramBinding WithAuthorUniforms(MaterialProgramBinding source) => WithAuthorUniforms(source.uniforms);
+
+    // Unchanged arrays are private immutable snapshots. Copy only the edited values,
+    // and never retain the mutable author buffers.
+    internal MaterialProgramBinding WithAuthorUniformChanges(Dictionary<string, float[]> changes)
+    {
+        var owned = new Dictionary<string, float[]>(uniforms, StringComparer.Ordinal);
+        foreach (var (key, value) in changes)
+        {
+            if (value is null || !uniforms.TryGetValue(key, out var prior) || prior.Length != value.Length)
+                throw new RenderContractException("MATERIAL_UNIFORM_VALUE");
+            foreach (float component in value)
+                if (!float.IsFinite(component)) throw new RenderContractException("MATERIAL_UNIFORM_VALUE");
+            owned[key] = (float[])value.Clone();
+        }
+        return new(this, owned);
+    }
+    internal MaterialProgramBinding WithAuthorUniforms(MaterialProgramBinding source)
+    {
+        if (ReferenceEquals(AuthorUniformLayout, source.AuthorUniformLayout)) return source;
+        if (uniforms.Count != source.uniforms.Count) return WithUniforms(source.uniforms);
+        foreach (var (name, prior) in uniforms)
+            if (!source.uniforms.TryGetValue(name, out var next) || prior.Length != next.Length)
+                return WithUniforms(source.uniforms);
+        return new(this, source.uniforms);
+    }
     internal ReadOnlySpan<float> AuthorUniformValue(string name) => uniforms[name];
     internal void ValidateAuthorUniformValues(ShaderProgram program) =>
         MaterialShaderAuthoring.ValidateAuthorUniformValues(program, uniforms, textures);

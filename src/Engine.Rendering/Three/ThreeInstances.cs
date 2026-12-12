@@ -287,15 +287,19 @@ public static partial class THREE
             => renderOrders is not null || mesh.material is MeshStandardMaterial { Imported: not null } ? Order(mesh, view) : 0;
 
         private static bool BatchChanged(Batch entry, bool castShadow, bool receiveShadow, float order)
+            => BatchStructureChanged(entry, castShadow, receiveShadow, order) ||
+                ((entry.Mesh as InstancedMesh)?.ColorVersion ?? -1) != entry.ColorVersion ||
+                entry.Attributes.Any(item => item.Source.Version != item.Version);
+
+        private static bool BatchStructureChanged(Batch entry, bool castShadow, bool receiveShadow, float order)
         {
             var mesh = entry.Mesh;
             var instanced = mesh as InstancedMesh;
             return mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Drawn || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
                 castShadow != entry.CastShadow || receiveShadow != entry.ReceiveShadow || order != entry.Order ||
-                (instanced?.instanceMatrix.Version ?? -1) != entry.MatrixVersion || (instanced?.ColorVersion ?? -1) != entry.ColorVersion ||
+                (instanced?.instanceMatrix.Version ?? -1) != entry.MatrixVersion ||
                 mesh.geometry.Revision != entry.GeometryVersion ||
-                (entry.TransparentDraw is not null && mesh.geometry.PositionVersion != entry.GeometryPositionVersion) ||
-                entry.Attributes.Any(item => item.Source.Version != item.Version);
+                (entry.TransparentDraw is not null && mesh.geometry.PositionVersion != entry.GeometryPositionVersion);
         }
 
         private static int BatchCount(Mesh mesh) => mesh is InstancedMesh instanced

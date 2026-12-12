@@ -11,7 +11,15 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineRecordingPlan? _pipelineRecordingPlan;
     private (RenderViews? Views, GraphPass[] Passes, RenderPipelineShaderPaths Paths)? _validatedPostViewInputs;
     private readonly record struct OpaqueDrawRange(int Offset, int Count);
-    private sealed record OpaqueDrawPlan(ForwardScene Scene, bool Instanced, int Visible, OpaqueDrawRange[] Draws);
+    private sealed class OpaqueDrawPlan(ForwardScene scene, bool instanced, int visible, OpaqueDrawRange[] draws)
+    {
+        internal ForwardScene Scene = scene;
+        internal readonly bool Instanced = instanced;
+        internal readonly int Visible = visible;
+        internal readonly OpaqueDrawRange[] Draws = draws;
+        internal int[]? TransparentOffsets;
+        internal Dictionary<uint, int>? Declarations;
+    }
     private readonly ConditionalWeakTable<object, OpaqueDrawPlan> _opaqueDrawPlans = new();
 
     private PipelinePassRecording[]? GetPipelineRecordingPlan(CompiledRenderGraph graph)
@@ -44,6 +52,23 @@ public sealed unsafe partial class ForwardRenderer
         if (reusable) _validatedPostViewInputs = (views, graph.Passes, _pipelinePaths!);
     }
 
+    private object? DrawSelectionOrder(List<ForwardInstance> instances)
+        => _recordingRenderView is { } view
+            ? ReferenceEquals(view.Visible, instances) ? view.Selection?.Order : null
+            : ReferenceEquals(_pipelineInstances, instances) ? _pipelineInstanceSelection?.Order : null;
+
+    // Only consume a plan checked for this exact raster above the transparent queue.
+    // Depth sorting and the per-draw state still use the current camera and materials.
+    private OpaqueDrawPlan? TransparentCandidates(ForwardScene scene, List<ForwardInstance> instances)
+    {
+        if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
+            DrawSelectionOrder(instances) is not { } order || !_opaqueDrawPlans.TryGetValue(order, out var plan) ||
+            !ReferenceEquals(scene, plan.Scene) || plan.Visible != ForwardGeometryVisibleCount) return null;
+        plan.TransparentOffsets ??= Enumerable.Range(0, plan.Visible)
+            .Where(i => scene.Materials[instances[i].MaterialIndex].Blend != ForwardMaterialBlend.Opaque).ToArray();
+        return plan;
+    }
+
     private OpaqueDrawRange[]? PrepareOpaqueDrawRanges(ForwardFrameInput input, List<ForwardInstance> instances)
     {
         if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
@@ -51,16 +76,17 @@ public sealed unsafe partial class ForwardRenderer
 
         // The selection owns the visible prefix and its row order. Slots and native
         // handles are resolved during recording from the current frame.
-        object? order = _recordingRenderView is { } view
-            ? ReferenceEquals(view.Visible, instances) ? view.Selection?.Order : null
-            : ReferenceEquals(_pipelineInstances, instances) ? _pipelineInstanceSelection?.Order : null;
+        object? order = DrawSelectionOrder(instances);
         if (order is null) return null;
         int visible = ForwardGeometryVisibleCount;
         var scene = input.Scene;
         if (_opaqueDrawPlans.TryGetValue(order, out var prior) && prior.Visible == visible &&
-            prior.Instanced == input.Instanced && ReferenceEquals(prior.Scene.Instances, scene.Instances) &&
+            prior.Instanced == input.Instanced && SameSelectionRows(prior.Scene, scene) &&
             prior.Scene.Camera.ThreeRenderOrder == scene.Camera.ThreeRenderOrder && SameViewMaterials(prior.Scene, scene, raster: true))
+        {
+            prior.Scene = scene;
             return prior.Draws;
+        }
 
         bool IsOpaque(int offset)
         {

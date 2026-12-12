@@ -28,9 +28,16 @@ public sealed partial class RenderSceneBuilder
         Changed(RenderSceneChangeImpact.Values);
     }
 
+    private RenderSceneBuilder? batchValueSource;
+
     internal void SetThreeBatchValues(string id, System.Numerics.Vector3 color, ForwardInstanceAttribute[] attributes)
     {
-        BeginEdit(RenderSceneElementKind.Instance, id);
+        BeginEdit(RenderSceneElementKind.Instance, id, batchValue: true);
+        if (batchValueSource is { } source && !instances.ContainsKey(id))
+        {
+            instances.Add(id, Find(source.instances, id, "instance"));
+            generations.Add((RenderSceneElementKind.Instance, id), source.Generation(RenderSceneElementKind.Instance, id));
+        }
         var entry = Find(instances, id, "instance");
         var check = new ForwardInstance(entry.ObjectId, 0, 0, entry.World, false, id)
         {

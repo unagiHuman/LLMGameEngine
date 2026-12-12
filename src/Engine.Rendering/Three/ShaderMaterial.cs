@@ -70,7 +70,7 @@ public static partial class THREE
         public bool toneMapped { get; }
         public float? displacementBound { get; }
         internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; }
-        private readonly (string Name, int Size)[] matrixLayout;
+        private readonly (string Name, string[] Columns)[] matrixLayout;
         private readonly UniformArray[] arrayLayout;
         private readonly int inactiveSamplers;
         public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
@@ -153,7 +153,8 @@ public static partial class THREE
                 .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
             inactiveSamplers = uniforms.Count(pair => pair.Value?.rawValue is Texture && !Samplers.ContainsKey(pair.Key));
             matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
-                .Select(pair => (pair.Key, pair.Value.rawValue is Matrix3 ? 3 : 4)).ToArray();
+                .Select(pair => (pair.Key, Enumerable.Range(0, pair.Value.rawValue is Matrix3 ? 3 : 4)
+                    .Select(i => MatrixColumn(pair.Key, i)).ToArray())).ToArray();
             arrayLayout = uniforms.Where(pair => pair.Value?.rawValue is Array)
                 .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
             UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
@@ -246,13 +247,11 @@ public static partial class THREE
         {
             foreach (var (name, binding, type) in UniformLayout)
                 ThreeMaterialRecipe.BindUniform(graph, glsl, GlslUniformName(name), binding, type);
-            foreach (var (name, size) in matrixLayout)
-                if (size == 3)
-                    glsl.BindMatrix(name, Enumerable.Range(0, 3)
-                        .Select(i => graph.Uniform<ShaderFloat3>(MatrixColumn(name, i))).ToArray());
+            foreach (var (name, columns) in matrixLayout)
+                if (columns.Length == 3)
+                    glsl.BindMatrix(name, columns.Select(column => graph.Uniform<ShaderFloat3>(column)).ToArray());
                 else
-                    glsl.BindMatrix(name, Enumerable.Range(0, 4)
-                        .Select(i => graph.Uniform<ShaderFloat4>(MatrixColumn(name, i))).ToArray());
+                    glsl.BindMatrix(name, columns.Select(column => graph.Uniform<ShaderFloat4>(column)).ToArray());
             foreach (var array in arrayLayout) array.Bind(graph, glsl);
         }
 
@@ -260,13 +259,14 @@ public static partial class THREE
         {
             BeforeRead?.Invoke();
             foreach (var (name, binding, type) in UniformLayout) yield return (binding, Read(name, type));
-            foreach (var (name, size) in matrixLayout)
+            foreach (var (name, columns) in matrixLayout)
             {
+                int size = columns.Length;
                 var matrix = uniforms.GetValueOrDefault(name)?.rawValue;
                 if (size == 3 && matrix is not Matrix3 || size == 4 && matrix is not Matrix4)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix{size}.");
                 for (int i = 0; i < size; i++)
-                    yield return (MatrixColumn(name, i), matrix is Matrix3 mat3
+                    yield return (columns[i], matrix is Matrix3 mat3
                         ? FiniteUniform(name, ShaderValueType.Float3, new(mat3.Column(i), 0))
                         : FiniteUniform(name, ShaderValueType.Float4, ((Matrix4)matrix!).Column(i)));
             }
@@ -280,7 +280,7 @@ public static partial class THREE
 
         internal string UniformSignature() => string.Join("\n",
             UniformLayout.Select(input => input.Name + ":" + input.Type)
-                .Concat(matrixLayout.Select(matrix => matrix.Size == 4 ? matrix.Name : matrix.Name + ":mat3"))
+                .Concat(matrixLayout.Select(matrix => matrix.Columns.Length == 4 ? matrix.Name : matrix.Name + ":mat3"))
                 .Concat(arrayLayout.Select(array => FormattableString.Invariant($"{array.Name}:{array.ArrayType.Name}:{array.Length}"))));
 
         private static (string Source, int Lines) FormatDefines(Dictionary<string, object?> defines)
@@ -642,16 +642,21 @@ public static partial class THREE
             yield return (CameraNames[8], new(ShaderValueType.Float3, new(eye, 0)));
         }
 
+        private static readonly string[] ModelColumns = Enumerable.Range(0, 4).Select(i => ColumnName("engineThreeBatchModel", i)).ToArray();
+        private static readonly string[] InverseColumns = Enumerable.Range(0, 4).Select(i => ColumnName("engineThreeBatchInverse", i)).ToArray();
+
         internal static IEnumerable<(string Name, ThreeUniformValue Value)> ObjectValues(N.Matrix4x4 model)
         {
             if (!N.Matrix4x4.Invert(model, out var inverse))
                 throw new RenderContractException("THREE_INSTANCE_TRANSFORM", "InstancedMesh matrixWorld is singular.");
-            foreach (var (prefix, matrix) in new[] { ("engineThreeBatchModel", model), ("engineThreeBatchInverse", inverse) })
+            for (int i = 0; i < 2; i++)
             {
-                yield return (ColumnName(prefix, 0), new(ShaderValueType.Float4, new(matrix.M11, matrix.M12, matrix.M13, matrix.M14)));
-                yield return (ColumnName(prefix, 1), new(ShaderValueType.Float4, new(matrix.M21, matrix.M22, matrix.M23, matrix.M24)));
-                yield return (ColumnName(prefix, 2), new(ShaderValueType.Float4, new(matrix.M31, matrix.M32, matrix.M33, matrix.M34)));
-                yield return (ColumnName(prefix, 3), new(ShaderValueType.Float4, new(matrix.M41, matrix.M42, matrix.M43, matrix.M44)));
+                var matrix = i == 0 ? model : inverse;
+                var columns = i == 0 ? ModelColumns : InverseColumns;
+                yield return (columns[0], new(ShaderValueType.Float4, new(matrix.M11, matrix.M12, matrix.M13, matrix.M14)));
+                yield return (columns[1], new(ShaderValueType.Float4, new(matrix.M21, matrix.M22, matrix.M23, matrix.M24)));
+                yield return (columns[2], new(ShaderValueType.Float4, new(matrix.M31, matrix.M32, matrix.M33, matrix.M34)));
+                yield return (columns[3], new(ShaderValueType.Float4, new(matrix.M41, matrix.M42, matrix.M43, matrix.M44)));
             }
         }
 

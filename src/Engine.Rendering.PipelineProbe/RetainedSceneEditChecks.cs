@@ -49,6 +49,72 @@ internal static partial class Program
             updated.Scene.Instances[2].World.M41 == -.25f && updated.Binding.Tick == 1,
             "A material, a retained collection and the binding can change independently.");
 
+        var batch = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("mesh"))
+            .AddOpaqueMaterial("material", Vector4.One).AddCamera("main", ForwardCamera.Patch)
+            .AddInstances("rows", "mesh", "material", [Matrix4x4.Identity, Matrix4x4.Identity], 1);
+        var original = batch.BuildRetainedFrame(binding, "main");
+        var revision = batch.Revision;
+        var rejected = batch.TryEdit(revision, edit =>
+        {
+            edit.SetThreeBatchValues("rows/0000000000", Vector3.Zero, []);
+            edit.SetThreeBatchValues("rows/0000000001", Vector3.One,
+                [new("phase", ShaderValueType.Float, new(float.NaN, 0, 0, 0))]);
+        }, batchValuesOnly: true);
+        Check("retained-batch-reject", !rejected.Applied && rejected.Diagnostics[0].Code == "INSTANCE_ATTRIBUTE_VALUE" &&
+            batch.Revision == revision && ReferenceEquals(original, batch.BuildRetainedFrame(binding, "main")),
+            "A rejected second row publishes neither the first edit nor a frame revision.");
+        var applied = batch.TryEdit(revision, edit => edit.SetThreeBatchValues("rows/0000000001", Vector3.One,
+            [new("phase", ShaderValueType.Float, new(.5f, 0, 0, 0))]), batchValuesOnly: true);
+        var changed = batch.BuildRetainedFrame(binding, "main").ToForwardFrameInput();
+        ForwardFrameValidation.Validate(changed);
+        Check("retained-batch-values", applied.Applied && batch.Revision == revision + 1 &&
+            changed.Scene.Instances[0].InstanceColor == original.ToForwardFrameInput().Scene.Instances[0].InstanceColor &&
+            changed.Scene.Instances[1].InstanceAttributes![0].Value.X == .5f &&
+            original.ToForwardFrameInput().Scene.Instances[1].InstanceAttributes is null,
+            "A subsequent batch edit keeps the other registrations and the original snapshot intact.");
+
+        long oneAttribute = RenderSceneBudget.InputBytes(changed.Scene);
+        var limited = new RenderSceneBuilder(new RenderBudgetPolicy(inputBytes: oneAttribute))
+            .AddMesh(ForwardGeometry.Quad("mesh")).AddOpaqueMaterial("material", Vector4.One)
+            .AddCamera("main", ForwardCamera.Patch)
+            .AddInstances("rows", "mesh", "material", [Matrix4x4.Identity, Matrix4x4.Identity], 1);
+        var first = limited.BuildRetainedFrame(binding, "main");
+        RenderSceneEditResult SetAttribute(string id, bool present) => limited.TryEdit(limited.Revision,
+            edit => edit.SetThreeBatchValues(id, Vector3.One,
+                present ? [new("phase", ShaderValueType.Float, Vector4.Zero)] : []), batchValuesOnly: true);
+        Check("retained-budget-exact", SetAttribute("rows/0000000000", true).Applied &&
+            RenderSceneBudget.OwnedInputBytes(limited.BuildRetainedFrame(binding, "main").OwnedScene) == oneAttribute,
+            "The first attribute fits exactly at the full scene byte count.");
+        var accepted = limited.BuildRetainedFrame(binding, "main");
+        var overflow = SetAttribute("rows/0000000001", true);
+        Check("retained-budget-overflow", !overflow.Applied && overflow.Diagnostics[0].Code == "DEVICE_BUDGET_INPUT" &&
+            ReferenceEquals(accepted, limited.BuildRetainedFrame(binding, "main")),
+            "Adding another attribute exceeds the budget and leaves the accepted frame intact.");
+        Check("retained-budget-shrink", SetAttribute("rows/0000000000", false).Applied &&
+            RenderSceneBudget.OwnedInputBytes(limited.BuildRetainedFrame(binding, "main").OwnedScene) ==
+                RenderSceneBudget.InputBytes(first.OwnedScene) &&
+            SetAttribute("rows/0000000001", true).Applied &&
+            RenderSceneBudget.OwnedInputBytes(accepted.OwnedScene) == oneAttribute,
+            "Removing a value frees its bytes for another row and leaves the older snapshot unchanged.");
+
+        var blends = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("mesh"))
+            .AddOpaqueMaterial("a", Vector4.One).AddOpaqueMaterial("b", Vector4.One)
+            .AddCamera("main", ForwardCamera.Patch)
+            .AddInstance("first", "mesh", "a", Matrix4x4.Identity, 1, castShadow: false)
+            .AddInstance("second", "mesh", "b", Matrix4x4.Identity, 2, castShadow: true)
+            .BuildRetainedFrame(binding, "main");
+        var slots = blends.PrivateMaterials;
+        var alpha = slots[0] with { Blend = ForwardMaterialBlend.AlphaBlend };
+        _ = blends.WithMaterials([alpha, slots[1]]);
+        Expect("retained-blend-selection", "MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED", () =>
+            blends.WithMaterials([slots[0], slots[1] with { Blend = ForwardMaterialBlend.AlphaBlend }]));
+        Expect("retained-blend-current-rule", "MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED", () =>
+            blends.WithMaterials([slots[0], slots[1] with { Blend = ForwardMaterialBlend.Additive }]));
+        _ = blends.WithMaterials([alpha, slots[1]]);
+
+        Expect("retained-blend-unordered", "MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED", () =>
+            initial.WithMaterials([initial.PrivateMaterials[0] with { Blend = ForwardMaterialBlend.Premultiplied }]));
+
         static void Expect(string test, string code, Action edit)
         {
             try { edit(); }

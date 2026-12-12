@@ -268,11 +268,10 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances, bool shareWithViews,
-        PipelineInstanceSelection? selection)
+        PipelineInstanceSelection? selection, ForwardAttributeLayout?[] layouts)
     {
         var previousOrder = _sharedAttributeOrder;
         _sharedAttributeOrder = null;
-        var layouts = SceneAttributeLayouts(scene);
         int bytes = ValidateForwardAttributeInputs(scene, layouts);
         if (bytes == 0)
         {
