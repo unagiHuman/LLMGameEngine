@@ -185,6 +185,7 @@ public static partial class THREE
             /// <summary>Drawn rows. An InstancedMesh whose count changed keeps all capacity rows registered and
             /// collapses the rows past count, so later count changes patch transforms instead of the row set.</summary>
             internal int Drawn { get; init; } = Worlds.Length;
+            internal bool CheckStableCount { get; init; }
         }
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
@@ -295,7 +296,7 @@ public static partial class THREE
         {
             var mesh = entry.Mesh;
             var instanced = mesh as InstancedMesh;
-            return mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Drawn || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
+            return entry.CheckStableCount || mesh.geometry != entry.Geometry || BatchCount(mesh) != entry.Drawn || mesh.World != entry.ObjectWorld || mesh.frustumCulled != entry.FrustumCulled ||
                 castShadow != entry.CastShadow || receiveShadow != entry.ReceiveShadow || order != entry.Order ||
                 (instanced?.instanceMatrix.Version ?? -1) != entry.MatrixVersion ||
                 mesh.geometry.Revision != entry.GeometryVersion ||
@@ -325,8 +326,14 @@ public static partial class THREE
                 return previous;
 
             int count = BatchCount(mesh);
-            // After the first count change, an InstancedMesh keeps its capacity rows (see Batch.Drawn).
-            bool collapse = instanced is not null && previous is not null &&
+            // Keep the transition frame (including one-shot captures) intact. If the
+            // replacement owner's count settles, retire its spare rows once: even
+            // collapsed rows run the vertex shader in every view. A changing count
+            // keeps the ordinary capacity and transform patches. Forward needs at
+            // least one registered row, so do not trim the last batch to zero.
+            bool trim = previous is { CheckStableCount: true } && previous.Drawn == count &&
+                (count > 0 || nodes.Any(static node => node.Object is Mesh m && (!IsBatch(m) || BatchCount(m) > 0)));
+            bool collapse = !trim && instanced is not null && previous is not null &&
                 (previous.Worlds.Length != previous.Drawn || count != previous.Drawn);
             int rows = collapse ? instanced!.Capacity : count;
             if (instanced is null) budget.ValidateInput(checked((long)count * (256 + attributes.Length * 32L)));
@@ -413,7 +420,8 @@ public static partial class THREE
                 }
             }
             return new(id, first, reserved, mesh, mesh.geometry, geometry, mesh.World, mesh.frustumCulled, castShadow, receiveShadow, order, matrixVersion,
-                colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw) { Drawn = count };
+                colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw)
+                { Drawn = count, CheckStableCount = firstUpdateOfReplacement && rows > count };
         }
 
         private static N.Vector3 BatchSortPosition(Mesh mesh, ReadOnlySpan<N.Matrix4x4> localRows, bool boundsChanged)
