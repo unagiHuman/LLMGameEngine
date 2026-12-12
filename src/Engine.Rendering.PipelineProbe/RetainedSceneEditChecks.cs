@@ -1,5 +1,7 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -32,6 +34,7 @@ internal static partial class Program
 
         scene.SetInstanceTransforms("copies", 1, [Matrix4x4.CreateTranslation(.25f, 0, 0)]);
         var moved = scene.BuildRetainedFrame(binding, "main", shadowEnabled: false);
+        CheckRetainedFrameRows(initial.OwnedScene, moved.OwnedScene);
         var before = initial.ToForwardFrameInput();
         var after = moved.ToForwardFrameInput();
         ForwardFrameValidation.Validate(after);
@@ -125,5 +128,66 @@ internal static partial class Program
             }
             Check(test, false, $"Expected {code} at the edit boundary.");
         }
+    }
+
+    private static void CheckRetainedFrameRows(ForwardScene initial, ForwardScene moved)
+    {
+        var summary = new ForwardRenderer.RetainedFrameRows();
+        Check("retained-row-initial", summary.Prepare(initial, false) && summary.Crossfades == 0 &&
+            summary.ShadowlessByMaterial.Count == 0, "Initial rows are all receivers.");
+        var assignments = summary.Assignments;
+        Check("retained-row-pose", summary.Prepare(moved, false) && ReferenceEquals(assignments, summary.Assignments),
+            "Moving a row preserves the assignment bytes.");
+
+        // Exercise journal changes independently of edits the builder currently promotes to a rebuild.
+        ForwardScene Patch(ForwardScene source, int index, ForwardInstance replacement)
+        {
+            var rows = source.Instances.ToArray();
+            rows[index] = replacement;
+            var previous = source.RetainedVersion!;
+            return source with { Instances = rows, RetainedVersion = new(new object(), previous.Identity,
+                previous.Layout, rows, [], [index]) };
+        }
+        var one = Patch(moved, 0, moved.Instances[0] with { ReceiveShadow = false, LodCrossfade = new(0, .5f) });
+        var two = Patch(one, 1, one.Instances[1] with { ReceiveShadow = false });
+        var last = Patch(two, 0, moved.Instances[0]);
+        Check("retained-row-shadow-lod", summary.Prepare(one, false) && summary.Prepare(one, false) &&
+            summary.Crossfades == 1 && summary.ShadowlessByMaterial[0] == 1 &&
+            summary.Prepare(two, false) && summary.ShadowlessByMaterial[0] == 2 &&
+            summary.Prepare(last, false) && summary.ShadowlessByMaterial[0] == 1 && summary.Crossfades == 0 &&
+            ReferenceEquals(assignments, summary.Assignments), "Apply each change once, including removals.");
+        Check("retained-row-gap", summary.Prepare(initial, false) && summary.Prepare(two, false) &&
+            summary.Crossfades == 1 && summary.ShadowlessByMaterial[0] == 2 &&
+            !ReferenceEquals(assignments, summary.Assignments), "A missed revision requires a fresh scan.");
+        Check("retained-row-unproven", !summary.Prepare(two, true) &&
+            !summary.Prepare(two with { Instances = two.Instances.ToArray() }, false) &&
+            !summary.Prepare(two with { RetainedVersion = null }, false), "Only private, proven rows may use the cache.");
+
+        using var cache = new ForwardRenderer.AppearanceRowHash();
+        var instances = Enumerable.Repeat(initial.Instances[0], 2048).ToArray();
+        bool Matches(byte prefix, byte suffix, object? key, bool expectHit)
+        {
+            using var start = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var reference = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            start.AppendData([prefix]);
+            reference.AppendData([prefix]);
+            using var resumed = cache.Append(start, instances, key);
+            foreach (var row in instances)
+            {
+                reference.AppendData(BitConverter.GetBytes(row.ObjectId));
+                reference.AppendData(BitConverter.GetBytes(row.MaterialIndex));
+                reference.AppendData(BitConverter.GetBytes(row.CastShadow ? 1 : 0));
+            }
+            reference.AppendData([suffix]);
+            var result = resumed ?? start;
+            result.AppendData([suffix]);
+            return (resumed is not null) == expectHit && result.GetHashAndReset().SequenceEqual(reference.GetHashAndReset());
+        }
+        Check("retained-appearance-continuation", Matches(1, 2, assignments, false) && Matches(1, 3, assignments, true)
+            && Matches(4, 3, assignments, false) && Matches(4, 5, assignments, true),
+            "Continue after identical prefixes, rehash after a light/material change and always include the suffix.");
+        instances[1] = instances[1] with { CastShadow = true };
+        Check("retained-appearance-new-rows", Matches(4, 5, summary.Assignments, false) && Matches(4, 5, null, false),
+            "An assignment change and unproven rows must both use the current bytes.");
     }
 }
