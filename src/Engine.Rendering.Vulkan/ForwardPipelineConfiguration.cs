@@ -52,6 +52,41 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
+    // The builder validates the new values before publishing a retained edit.
+    // The program and raster contracts depend on the declaration, not those values.
+    private static bool SameAttributeLayout(ForwardInstance before, ForwardInstance after)
+    {
+        if (ReferenceEquals(before.InstanceAttributes, after.InstanceAttributes)) return true;
+        if (before.InstanceAttributes is not { } a || after.InstanceAttributes is not { } b ||
+            a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i].Name != b[i].Name || a[i].Type != b[i].Type) return false;
+        return true;
+    }
+
+    // With shared attribute storage, PrepareAttributeUploads reads values from the
+    // current source rows. Selection and the 160-byte draw rows use only offsets.
+    private bool SameSelectionRows(ForwardScene before, ForwardScene after)
+    {
+        if (ReferenceEquals(before.Instances, after.Instances)) return true;
+        if (_legacyCpuPreparation || !CanReuseRetainedViewAttributes(after) || after.LodCrossfadeEnabled ||
+            ConsecutiveRetainedDelta(before, after) is not { } delta ||
+            !ReferenceEquals(before.RetainedVersion!.Layout, delta.Layout)) return false;
+        foreach (int index in delta.RowChanges)
+        {
+            var old = before.Instances[index];
+            var row = after.Instances[index];
+            if (!SameAttributeLayout(old, row) ||
+                old != (row with { OwnedInstanceAttributes = old.InstanceAttributes }) ||
+                !PreparedRenderWorld.SameProjection(old.World, row.World) ||
+                old.InstanceColor is { } a && row.InstanceColor is { } b &&
+                (BitConverter.SingleToInt32Bits(a.X) != BitConverter.SingleToInt32Bits(b.X) ||
+                 BitConverter.SingleToInt32Bits(a.Y) != BitConverter.SingleToInt32Bits(b.Y) ||
+                 BitConverter.SingleToInt32Bits(a.Z) != BitConverter.SingleToInt32Bits(b.Z))) return false;
+        }
+        return true;
+    }
+
     private static bool SamePipelineRows(ForwardScene before, ForwardScene after, bool raster)
     {
         if (ReferenceEquals(before.Instances, after.Instances)) return true;
@@ -61,7 +96,8 @@ public sealed unsafe partial class ForwardRenderer
         {
             var oldRow = before.Instances[index];
             var row = after.Instances[index];
-            if (oldRow != (row with { World = oldRow.World }) ||
+            if (!SameAttributeLayout(oldRow, row) ||
+                oldRow != (row with { World = oldRow.World, OwnedInstanceAttributes = oldRow.InstanceAttributes }) ||
                 raster && UsesMirroredFaces(after.Materials[row.MaterialIndex], oldRow) !=
                     UsesMirroredFaces(after.Materials[row.MaterialIndex], row))
                 return false;
@@ -127,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private sealed record EnsuredPipelineMaterial(MaterialTarget Target, string NativeHash, ShaderParameter[]? Uniforms, byte[]? Bytes);
     private sealed record EnsuredPipelineMaterials(ForwardScene Scene, SharedPreparationDependencies Dependencies,
-        EnsuredPipelineMaterial[] Entries, string[] Hashes);
+        EnsuredPipelineMaterial[] Entries, string[] Hashes, ForwardAttributeLayout?[] Layouts);
     private EnsuredPipelineMaterials? _ensuredPipelineMaterials;
 
     private bool TryGetEnsuredPipelineMaterials(ForwardScene scene, PipelineSceneConfiguration? prior,
@@ -165,8 +201,7 @@ public sealed unsafe partial class ForwardRenderer
                         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(slot * 16 + component * 4, 4),
                             BitConverter.SingleToInt32Bits(values[component]));
                 }
-                Write(entry.Target.ProgramUniform!, bytes);
-                entry.Target.UniformWrites++;
+                WriteMaterialUniforms(entry.Target, bytes);
             }
             entry.Target.Binding = binding;
             entry.Target.ValueHash = binding.ContentSha256;
@@ -192,6 +227,7 @@ public sealed unsafe partial class ForwardRenderer
             return new EnsuredPipelineMaterial(target, target.Hash,
                 MaterialShaderAuthoring.UserUniforms(package.Fragment, package.Vertex), _materialProgramLibrary!.UniformData(binding));
         }).ToArray();
-        _ensuredPipelineMaterials = new(scene, proof.Dependencies, entries, entries.Select(entry => entry.NativeHash).ToArray());
+        _ensuredPipelineMaterials = new(scene, proof.Dependencies, entries, entries.Select(entry => entry.NativeHash).ToArray(),
+            SceneAttributeLayouts(scene));
     }
 }

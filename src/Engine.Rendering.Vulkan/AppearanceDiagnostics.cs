@@ -26,6 +26,20 @@ public sealed unsafe partial class ForwardRenderer
     // details (light and camera values, material values and identities, assignments, lights, pass uniforms and
     // shadows), so an equal hash yields equal details. The transparent-layer hash covers fewer inputs and is excluded.
     private (byte[] Appearance, Dictionary<string,string> Details)? _appearanceDetailsMemo;
+    private (RetainedSceneLayout Layout, string Text)? _assignmentDetails;
+
+    private string AssignmentDetails(ForwardScene scene)
+    {
+        // A retained patch preserves row order, object ids, material slots and
+        // CastShadow. Changes to any of them publish a new layout.
+        var layout = !_fullFrameValidation && scene.RetainedVersion is { } version &&
+            ReferenceEquals(scene.Instances, version.LayoutRows) ? version.Layout : null;
+        if (layout is not null && _assignmentDetails is { } prior && ReferenceEquals(prior.Layout, layout))
+            return prior.Text;
+        var text = string.Join(";", scene.Instances.Select(i => $"{i.ObjectId}:{i.MaterialIndex}:{i.CastShadow}"));
+        _assignmentDetails = layout is null ? null : (layout, text);
+        return text;
+    }
 
     private Dictionary<string,string> AppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments, byte[] appearance)
     {
@@ -55,7 +69,7 @@ public sealed unsafe partial class ForwardRenderer
             if(transparent&&accepted.Binding is {} binding)dependencies.AddRange(binding.Fields.Values.Select(f=>f.ResourceId));
         }
         result["material/shadow assignments"]=assignments is not null ? Convert.ToHexString(assignments.Values) :
-            string.Join(";",input.Scene.Instances.Select(i=>$"{i.ObjectId}:{i.MaterialIndex}:{i.CastShadow}"));
+            AssignmentDetails(input.Scene);
         if(transparent)
             foreach(var instance in input.Scene.Instances.Where(i=>input.Scene.Materials[i.MaterialIndex].Blend!=ForwardMaterialBlend.Opaque))
                 dependencies.AddRange(plan!.GeometryInputs.Where(g=>g.MeshId==input.Scene.Meshes[instance.MeshIndex].Id).Select(g=>g.ResourceId));

@@ -49,6 +49,30 @@ internal static partial class Program
             updated.Scene.Instances[2].World.M41 == -.25f && updated.Binding.Tick == 1,
             "A material, a retained collection and the binding can change independently.");
 
+        var batch = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("mesh"))
+            .AddOpaqueMaterial("material", Vector4.One).AddCamera("main", ForwardCamera.Patch)
+            .AddInstances("rows", "mesh", "material", [Matrix4x4.Identity, Matrix4x4.Identity], 1);
+        var original = batch.BuildRetainedFrame(binding, "main");
+        var revision = batch.Revision;
+        var rejected = batch.TryEdit(revision, edit =>
+        {
+            edit.SetThreeBatchValues("rows/0000000000", Vector3.Zero, []);
+            edit.SetThreeBatchValues("rows/0000000001", Vector3.One,
+                [new("phase", ShaderValueType.Float, new(float.NaN, 0, 0, 0))]);
+        }, batchValuesOnly: true);
+        Check("retained-batch-reject", !rejected.Applied && rejected.Diagnostics[0].Code == "INSTANCE_ATTRIBUTE_VALUE" &&
+            batch.Revision == revision && ReferenceEquals(original, batch.BuildRetainedFrame(binding, "main")),
+            "A rejected second row publishes neither the first edit nor a frame revision.");
+        var applied = batch.TryEdit(revision, edit => edit.SetThreeBatchValues("rows/0000000001", Vector3.One,
+            [new("phase", ShaderValueType.Float, new(.5f, 0, 0, 0))]), batchValuesOnly: true);
+        var changed = batch.BuildRetainedFrame(binding, "main").ToForwardFrameInput();
+        ForwardFrameValidation.Validate(changed);
+        Check("retained-batch-values", applied.Applied && batch.Revision == revision + 1 &&
+            changed.Scene.Instances[0].InstanceColor == original.ToForwardFrameInput().Scene.Instances[0].InstanceColor &&
+            changed.Scene.Instances[1].InstanceAttributes![0].Value.X == .5f &&
+            original.ToForwardFrameInput().Scene.Instances[1].InstanceAttributes is null,
+            "A subsequent batch edit keeps the other registrations and the original snapshot intact.");
+
         static void Expect(string test, string code, Action edit)
         {
             try { edit(); }

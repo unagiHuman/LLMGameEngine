@@ -585,7 +585,10 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var (passId, uniforms) in frameUniforms)
             ApplyColorUniforms(passId, uniforms.Packed, uniforms.Owned);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh, preparedFrame?.BorrowsSnapshot == true);ProfileMark("pipeline-completion-and-mesh-ensure");
-        if (!EnsurePipelineMaterialValues(input.Scene, priorConfiguration))
+        ForwardAttributeLayout?[]? attributeLayouts = null;
+        if (EnsurePipelineMaterialValues(input.Scene, priorConfiguration))
+            attributeLayouts = _ensuredPipelineMaterials!.Layouts;
+        else
         {
             for (int index = 0; index < input.Scene.Materials.Length; index++)
                 EnsureMaterial(input.Scene.Materials[index], sharedPreparation?.MaterialHashes[index], sharedPreparation?.MaterialValues?[index]);
@@ -668,7 +671,7 @@ public sealed unsafe partial class ForwardRenderer
         bool ownedRows = !_fullFrameValidation && preparedFrame?.BorrowsSnapshot == true && !IsDeferred && !HasGeneratedGeometry &&
             ReferenceEquals(input.Scene.RetainedVersion?.LayoutRows, input.Scene.Instances);
         var previousSelection = ownedRows ? _pipelineInstanceSelection : null;
-        bool sameSourceRows = previousSelection is not null && ReferenceEquals(previousSelection.Scene.Instances, cullScene.Instances);
+        bool sameSourceRows = previousSelection is not null && SameSelectionRows(previousSelection.Scene, cullScene);
         bool reuseSelection = sameSourceRows &&
             ReferenceEquals(previousSelection!.Scene.Meshes, cullScene.Meshes) &&
             SameViewLayers(previousSelection.Scene.Views, cullScene.Views) &&
@@ -679,6 +682,8 @@ public sealed unsafe partial class ForwardRenderer
             reuseSelection = false;
         int previousVisibleCount = _prepared.VisibleCount;
         if (!reuseSelection) _pipelineInstanceSelection = null;
+        else if (!ReferenceEquals(previousSelection!.Scene.Instances, cullScene.Instances))
+            _pipelineInstanceSelection = previousSelection with { Scene = cullScene };
         if (!preparedMainSelection)
         {
             if (!reuseSelection) _prepared.Extract(cullScene, displacementBounds, true, MeshClipBounds);
@@ -734,12 +739,13 @@ public sealed unsafe partial class ForwardRenderer
         bool streamedViews = HasAdditionalViews(additionalViews) &&
             ((instanceSelection?.HasInstanceValues ?? Array.Exists(input.Scene.Instances, instance =>
                 instance.InstanceAttributes is not null || instance.InstanceColor is not null)) ||
-                SceneAttributeLayouts(input.Scene).Any(layout => layout is not null));
+                (attributeLayouts ??= SceneAttributeLayouts(input.Scene)).Any(layout => layout is not null));
         // All source rows follow the visible prefix, including rows culled by the main camera or its layers.
         bool shareViewRows = (streamedViews || !_legacyCpuPreparation && additionalViews is { Views.Count: > 0 })
             && !IsDeferred && !HasGeneratedGeometry && instances.Count == input.Scene.Instances.Length
             && !(instanceSelection?.HasLodCrossfade ?? Array.Exists(input.Scene.Instances, instance => instance.LodCrossfade is not null));
-        InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true, selection: instanceSelection) : null;
+        InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true,
+            selection: instanceSelection, attributeLayouts: attributeLayouts) : null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows, ownedRows);
         sceneProfile = BeginSceneProfile();
@@ -754,7 +760,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileScenePhase(ref sceneProfile, "frame-and-shadow-uniforms");
         if (!shareViewRows)
         {
-            WriteInstances(input.Scene, instances, selection: instanceSelection);
+            WriteInstances(input.Scene, instances, selection: instanceSelection, attributeLayouts: attributeLayouts);
             ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         }
         var sharedSlot = sharedCommandIndex < 0 ? null : _sharedPreparationCommands[sharedCommandIndex]!;

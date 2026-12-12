@@ -76,11 +76,37 @@ internal static partial class Program
     private static void RenderMaterialHashChecks()
     {
         var data=MaterialHashData();
+        AuthorUniformIdentityChecks(data);
         MaterialHashPolicyChecks(data);
         MaterialHashIdentityChecks(data);
         MaterialHashFailureChecks(MaterialHashData());
         MaterialHashBoundChecks(MaterialHashData());
         MaterialHashAllocationChecks(MaterialHashData());
+    }
+
+    private static void AuthorUniformIdentityChecks(MaterialHashFixture data)
+    {
+        var values = new Dictionary<string,float[]> { ["z"] = [1, -0f], ["a"] = [-2.5f] };
+        var source = new MaterialProgramBinding("test", values);
+        var layout = data.Binding.WithUniforms(values);
+        values["a"][0] = 0.5f;
+        var update = source.WithAuthorUniforms(values);
+        var view = layout.WithAuthorUniforms(update);
+        Check("author-uniform-content-identity",
+            update.ContentSha256 == ShaderTypes.Hash("test\na=3f000000\nz=3f800000,80000000\n") &&
+            view.ContentSha256 == layout.WithUniforms(values).ContentSha256 &&
+            view.StaticContentSha256 == layout.StaticContentSha256 &&
+            ReferenceEquals(view.AuthorUniformLayout, layout) &&
+            ReferenceEquals(source.WithAuthorUniforms(update), update),
+            "Value updates keep the exact sorted identity and the receiving sampler layout.");
+        values["a"][0] = float.NaN;
+        MaterialHashReject("author-uniform-nonfinite", "MATERIAL_UNIFORM_VALUE", () => view.WithAuthorUniforms(values));
+        values["a"] = [0, 1];
+        var resized = view.WithAuthorUniforms(values);
+        Check("author-uniform-layout-change",
+            !ReferenceEquals(view.AuthorUniformLayout, resized.AuthorUniformLayout) &&
+            view.AuthorUniformValue("a")[0] == 0.5f && source.AuthorUniformValue("a")[0] == -2.5f,
+            "A resized uniform requires validation and rejected edits preserve owned values.");
     }
 
     private static void MaterialHashPolicyChecks(MaterialHashFixture data)
