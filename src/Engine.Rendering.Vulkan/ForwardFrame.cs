@@ -280,10 +280,10 @@ public sealed unsafe partial class ForwardRenderer
         Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:c.ThreeDisplay?-1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Scene.GpuGrassWindTick is{} tick?RenderGrassWind.Seconds(tick):input.Profile=="Desktop"?3:1,.001f));
     }
     private InstancePackingSnapshot? WriteInstances(ForwardScene scene,List<ForwardInstance> instances, bool shareWithViews = false,
-        PipelineInstanceSelection? selection = null)
+        PipelineInstanceSelection? selection = null, ForwardAttributeLayout?[]? attributeLayouts = null)
     {
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
-        PrepareAttributeUploads(scene, instances, shareWithViews, selection);
+        PrepareAttributeUploads(scene, instances, shareWithViews, selection, attributeLayouts ?? SceneAttributeLayouts(scene));
         bool partial = selection?.HasBatch ?? instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
@@ -847,12 +847,18 @@ public sealed unsafe partial class ForwardRenderer
         _orderedPremultiplied.Clear();
         _transparentBatchDeclarations.Clear();
         bool namedAuthorOrder = sequence is null && _materialProgramLibrary is { IsAuthorComposition: true };
+        var plan = sequence is null ? TransparentCandidates(scene, instances) : null;
+        var offsets = plan?.TransparentOffsets;
+        if (offsets is { Length: 0 }) return;
         var declarations = namedAuthorOrder
-            ? scene.Instances.Select((instance, index) => (instance.ObjectId, Index: index))
+            ? plan?.Declarations ?? scene.Instances.Select((instance, index) => (instance.ObjectId, Index: index))
                 .ToDictionary(entry => entry.ObjectId, entry => entry.Index)
             : null;
-        for (int i = 0; i < ForwardGeometryVisibleCount; i++)
+        if (plan is not null) plan.Declarations = declarations;
+        int count = offsets?.Length ?? ForwardGeometryVisibleCount;
+        for (int row = 0; row < count; row++)
         {
+            int i = offsets is null ? row : offsets[row];
             var instance = instances[i];
             if (sequence is not null && !sequence.Includes(mask, instance)) continue;
             var material = scene.Materials[instance.MaterialIndex];

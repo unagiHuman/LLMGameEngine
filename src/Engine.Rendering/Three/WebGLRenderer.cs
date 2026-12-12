@@ -454,6 +454,9 @@ public static partial class THREE
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 Dictionary<Mesh, Batch>? nextBatches = null;
                 Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwap = null;
+                bool batchValuesOnly = !geometryChanged && !deformationChanged && !swapBatchChanged &&
+                    poseUpdates.Count == 0 && !batches.Values.Any(entry => BatchStructureChanged(entry,
+                        BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -486,7 +489,7 @@ public static partial class THREE
                                 nextSwap[pair.Key] = ApplyBatch(candidate, pair.Key.Mesh, pair.Value.GeometryId, SwapBatchRecipe(pair.Key.Mesh, pair.Key.Material),
                                     pair.Value, view, pair.Key.Material);
                     }
-                });
+                }, batchValuesOnly);
                 if (nextGeometry is not null) geometries = nextGeometry;
                 if (nextBatches is not null)
                 {
@@ -700,9 +703,9 @@ public static partial class THREE
             if (entry.ReceiveShadow != ReceiveShadow(entry)) candidate.SetThreeReceiveShadow(entry.Id, ReceiveShadow(entry));
         }
 
-        private static void ApplyEdit(RenderSceneBuilder builder, Action<RenderSceneBuilder> edit)
+        private static void ApplyEdit(RenderSceneBuilder builder, Action<RenderSceneBuilder> edit, bool batchValuesOnly = false)
         {
-            var result = builder.TryEdit(builder.Revision, edit);
+            var result = builder.TryEdit(builder.Revision, edit, batchValuesOnly);
             if (!result.Applied)
             {
                 var d = result.Diagnostics[0];

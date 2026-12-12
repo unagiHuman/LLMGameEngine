@@ -82,7 +82,10 @@ public sealed unsafe partial class ForwardRenderer
             _threeOpaqueDraws.Add((index, count, eligible));
         }
 
-        if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
+        if (scene.Camera.ThreeRenderOrder && PrepareOpaqueDrawRanges(input, instances) is { } ranges)
+            foreach (var range in ranges)
+                Add(range.Offset, range.Count);
+        else if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
             foreach (var range in ThreeOrderedOpaqueRanges(input, instances))
                 Add(range.Offset, range.Count);
         else

@@ -274,11 +274,24 @@ public sealed partial class RenderSceneBuilder
     /// Shader Cook or full-frame validation is implied; BuildFrame and candidate validation remain explicit.
     /// </summary>
     public RenderSceneEditResult TryEdit(long expectedRevision, Action<RenderSceneBuilder> edit)
+        => TryEdit(expectedRevision, edit, batchValuesOnly: false);
+
+    internal RenderSceneEditResult TryEdit(long expectedRevision, Action<RenderSceneBuilder> edit, bool batchValuesOnly)
     {
         ArgumentNullException.ThrowIfNull(edit);
         if (transactionActive || staged) return EditFailure("SCENE_BUILDER_EDIT_REENTRANT", "Scene transactions cannot be nested.", expectedRevision);
         if (expectedRevision != Revision) return EditFailure("SCENE_BUILDER_REVISION_CONFLICT", "Expected Scene revision does not match.", expectedRevision);
-        var candidate = CloneForEdit(); transactionActive = true;
+        // The Three batch writer changes only existing colors and attribute values.
+        // Stage those entries on demand and run the ordinary retained patch validation
+        // before replacing any registration. Other edit kinds need the full snapshot.
+        bool sparse = batchValuesOnly && !verifyRetainedFrame && retainedSets.Count == 0 &&
+            retainedFrame is { CanPatch: true } && retainedChanges is { Count: 0 };
+        var candidate = sparse ? new RenderSceneBuilder(legacyBuilderValidation, deviceBudget)
+        {
+            owner = owner, Revision = Revision, staged = true, retainedFrame = retainedFrame,
+            retainedChanges = [], batchValueSource = this
+        } : CloneForEdit();
+        transactionActive = true;
         try
         {
             edit(candidate);
@@ -289,6 +302,14 @@ public sealed partial class RenderSceneBuilder
                 candidate.editSubjects.Order(StringComparer.Ordinal).ToArray(), false);
             ValidateRetainedCandidate(candidate, nextRevision);
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
+            if (sparse)
+            {
+                foreach (var (id, entry) in candidate.instances) instances[id] = entry;
+                retainedFrame = candidate.retainedFrame;
+                Revision = nextRevision;
+                lastChange = publishedChange;
+                return result;
+            }
             meshes = candidate.meshes; materials = candidate.materials; textures = candidate.textures; cameras = candidate.cameras;
             lights = candidate.lights; instances = candidate.instances; objectIds = candidate.objectIds; ui = candidate.ui; generations = candidate.generations;
             retainedSets = candidate.retainedSets;
@@ -361,9 +382,10 @@ public sealed partial class RenderSceneBuilder
         if (transactionActive || stagingClosed) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (Revision == long.MaxValue) throw new RenderContractException("SCENE_BUILDER_REVISION_BOUNDS");
     }
-    private void BeginEdit(RenderSceneElementKind? kind, string? id)
+    private void BeginEdit(RenderSceneElementKind? kind, string? id, bool batchValue = false)
     {
         CheckEditScope();
+        if (batchValueSource is not null && !batchValue) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (retainedChanges is not null) retainedSubject = (kind, id ?? "");
         diagnosticSubject = kind is null ? id : kind + ":" + id; diagnosticExpected = diagnosticActual = null;
         diagnosticPath = diagnosticSubject is null ? [] : [diagnosticSubject];
