@@ -71,7 +71,8 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardRenderViewInspection[] _renderViewInspection = [];
     private RenderPass _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass, _fullColorViewDepthPass;
     private RenderPass _byteColorViewPass, _byteColorViewDepthPass;
-    private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View,
+    private readonly List<RenderViewImageBinding> _nextViewImageBindings = [];
+    private readonly record struct RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View,
         MaterialTarget? CubeMaterial = null, int CubeMipOffset = 0);
     private sealed record LocalViewPost(NativeBuffer Source, NativeBuffer Target, List<ViewPostExtent> Extents);
     private readonly record struct ViewPostExtent(ulong Offset, float Width, float Height);
@@ -641,7 +642,19 @@ public sealed unsafe partial class ForwardRenderer
     private RenderViewTarget? ViewSamplerTarget(string id, RenderViewPlane plane, bool fallback, PreviousRenderView? previous,
         List<RenderViewTarget> active)
     {
-        if (!fallback) return active.Single(target => target.Key.Id == id);
+        if (!fallback)
+        {
+            RenderViewTarget? found = null;
+            foreach (var target in active)
+            {
+                if (target.Key.Id != id) continue;
+                if (found is not null) return RequireSingle(active, id);
+                found = target;
+            }
+            return found ?? RequireSingle(active, id);
+        }
+        static RenderViewTarget RequireSingle(List<RenderViewTarget> targets, string key)
+            => targets.Single(target => target.Key.Id == key);
         if (previous is not { } history) return null;
         var node = _inactiveRenderViews.First;
         while (node is not null)
@@ -659,9 +672,30 @@ public sealed unsafe partial class ForwardRenderer
         return null;
     }
 
+    private static int ViewResourceIndex(ShaderProgram program, string name)
+    {
+        var resources = program.ResourceData;
+        for (int i = 0; i < resources.Length; i++)
+            if (resources[i].Name == name) return i;
+        return -1;
+    }
+
+    private static int TextureResourceIndex(ShaderProgram program, string name)
+    {
+        int index = 0;
+        foreach (var resource in program.ResourceData)
+        {
+            if (resource.Kind is not ("texture2D" or "textureCube")) continue;
+            if (resource.Name == name) return index;
+            index++;
+        }
+        return -1;
+    }
+
     private void BindRenderViewProgramImages(RenderViews views, List<RenderViewTarget> targets)
     {
-        var bindings = RecordingLocalFrame ? new List<RenderViewImageBinding>() : _renderViewImageBindings;
+        _nextViewImageBindings.Clear();
+        var bindings = RecordingLocalFrame ? _nextViewImageBindings : _renderViewImageBindings;
         foreach (var input in views.MaterialInputs)
         {
             if (input.SampleName is not { } name) continue;
@@ -669,7 +703,7 @@ public sealed unsafe partial class ForwardRenderer
             if (producer is null) continue;
             var material = _materials[input.MaterialId];
             var program = material.Program!.Package.Fragment;
-            int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == name);
+            int index = TextureResourceIndex(program, name);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
             bindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
@@ -679,7 +713,7 @@ public sealed unsafe partial class ForwardRenderer
             var producer = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, targets);
             if (producer is null) continue;
             var step = _effectSteps.Single(step => step.Id == "user-" + input.PassId).Custom!;
-            int index = Array.FindIndex(step.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
+            int index = ViewResourceIndex(step.Shader!.Program, input.SampleName);
             var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
             bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
                 ColorViewSampleFallback(step, input.SampleName), image));
@@ -689,11 +723,29 @@ public sealed unsafe partial class ForwardRenderer
             if (views.CubeCapture is not null) CollectCubeProgramBindings(views, _forwardCube!, bindings);
             // Vulkan sets may only be rebound once their last reader has completed.
             // Unchanged bindings are immutable and shared by both commands.
-            if (_renderViewImageBindings.SequenceEqual(bindings)) return;
+            if (SameImageBindings(_renderViewImageBindings, bindings))
+            {
+                bindings.Clear();
+                return;
+            }
             RestoreLocalRenderViewBindings();
             _renderViewImageBindings.AddRange(bindings);
         }
         foreach (var binding in bindings) WriteRenderViewProgramImage(binding);
+        if (RecordingLocalFrame) bindings.Clear();
+    }
+
+    private static bool SameImageBindings(List<RenderViewImageBinding> old, List<RenderViewImageBinding> next)
+    {
+        if (old.Count != next.Count) return false;
+        for (int i = 0; i < old.Count; i++)
+        {
+            var a = old[i];
+            var b = next[i];
+            if (a.Set.Handle != b.Set.Handle || a.Slot != b.Slot || a.Original != b.Original ||
+                a.View != b.View || a.CubeMaterial != b.CubeMaterial || a.CubeMipOffset != b.CubeMipOffset) return false;
+        }
+        return true;
     }
 
     private void RestoreLocalRenderViewBindings()
@@ -732,7 +784,7 @@ public sealed unsafe partial class ForwardRenderer
             var values = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
             foreach (var input in group)
             {
-                int index = Array.FindIndex(pass.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
+                int index = ViewResourceIndex(pass.Shader!.Program, input.SampleName);
                 var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets)?.Key;
                 int offset = pass.UniformValues.Length + index * 16;
                 values[offset] = target?.Width ?? 1;
@@ -773,7 +825,7 @@ public sealed unsafe partial class ForwardRenderer
             var extents = new List<ViewPostExtent>();
             foreach (var input in group)
             {
-                int index = Array.FindIndex(pass.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
+                int index = ViewResourceIndex(pass.Shader!.Program, input.SampleName);
                 var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets);
                 if (target is not null)
                     WriteRenderViewProgramImage(set, (uint)(5 + index),
@@ -931,7 +983,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         var source = main.Scene.Camera;
         var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
-            LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient };
+            LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient,
+            ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
         string? skipReason = null;
         bool reverseWinding = false;
         if (view.Reflection is { } reflector)
@@ -948,11 +1001,11 @@ public sealed unsafe partial class ForwardRenderer
                 skipReason = "offscreen";
             else
             {
-                camera = RenderPlanarReflector.Camera(source, reflector);
+                camera = RenderPlanarReflector.Camera(source, reflector) with
+                    { ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
                 reverseWinding = true;
             }
         }
-        camera = camera with { ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
             Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance)).ToArray() };

@@ -98,7 +98,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (IsDeferred || _directionalShadows.Count > 0 || UsesOpaqueDepthPhase ||
                 _mayReadOpaqueColor || _mayReadOpaqueViewDepth ||
-                scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(package =>
+                scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Packages.Any(package =>
                     UsesForwardVertexAttributes(package) && !MaterialShaderAuthoring.IsThreeAoVertex(package.Vertex)) == true)
             {
                 if (scene.Instances.Any(instance => instance.TransparentBatch is not null))
@@ -107,11 +107,11 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("FORWARD_RECEIVE_SHADOW_PIPELINE", "ReceiveShadow=false requires Forward without authored directional shadow resources, opaque snapshots, or explicit vertex streams. " +
                     "This frame uses " + string.Join(", ", new[] { IsDeferred ? "Deferred" : null, _directionalShadows.Count > 0 ? "directional shadows" : null,
                         UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth ? "an opaque snapshot" : null,
-                        scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true ? "custom vertex attributes (for example InstancedBufferAttribute)" : null }.OfType<string>()) +
+                        scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true ? "custom vertex attributes (for example InstancedBufferAttribute)" : null }.OfType<string>()) +
                     ". Shadowless instances: " + string.Join(", ", scene.Instances.Where(instance => !instance.ReceiveShadow).Select(instance => instance.SourceEntityId.Split('/')[0]).Distinct().Take(4)) + ".")
                     { Hint = "Set receiveShadow = true on these meshes (in Engine.Three: mesh.receiveShadow = true). A ShaderMaterial that does not read shadows is not affected by it." };
             }
-            _shadowlessAoAttributes = _materialProgramLibrary?.Programs.Values.Any(package =>
+            _shadowlessAoAttributes = _materialProgramLibrary?.Packages.Any(package =>
                 MaterialShaderAuthoring.IsThreeAoVertex(package.Vertex)) == true;
         }
         object slot = CurrentShadowSlot;
@@ -144,7 +144,7 @@ public sealed unsafe partial class ForwardRenderer
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
         int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes;
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
-            _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
+            _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers.");
         _localShadowTargets.TryGetValue(slot, out var previous);

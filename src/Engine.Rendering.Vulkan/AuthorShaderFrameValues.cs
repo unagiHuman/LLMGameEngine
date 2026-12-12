@@ -172,6 +172,8 @@ public sealed partial class AuthorShaderComposition
         return BindFrame(renderer, tick, frame);
     }
 
+    private readonly MaterialProgramBinding.UniformCopies uniformCopies = new();
+
     /// <summary>Submit pending changes before binding the frame. No work is performed when there are no changes.</summary>
     public void ApplyPendingFrameValues(ForwardRenderer renderer)
     {
@@ -208,12 +210,16 @@ public sealed partial class AuthorShaderComposition
                 }
             }
             if (materialChanged) materialBinding = materialBinding!.WithAuthorUniforms(materialValues!);
-            foreach (var named in namedMaterials.Values)
+            try
             {
-                if (named.Changes.Count == 0) continue;
-                named.Binding = named.Binding.WithAuthorUniformChanges(named.Changes);
-                named.Changes.Clear();
+                foreach (var named in namedMaterials.Values)
+                {
+                    if (named.Changes.Count == 0) continue;
+                    named.Binding = named.Binding.WithAuthorUniformChanges(named.Changes, uniformCopies);
+                    named.Changes.Clear();
+                }
             }
+            finally { uniformCopies.Clear(); }
             BeginFrameValues();
         }
     }

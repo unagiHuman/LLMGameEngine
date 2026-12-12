@@ -37,7 +37,7 @@ public sealed unsafe partial class ForwardRenderer
         layout.PPushConstantRanges=range;
     }
 
-    private bool UsesOpaqueDepthPhase => UsesTransparentTemporal||_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.RequiresOpaqueDepth(d.Fragment)||_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.RequiresOpaqueDepth(p.Fragment))==true;
+    private bool UsesOpaqueDepthPhase => UsesTransparentTemporal||_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.RequiresOpaqueDepth(d.Fragment)||_materialProgramLibrary?.RequiresOpaqueDepth==true;
     private bool UsesTransparentLoadPass => UsesOpaqueDepthPhase || UsesMultisampledTransparentPass;
     private RenderPass MainTransparentPass => UsesTransparentLoadPass ? _transparentPass : _forwardPass;
 

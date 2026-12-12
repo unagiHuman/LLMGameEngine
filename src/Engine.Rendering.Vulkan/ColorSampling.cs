@@ -151,6 +151,9 @@ public sealed unsafe partial class ForwardRenderer
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};
         Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout,threeInputs),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
     }
+    private sealed record SampleLayout(string[] Images, bool Cube, int IdentityCount, int ShadowCount, int CubeSlot, int ImageSlot);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShaderProgram, SampleLayout> _sampleLayouts = new();
+
     private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set
 #if SHADER_DEVELOPMENT_WORKER
         ,IReadOnlyDictionary<string,NativeBuffer>? privateBuffers=null
@@ -176,8 +179,11 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(step.Custom?.Samples.Count is not >0)return;
         var program = step.Custom.Shader!.Program;
-        var nativeImages = PostImageSampling.Names(program);
-        bool cube=RenderCubeSampling.RequiresCube(program);int resources=program.Resources.Length,identityExtra=RenderIdentitySampling.DescriptorCount(program),shadowExtra=RenderShadowSampling.RequiresCascades(program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0)+nativeImages.Length;
+        var layout = _sampleLayouts.GetValue(program, static p => new(PostImageSampling.Names(p),
+            RenderCubeSampling.RequiresCube(p), RenderIdentitySampling.DescriptorCount(p), RenderShadowSampling.RequiresCascades(p) ? 3 : 0,
+            RenderCubeSampling.SamplerBinding(p), PostImageSampling.FirstSamplerBinding(p)));
+        var (nativeImages, cube, identityExtra, shadowExtra, cubeSlot, imageSlot) = layout;
+        int resources=program.ResourceData.Length,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0)+nativeImages.Length;
         Span<WriteDescriptorSet> writeSpan=count<=32?stackalloc WriteDescriptorSet[count]:new WriteDescriptorSet[count];Span<DescriptorImageInfo> imageSpan=count<=32?stackalloc DescriptorImageInfo[count]:new DescriptorImageInfo[count];Span<DescriptorBufferInfo> bufferSpan=count<=32?stackalloc DescriptorBufferInfo[count]:new DescriptorBufferInfo[count];fixed(WriteDescriptorSet* writes=writeSpan)fixed(DescriptorImageInfo* images=imageSpan)fixed(DescriptorBufferInfo* buffers=bufferSpan){
         for(int i=0;i<resources;i++)
         {
@@ -226,7 +232,8 @@ public sealed unsafe partial class ForwardRenderer
         if(step.Custom.ReadsMotion)
         {var buffer=_pipelineBuffers[RenderMotionSampling.TableResourceId];buffers[resources]=new(buffer.Handle,0,buffer.Bytes);writes[resources]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+resources),DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[resources]};}
         int identityIndex=resources+(step.Custom.ReadsMotion?1:0);
-        foreach(var resource in step.Custom.Shader.Program.Resources.Where(r=>r.Kind==RenderIdentitySampling.Kind))
+        foreach(var resource in program.ResourceData)
+        if(resource.Kind==RenderIdentitySampling.Kind)
         {var pair=step.Custom.Samples[resource.Name].IdentityProducer??throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");int index=identityIndex++;images[index]=new(){ImageView=PipelineIdentityResource(pair.ObjectIdResourceId).View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}
         if (shadowExtra != 0)
         {
@@ -242,10 +249,10 @@ public sealed unsafe partial class ForwardRenderer
                     DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &images[index] };
             }
         }
-        if(cube){int index=count-1-nativeImages.Length;images[index]=new(){Sampler=_colorCubeSampler};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)RenderCubeSampling.SamplerBinding(program),DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[index]};}
+        if(cube){int index=count-1-nativeImages.Length;images[index]=new(){Sampler=_colorCubeSampler};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)cubeSlot,DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[index]};}
         for (int i = 0; i < nativeImages.Length; i++)
         {
-            int slot = PostImageSampling.FirstSamplerBinding(program) + i;
+            int slot = imageSlot + i;
             int index = count - nativeImages.Length + i;
             string sample = nativeImages[i];
             images[index] = new() { Sampler = ThreeDepthCompareSampling.Uses(program, sample) ? _threePostDepthSampler

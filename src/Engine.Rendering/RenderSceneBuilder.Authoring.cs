@@ -7,7 +7,7 @@ public sealed partial class RenderSceneBuilder
     private sealed class SceneOwner { internal long NextGeneration; internal readonly string MotionId=Guid.NewGuid().ToString("N"); }
     private SceneOwner owner = new();
     private Dictionary<(RenderSceneElementKind Kind, string Id), long> generations = [];
-    private readonly HashSet<string> editSubjects = new(StringComparer.Ordinal);
+    private HashSet<string> editSubjects = new(StringComparer.Ordinal);
     private RenderSceneChange? lastChange;
     private RenderSceneChangeImpact editImpact;
     private bool transactionActive, staged, stagingClosed;
@@ -286,10 +286,12 @@ public sealed partial class RenderSceneBuilder
         // before replacing any registration. Other edit kinds need the full snapshot.
         bool sparse = batchValuesOnly && !verifyRetainedFrame && retainedSets.Count == 0 &&
             retainedFrame is { CanPatch: true } && retainedChanges is { Count: 0 };
+        var scratch = sparse ? batchScratch ??= new() : null;
         var candidate = sparse ? new RenderSceneBuilder(legacyBuilderValidation, deviceBudget)
         {
             owner = owner, Revision = Revision, staged = true, retainedFrame = retainedFrame,
-            retainedChanges = [], batchValueSource = this
+            batchScratch = scratch, retainedChanges = scratch!.Changes, editSubjects = scratch.Subjects,
+            generations = scratch.Generations, batchValueSource = this
         } : CloneForEdit();
         transactionActive = true;
         try
@@ -298,13 +300,14 @@ public sealed partial class RenderSceneBuilder
             candidate.ValidateRetainedSets();
             if (candidate.editSubjects.Count == 0) return new(true, Revision, null, []);
             long previous = Revision; long nextRevision = checked(previous + 1);
-            var publishedChange = new RenderSceneChange(previous, nextRevision, candidate.editImpact,
-                candidate.editSubjects.Order(StringComparer.Ordinal).ToArray(), false);
+            var subjects = candidate.editSubjects.ToArray();
+            Array.Sort(subjects, StringComparer.Ordinal);
+            var publishedChange = new RenderSceneChange(previous, nextRevision, candidate.editImpact, subjects, false);
             ValidateRetainedCandidate(candidate, nextRevision);
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
             if (sparse)
             {
-                foreach (var (id, entry) in candidate.instances) instances[id] = entry;
+                foreach (var (id, entry) in scratch!.Entries) instances[id] = entry;
                 retainedFrame = candidate.retainedFrame;
                 Revision = nextRevision;
                 lastChange = publishedChange;
@@ -333,7 +336,7 @@ public sealed partial class RenderSceneBuilder
                 diagnostic.Subject, (knownContext ? candidate.diagnosticExpected : null) ?? diagnostic.Expected, (knownContext ? candidate.diagnosticActual : null) ?? diagnostic.Actual,
                 diagnostic.Hint, Revision, diagnostic.Target, diagnostic.ConnectionPath, diagnostic.Source, diagnostic.NodeId)]);
         }
-        finally { candidate.stagingClosed = true; transactionActive = false; }
+        finally { candidate.stagingClosed = true; scratch?.Clear(); transactionActive = false; }
     }
 
     public RenderSceneAuthoringInspection InspectAuthoring() => new(Revision, lastChange?.Impact ?? RenderSceneChangeImpact.None,
@@ -382,13 +385,14 @@ public sealed partial class RenderSceneBuilder
         if (transactionActive || stagingClosed) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (Revision == long.MaxValue) throw new RenderContractException("SCENE_BUILDER_REVISION_BOUNDS");
     }
-    private void BeginEdit(RenderSceneElementKind? kind, string? id, bool batchValue = false)
+    private void BeginEdit(RenderSceneElementKind? kind, string? id, BatchKey? batch = null)
     {
         CheckEditScope();
-        if (batchValueSource is not null && !batchValue) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+        if (batchValueSource is not null && batch is null) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (retainedChanges is not null) retainedSubject = (kind, id ?? "");
-        diagnosticSubject = kind is null ? id : kind + ":" + id; diagnosticExpected = diagnosticActual = null;
-        diagnosticPath = diagnosticSubject is null ? [] : [diagnosticSubject];
+        diagnosticSubject = batch?.Path[0] ?? (kind is null ? id : kind + ":" + id);
+        diagnosticExpected = diagnosticActual = null;
+        diagnosticPath = batch?.Path ?? (diagnosticSubject is null ? [] : [diagnosticSubject]);
     }
     private void Changed(RenderSceneChangeImpact impact)
     {
@@ -396,7 +400,8 @@ public sealed partial class RenderSceneBuilder
         if (retainedChanges is { } changes)
             changes[retainedSubject] = changes.GetValueOrDefault(retainedSubject) | impact;
         editImpact |= impact; if (diagnosticSubject is not null) editSubjects.Add(diagnosticSubject);
-        lastChange = new(previous, Revision, impact, diagnosticSubject is null ? [] : [diagnosticSubject], false);
+        lastChange = new(previous, Revision, impact,
+            batchValueSource is not null ? diagnosticPath : diagnosticSubject is null ? [] : [diagnosticSubject], false);
         if (!staged) { editImpact = RenderSceneChangeImpact.None; editSubjects.Clear(); }
     }
     private void Register(RenderSceneElementKind kind, string id)

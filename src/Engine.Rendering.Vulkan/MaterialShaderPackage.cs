@@ -36,6 +36,21 @@ public sealed class MaterialShaderPackage
     public string PackagePath { get; }
     public ShaderProgram Fragment { get; }
     public ShaderProgram Vertex { get; }
+
+    // Both programs are immutable. Keep the first-use validation order, including
+    // short-circuiting and errors for malformed attribute names.
+    private volatile int attributeUsage;
+    internal bool UsesVertexAttributes
+    {
+        get
+        {
+            int usage = attributeUsage;
+            if (usage == 0)
+                attributeUsage = usage = MaterialAttributeInputs.Required(Vertex, Fragment) ? 1 : -1;
+            return usage > 0;
+        }
+    }
+    internal bool HasMaskedShadow => manifest.MaskedShadowVersion == 1;
     public bool HasScreenData=>manifest.BaseSchema is 2 or 4;
     public bool SupportsIndependentBaseSampler=>manifest.TextureSamplingVersion==IndependentTextureSampling.Version;
     public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray(),SceneLightSourceSha256=manifest.SceneLightSourceSha256?.ToArray(),RasterOutputNames=manifest.RasterOutputNames?.ToArray()};

@@ -42,7 +42,7 @@ public static partial class THREE
             if (material.Samplers.Count == 0 || frozen && !pingPongQuads.Contains(material)) return;
             var values = new Texture[material.Samplers.Count];
             int index = 0;
-            foreach (var name in material.Samplers.Keys) values[index++] = material.SamplerValue(name);
+            foreach (var name in material.SamplerNames) values[index++] = material.SamplerValue(name);
             commands[^1] = commands[^1] with { QuadSamplers = values };
         }
 
@@ -51,7 +51,7 @@ public static partial class THREE
             if (draw.QuadSamplers is { } values)
             {
                 int index = 0;
-                foreach (var key in material.Samplers.Keys)
+                foreach (var key in material.SamplerNames)
                 {
                     if (key == name) return values[index];
                     index++;
@@ -80,7 +80,7 @@ public static partial class THREE
             {
                 var draw = declaration[i];
                 if (draw.Scene is not null || draw.LoadsTarget || draw.Material is not { } material || draw.Target is not { } target) continue;
-                foreach (var name in material.Samplers.Keys)
+                foreach (var name in material.SamplerNames)
                 {
                     if (QuadSampler(draw, material, name) is not RenderTargetTexture { Target: var partner } || partner == target ||
                         written.Contains(partner) || !resources.Targets.Contains(partner) || partner == composer?.Target) continue;
@@ -140,13 +140,13 @@ public static partial class THREE
             }
             if (pingPongs.Count == 0) return;
             foreach (var recipe in recipeOrder)
-                foreach (var name in recipe.Material.Samplers.Keys)
+                foreach (var name in recipe.Material.SamplerNames)
                     if (pingPongs.Any(pair => pair.Partner == TextureTarget(recipe.Material.SamplerValue(name))))
                         throw new RenderContractException("THREE_SAMPLER_ORDER",
                             $"{recipe.Id}/{name} reads the ping-pong target that is not written this frame. A scene material reads the target written this frame (prev.texture after the swap).");
             for (int i = mainDraw + 1; i < declaration.Length; i++)
                 if (declaration[i].Material is { } post)
-                    foreach (var name in post.Samplers.Keys)
+                    foreach (var name in post.SamplerNames)
                         if (pingPongs.Any(pair => pair.Partner == TextureTarget(post.SamplerValue(name))))
                             throw new RenderContractException("THREE_SAMPLER_ORDER",
                                 $"{declaration[i].Id}/{name} reads the ping-pong target that is not written this frame. Read the target written this frame.");
@@ -180,7 +180,7 @@ public static partial class THREE
                 for (int j = 0; j < commands.Count; j++)
                 {
                     if (j >= mainDraw || commands[j].Material is not { } material || commands[j].Scene is not null) continue;
-                    foreach (var name in material.Samplers.Keys)
+                    foreach (var name in material.SamplerNames)
                     {
                         var target = TextureTarget(QuadSampler(commands[j], material, name));
                         if (target != write && target != other) continue;
@@ -192,7 +192,7 @@ public static partial class THREE
                     }
                 }
                 foreach (var recipe in recipeOrder)
-                    foreach (var name in recipe.Material.Samplers.Keys)
+                    foreach (var name in recipe.Material.SamplerNames)
                         if (TextureTarget(recipe.Material.SamplerValue(name)) == other)
                             throw new RenderContractException("THREE_SAMPLER_ORDER",
                                 $"{recipe.Id}/{name} reads the ping-pong target that is not written this frame. Set it to the target written this frame.");

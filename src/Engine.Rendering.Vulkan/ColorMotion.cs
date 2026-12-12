@@ -99,8 +99,8 @@ public sealed unsafe partial class ForwardRenderer
         var hash = initial;
         void Integer(int value)
         {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
-        void Text(string value)
-        {Integer(value.Length);hash.AppendData(MemoryMarshal.AsBytes(value.AsSpan()));}
+        void Text(ReadOnlySpan<char> value)
+        {Integer(value.Length);hash.AppendData(MemoryMarshal.AsBytes(value));}
         void Floats(ReadOnlySpan<float> values)
         {Integer(values.Length);hash.AppendData(MemoryMarshal.AsBytes(values));}
         void Lighting(RenderGBufferLightingProducer producer)
@@ -112,6 +112,7 @@ public sealed unsafe partial class ForwardRenderer
         Span<System.Numerics.Matrix4x4> projection=stackalloc System.Numerics.Matrix4x4[1];projection[0]=camera.LightViewProjection;
         hash.AppendData(MemoryMarshal.AsBytes(projection));Integer(input.ShadowEnabled?1:0);
         Integer(input.Scene.Materials.Length);
+        Span<char> valueHex = stackalloc char[SHA256.HashSizeInBytes * 2];
         foreach(var material in input.Scene.Materials)
         {
             Text(material.Id);
@@ -119,7 +120,13 @@ public sealed unsafe partial class ForwardRenderer
             if (assignments is not null) hash.AppendData(GetMaterialAppearance(material, accepted).Scalars);
             else Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,
                 material.BaseColorLinear.W,material.Metallic,material.Roughness]);
-            Text(accepted.Hash);Text(accepted.ValueHash);
+            Text(accepted.Hash);
+            if (accepted.ValueDigest is { } digest)
+            {
+                digest.WriteHex(valueHex);
+                Text(valueHex);
+            }
+            else Text("");
         }
         Integer(input.Scene.Instances.Length);
         using var resumed = assignments is null ? _appearanceRows.Append(hash, input.Scene.Instances,

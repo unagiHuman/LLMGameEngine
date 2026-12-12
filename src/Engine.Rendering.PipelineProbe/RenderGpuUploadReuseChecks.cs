@@ -55,7 +55,16 @@ internal static partial class Program
         Check("upload-"+mode+"-second-record-cursor",first.RecordedCount==4&&first.Count==4
             &&target.Data.AsSpan(8,4).SequenceEqual(new byte[]{13,14,15,16})&&first.Read(0)[0]==1,
             "A later record consumes only newly appended writes without dropping the earlier slot snapshots.");
+        byte[] template = new byte[16];
+        var mips = new Dictionary<int, uint> { [4] = 3 };
+        first.Append(target, 0, 16, template, mips);
+        ReplayGpuUploadWrites(first);
         first.MarkSubmitted();second.BeginFrame();second.Append(otherTarget,0,16,[21,22,23,24]);
+        mips[4] = 7;
+        second.Append(otherTarget, 0, 16, template, mips);
+        Check("upload-" + mode + "-mip-snapshots", BitConverter.ToSingle(first.Read(4)[4..]) == 3 &&
+            BitConverter.ToSingle(second.Read(1)[4..]) == 7 && BitConverter.ToSingle(template, 4) == 0,
+            "Mip overrides are local to the recorded frame and preserve the reusable uniform template.");
         ReplayGpuUploadWrites(second);second.MarkSubmitted();
         Check("upload-"+mode+"-two-pending-private",first.Inspect().Pending&&second.Inspect().Pending
             &&first.Read(0).SequenceEqual(new byte[]{1,2,3,4})&&second.Read(0).SequenceEqual(new byte[]{21,22,23,24}),

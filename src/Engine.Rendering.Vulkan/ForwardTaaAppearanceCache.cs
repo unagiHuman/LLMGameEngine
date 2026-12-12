@@ -58,7 +58,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal readonly byte[] Scalars = scalars;
         internal readonly string ScalarText = Convert.ToHexString(scalars);
-        internal string? NativeHash, ValueHash, Diagnostic;
+        internal string? NativeHash;
+        internal UniformDigest? ValueDigest;
     }
 
     private readonly ConditionalWeakTable<ForwardMaterial, MaterialAppearance> _taaMaterialAppearance = new();
@@ -67,12 +68,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         var entry = _fullFrameValidation ? HashScalars(material) :
             _taaMaterialAppearance.GetValue(material, static source => HashScalars(source));
-        if (entry.NativeHash != accepted.Hash || entry.ValueHash != accepted.ValueHash)
+        if (entry.NativeHash != accepted.Hash || entry.ValueDigest != accepted.ValueDigest)
         {
             if (ProfileSceneWork) _profileTaaMaterials++;
             entry.NativeHash = accepted.Hash;
-            entry.ValueHash = accepted.ValueHash;
-            entry.Diagnostic = entry.ScalarText + accepted.Hash + accepted.ValueHash;
+            entry.ValueDigest = accepted.ValueDigest;
         }
         return entry;
 
@@ -84,7 +84,14 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private sealed record UniformAppearance(string Key, byte[] Hash, string Diagnostic);
+    // CPU scratch. The history hash consumes the bytes immediately and the
+    // per-submission diagnostic copies the digest by value before recording.
+    private sealed class UniformAppearance(string key, string subject)
+    {
+        internal readonly string Key = key, Subject = subject;
+        internal readonly byte[] Hash = new byte[SHA256.HashSizeInBytes];
+        internal bool Dirty = true;
+    }
     private readonly Dictionary<string, UniformAppearance[]> _taaUniformAppearance = new(StringComparer.Ordinal);
     private ColorPipelinePlan? _taaUniformAppearancePlan;
 
@@ -94,10 +101,18 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (!_taaUniformAppearance.TryGetValue(pass, out var old)) return;
         if (name is null) _taaUniformAppearance.Remove(pass);
-        else _taaUniformAppearance[pass] = Array.FindAll(old, item => item.Key != name);
+        else
+        {
+            foreach (var entry in old)
+                if (entry.Key == name)
+                {
+                    entry.Dirty = true;
+                    break;
+                }
+        }
     }
 
-    private UniformAppearance[] GetUniformAppearance(string pass, Dictionary<string, float[]> uniforms)
+    private UniformAppearance[] GetUniformAppearance(string pass, Dictionary<string, float[]> uniforms, bool trackTaa = true)
     {
         var plan = _pipelinePaths?.ColorPipeline;
         if (!ReferenceEquals(plan, _taaUniformAppearancePlan))
@@ -105,26 +120,31 @@ public sealed unsafe partial class ForwardRenderer
             _taaUniformAppearancePlan = plan;
             _taaUniformAppearance.Clear();
         }
-        var declaration = plan?.Passes.FirstOrDefault(p => p.Id == pass);
-        var old = !_fullFrameValidation ? _taaUniformAppearance.GetValueOrDefault(pass) : null;
-        int count = uniforms.Count - (declaration?.HistoryClockUniforms.Length ?? 0) - (declaration?.NumericHistoryInputUniforms.Length ?? 0);
-        if (old?.Length == count) return old;
-        var next = new List<UniformAppearance>(count);
-        foreach (var (name, value) in uniforms)
+        if (_fullFrameValidation || !_taaUniformAppearance.TryGetValue(pass, out var result))
         {
-            if (declaration?.HistoryClockUniforms.Contains(name, StringComparer.Ordinal) == true ||
-                declaration?.NumericHistoryInputUniforms.Contains(name, StringComparer.Ordinal) == true) continue;
-            var entry = old is null ? null : Array.Find(old, item => item.Key == name);
-            if (entry is null)
-            {
-                if (ProfileSceneWork) _profileTaaUniforms++;
-                var hash = SHA256.HashData(MemoryMarshal.AsBytes(value.AsSpan()));
-                entry = new(name, hash, Convert.ToHexString(hash));
-            }
-            next.Add(entry);
+            result = UniformLayout(plan, pass, uniforms);
+            if (!_fullFrameValidation) _taaUniformAppearance[pass] = result;
         }
-        var result = next.ToArray();
-        if (!_fullFrameValidation) _taaUniformAppearance[pass] = result;
+        foreach (var entry in result)
+        {
+            if (!entry.Dirty) continue;
+            if (trackTaa && ProfileSceneWork) _profileTaaUniforms++;
+            SHA256.HashData(MemoryMarshal.AsBytes(uniforms[entry.Key].AsSpan()), entry.Hash);
+            entry.Dirty = false;
+        }
         return result;
+
+        static UniformAppearance[] UniformLayout(ColorPipelinePlan? plan, string id, Dictionary<string, float[]> values)
+        {
+            var declaration = plan?.Passes.FirstOrDefault(p => p.Id == id);
+            var layout = new List<UniformAppearance>(values.Count);
+            foreach (var name in values.Keys)
+            {
+                if (declaration?.HistoryClockUniforms.Contains(name, StringComparer.Ordinal) == true ||
+                    declaration?.NumericHistoryInputUniforms.Contains(name, StringComparer.Ordinal) == true) continue;
+                layout.Add(new(name, "pass " + id + " uniform " + name));
+            }
+            return layout.ToArray();
+        }
     }
 }

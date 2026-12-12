@@ -108,6 +108,14 @@ public sealed unsafe partial class ForwardRenderer
         _ => throw new RenderContractException("MATERIAL_DEPTH_COMPARE")
     };
 
+    private int CountRasterVariants(ulong handle)
+    {
+        int count = 0;
+        foreach (var key in _rasterVariants.Keys)
+            if (key.BasePipeline == handle) count++;
+        return count;
+    }
+
     private Pipeline RasterPipeline(Pipeline basePipeline, ForwardRasterState material, bool shadow = false,
         bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true, bool singleSampleView = false,
         ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
@@ -148,7 +156,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!_rasterRecipes.TryGetValue(basePipeline.Handle, out var recipe))
             throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED", "Explicit raster state requires a supported Forward triangle pass.");
         if (ActiveDeviceBudget is null ? _rasterVariants.Count >= MaximumRasterVariants
-            : _rasterVariants.Keys.Count(variant => variant.BasePipeline == basePipeline.Handle) >= MaximumRasterStatesPerProgram)
+            : CountRasterVariants(basePipeline.Handle) >= MaximumRasterStatesPerProgram)
             throw new RenderContractException("MATERIAL_RASTER_PIPELINE_CAPACITY",
                 (ActiveDeviceBudget is null
                     ? $"Forward supports {MaximumRasterVariants} live raster variants per renderer without a DeviceBudget pipeline. "

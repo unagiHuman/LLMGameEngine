@@ -74,6 +74,7 @@ public static partial class THREE
         private readonly UniformArray[] arrayLayout;
         private readonly int inactiveSamplers;
         public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
+        internal string[] SamplerNames { get; }
         internal bool UsedAsQuad { get; set; }
         internal bool CustomVertexShader { get; }
         /// <summary>Binds enginePointViewport (target pixels) for screen-space vertex expansion (lines).</summary>
@@ -151,6 +152,7 @@ public static partial class THREE
                 .Where(pair => pair.Value?.rawValue is Texture && Named(pair.Key) || pair.Value is { rawValue: null } &&
                     Regex.IsMatch(fragmentShader, @"\buniform\s+sampler(?:2D(?:Shadow)?|Cube)\s+" + Regex.Escape(pair.Key) + @"\s*;"))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.rawValue as Texture ?? UnboundSampler, StringComparer.Ordinal));
+            SamplerNames = Samplers.Keys.ToArray();
             inactiveSamplers = uniforms.Count(pair => pair.Value?.rawValue is Texture && !Samplers.ContainsKey(pair.Key));
             matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, Enumerable.Range(0, pair.Value.rawValue is Matrix3 ? 3 : 4)
@@ -255,6 +257,33 @@ public static partial class THREE
             foreach (var array in arrayLayout) array.Bind(graph, glsl);
         }
 
+        internal void SubmitValues(string id, Action<string, string, ThreeUniformValue> submit)
+        {
+            BeforeRead?.Invoke();
+            foreach (var (name, binding, type) in UniformLayout) submit(id, binding, Read(name, type));
+            foreach (var (name, columns) in matrixLayout)
+            {
+                var matrix = ReadMatrix(name, columns.Length);
+                for (int i = 0; i < columns.Length; i++)
+                    submit(id, columns[i], MatrixValue(name, matrix, i));
+            }
+            foreach (var array in arrayLayout)
+                foreach (var (name, value) in array.Values(uniforms.GetValueOrDefault(array.Name)?.rawValue))
+                    submit(id, name, value);
+        }
+
+        private object ReadMatrix(string name, int size)
+        {
+            var matrix = uniforms.GetValueOrDefault(name)?.rawValue;
+            if (size == 3 && matrix is not Matrix3 || size == 4 && matrix is not Matrix4)
+                throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix{size}.");
+            return matrix!;
+        }
+
+        private static ThreeUniformValue MatrixValue(string name, object matrix, int i) => matrix is Matrix3 mat3
+            ? FiniteUniform(name, ShaderValueType.Float3, new(mat3.Column(i), 0))
+            : FiniteUniform(name, ShaderValueType.Float4, ((Matrix4)matrix).Column(i));
+
         internal IEnumerable<(string Name, ThreeUniformValue Value)> ReadValues()
         {
             BeforeRead?.Invoke();
@@ -262,13 +291,8 @@ public static partial class THREE
             foreach (var (name, columns) in matrixLayout)
             {
                 int size = columns.Length;
-                var matrix = uniforms.GetValueOrDefault(name)?.rawValue;
-                if (size == 3 && matrix is not Matrix3 || size == 4 && matrix is not Matrix4)
-                    throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE", $"ShaderMaterial.uniforms['{name}'].value requires Matrix{size}.");
-                for (int i = 0; i < size; i++)
-                    yield return (columns[i], matrix is Matrix3 mat3
-                        ? FiniteUniform(name, ShaderValueType.Float3, new(mat3.Column(i), 0))
-                        : FiniteUniform(name, ShaderValueType.Float4, ((Matrix4)matrix!).Column(i)));
+                var matrix = ReadMatrix(name, size);
+                for (int i = 0; i < size; i++) yield return (columns[i], MatrixValue(name, matrix, i));
             }
             foreach (var array in arrayLayout)
                 foreach (var value in array.Values(uniforms.GetValueOrDefault(array.Name)?.rawValue))
@@ -465,12 +489,9 @@ public static partial class THREE
             }
             var values = Material.ReadValues().ToDictionary(pair => pair.Name, pair => pair.Value.Components(), StringComparer.Ordinal);
             var identity = N.Matrix4x4.Identity;
-            if (!PerViewCamera)
-                foreach (var (name, value) in CameraValues(identity, identity, N.Vector3.Zero))
-                    values.Add(name, value.Components());
-            if (Instanced is not null)
-                foreach (var (name, value) in ObjectValues(identity))
-                    values.Add(name, value.Components());
+            void Add(string id, string name, ThreeUniformValue value) => values.Add(name, value.Components());
+            if (!PerViewCamera) SubmitCamera(identity, identity, N.Vector3.Zero, Add);
+            if (Instanced is not null) SubmitObject(identity, Add);
 
             var program = (SharedProgram ?? this).CookShaders();
             return new(program.Fragment, program.Vertex, values);
@@ -629,23 +650,24 @@ public static partial class THREE
             "engineThreeProjection0", "engineThreeProjection1", "engineThreeProjection2", "engineThreeProjection3", "engineThreeEye"
         ];
 
-        internal static IEnumerable<(string Name, ThreeUniformValue Value)> CameraValues(N.Matrix4x4 view, N.Matrix4x4 projection, N.Vector3 eye)
+        internal void SubmitCamera(N.Matrix4x4 view, N.Matrix4x4 projection, N.Vector3 eye,
+            Action<string, string, ThreeUniformValue> submit)
         {
-            yield return (CameraNames[0], new(ShaderValueType.Float4, new(view.M11, view.M12, view.M13, view.M14)));
-            yield return (CameraNames[1], new(ShaderValueType.Float4, new(view.M21, view.M22, view.M23, view.M24)));
-            yield return (CameraNames[2], new(ShaderValueType.Float4, new(view.M31, view.M32, view.M33, view.M34)));
-            yield return (CameraNames[3], new(ShaderValueType.Float4, new(view.M41, view.M42, view.M43, view.M44)));
-            yield return (CameraNames[4], new(ShaderValueType.Float4, new(projection.M11, projection.M12, projection.M13, projection.M14)));
-            yield return (CameraNames[5], new(ShaderValueType.Float4, new(projection.M21, projection.M22, projection.M23, projection.M24)));
-            yield return (CameraNames[6], new(ShaderValueType.Float4, new(projection.M31, projection.M32, projection.M33, projection.M34)));
-            yield return (CameraNames[7], new(ShaderValueType.Float4, new(projection.M41, projection.M42, projection.M43, projection.M44)));
-            yield return (CameraNames[8], new(ShaderValueType.Float3, new(eye, 0)));
+            submit(Id, CameraNames[0], new(ShaderValueType.Float4, new(view.M11, view.M12, view.M13, view.M14)));
+            submit(Id, CameraNames[1], new(ShaderValueType.Float4, new(view.M21, view.M22, view.M23, view.M24)));
+            submit(Id, CameraNames[2], new(ShaderValueType.Float4, new(view.M31, view.M32, view.M33, view.M34)));
+            submit(Id, CameraNames[3], new(ShaderValueType.Float4, new(view.M41, view.M42, view.M43, view.M44)));
+            submit(Id, CameraNames[4], new(ShaderValueType.Float4, new(projection.M11, projection.M12, projection.M13, projection.M14)));
+            submit(Id, CameraNames[5], new(ShaderValueType.Float4, new(projection.M21, projection.M22, projection.M23, projection.M24)));
+            submit(Id, CameraNames[6], new(ShaderValueType.Float4, new(projection.M31, projection.M32, projection.M33, projection.M34)));
+            submit(Id, CameraNames[7], new(ShaderValueType.Float4, new(projection.M41, projection.M42, projection.M43, projection.M44)));
+            submit(Id, CameraNames[8], new(ShaderValueType.Float3, new(eye, 0)));
         }
 
         private static readonly string[] ModelColumns = Enumerable.Range(0, 4).Select(i => ColumnName("engineThreeBatchModel", i)).ToArray();
         private static readonly string[] InverseColumns = Enumerable.Range(0, 4).Select(i => ColumnName("engineThreeBatchInverse", i)).ToArray();
 
-        internal static IEnumerable<(string Name, ThreeUniformValue Value)> ObjectValues(N.Matrix4x4 model)
+        internal void SubmitObject(N.Matrix4x4 model, Action<string, string, ThreeUniformValue> submit)
         {
             if (!N.Matrix4x4.Invert(model, out var inverse))
                 throw new RenderContractException("THREE_INSTANCE_TRANSFORM", "InstancedMesh matrixWorld is singular.");
@@ -653,10 +675,10 @@ public static partial class THREE
             {
                 var matrix = i == 0 ? model : inverse;
                 var columns = i == 0 ? ModelColumns : InverseColumns;
-                yield return (columns[0], new(ShaderValueType.Float4, new(matrix.M11, matrix.M12, matrix.M13, matrix.M14)));
-                yield return (columns[1], new(ShaderValueType.Float4, new(matrix.M21, matrix.M22, matrix.M23, matrix.M24)));
-                yield return (columns[2], new(ShaderValueType.Float4, new(matrix.M31, matrix.M32, matrix.M33, matrix.M34)));
-                yield return (columns[3], new(ShaderValueType.Float4, new(matrix.M41, matrix.M42, matrix.M43, matrix.M44)));
+                submit(Id, columns[0], new(ShaderValueType.Float4, new(matrix.M11, matrix.M12, matrix.M13, matrix.M14)));
+                submit(Id, columns[1], new(ShaderValueType.Float4, new(matrix.M21, matrix.M22, matrix.M23, matrix.M24)));
+                submit(Id, columns[2], new(ShaderValueType.Float4, new(matrix.M31, matrix.M32, matrix.M33, matrix.M34)));
+                submit(Id, columns[3], new(ShaderValueType.Float4, new(matrix.M41, matrix.M42, matrix.M43, matrix.M44)));
             }
         }
 

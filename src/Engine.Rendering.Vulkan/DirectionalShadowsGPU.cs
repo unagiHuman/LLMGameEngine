@@ -84,7 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         target.Depth.Image=BorrowResizeImage(previous) ?? Image(size,size,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
         ImageView view=target.Depth.Image.View;var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_shadowPass,AttachmentCount=1,PAttachments=&view,Width=size,Height=size,Layers=1};
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out target.Depth.Framebuffer),"CreateDirectionalShadowFramebuffer");Created();
-        bool attributes = _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true;
+        bool attributes = _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true;
         CreateShadowFrameBindings(target, view, attributes);
     }
     private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view, bool attributes = false,

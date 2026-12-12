@@ -292,6 +292,7 @@ internal static partial class Program
         finally { NativeDemo.Destroy(window); }
     }
 
+    [System.Diagnostics.CodeAnalysis.DynamicDependency("_appearancePool", typeof(ForwardRenderer))]
     private static void TaaHistoryLocalResets(RenderAuthoringJob job, PipelineDevelopmentSession setup,
         ForwardShaderPaths paths, RenderPipelineShaderPaths effects)
     {
@@ -328,6 +329,8 @@ internal static partial class Program
                     effects with { ColorPipeline = plan }, gpuPresentation: true);
                 var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(slots));
                 var captures = new List<byte[]>();
+                System.Collections.ICollection appearancePool;
+                int retained;
                 try
                 {
                     // Local slots are available only after the initial upload completes.
@@ -349,12 +352,17 @@ internal static partial class Program
                     var pacing = presenter.InspectFramePacing();
                     Check("taa-local-reset-drains-" + slots, pacing.TemporalResetDrains == (slots == 2 ? 2 : 0),
                         $"Observed {pacing.TemporalResetDrains} drains for explicit camera and appearance resets.");
+                    // Observe the actual pool across Dispose without adding a renderer API for probes.
+                    appearancePool = (System.Collections.ICollection)typeof(ForwardRenderer).GetField("_appearancePool",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(renderer)!;
+                    retained = appearancePool.Count;
                 }
                 finally { presenter.Dispose(); renderer.Dispose(); }
                 var resources = presenter.Resources();
                 Check("taa-local-reset-teardown-" + slots, renderer.Resources() is { Live: 0, AllocationBytes: 0 } &&
-                    resources is { Live: 0, AllocationBytes: 0 } && resources.NtHandlesOpened == resources.NtHandlesClosed,
-                    "Renderer, presenter and imported handles reclaimed.");
+                    resources is { Live: 0, AllocationBytes: 0 } && resources.NtHandlesOpened == resources.NtHandlesClosed &&
+                    retained > 0 && appearancePool.Count == 0,
+                    $"Renderer, presenter and imported handles reclaimed. Appearance pool {retained} -> {appearancePool.Count}.");
                 return captures.ToArray();
 
                 void Capture(string reason, int count)

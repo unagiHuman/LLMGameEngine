@@ -531,7 +531,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 target.Program=_materialProgramPipelines[binding.ProgramId];target.Binding=binding;
                 if(target.Program.Bound)CreateMaterialProgramInputs(target,binding);
-                target.ValueHash=binding.ContentSha256;
+                target.ValueDigest=UniformDigest.From(binding);
             }
             if (material.PbrMaps is { } maps) CreatePbrInputs(target, material, maps);
             else if (StandardVertexColors(material)) CreatePbrInputs(target, material, new ForwardPbrMaps());
@@ -707,6 +707,13 @@ public sealed unsafe partial class ForwardRenderer
         // metadata pristine so restoring its descriptor restores its LOD limit.
         if (target.CubeMipCounts is { Count: > 0 } cubeMips)
         {
+            if (_recordingGpuFrame is { } frame)
+            {
+                var buffer = target.ProgramUniform!;
+                frame.Uploads.Append(buffer, 0, buffer.Bytes, uniforms, cubeMips);
+                target.UniformWrites++;
+                return;
+            }
             uniforms = (byte[])uniforms.Clone();
             foreach (var (offset, mipCount) in cubeMips)
                 BinaryPrimitives.WriteSingleLittleEndian(uniforms.AsSpan(offset, sizeof(float)), mipCount);
@@ -724,7 +731,7 @@ public sealed unsafe partial class ForwardRenderer
         if (values.Lights is { } lights) Write(target.ProgramLights!, lights);
         if (values.Shadow is { } shadow) Write(target.ProgramShadow!, shadow);
         target.Binding = values.Binding;
-        target.ValueHash = values.Binding.ContentSha256;
+        target.ValueDigest = UniformDigest.From(values.Binding);
         _preparedPreview = null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
@@ -737,7 +744,7 @@ public sealed unsafe partial class ForwardRenderer
             depthPhase: depthPhase);
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,pipeline);
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,baseTexture??target.Set,target.ProgramSet};
-        bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
+        bool maskedShadow = shadow && (program?.Package.HasMaskedShadow == true ||
             program is null && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment));
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow&&!maskedShadow?1u:2u,sets,0,null);
         if (!shadow && program is not null && MaterialShaderAuthoring.IsGlslLit(program.Package.Fragment))

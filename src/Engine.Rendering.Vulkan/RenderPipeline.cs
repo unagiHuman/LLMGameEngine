@@ -617,6 +617,7 @@ public sealed unsafe partial class ForwardRenderer
         bool preserveTaa=appearanceChange&&PreservesTaaAppearance&&!taaIdentityChanged;
         bool resetMotion=resetReason is not null&&!preserveTaa;
         var appearanceDetails=appearance is null?null:AppearanceDetails(input,assignments,appearance);
+        if (_recordingGpuFrame is { } reader) reader.AppearanceReader = appearanceDetails;
         var appearanceCauses=appearanceChange&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):
             resetTaaOnly?["TAA producer identity"]:null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");
@@ -1305,6 +1306,30 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineTensorReadbackObservation=new([new(id,0,source.Bytes)],source.Bytes,_submitted,_completed);
         return staging;
     }
+    // Cache only immutable observations. The Vulkan barrier itself is always
+    // recorded. A new plan, handle, stage, access or operation needs a new receipt.
+    private readonly List<ForwardBarrierExecution> _barrierReceipts = [];
+    private void NoteBarrier(GraphBarrier plan, ulong image, ulong buffer, uint source, uint destination,
+        uint sourceAccess, uint destinationAccess, string execution)
+    {
+        int index = _executedBarriers.Count;
+        if (index < _barrierReceipts.Count)
+        {
+            var prior = _barrierReceipts[index];
+            if (ReferenceEquals(prior.Plan, plan) && prior.ImageHandle == image && prior.BufferHandle == buffer &&
+                prior.SourceStage == source && prior.DestinationStage == destination && prior.SourceAccess == sourceAccess &&
+                prior.DestinationAccess == destinationAccess && prior.Execution == execution)
+            {
+                _executedBarriers.Add(prior);
+                return;
+            }
+        }
+        var receipt = new ForwardBarrierExecution(plan, image, buffer, source, destination, sourceAccess, destinationAccess, execution);
+        if (index < _barrierReceipts.Count) _barrierReceipts[index] = receipt;
+        else if (index == _barrierReceipts.Count) _barrierReceipts.Add(receipt);
+        _executedBarriers.Add(receipt);
+    }
+
     private void ApplyPipelineBarrier(GraphBarrier b,ShadowTarget shadow,NativeBuffer? preparedUi=null)
     {
         // Three image uploads already transition the real sampled subresources in
@@ -1317,8 +1342,8 @@ public sealed unsafe partial class ForwardRenderer
         if(b.ResourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"){Apply(b,shadow);return;}
         if(b.ResourceId is "shadow" or LocalShadowResource or "depth" or "objectId" or "surface-data" or "opaque-color" or "opaque-depth" or "opaque-color-copy" or "transmission-depth" or "transmission-depth-copy"){Apply(b,shadow);return;}
         PipelineStageFlags src=b.SourceStage=="compute"?PipelineStageFlags.ComputeShaderBit:Stage(b.SourceStage),dst=b.DestinationStage=="compute"?PipelineStageFlags.ComputeShaderBit:Stage(b.DestinationStage);AccessFlags sa=b.SourceMask=="shader-write"?AccessFlags.ShaderWriteBit:b.SourceMask=="host-write"?AccessFlags.HostWriteBit:Mask(b.SourceMask),da=b.DestinationMask=="shader-write"?AccessFlags.ShaderWriteBit:Mask(b.DestinationMask);
-        if(b.ResourceId is "color" or "output"||_colorSampleImages.ContainsKey(b.ResourceId)||_authoredImages.ContainsKey(b.ResourceId)||_deferredAttachmentImages.ContainsKey(b.ResourceId)){var image=b.ResourceId=="color"?_color:b.ResourceId=="output"?_pipelineOutput!:_deferredAttachmentImages.GetValueOrDefault(b.ResourceId)??_authoredImages.GetValueOrDefault(b.ResourceId)??_colorSampleImages[b.ResourceId];Transition(image,Layout(b.OldLayout),Layout(b.NewLayout),src,dst,sa,da);_executedBarriers.Add(new(b,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-image"));return;}
-        NativeBuffer buffer=b.ResourceId=="diagnostic-readback"?_readback:b.ResourceId=="pipeline-readback"?_pipelineReadback!:b.ResourceId=="ui"?preparedUi??_pipelineUi!:b.ResourceId=="model-weights"?_neuralWeights!:_pipelineBuffers[b.ResourceId];var barrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=sa,DstAccessMask=da,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=buffer.Handle,Offset=0,Size=buffer.Bytes};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,1,in barrier,0,null);_executedBarriers.Add(new(b,0,buffer.Handle.Handle,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-buffer"));
+        if(b.ResourceId is "color" or "output"||_colorSampleImages.ContainsKey(b.ResourceId)||_authoredImages.ContainsKey(b.ResourceId)||_deferredAttachmentImages.ContainsKey(b.ResourceId)){var image=b.ResourceId=="color"?_color:b.ResourceId=="output"?_pipelineOutput!:_deferredAttachmentImages.GetValueOrDefault(b.ResourceId)??_authoredImages.GetValueOrDefault(b.ResourceId)??_colorSampleImages[b.ResourceId];Transition(image,Layout(b.OldLayout),Layout(b.NewLayout),src,dst,sa,da);NoteBarrier(b,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-image");return;}
+        NativeBuffer buffer=b.ResourceId=="diagnostic-readback"?_readback:b.ResourceId=="pipeline-readback"?_pipelineReadback!:b.ResourceId=="ui"?preparedUi??_pipelineUi!:b.ResourceId=="model-weights"?_neuralWeights!:_pipelineBuffers[b.ResourceId];var barrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=sa,DstAccessMask=da,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=buffer.Handle,Offset=0,Size=buffer.Bytes};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,1,in barrier,0,null);NoteBarrier(b,0,buffer.Handle.Handle,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-buffer");
     }
     private ForwardPassTiming[] PipelineTimings(CompiledRenderGraph graph,double[] cpu,out ForwardGpuTimestamp[] records)
     {
@@ -1327,7 +1352,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyRenderPipeline()
     {
-        _uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
+        _barrierReceipts.Clear();_taaUniformAppearance.Clear();_uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
         DestroyDeferredSourceFrame();
         DestroyGeometryCompute();
         _materialSourceGraphs.Clear();

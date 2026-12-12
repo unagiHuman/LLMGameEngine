@@ -321,18 +321,19 @@ public sealed class RenderViews
 
     internal void ValidateScene(ForwardScene scene)
     {
-        var materials = scene.Materials.ToDictionary(material => material.Id, StringComparer.Ordinal);
+        var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
+            ? version.Layout : null;
+        var materials = retained?.MaterialSlots(scene.Materials) ?? RetainedSceneLayout.IndexMaterials(scene.Materials);
         foreach (var input in MaterialInputs)
         {
-            if (!materials.TryGetValue(input.MaterialId, out var material))
+            if (!materials.TryGetValue(input.MaterialId, out int slot))
                 throw new RenderContractException("RENDER_VIEW_MATERIAL", input.MaterialId);
+            var material = scene.Materials[slot];
             if (input.SampleName is null && (material.BaseTexture is not null || material.ProgramBinding is not null))
                 throw new RenderContractException("RENDER_VIEW_BASE_COLOR_CONFLICT", input.MaterialId);
             if (input.SampleName is { } sample && material.ProgramBinding is { } program && program.HasTexture(sample))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", input.MaterialId + "/" + sample);
         }
-        var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
-            ? version.Layout : null;
         bool knownLayout = retained is not null && validatedLayouts.TryGetValue(retained, out _);
         var objectIds = retained is null ? scene.Instances.Select(instance => instance.ObjectId).ToHashSet() : null;
         bool ContainsObject(uint id) => retained?.Objects.ContainsKey(id) ?? objectIds!.Contains(id);
@@ -341,8 +342,9 @@ public sealed class RenderViews
         scene.ValidateEnvironmentView();
         foreach (var input in CubeMaterialInputs)
         {
-            if (!materials.TryGetValue(input.MaterialId, out var material))
+            if (!materials.TryGetValue(input.MaterialId, out int slot))
                 throw new RenderContractException("RENDER_CUBE_MATERIAL", input.MaterialId);
+            var material = scene.Materials[slot];
             if (material.ProgramBinding?.HasCube(input.SampleName) == true)
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", input.MaterialId + "/" + input.SampleName);
         }
@@ -379,12 +381,22 @@ public sealed class RenderViews
         layers.GetValueOrDefault(instance.ObjectId, instance.RetainedLayers ?? 1u);
 
     internal bool Includes(RenderView2D view, string materialId, ForwardInstance instance)
-        => view.Reflection?.ObjectId != instance.ObjectId && (view.Layers & LayersOf(instance)) != 0
-            && (!view.ExcludeReaders || !readsByMaterial[materialId].Any(input => input.ViewId == view.Id));
+    {
+        if (view.Reflection?.ObjectId == instance.ObjectId || (view.Layers & LayersOf(instance)) == 0) return false;
+        if (view.ExcludeReaders && readsByMaterial.Contains(materialId))
+            foreach (var input in readsByMaterial[materialId])
+                if (input.ViewId == view.Id) return false;
+        return true;
+    }
 
     internal bool IncludesCube(RenderCubeCapture capture, string materialId, ForwardInstance instance)
-        => capture.ExcludeObjectId != instance.ObjectId && (capture.Layers & LayersOf(instance)) != 0
-            && !readsByMaterial[materialId].Any() && !CubeMaterialInputs.Any(input => input.MaterialId == materialId);
+    {
+        if (capture.ExcludeObjectId == instance.ObjectId || (capture.Layers & LayersOf(instance)) == 0 ||
+            readsByMaterial.Contains(materialId)) return false;
+        for (int i = 0; i < CubeMaterialInputs.Count; i++)
+            if (CubeMaterialInputs[i].MaterialId == materialId) return false;
+        return true;
+    }
 
     internal bool IncludesOutput(RenderOutputView output, ForwardInstance instance)
         => (output.Layers & LayersOf(instance)) != 0;

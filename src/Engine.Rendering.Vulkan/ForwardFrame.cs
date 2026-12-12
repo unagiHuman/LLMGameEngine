@@ -1331,7 +1331,7 @@ public sealed unsafe partial class ForwardRenderer
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         if (UsesForwardPostShadows && barrier.ResourceId == LocalShadowResource && barrier.NextAccess == "sampled-read")
             dst |= PipelineStageFlags.ComputeShaderBit;
-        Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
+        Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);NoteBarrier(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image");
     }
     private ForwardAssetNativeBinding[] NativeBindings(ForwardScene scene)
     {
