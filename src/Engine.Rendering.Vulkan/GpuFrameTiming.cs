@@ -39,6 +39,13 @@ public sealed unsafe partial class ForwardRenderer
     internal void SetProductGpuStatistics(GpuFrameStatistics statistics)
     {
         CheckOwner();
+#if SHADER_DEVELOPMENT_WORKER
+        // A session can start sampling after the two local slots have already been used.
+        // The presenter has drained them. Keep their query pools for later samples.
+        if (_timestampBits != 0)
+            foreach (var slot in _gpuFrames)
+                if (slot.TimingQueries.Handle == 0) slot.TimingQueries = CreateFrameTimingQueries();
+#endif
         ProductGpuStatistics = statistics;
     }
     private static string? GpuFrameTimingEnvironment()
@@ -59,6 +66,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void BeginGpuFrameTiming(bool sharedFrame, CommandBuffer command)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        if (ProductGpuStatistics is null && _gpuFrameTimingDirectory is null) return;
+#endif
         var slot = _recordingGpuFrame;
         QueryPool queries;
         if (slot is null)
@@ -75,6 +85,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void EndGpuFrameTiming()
     {
+#if SHADER_DEVELOPMENT_WORKER
+        if (ProductGpuStatistics is null && _gpuFrameTimingDirectory is null) return;
+#endif
         var queries = _recordingGpuFrame?.TimingQueries ??
             (_synchronousFrameTimingStarted ? _synchronousFrameTimingQueries : default);
         if (queries.Handle != 0)

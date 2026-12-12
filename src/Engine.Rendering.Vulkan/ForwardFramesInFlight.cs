@@ -264,7 +264,9 @@ public sealed unsafe partial class ForwardRenderer
         PrepareAttributeCapacity(input.Scene);
         if(input.Scene.DeviceBudget is not null)
         {
-            int count=checked(input.Scene.Instances.Length+input.Scene.Instances.Count(i=>i.LodCrossfade is not null));
+            int crossfades = _frameRows.Prepare(input.Scene, _fullFrameValidation)
+                ? _frameRows.Crossfades : input.Scene.Instances.Count(i => i.LodCrossfade is not null);
+            int count = checked(input.Scene.Instances.Length + crossfades);
             int motionBytes=checked((RenderMotionTable.HeaderFloatCount+input.Scene.Instances.Length*RenderMotionTable.ObjectFloatCount+RenderMotionTable.PreviousViewRayTailFloatCount)*4);
             bool growMotion=_usesMotion&&(ulong)motionBytes>_pipelineBuffers[RenderMotionSampling.TableResourceId].Bytes;
             bool growUi=checked((long)input.Ui.Length*32)>_pipelineUiBytes.Length;

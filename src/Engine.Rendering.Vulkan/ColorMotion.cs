@@ -14,8 +14,66 @@ public sealed unsafe partial class ForwardRenderer
     private long _motionFrames,_motionGeneration;
     private string _motionResetReason="created";
     private byte[]? _completedAppearance;
-    private int[] _appearanceRowScratch=[];
-    private RetainedSceneLayout? _appearanceRowLayout;
+    private readonly AppearanceRowHash _appearanceRows = new();
+
+    internal sealed class AppearanceRowHash : IDisposable
+    {
+        private int[] _scratch = [];
+        private object? _assignments;
+        private byte[]? _prefix;
+        private IncrementalHash? _throughRows;
+
+        // The prefix includes light, projection, accepted material values and the row count.
+        // A digest of the rows alone cannot be substituted in this SHA-256 byte stream.
+        // Return a private continuation on a hit. Otherwise advance the caller's hash in place.
+        internal IncrementalHash? Append(IncrementalHash hash, ForwardInstance[] rows, object? assignments)
+        {
+            int count = checked(rows.Length * 3);
+            if (assignments is null || !ReferenceEquals(assignments, _assignments))
+            {
+                Reset();
+                if (_scratch.Length < count) _scratch = new int[count];
+                for (int index = 0; index < rows.Length; index++)
+                {
+                    var row = rows[index];
+                    _scratch[index * 3] = unchecked((int)row.ObjectId);
+                    _scratch[index * 3 + 1] = row.MaterialIndex;
+                    _scratch[index * 3 + 2] = row.CastShadow ? 1 : 0;
+                }
+                _assignments = assignments;
+            }
+            // For short streams a direct append is cheaper than cloning two hash states.
+            bool remember = assignments is not null && rows.Length >= 1024;
+            Span<byte> prefix = stackalloc byte[SHA256.HashSizeInBytes];
+            if (remember)
+            {
+                hash.GetCurrentHash(prefix);
+                if (_throughRows is not null && prefix.SequenceEqual(_prefix)) return _throughRows.Clone();
+            }
+            hash.AppendData(MemoryMarshal.AsBytes(_scratch.AsSpan(0, count)));
+            if (remember)
+            {
+                var snapshot = hash.Clone();
+                _throughRows?.Dispose();
+                _throughRows = snapshot;
+                prefix.CopyTo(_prefix ??= new byte[SHA256.HashSizeInBytes]);
+            }
+            return null;
+        }
+
+        private void Reset()
+        {
+            _throughRows?.Dispose();
+            _throughRows = null;
+            _assignments = null;
+        }
+
+        public void Dispose()
+        {
+            Reset();
+            _scratch = [];
+        }
+    }
     private readonly record struct CompletedTemporalBinding(string RunId,string BuildHash,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
     private CompletedTemporalBinding? _completedTemporalBinding;
     private bool _usesPreviousViewRay;
@@ -37,7 +95,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
         if(_pipelinePaths?.ColorPipeline is {UsesTransparentLayerHistoryAppearance:true} layerPlan)return PrepareTransparentLayerAppearance(input,layerPlan);
-        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var initial=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var hash = initial;
         void Integer(int value)
         {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
         void Text(string value)
@@ -63,31 +122,10 @@ public sealed unsafe partial class ForwardRenderer
             Text(accepted.Hash);Text(accepted.ValueHash);
         }
         Integer(input.Scene.Instances.Length);
+        using var resumed = assignments is null ? _appearanceRows.Append(hash, input.Scene.Instances,
+            _frameRows.Prepare(input.Scene, _fullFrameValidation) ? _frameRows.Assignments : null) : null;
+        if (resumed is not null) hash = resumed;
         if (assignments is not null) hash.AppendData(assignments.Values);
-        else
-        {
-            // The same bytes in one append: an incremental hash of a concatenation equals the per-row appends.
-            var instances=input.Scene.Instances;
-            int count=checked(instances.Length*3);
-            // These three fields and their order are stable for a retained layout.
-            // Hash exactly the original bytes even when only the pose or attributes changed.
-            var layout = !_fullFrameValidation && input.Scene.RetainedVersion is { } version &&
-                ReferenceEquals(instances, version.LayoutRows) ? version.Layout : null;
-            if (layout is null || !ReferenceEquals(layout, _appearanceRowLayout))
-            {
-                _appearanceRowLayout = null;
-                if (_appearanceRowScratch.Length < count) _appearanceRowScratch = new int[count];
-                for (int index = 0; index < instances.Length; index++)
-                {
-                    var instance = instances[index];
-                    _appearanceRowScratch[index * 3] = unchecked((int)instance.ObjectId);
-                    _appearanceRowScratch[index * 3 + 1] = instance.MaterialIndex;
-                    _appearanceRowScratch[index * 3 + 2] = instance.CastShadow ? 1 : 0;
-                }
-                _appearanceRowLayout = layout;
-            }
-            hash.AppendData(MemoryMarshal.AsBytes(_appearanceRowScratch.AsSpan(0, count)));
-        }
         Integer(_deferredLighting is null?0:1);if(_deferredLighting is {} main)Lighting(main);
         Integer(_deferredOutputs.Count);foreach(var output in _deferredOutputs)Lighting(output.Value);
         if(_deferredLayers.Count>0){Text("deferred-layers");Integer(_deferredLayers.Count);foreach(var layer in _deferredLayers)Lighting(layer.Value.Lighting);}

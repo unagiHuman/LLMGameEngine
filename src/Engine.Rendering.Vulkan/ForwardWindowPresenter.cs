@@ -28,6 +28,13 @@ public sealed record LocalFrameFenceWaitObservation(string Reason, long Count, d
 
 public sealed unsafe partial class ForwardRenderer
 {
+#if SHADER_DEVELOPMENT_WORKER
+    internal void RetireDevelopmentFrameSlots()
+    {
+        Own();
+        if (HasLocalSlots) DestroyGpuFrameCommands();
+    }
+#endif
     /// <summary>Attaches one caller-owned Win32 window to this owner-thread renderer. Dispose the presenter before the renderer/window.
     /// Uses dedicated same-process external images; the existing cross-process API still rejects self PIDs.</summary>
     public ForwardWindowPresenter CreateWindowPresenter(nint window)
@@ -262,16 +269,39 @@ public sealed class ForwardWindowPresenter : IDisposable
         => PresentMeasured(null, frame, sceneId);
 
 #if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Release the local slots and their pipeline descriptors before preparing a shader
+    /// replacement. The next ordinary frame recreates slots for the accepted pipeline.</summary>
+    public void DrainForDevelopmentChange()
+    {
+        DrainForPause();
+        renderer.RetireDevelopmentFrameSlots();
+    }
+
     /// <summary>Use product submission with the accepted renderer for a development timing sample.</summary>
     public IDisposable BeginProductPacingSample()
+        => BeginDevelopmentFrameSample(null, productPacing: true);
+
+    /// <summary>Collect producer timestamps for a bounded session sample. Only explicit product
+    /// comparisons use the product output pack and suspend development markers.</summary>
+    public IDisposable BeginDevelopmentFrameSample(GpuFrameStatistics? statistics, bool productPacing)
     {
         EndPresent();
         var owner = renderer;
-        owner.SetProductPacingSample(true);
-        return new ProductPacingScope(this, owner);
+        var previous = owner.ProductGpuStatistics;
+        if (productPacing) owner.SetProductPacingSample(true);
+        try
+        {
+            if (statistics is not null) owner.SetProductGpuStatistics(statistics);
+            return new ProductPacingScope(this, productPacing, previous);
+        }
+        catch
+        {
+            if (productPacing) owner.SetProductPacingSample(false);
+            throw;
+        }
     }
 
-    private sealed class ProductPacingScope(ForwardWindowPresenter window, ForwardRenderer owner) : IDisposable
+    private sealed class ProductPacingScope(ForwardWindowPresenter window, bool productPacing, GpuFrameStatistics? previous) : IDisposable
     {
         private bool ended;
 
@@ -280,7 +310,12 @@ public sealed class ForwardWindowPresenter : IDisposable
             if (ended) return;
             ended = true;
             try { window.EndPresent(); }
-            finally { owner.SetProductPacingSample(false); }
+            finally
+            {
+                // A window resize can have transferred the collector to a new renderer.
+                window.renderer.ProductGpuStatistics = previous;
+                if (productPacing) window.renderer.SetProductPacingSample(false);
+            }
         }
     }
 

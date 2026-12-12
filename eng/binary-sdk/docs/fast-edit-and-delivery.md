@@ -156,7 +156,9 @@ In newly generated skeletons, the `SKELETON_HOT_PROGRAM_BEGIN` / `END` region in
 ## Measure development frame cost
 <!-- Search terms: dev-game stats; product pacing; frame time; pause resume -->
 
-Use `stats -ProductPacing` for performance decisions during editing. Start a current Windows GPU1 skeleton session with `-PresentMode Immediate` for a product comparison. FIFO follows display refresh and can pin a faster frame to about 16.67 ms on a 60 Hz display. IMMEDIATE exposes the difference between those frames. The ordinary session starts in FIFO when the option is omitted.
+Windows GPU1 skeleton sessions overlap up to two ordinary Forward frames. Captures, fixed-step stops, candidate adoption and checks that read GPU results still wait for completion. Use `stats 10` to measure the active session with its development checks, or `stats 10 -ProductPacing` to compare product rendering settings. Start with `-PresentMode Immediate` for a product comparison. The default FIFO mode follows display refresh and can pin a faster frame to about 16.67 ms on a 60 Hz display.
+
+Both commands use the product's one-second warmup and report submission intervals (`meanMs`, `p95Ms`), intervals between consecutive producer GPU completions (`gpuIntervalMeanMs`, `gpuIntervalP95Ms`) and producer GPU duration (`gpuMeanMs`, `gpuP95Ms`). GPU values are null when timestamps are unavailable. Check `framePacing.fallbackReason` for restrictions. The ordinary command now returns pass timings in a separate `gpuProfile` frame. With an external GPU profiler active, ordinary `stats` keeps the synchronous diagnostic format (`measurement=synchronous-profile`).
 
 ```powershell
 & "$sdk/dev-game.ps1" start -Project $game -SessionDirectory $session -PresentMode Immediate

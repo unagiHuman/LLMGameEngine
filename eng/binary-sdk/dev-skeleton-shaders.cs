@@ -318,6 +318,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         catch (UnauthorizedAccessException) { Interlocked.Exchange(ref progressWritten, -1); }
     }
 
+    // Sample once before building the frame. A completion during recording waits until
+    // the next iteration, so installation always gets a completed frame and its overlay.
+    public bool ReadyToPoll => materialRequest is not { IsCompleted: false } && postRequest is not { IsCompleted: false };
+
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
     public (bool Applied, bool Fallback, string Reason, RenderLiveDiagnostic? Diagnostic)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
@@ -330,7 +334,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         {
             if (materialRequest is not null || postRequest is not null)
             {
-                if (materialRequest is not null && !materialRequest.IsCompleted || postRequest is not null && !postRequest.IsCompleted) return null;
+                if (!ReadyToPoll) return null;
                 if (materialRequest is not null)
                 {
                     materialPrepared = materialRequest.GetAwaiter().GetResult();
