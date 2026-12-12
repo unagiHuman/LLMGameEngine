@@ -272,6 +272,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void ReleaseCpuPreparationData()
     {
+        _appearanceRows.Dispose();
+        _frameRows.Clear();
         _acceptedSharedPreparation = null;
         _pipelineInstanceSelection = null;
         _retainedInstancePacking = null;

@@ -57,15 +57,41 @@ public sealed unsafe partial class ForwardRenderer
     private object CurrentShadowSlot => RecordingLocalFrame
         ? _synchronousLightTarget : (object?)_recordingGpuFrame ?? _synchronousLightTarget;
 
+    private ForwardInstance? FindShadowlessViewReader(ForwardScene scene)
+    {
+        bool ReadsView(int materialIndex) =>
+            _materials.TryGetValue(scene.Materials[materialIndex].Id, out var prepared) &&
+            prepared.Program?.Package.Fragment is { } fragment && MaterialShaderAuthoring.ReadsRenderView(fragment);
+
+        if (_frameRows.Prepare(scene, _fullFrameValidation))
+        {
+            // Bindings can change without a row edit. Check the current programs once per
+            // material, and recover the original first offending row only on rejection.
+            _needsShadowlessFrame = _frameRows.ShadowlessByMaterial.Count != 0;
+            bool found = false;
+            foreach (int index in _frameRows.ShadowlessByMaterial.Keys)
+                if (ReadsView(index)) { found = true; break; }
+            if (!found) return null;
+        }
+
+        _needsShadowlessFrame = false;
+        HashSet<int>? checkedMaterials = null;
+        foreach (var row in scene.Instances)
+        {
+            if (row.ReceiveShadow) continue;
+            _needsShadowlessFrame = true;
+            if ((checkedMaterials ??= []).Add(row.MaterialIndex) && ReadsView(row.MaterialIndex)) return row;
+        }
+        return null;
+    }
+
     private void PrepareForwardLocalShadows(ForwardScene scene)
     {
         ValidateForwardPostShadows(scene);
         _activeShadowlessFrame = null;
         _activeLocalShadows = null;
-        _needsShadowlessFrame = scene.Instances.Any(instance => !instance.ReceiveShadow);
         _shadowlessAoAttributes = false;
-        if (_needsShadowlessFrame && scene.Instances.FirstOrDefault(instance => !instance.ReceiveShadow && _materials.TryGetValue(scene.Materials[instance.MaterialIndex].Id, out var prepared)
-                && prepared.Program?.Package.Fragment is { } fragment && MaterialShaderAuthoring.ReadsRenderView(fragment)) is { } viewInstance)
+        if (FindShadowlessViewReader(scene) is { } viewInstance)
             throw new RenderContractException("MATERIAL_RENDER_VIEW_RECEIVE_SHADOW", $"Instance {viewInstance.ObjectId} has ReceiveShadow=false and a material that reads the render view values.")
                 { Hint = "Draw it with ReceiveShadow=true, or remove uRenderView from its material." };
         if (_needsShadowlessFrame)
