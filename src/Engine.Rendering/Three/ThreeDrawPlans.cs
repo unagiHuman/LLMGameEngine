@@ -163,6 +163,7 @@ public static partial class THREE
                     ApplyDrawPlan(prior);
                     retainInactiveViews = priorRetention;
                     nodes = priorNodes;
+                    transforms = null;
                     renderOrders = priorOrders;
                     throw;
                 }
@@ -270,8 +271,9 @@ public static partial class THREE
                 foreach (var (node, _) in nodes)
                     if (node is Mesh mesh) _ = ResolveRecipe(mesh);
             }
-            foreach (var entry in instances.Values)
-                if (entry.Mesh is Points || !entry.Matches(entry.Mesh, entry.Mesh.geometry)) _ = ResolveRecipe(entry.Mesh);
+            if (transformSlots is null || transforms is not { DrawChanged: false, Displaced: false })
+                foreach (var entry in instances.Values)
+                    if (entry.Mesh is Points || !entry.Matches(entry.Mesh, entry.Mesh.geometry)) _ = ResolveRecipe(entry.Mesh);
             foreach (var entry in batches.Values)
             {
                 if (!MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh)) _ = ResolveRecipe(entry.Mesh);

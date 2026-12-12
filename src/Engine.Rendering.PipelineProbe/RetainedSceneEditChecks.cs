@@ -10,6 +10,7 @@ internal static partial class Program
     private static void RetainedSceneEditChecks()
     {
         CheckAuthorUniformSnapshots();
+        CheckThreeTransforms();
         var binding = SceneBuilderBinding(new string('0', 64));
         var scene = new RenderSceneBuilder()
             .AddMesh(ForwardGeometry.Quad("mesh"))

@@ -72,6 +72,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_legacyCpuPreparation || !CanReuseRetainedViewAttributes(after) || after.LodCrossfadeEnabled ||
             ConsecutiveRetainedDelta(before, after) is not { } delta ||
             !ReferenceEquals(before.RetainedVersion!.Layout, delta.Layout)) return false;
+        if (delta.TransformsOnly) return false;
         foreach (int index in delta.RowChanges)
         {
             var old = before.Instances[index];
@@ -92,6 +93,17 @@ public sealed unsafe partial class ForwardRenderer
         if (ReferenceEquals(before.Instances, after.Instances)) return true;
         var delta = ConsecutiveRetainedDelta(before, after);
         if (delta is null || !ReferenceEquals(before.RetainedVersion!.Layout, delta.Layout)) return false;
+        if (delta.TransformsOnly)
+        {
+            if (raster)
+                foreach (int index in delta.RowChanges)
+                {
+                    var row = after.Instances[index];
+                    var material = after.Materials[row.MaterialIndex];
+                    if (UsesMirroredFaces(material, before.Instances[index]) != UsesMirroredFaces(material, row)) return false;
+                }
+            return true;
+        }
         foreach (int index in delta.RowChanges)
         {
             var oldRow = before.Instances[index];

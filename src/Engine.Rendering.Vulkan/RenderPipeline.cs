@@ -53,7 +53,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<ForwardInstance> _pipelineInstances=[];
     private readonly HashSet<uint> _pipelineUsedIds=[];
     private sealed record PipelineInstanceSelection(ForwardScene Scene, float[] Displacement, bool HasBatch,
-        bool HasInstanceValues, bool HasLodCrossfade, object Order);
+        bool HasInstanceValues, bool HasLodCrossfade, object Order, int[]? TransformSlots = null);
     private PipelineInstanceSelection? _pipelineInstanceSelection;
     private double[] _pipelineCpuTimings=[];
     private sealed record EffectStep(string Id,string Input,string Output,uint Mode,FsrcnnLayer? Layer=null,ColorPassDefinition? Custom=null);
@@ -679,6 +679,12 @@ public sealed unsafe partial class ForwardRenderer
             previousSelection.Displacement.AsSpan().SequenceEqual(displacementBounds) &&
             PreparedRenderWorld.SameProjection(previousSelection.Scene.Camera.ViewProjection, cullScene.Camera.ViewProjection);
         bool preparedMainSelection = sharedPreparation is not null && (!UsesForwardTaa || sharedPreparation.TaaSelectionCamera is not null);
+        if (!preparedMainSelection && !reuseSelection && previousSelection is not null &&
+            TryMoveMainSelection(previousSelection, cullScene, displacementBounds) is { } moved)
+        {
+            previousSelection = _pipelineInstanceSelection = moved;
+            reuseSelection = true;
+        }
         if (preparedMainSelection && (!sharedPreparation!.ReuseMainSelection || sharedPreparation.MovedMainRows is not null))
             reuseSelection = false;
         int previousVisibleCount = _prepared.VisibleCount;
