@@ -12,14 +12,32 @@ public static partial class THREE
         private readonly IReadOnlyList<Object3D> childView;
         private N.Vector3 lastPosition, lastScale;
         private N.Quaternion lastRotation;
-        private N.Matrix4x4 local;
+        private TransformTable? transforms;
+        private int slot;
+        private sealed class DetachedPose { internal N.Matrix4x4 Local, World; }
+        private DetachedPose? detached = new();
+        private ref N.Matrix4x4 local => ref (transforms is null ? ref detached!.Local : ref transforms.Local[slot]);
         private bool initialized, isVisible = true;
 
         public Vector3 position { get; } = new();
         public Euler rotation { get; } = new();
         public Quaternion quaternion { get; } = new();
         public Vector3 scale { get; } = new(1, 1, 1);
-        public Matrix4 matrix { get; } = new();
+        private Matrix4? exposedMatrix;
+        public Matrix4 matrix
+        {
+            get
+            {
+                if (exposedMatrix is null)
+                {
+                    exposedMatrix = new();
+                    if (initialized) exposedMatrix.WriteLocal(local);
+                    exposedMatrix.elements.Table = transforms;
+                    exposedMatrix.elements.Slot = slot;
+                }
+                return exposedMatrix;
+            }
+        }
         public Vector3 up { get; } = new(0, 1, 0);
         public bool isObject3D => true;
         public bool isMesh => this is Mesh and not (Points or Sprite);
@@ -35,8 +53,12 @@ public static partial class THREE
         public bool isDirectionalLight => this is DirectionalLight;
         public bool isPointLight => this is PointLight;
         public bool isSpotLight => this is SpotLight;
-        public bool castShadow { get; set; }
-        public bool receiveShadow { get; set; }
+        internal void InvalidateDraw()
+        {
+            if (transforms is not null) transforms.DrawChanged = true;
+        }
+        public bool castShadow { get; set { if (value != field) InvalidateDraw(); field = value; } }
+        public bool receiveShadow { get; set { if (value != field) InvalidateDraw(); field = value; } }
         /// <summary>Ascending draw priority within the opaque or transparent queue.</summary>
         public double renderOrder
         {
@@ -45,6 +67,7 @@ public static partial class THREE
             {
                 if (!double.IsFinite(value))
                     throw new RenderContractException("THREE_RENDER_ORDER", "Object3D.renderOrder requires a finite number.");
+                if (value != field) InvalidateDraw();
                 field = value;
             }
         }
@@ -66,7 +89,37 @@ public static partial class THREE
         public IReadOnlyList<Object3D> children => childView;
         internal int TreeRevision { get; private set; }
         internal int HiddenSubtreeCount { get; private set; }
-        internal N.Matrix4x4 World { get; private set; }
+        internal N.Matrix4x4 World => transforms is null ? detached!.World : transforms.World[slot];
+
+        internal void BindTransforms(TransformTable table, int index)
+        {
+            if (transforms is not null) transforms.Displaced = true;
+            table.Local[index] = local;
+            table.World[index] = World;
+            position.Bind(table, table.Position, index);
+            quaternion.Bind(table, index);
+            scale.Bind(table, table.Scale, index);
+            (transforms, slot, detached) = (table, index, null);
+            if (exposedMatrix is not null)
+            {
+                exposedMatrix.elements.Table = table;
+                exposedMatrix.elements.Slot = index;
+            }
+        }
+
+        // Removed nodes can outlive the renderer. Keep their handles and values,
+        // without retaining the old scene's transform arrays through a single leaf.
+        private void UnbindTransforms()
+        {
+            if (transforms is null) return;
+            transforms.Displaced = true;
+            detached = new() { Local = local, World = World };
+            position.Unbind();
+            quaternion.Unbind();
+            scale.Unbind();
+            if (exposedMatrix is not null) exposedMatrix.elements.Table = null;
+            transforms = null;
+        }
 
         public Object3D()
         {
@@ -99,6 +152,7 @@ public static partial class THREE
             if (nodes.Remove(child))
             {
                 child.parent = null;
+                if (child.transforms is not null) child.traverse(static node => node.UnbindTransforms());
                 MarkTree(-child.HiddenSubtreeCount);
             }
             return this;
@@ -134,7 +188,7 @@ public static partial class THREE
             RefreshDescendants();
         }
 
-        internal bool RefreshWorld(bool parentChanged)
+        internal bool RefreshWorld(bool parentChanged, bool inTraversal = false)
         {
             var p = position.value;
             var q = quaternion.value;
@@ -148,7 +202,7 @@ public static partial class THREE
                     (lastPosition, lastRotation, lastScale) = (p, q, s);
                     initialized = true;
                     local = Matrix4.Compose(position, quaternion, scale);
-                    matrix.set(local);
+                    exposedMatrix?.WriteLocal(local);
                 }
             }
             else
@@ -159,7 +213,14 @@ public static partial class THREE
                 (local, initialized) = (written, true);
             }
             if (!localChanged && !parentChanged && !ParentMoved) return false;
-            World = parent is null ? local : local * parent.World;
+            if (transforms is { } table)
+            {
+                int pIndex = table.Parent[slot];
+                table.World[slot] = inTraversal && pIndex >= 0 ? local * table.World[pIndex] :
+                    parent is null ? local : local * parent.World;
+                if (!inTraversal) table.Mark(slot);
+            }
+            else detached!.World = parent is null ? local : local * parent.World;
             WorldUpdated();
             return true;
         }
@@ -215,8 +276,12 @@ public static partial class THREE
     /// <summary>A drawable reference to shared geometry and a shared material.</summary>
     public partial class Mesh(BufferGeometry geometry, Material material) : Object3D
     {
-        public bool frustumCulled { get; set; } = true;
-        public BufferGeometry geometry { get; set; } = geometry ?? throw new ArgumentNullException(nameof(geometry));
+        public bool frustumCulled { get; set { if (value != field) InvalidateDraw(); field = value; } } = true;
+        public BufferGeometry geometry
+        {
+            get;
+            set { if (!ReferenceEquals(field, value)) InvalidateDraw(); field = value; }
+        } = geometry ?? throw new ArgumentNullException(nameof(geometry));
         private Material assignedMaterial = material ?? throw new ArgumentNullException(nameof(material));
         public Material material
         {
@@ -228,6 +293,7 @@ public static partial class THREE
                 if (!assignedMaterial.visible || !value.visible) Interlocked.Increment(ref materialSelectionRevision);
                 var previous = assignedMaterial;
                 assignedMaterial = value;
+                InvalidateDraw();
                 MaterialAssignments.Note(this, previous);
             }
         }

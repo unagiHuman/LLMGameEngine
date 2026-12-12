@@ -521,7 +521,10 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 // One bounded link: a missed frame can fall back to the ordinary comparisons without retaining its scene.
 internal sealed record RetainedSceneVersion(object Identity, object? Previous, RetainedSceneLayout Layout,
     ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowChanges,
-    Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? AttributeRows = null);
+    Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? AttributeRows = null)
+{
+    internal bool TransformsOnly { get; init; }
+}
 
 internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
 {

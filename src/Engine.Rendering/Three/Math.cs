@@ -90,15 +90,31 @@ public static partial class THREE
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
     public sealed class Vector3(double x = 0, double y = 0, double z = 0)
     {
-        private N.Vector3 current = new(ToFloat(x), ToFloat(y), ToFloat(z));
-        public double x { get => current.X; set => current.X = ToFloat(value); }
-        public double y { get => current.Y; set => current.Y = ToFloat(value); }
-        public double z { get => current.Z; set => current.Z = ToFloat(value); }
+        private N.Vector3 standalone = new(ToFloat(x), ToFloat(y), ToFloat(z));
+        private N.Vector3[]? column;
+        private TransformTable? table;
+        private int slot;
+        private ref N.Vector3 current => ref (column is null ? ref standalone : ref column[slot]);
+        internal void Bind(TransformTable owner, N.Vector3[] values, int index)
+        {
+            values[index] = current;
+            (table, column, slot) = (owner, values, index);
+        }
+        internal void Unbind()
+        {
+            standalone = current;
+            table = null;
+            column = null;
+        }
+        public double x { get => current.X; set { current.X = ToFloat(value); table?.Mark(slot); } }
+        public double y { get => current.Y; set { current.Y = ToFloat(value); table?.Mark(slot); } }
+        public double z { get => current.Z; set { current.Z = ToFloat(value); table?.Mark(slot); } }
         internal N.Vector3 value => current;
 
         internal Vector3 set(N.Vector3 v)
         {
             current = v;
+            table?.Mark(slot);
             return this;
         }
         public Vector3 set(double x, double y, double z) => set(new N.Vector3(ToFloat(x), ToFloat(y), ToFloat(z)));
@@ -246,7 +262,10 @@ public static partial class THREE
             internal Elements(float[] storage) => this.storage = storage;
             public int Length => storage.Length;
             public int Count => Length;
-            public double this[int index] { get => storage[index]; set => storage[index] = ToFloat(value); }
+            internal TransformTable? Table;
+            internal int Slot;
+            internal void Written() => Table?.Mark(Slot);
+            public double this[int index] { get => storage[index]; set { storage[index] = ToFloat(value); Written(); } }
             public IEnumerator<double> GetEnumerator()
             {
                 foreach (float value in storage) yield return value;
@@ -262,6 +281,12 @@ public static partial class THREE
             storage[12], storage[13], storage[14], storage[15]);
 
         internal Matrix4 set(N.Matrix4x4 m)
+        {
+            elements.Written();
+            return WriteLocal(m);
+        }
+
+        internal Matrix4 WriteLocal(N.Matrix4x4 m)
         {
             (storage[0], storage[1], storage[2], storage[3]) = (m.M11, m.M12, m.M13, m.M14);
             (storage[4], storage[5], storage[6], storage[7]) = (m.M21, m.M22, m.M23, m.M24);
@@ -339,6 +364,7 @@ public static partial class THREE
         public Matrix4 setPosition(double x, double y, double z)
         {
             (storage[12], storage[13], storage[14]) = (ToFloat(x), ToFloat(y), ToFloat(z));
+            elements.Written();
             return this;
         }
         public Matrix4 setPosition(Vector3 position) => setPosition(position.x, position.y, position.z);
@@ -385,6 +411,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(array);
             if (offset < 0 || offset > array.Count - 16) throw new ArgumentOutOfRangeException(nameof(offset));
+            elements.Written();
             for (int i = 0; i < storage.Length; i++) storage[i] = ToFloat(array[offset + i]);
             return this;
         }
@@ -394,6 +421,7 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(array);
             if (offset < 0 || offset > array.Length - 16) throw new ArgumentOutOfRangeException(nameof(offset));
             array.Storage.AsSpan(offset, storage.Length).CopyTo(storage);
+            elements.Written();
             return this;
         }
 
@@ -448,7 +476,20 @@ public static partial class THREE
     /// <summary>A mutable quaternion. Rotations are radians and use a right-handed coordinate system.</summary>
     public sealed class Quaternion
     {
-        private N.Quaternion current;
+        private N.Quaternion standalone;
+        private TransformTable? table;
+        private int slot;
+        private ref N.Quaternion current => ref (table is null ? ref standalone : ref table.Rotation[slot]);
+        internal void Bind(TransformTable owner, int index)
+        {
+            owner.Rotation[index] = current;
+            (table, slot) = (owner, index);
+        }
+        internal void Unbind()
+        {
+            standalone = current;
+            table = null;
+        }
         internal Action? Changed;
         internal N.Quaternion value => current;
 
@@ -461,6 +502,7 @@ public static partial class THREE
         internal Quaternion set(N.Quaternion q, bool notify = true)
         {
             current = q;
+            table?.Mark(slot);
             if (notify) Changed?.Invoke();
             return this;
         }

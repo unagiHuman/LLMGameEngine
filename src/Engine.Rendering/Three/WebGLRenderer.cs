@@ -16,7 +16,8 @@ public static partial class THREE
         private Dictionary<Mesh, InstanceRegistration> instances = new();
         private List<(Object3D Object, int Parent)> nodes = [];
         private readonly List<(InstanceRegistration Entry, N.Matrix4x4 World, float Order)> poseUpdates = [];
-        private bool[] changed = [];
+        private readonly List<RenderSceneBuilder.WorldEdit> worldEdits = [];
+        private TransformTable? transforms;
         private Action<double>? animation;
         private bool frozen;
         private bool initialized;
@@ -391,9 +392,11 @@ public static partial class THREE
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
             if (treeChanged) Collect();
             RefreshWorld(force: treeChanged);
-            CaptureRenderOrder();
             var view = render.View;
+            if (!treeChanged && TrySubmitTransforms(builder, render))
+                return SubmitFrameValues(builder, setUniform, render);
 
+            CaptureRenderOrder();
             bool topologyChanged = treeChanged;
             poseUpdates.Clear();
             foreach (var entry in instances.Values)
@@ -519,6 +522,14 @@ public static partial class THREE
                     SetPoseFlags(entry);
                 }
             }
+            CacheTransformSlots(render);
+            return SubmitFrameValues(builder, setUniform, render);
+        }
+
+        private ForwardCamera SubmitFrameValues(RenderSceneBuilder builder, Action<string, string, ThreeUniformValue> setUniform,
+            ThreeDraw render)
+        {
+            var view = render.View;
             SubmitForwardRaster(builder);
             SubmitForwardValues(setUniform);
             foreach (var recipe in recipeOrder)
@@ -543,6 +554,7 @@ public static partial class THREE
 
         private void Collect()
         {
+            transformSlots = null;
             nodes.Clear();
             var pending = new Stack<(Object3D Object, int Parent)>();
             foreach (var scene in sceneLayers.Keys)
@@ -558,17 +570,18 @@ public static partial class THREE
                         pending.Push((next.Object.children[i], index));
                 }
             }
-            if (changed.Length < nodes.Count) changed = new bool[nodes.Count];
+            transforms = null;
         }
 
         private void RefreshWorld(bool force)
         {
-            for (int i = 0; i < nodes.Count; i++)
+            if (transforms is null || transforms.Displaced)
             {
-                var (node, parentIndex) = nodes[i];
-                if (parentIndex < 0) node.parent?.RefreshAncestors();
-                changed[i] = node.RefreshWorld(force || (parentIndex < 0 ? node.parent is not null : changed[parentIndex]));
+                transformSlots = null;
+                transforms = new(nodes);
+                force = true;
             }
+            transforms.Refresh(nodes, force);
         }
 
         private void ApplyTopology(RenderSceneBuilder candidate, N.Matrix4x4 view,

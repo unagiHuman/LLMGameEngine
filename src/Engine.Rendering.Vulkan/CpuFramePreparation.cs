@@ -106,6 +106,30 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record RetainedInstancePacking(ForwardScene Scene, object Order, InstancePackingSnapshot Snapshot);
     private RetainedInstancePacking? _retainedInstancePacking;
     private byte[]? _uploadedInstancePayload;
+    private object? _transformScratchVersion;
+
+    private PipelineInstanceSelection? TryMoveMainSelection(PipelineInstanceSelection previous, ForwardScene next, float[] displacement)
+    {
+        if (_legacyCpuPreparation || previous.HasBatch || previous.HasLodCrossfade || previous.HasInstanceValues ||
+            HasAdditionalViews(next.Views) || !ReferenceEquals(previous.Scene.Meshes, next.Meshes) ||
+            !SamePackingMaterials(previous.Scene.Materials, next.Materials) ||
+            ConsecutiveRetainedDelta(previous.Scene, next) is not { TransformsOnly: true } delta ||
+            !ReferenceEquals(previous.Scene.RetainedVersion!.Layout, delta.Layout) ||
+            !SameViewLayers(previous.Scene.Views, next.Views) ||
+            !previous.Displacement.AsSpan().SequenceEqual(displacement) ||
+            !PreparedRenderWorld.SameProjection(previous.Scene.Camera.ViewProjection, next.Camera.ViewProjection)) return null;
+
+        var slots = previous.TransformSlots;
+        if (slots is null)
+        {
+            slots = new int[next.Instances.Length];
+            for (int i = 0; i < _pipelineInstances.Count; ++i)
+                slots[delta.Layout.Objects[_pipelineInstances[i].ObjectId]] = i;
+        }
+        var selection = previous with { Scene = next, Order = new object(), TransformSlots = slots };
+        return _prepared.TryMoveInPlace(next, delta.RowChanges, slots, _pipelineInstances, displacement, MeshClipBounds)
+            ? selection : null;
+    }
 
     private RetainedInstancePacking? PreviousRetainedPacking(ForwardScene scene)
     {
@@ -277,6 +301,7 @@ public sealed unsafe partial class ForwardRenderer
         _acceptedSharedPreparation = null;
         _pipelineInstanceSelection = null;
         _retainedInstancePacking = null;
+        _transformScratchVersion = null;
         _profilePreviousPreparationScene = null;
         _prepared.ClearSelection();
         _nextSharedCull?.ClearSelection();
