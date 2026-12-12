@@ -253,6 +253,41 @@ internal static partial class Program
                 "Early and synchronous preparation produce exactly the same captured pixels.");
             Check("taa-history-shared-overlapped-image", reference.AsSpan().SequenceEqual(Render(true, 2)),
                 "Overlapped value changes produce the same captured pixels.");
+
+            // A standalone author history has no TAA or motion to reset. Only
+            // the explicitly preserved variant may keep both submissions queued.
+            foreach (bool preserve in new[] { false, true })
+            {
+                var authored = job.Build(c =>
+                {
+                    var color = c.Forward("geometry", "world", "view").Color;
+                    var history = c.Resources.History("trail");
+                    if (preserve) c.Resources.HistoryResetScope(history, RenderHistoryResetScope.PreserveAppearance);
+                    c.Resources.StoreHistory(history, color);
+                    return color;
+                }, RenderTargetProfile.WindowsLight, setup.Capabilities).RequirePlan();
+                using var renderer = ForwardRenderer.CreatePipeline(paths, settings,
+                    effects with { ColorPipeline = authored }, gpuPresentation: true);
+                using var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate, new RenderFramePacing(2));
+                presenter.Present(frames[0], "world"); // Complete the initial upload before queuing two frames.
+                presenter.BeginPresent(frames[0], "world");
+                presenter.BeginPresent(frames[1], "world");
+                presenter.EndPresent();
+                var pacing = presenter.InspectFramePacing();
+                var trail = renderer.InspectColorHistory().Single(h => h.Id == "trail");
+                Console.WriteLine($"Author history preserved={preserve} peak={pacing.PeakPendingFrames} drains={pacing.TemporalResetDrains} frames={trail.Frames}");
+                Check("author-history-appearance-drains-" + preserve,
+                    (!preserve || pacing.PeakPendingFrames == 2) && pacing.TemporalResetDrains == (preserve ? 0 : 1) &&
+                    trail.Frames == (preserve ? 3 : 1),
+                    $"Observed {pacing.TemporalResetDrains} drains after a value change.");
+                presenter.BeginPresent(frames[1], "world");
+                presenter.BeginPresent(frames[1].WithTemporalReset("camera-cut"), "world");
+                presenter.EndPresent();
+                Check("author-history-cut-drains-" + preserve,
+                    presenter.InspectFramePacing().TemporalResetDrains == pacing.TemporalResetDrains + 1 &&
+                    renderer.InspectColorHistory().Single(h => h.Id == "trail") is { Frames: 1, ResetReason: "camera-cut" },
+                    "Explicit camera cuts still drain and reset the author history.");
+            }
         }
         finally { NativeDemo.Destroy(window); }
     }
@@ -295,7 +330,8 @@ internal static partial class Program
                 var captures = new List<byte[]>();
                 try
                 {
-                    presenter.BeginPresent(scene, "world");
+                    // Local slots are available only after the initial upload completes.
+                    presenter.Present(scene, "world");
                     presenter.BeginPresent(scene, "world");
                     presenter.BeginPresent(scene, "world");
                     if (slots == 2)

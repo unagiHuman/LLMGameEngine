@@ -203,16 +203,16 @@ public sealed partial class AuthorShaderComposition
                     var current = (uniform.NamedMaterial?.Values ?? materialValues!)[uniform.Parameter.Name];
                     if (EqualUniformBits(current, uniform.Values)) continue;
                     uniform.Values.CopyTo(current, 0);
-                    if (uniform.NamedMaterial is { } named) named.Changed = true;
+                    if (uniform.NamedMaterial is { } named) named.Changes[uniform.Parameter.Name] = current;
                     else materialChanged = true;
                 }
             }
             if (materialChanged) materialBinding = materialBinding!.WithAuthorUniforms(materialValues!);
             foreach (var named in namedMaterials.Values)
             {
-                if (!named.Changed) continue;
-                named.Binding = named.Binding.WithAuthorUniforms(named.Values);
-                named.Changed = false;
+                if (named.Changes.Count == 0) continue;
+                named.Binding = named.Binding.WithAuthorUniformChanges(named.Changes);
+                named.Changes.Clear();
             }
             BeginFrameValues();
         }

@@ -420,6 +420,14 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if (LodCrossfadeEnabled) RenderLodCrossfade.Validate(this);
         if (GpuGrassWindTick is not null) RenderGrassWind.Validate(this);
         int premultipliedInstances = 0;
+        if (RetainedVersion is { } version && ReferenceEquals(Instances, version.LayoutRows))
+        {
+            // Only non-opaque blends have per-row rules. Always check the current values,
+            // including shadow flags, affine transforms and the ordered blend count.
+            foreach (int index in version.Layout.BlendedRows(Instances, Materials))
+                ValidateInstanceMaterial(Instances[index], ref premultipliedInstances);
+            return;
+        }
         foreach (var instance in Instances) ValidateInstanceMaterial(instance, ref premultipliedInstances);
     }
 
@@ -441,7 +449,9 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_AFFINE_WORLD_REQUIRED",
                 $"Instance '{instance.SourceEntityId}' needs an affine local-to-world matrix. Use scale, rotation and translation; put projection on the camera. " +
                 MaterialShaderAuthoring.GlslTranslucentSupport);
-        if(blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
+        // The second such row is the first violation. The material table stays
+        // fixed for this traversal, so later rows only need their own checks.
+        if(blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances==2
             &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);
     }
@@ -453,6 +463,29 @@ internal sealed record RetainedSceneVersion(object Identity, object? Previous, R
 
 internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
 {
+    private sealed record BlendSelection(bool[] Blended, int[] Indices);
+    private BlendSelection? blendSelection;
+
+    // Retained patches preserve row order and material indices. Keep just one selection
+    // per layout, in original diagnostic order, even when several snapshots share it.
+    internal ReadOnlySpan<int> BlendedRows(ForwardInstance[] instances, ForwardMaterial[] materials)
+    {
+        var previous = Volatile.Read(ref blendSelection);
+        if (previous is not null && previous.Blended.Length == materials.Length)
+        {
+            int i = 0;
+            while (i < materials.Length && previous.Blended[i] == (materials[i].Blend != ForwardMaterialBlend.Opaque)) i++;
+            if (i == materials.Length) return previous.Indices;
+        }
+        var blended = Array.ConvertAll(materials, static m => m.Blend != ForwardMaterialBlend.Opaque);
+        var indices = new List<int>();
+        for (int i = 0; i < instances.Length; i++)
+            if (blended[instances[i].MaterialIndex]) indices.Add(i);
+        var selection = new BlendSelection(blended, indices.ToArray());
+        Volatile.Write(ref blendSelection, selection);
+        return selection.Indices;
+    }
+
     internal readonly Dictionary<uint, int> Objects = rows.Select((row, index) => (row.ObjectId, index))
         .ToDictionary(p => p.ObjectId, p => p.index);
     internal readonly ILookup<int, int> MeshUsers = rows.Select((row, index) => (row.MeshIndex, index))

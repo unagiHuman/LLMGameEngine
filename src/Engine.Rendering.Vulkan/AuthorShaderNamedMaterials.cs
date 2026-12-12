@@ -27,7 +27,7 @@ public sealed partial class AuthorShaderComposition
         internal MaterialProgramBinding Binding = binding;
         private MaterialProgramBinding? environmentBase, environmentBinding;
         private ForwardEnvironment? lastEnvironment;
-        internal bool Changed;
+        internal readonly Dictionary<string, float[]> Changes = new(StringComparer.Ordinal);
 
         internal MaterialProgramBinding ForEnvironment(ForwardEnvironment? environment)
         {

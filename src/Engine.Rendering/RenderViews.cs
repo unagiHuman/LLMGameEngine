@@ -328,7 +328,7 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_MATERIAL", input.MaterialId);
             if (input.SampleName is null && (material.BaseTexture is not null || material.ProgramBinding is not null))
                 throw new RenderContractException("RENDER_VIEW_BASE_COLOR_CONFLICT", input.MaterialId);
-            if (input.SampleName is { } sample && material.ProgramBinding is { } program && program.Textures.ContainsKey(sample))
+            if (input.SampleName is { } sample && material.ProgramBinding is { } program && program.HasTexture(sample))
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", input.MaterialId + "/" + sample);
         }
         var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
@@ -343,7 +343,7 @@ public sealed class RenderViews
         {
             if (!materials.TryGetValue(input.MaterialId, out var material))
                 throw new RenderContractException("RENDER_CUBE_MATERIAL", input.MaterialId);
-            if (material.ProgramBinding?.Cubes.ContainsKey(input.SampleName) == true)
+            if (material.ProgramBinding?.HasCube(input.SampleName) == true)
                 throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", input.MaterialId + "/" + input.SampleName);
         }
         if (!knownLayout)

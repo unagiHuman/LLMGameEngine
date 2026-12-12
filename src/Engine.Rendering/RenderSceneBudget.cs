@@ -82,7 +82,7 @@ public static class RenderSceneBudget
         foreach(var material in materials)
         {
             bytes=checked(bytes+RenderDeclarationBudget.TextBytes(material.Id)+RenderDeclarationBudget.TextBytes(material.SourceSymbol)+material.StandardTextureBytes);
-            if(material.ProgramBinding is{} binding){bytes=checked(bytes+(long)binding.Uniforms.Count*96+(long)binding.Fields.Count*128+(binding.Lighting?.BufferBytes??0));foreach(var texture in binding.Textures.Values)bytes=checked(bytes+texture.LogicalBytes);foreach(var cube in binding.Cubes.Values)bytes=checked(bytes+cube.LogicalBytes);}
+            if (material.ProgramBinding is { } binding) bytes = checked(bytes + binding.SceneInputBytes());
         }
         return bytes;
     }
@@ -91,9 +91,25 @@ public static class RenderSceneBudget
     {
         long bytes = (long)instances.Length * 256;
         foreach(var instance in instances)
-            bytes=checked(bytes+instance.InstanceAttributeBytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
+            bytes = checked(bytes + VariableInstanceBytes(instance));
         return bytes;
     }
+
+    private static long VariableInstanceBytes(ForwardInstance row) =>
+        checked(row.InstanceAttributeBytes + RenderDeclarationBudget.TextBytes(row.SourceEntityId)
+            + RenderDeclarationBudget.TextBytes(row.MotionIdentity));
+
+    // The retained builder cloned the private array and replaced only these distinct rows.
+    // The fixed charge is unchanged. A cold cache falls through to the ordinary full count.
+    internal static void CachePatchedInstanceBytes(ForwardInstance[] previous, ForwardInstance[] clone, HashSet<int> changed)
+    {
+        if (!instanceSizes.TryGetValue(previous, out var size)) return;
+        long bytes = size.Bytes;
+        foreach (int index in changed)
+            bytes = checked(bytes - VariableInstanceBytes(previous[index]) + VariableInstanceBytes(clone[index]));
+        instanceSizes.Add(clone, new(bytes));
+    }
+
     private static long EnvironmentBytes(ForwardScene scene)
         => scene.Environment is null && scene.EnvironmentBackground is null ? 0
             : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes)

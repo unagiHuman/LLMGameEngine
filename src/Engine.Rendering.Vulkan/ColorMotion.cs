@@ -15,6 +15,7 @@ public sealed unsafe partial class ForwardRenderer
     private string _motionResetReason="created";
     private byte[]? _completedAppearance;
     private int[] _appearanceRowScratch=[];
+    private RetainedSceneLayout? _appearanceRowLayout;
     private readonly record struct CompletedTemporalBinding(string RunId,string BuildHash,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
     private CompletedTemporalBinding? _completedTemporalBinding;
     private bool _usesPreviousViewRay;
@@ -68,14 +69,24 @@ public sealed unsafe partial class ForwardRenderer
             // The same bytes in one append: an incremental hash of a concatenation equals the per-row appends.
             var instances=input.Scene.Instances;
             int count=checked(instances.Length*3);
-            if(_appearanceRowScratch.Length<count)_appearanceRowScratch=new int[count];
-            var assignment=_appearanceRowScratch.AsSpan(0,count);
-            for(int index=0;index<instances.Length;index++)
+            // These three fields and their order are stable for a retained layout.
+            // Hash exactly the original bytes even when only the pose or attributes changed.
+            var layout = !_fullFrameValidation && input.Scene.RetainedVersion is { } version &&
+                ReferenceEquals(instances, version.LayoutRows) ? version.Layout : null;
+            if (layout is null || !ReferenceEquals(layout, _appearanceRowLayout))
             {
-                var instance=instances[index];
-                assignment[index*3]=unchecked((int)instance.ObjectId);assignment[index*3+1]=instance.MaterialIndex;assignment[index*3+2]=instance.CastShadow?1:0;
+                _appearanceRowLayout = null;
+                if (_appearanceRowScratch.Length < count) _appearanceRowScratch = new int[count];
+                for (int index = 0; index < instances.Length; index++)
+                {
+                    var instance = instances[index];
+                    _appearanceRowScratch[index * 3] = unchecked((int)instance.ObjectId);
+                    _appearanceRowScratch[index * 3 + 1] = instance.MaterialIndex;
+                    _appearanceRowScratch[index * 3 + 2] = instance.CastShadow ? 1 : 0;
+                }
+                _appearanceRowLayout = layout;
             }
-            hash.AppendData(MemoryMarshal.AsBytes(assignment));
+            hash.AppendData(MemoryMarshal.AsBytes(_appearanceRowScratch.AsSpan(0, count)));
         }
         Integer(_deferredLighting is null?0:1);if(_deferredLighting is {} main)Lighting(main);
         Integer(_deferredOutputs.Count);foreach(var output in _deferredOutputs)Lighting(output.Value);
