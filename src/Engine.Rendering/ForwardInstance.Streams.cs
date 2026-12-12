@@ -48,6 +48,10 @@ public sealed partial record ForwardInstance
     }
 
     internal void ValidateInstanceValues()
+        => ValidateInstanceValues(SourceEntityId, InstanceColor, instanceAttributes);
+
+    internal static void ValidateInstanceValues(string SourceEntityId, Vector3? InstanceColor,
+        IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes)
     {
         if (InstanceColor is { } tint) ValidateTint(SourceEntityId, tint);
         if (instanceAttributes is null) return;

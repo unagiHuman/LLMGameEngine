@@ -58,7 +58,12 @@ public static partial class RenderViewShader
     public static bool RequiresProjectedViewDepth(ShaderProgram program)
     {ArgumentNullException.ThrowIfNull(program);return program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth);}
     public static bool RequiresCoordinates(ShaderProgram program)
-    {ArgumentNullException.ThrowIfNull(program);return program.NodeData.ToArray().Any(n=>IsOperation(n.Operation));}
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        foreach (var node in program.NodeData)
+            if (IsOperation(node.Operation)) return true;
+        return false;
+    }
 }
 
 public sealed partial class ShaderGraphBuilder

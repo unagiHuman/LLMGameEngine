@@ -9,6 +9,7 @@ internal static partial class Program
 {
     private static void RetainedSceneEditChecks()
     {
+        CheckAuthorUniformSnapshots();
         var binding = SceneBuilderBinding(new string('0', 64));
         var scene = new RenderSceneBuilder()
             .AddMesh(ForwardGeometry.Quad("mesh"))
@@ -17,17 +18,25 @@ internal static partial class Program
             .AddInstances("copies", "mesh", "material", [Matrix4x4.Identity, Matrix4x4.Identity], 100, castShadow: false)
             .AddRetainedInstances(new("static", "mesh", "material", [Matrix4x4.Identity], 200, castShadow: false));
         var initial = scene.BuildRetainedFrame(binding, "main", shadowEnabled: false);
+        var surface = initial.PrivateMaterials[0];
+        var rebound = surface with { ProgramBinding = new MaterialProgramBinding("program") };
+        var reraster = rebound with { RasterState = new() { Wireframe = true } };
+        Check("material-surface-snapshot", surface.SameExceptProgramBinding(rebound) &&
+            surface != rebound && surface == (rebound with { ProgramBinding = null }) &&
+            !surface.SameExceptProgramBinding(reraster) && !rebound.RasterState.Wireframe &&
+            !surface.SameExceptProgramBinding(rebound with { BaseColorLinear = Vector4.Zero }),
+            "Binding-only versions preserve record equality, while raster and factor edits require revalidation.");
         Check("retained-frame-same-revision", ReferenceEquals(initial, scene.BuildRetainedFrame(binding, "main", shadowEnabled: false)),
             "An unchanged scene returns the same immutable frame for the same binding.");
 
         var owner = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("mesh"));
-        Expect("retained-frame-foreign-handle", "SCENE_BUILDER_HANDLE_OWNER", () =>
+        ExpectRetainedFailure("retained-frame-foreign-handle", "SCENE_BUILDER_HANDLE_OWNER", () =>
             scene.SetGeometry(owner.GetGeometry("mesh"), ForwardGeometry.Quad("mesh")));
-        Expect("retained-frame-range-rejection", "INSTANCE_INVALID", () =>
+        ExpectRetainedFailure("retained-frame-range-rejection", "INSTANCE_INVALID", () =>
             scene.SetInstanceTransforms("copies", 0, [Matrix4x4.CreateTranslation(1, 0, 0), default]));
-        Expect("retained-frame-range-missing", "SCENE_BUILDER_REFERENCE", () =>
+        ExpectRetainedFailure("retained-frame-range-missing", "SCENE_BUILDER_REFERENCE", () =>
             scene.SetInstanceTransforms("copies", 1, [Matrix4x4.Identity, Matrix4x4.Identity]));
-        Expect("retained-frame-set-overlap", "SCENE_BUILDER_OBJECT_ID", () =>
+        ExpectRetainedFailure("retained-frame-set-overlap", "SCENE_BUILDER_OBJECT_ID", () =>
             scene.ReplaceRetainedInstances(new("static", "mesh", "material", [Matrix4x4.Identity], 100, castShadow: false)));
         Check("retained-frame-rejection-preserved", ReferenceEquals(initial, scene.BuildRetainedFrame(binding, "main", shadowEnabled: false)),
             "Rejected edits preserve the last accepted frame and its revision.");
@@ -76,6 +85,27 @@ internal static partial class Program
             original.ToForwardFrameInput().Scene.Instances[1].InstanceAttributes is null,
             "A subsequent batch edit keeps the other registrations and the original snapshot intact.");
 
+        var oldBatch = batch.BuildRetainedFrame(binding, "main");
+        RenderSceneEditResult Patch(float phase) => batch.TryEdit(batch.Revision,
+            edit => edit.SetThreeBatchValues("rows/0000000001", Vector3.One,
+                [new("phase", ShaderValueType.Float, new(phase, 0, 0, 0))]), batchValuesOnly: true);
+        static float Phase(RenderSceneFrame frame) =>
+            frame.ToForwardFrameInput().Scene.Instances[1].InstanceAttributes![0].Value.X;
+        var patch = Patch(.75f);
+        var middle = batch.BuildRetainedFrame(binding, "main");
+        var invalid = Patch(float.NaN);
+        Check("retained-sparse-rollback", patch.Applied && !invalid.Applied &&
+            ReferenceEquals(middle, batch.BuildRetainedFrame(binding, "main")) && Phase(middle) == .75f,
+            "An invalid attribute update preserves the last accepted sparse version.");
+        var nextPatch = Patch(1);
+        var latest = batch.BuildRetainedFrame(binding, "main");
+        Check("retained-sparse-versions", nextPatch.Applied && Phase(oldBatch) == .5f && Phase(middle) == .75f &&
+            Phase(latest) == 1 && ReferenceEquals(oldBatch.OwnedScene.Instances, latest.OwnedScene.Instances),
+            "Three snapshots share layout rows and export their own values.");
+        batch.SetInstanceTransforms("rows", 0, [Matrix4x4.CreateTranslation(.25f, 0, 0)]);
+        Check("retained-sparse-full-patch", Phase(batch.BuildRetainedFrame(binding, "main")) == 1 && Phase(middle) == .75f,
+            "A later transform edit materializes all pending attributes and leaves the old version intact.");
+
         long oneAttribute = RenderSceneBudget.InputBytes(changed.Scene);
         var limited = new RenderSceneBuilder(new RenderBudgetPolicy(inputBytes: oneAttribute))
             .AddMesh(ForwardGeometry.Quad("mesh")).AddOpaqueMaterial("material", Vector4.One)
@@ -109,25 +139,54 @@ internal static partial class Program
         var slots = blends.PrivateMaterials;
         var alpha = slots[0] with { Blend = ForwardMaterialBlend.AlphaBlend };
         _ = blends.WithMaterials([alpha, slots[1]]);
-        Expect("retained-blend-selection", "MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED", () =>
+        ExpectRetainedFailure("retained-blend-selection", "MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED", () =>
             blends.WithMaterials([slots[0], slots[1] with { Blend = ForwardMaterialBlend.AlphaBlend }]));
-        Expect("retained-blend-current-rule", "MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED", () =>
+        ExpectRetainedFailure("retained-blend-current-rule", "MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED", () =>
             blends.WithMaterials([slots[0], slots[1] with { Blend = ForwardMaterialBlend.Additive }]));
         _ = blends.WithMaterials([alpha, slots[1]]);
 
-        Expect("retained-blend-unordered", "MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED", () =>
+        ExpectRetainedFailure("retained-blend-unordered", "MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED", () =>
             initial.WithMaterials([initial.PrivateMaterials[0] with { Blend = ForwardMaterialBlend.Premultiplied }]));
+    }
 
-        static void Expect(string test, string code, Action edit)
+    private static void ExpectRetainedFailure(string test, string code, Action edit)
+    {
+        try { edit(); }
+        catch (RenderContractException error)
         {
-            try { edit(); }
-            catch (RenderContractException error)
-            {
-                Check(test, error.Code == code, error.Code);
-                return;
-            }
-            Check(test, false, $"Expected {code} at the edit boundary.");
+            Check(test, error.Code == code, error.Code);
+            return;
         }
+        Check(test, false, $"Expected {code} at the edit boundary.");
+    }
+
+    private static void CheckAuthorUniformSnapshots()
+    {
+        var original = new MaterialProgramBinding("program", new Dictionary<string, float[]>
+            { ["scale"] = [1], ["offset"] = [0, 2] });
+        var edits = new Dictionary<string, float[]> { ["offset"] = [-0f, 3] };
+        var copies = new MaterialProgramBinding.UniformCopies();
+        var first = original.WithAuthorUniformChanges(edits, copies);
+        var shared = original.WithAuthorUniformChanges(edits, copies);
+        copies.Clear();
+        var expected = new MaterialProgramBinding("program", new Dictionary<string, float[]>
+            { ["scale"] = [1], ["offset"] = [-0f, 3] });
+        edits["offset"][1] = 4;
+        var second = first.WithAuthorUniformChanges(edits, copies);
+        edits["offset"][1] = float.NaN;
+        ExpectRetainedFailure("uniform-snapshot-rejected", "MATERIAL_UNIFORM_VALUE", () => second.WithAuthorUniformChanges(edits));
+        second.Uniforms["offset"][1] = 5;
+        Span<byte> digest = stackalloc byte[32];
+        first.WriteContentDigest(digest);
+        Check("uniform-snapshot-digest", Convert.ToHexStringLower(digest) == expected.ContentSha256,
+            "The direct renderer digest matches the complete template including signed zero.");
+        Check("uniform-snapshot-immutable", original.Uniforms["offset"][1] == 2 && first.Uniforms["offset"][1] == 3 &&
+            second.Uniforms["offset"][1] == 4 && first.ContentSha256 == expected.ContentSha256 &&
+            shared.ContentSha256 == first.ContentSha256 &&
+            second.ContentSha256 == second.WithUniforms(second.Uniforms).ContentSha256 &&
+            original.Uniforms.Keys.SequenceEqual(second.Uniforms.Keys) &&
+            BitConverter.SingleToInt32Bits(first.AuthorUniformValue("offset")[0]) == int.MinValue,
+            "Sparse changes preserve the full binding hash, ordering, signed zero and all prior versions.");
     }
 
     private static void CheckRetainedFrameRows(ForwardScene initial, ForwardScene moved)

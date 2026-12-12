@@ -48,7 +48,7 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledTransparentCamera=null;
     }
     private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
-        RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,string>? appearanceDetails,
+        RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,AppearanceDetail>? appearanceDetails,
         byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion,
         ForwardCamera camera)
     {

@@ -71,6 +71,43 @@ public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2,AlphaBlen
 /// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Mask and blend use base color alpha combined with the image alpha.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
+    // A new program value does not change any of the surface inputs. Keep
+    // them together so a binding-only clone can share the immutable record.
+    private sealed record Surface(string Id, Vector4 BaseColorLinear, float Metallic, float Roughness,
+        byte[] BaseColorSrgbRgba, string AssetSha256, string SourceSymbol)
+    {
+        public int? ShadowPcfRadius { get; init; }
+        public bool CullWithVertexDisplacement { get; init; }
+        public bool VertexColors { get; init; }
+        public bool UsePremultipliedAttributeOffsets { get; init; }
+        public string? ImportSourceSha256 { get; init; }
+        public string? ImportTextureSha256 { get; init; }
+        public string? ImportAdapter { get; init; }
+        public Texture2DAsset? BaseTexture { get; init; }
+        public ForwardPbrMaps? PbrMaps { get; init; }
+        public float? EnvironmentIntensity { get; init; }
+        public ForwardEnvironment? MaterialEnvironment { get; init; }
+        public bool ThreeAlphaTest { get; init; }
+        public float? AlphaCutoff { get; init; }
+        public ForwardRasterState RasterState { get; init; }
+        public ForwardClippingPlanes? ClippingPlanes { get; init; }
+        public bool ClipIntersection { get; init; }
+        public bool ClipShadows { get; init; }
+        public bool ClippedGeometry { get; init; }
+    }
+
+    private readonly Surface surface = new(Id, BaseColorLinear, Metallic, Roughness, BaseColorSrgbRgba, AssetSha256, SourceSymbol);
+    internal bool SameExceptProgramBinding(ForwardMaterial other) =>
+        surface == other.surface && Blend == other.Blend && AuthorOrderedPremultiplied == other.AuthorOrderedPremultiplied;
+
+    public string Id { get => surface.Id; init => surface = surface with { Id = value }; }
+    public Vector4 BaseColorLinear { get => surface.BaseColorLinear; init => surface = surface with { BaseColorLinear = value }; }
+    public float Metallic { get => surface.Metallic; init => surface = surface with { Metallic = value }; }
+    public float Roughness { get => surface.Roughness; init => surface = surface with { Roughness = value }; }
+    public byte[] BaseColorSrgbRgba { get => surface.BaseColorSrgbRgba; init => surface = surface with { BaseColorSrgbRgba = value }; }
+    public string AssetSha256 { get => surface.AssetSha256; init => surface = surface with { AssetSha256 = value }; }
+    public string SourceSymbol { get => surface.SourceSymbol; init => surface = surface with { SourceSymbol = value }; }
+
     public const string ShadowPcfRadiusRangeCode = "MATERIAL_SHADOW_PCF";
     public const string ShadowPcfRadiusUnsupportedCode = "MATERIAL_SHADOW_PCF_UNSUPPORTED";
 
@@ -78,64 +115,65 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     /// Zero uses one 2×2 lookup per cascade sample. Null uses the cascade radius unless the view supplies a radius.
     /// When the view also supplies a radius, the smaller value wins. Local point, spot and single-map filters are unaffected.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public int? ShadowPcfRadius { get; init; }
+    public int? ShadowPcfRadius { get => surface.ShadowPcfRadius; init => surface = surface with { ShadowPcfRadius = value }; }
 
     /// <summary>Use this material's GLSL vertex displacement bound for Windows Forward view and shadow culling.
     /// Declare the maximum local-space distance with ShaderGlslCompiler.CompileVertex. A zero bound is valid.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool CullWithVertexDisplacement { get; init; }
+    public bool CullWithVertexDisplacement { get => surface.CullWithVertexDisplacement; init => surface = surface with { CullWithVertexDisplacement = value }; }
 
     /// <summary>Multiply the standard surface base color by the mesh's linear RGBA vertex colors.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool VertexColors { get; init; }
+    public bool VertexColors { get => surface.VertexColors; init => surface = surface with { VertexColors = value }; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ForwardMaterialBlend Blend {get;init;}
     /// <summary>Explicit named, non-temporal premultiplied batches. Compatible AddInstances rows draw
     /// in declaration order with local-to-world transforms. False preserves the single-instance contract.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool AuthorOrderedPremultiplied {get;init;}
-    internal bool UsePremultipliedAttributeOffsets { get; init; }
-    public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
-    public Texture2DAsset? BaseTexture { get; init; }
+    internal bool UsePremultipliedAttributeOffsets { get => surface.UsePremultipliedAttributeOffsets; init => surface = surface with { UsePremultipliedAttributeOffsets = value }; }
+    public string? ImportSourceSha256 { get => surface.ImportSourceSha256; init => surface = surface with { ImportSourceSha256 = value }; }
+    public string? ImportTextureSha256 { get => surface.ImportTextureSha256; init => surface = surface with { ImportTextureSha256 = value }; }
+    public string? ImportAdapter { get => surface.ImportAdapter; init => surface = surface with { ImportAdapter = value }; }
+    public Texture2DAsset? BaseTexture { get => surface.BaseTexture; init => surface = surface with { BaseTexture = value }; }
     /// <summary>Optional maps for the standard Forward PBR surface.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public ForwardPbrMaps? PbrMaps { get; init; }
+    public ForwardPbrMaps? PbrMaps { get => surface.PbrMaps; init => surface = surface with { PbrMaps = value }; }
     internal long StandardTextureBytes => (BaseTexture?.LogicalBytes ?? 4) + (PbrMaps?.TextureBytes ?? 0);
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MaterialProgramBinding? ProgramBinding {get;init;}
     /// <summary>Multiplier for standard Forward scene environment lighting; null selects one.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public float? EnvironmentIntensity { get; init; }
+    public float? EnvironmentIntensity { get => surface.EnvironmentIntensity; init => surface = surface with { EnvironmentIntensity = value }; }
     // The Three scene factory owns these environments and reconstructs them with each cooked scene.
     [System.Text.Json.Serialization.JsonIgnore]
-    internal ForwardEnvironment? MaterialEnvironment { get; init; }
+    internal ForwardEnvironment? MaterialEnvironment { get => surface.MaterialEnvironment; init => surface = surface with { MaterialEnvironment = value }; }
     [System.Text.Json.Serialization.JsonIgnore]
-    internal bool ThreeAlphaTest { get; init; }
+    internal bool ThreeAlphaTest { get => surface.ThreeAlphaTest; init => surface = surface with { ThreeAlphaTest = value }; }
 
     /// <summary>Alpha cutout for a standard scene environment material.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public float? AlphaCutoff { get; init; }
+    public float? AlphaCutoff { get => surface.AlphaCutoff; init => surface = surface with { AlphaCutoff = value }; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public ForwardRasterState RasterState { get; init; }
+    public ForwardRasterState RasterState { get => surface.RasterState; init => surface = surface with { RasterState = value }; }
 
-    private readonly ForwardClippingPlanes? clippingPlanes;
     /// <summary>World-space planes that cut this material's meshes (Three.js <c>material.clippingPlanes</c>). A point is kept
     /// where <c>Vector3.Dot(plane.Normal, p) + plane.D &gt;= 0</c>. At most <see cref="ForwardClippingPlanes.Maximum"/> planes.
     /// <see cref="RenderSceneBuilder"/> cuts the triangles on the CPU when it builds a frame, so the cut applies to every
     /// Forward pipeline and view. Meshes moved on the GPU (skinning, morph, GLSL vertex programs) are rejected.
     /// Three.js <c>renderer.localClippingEnabled</c> has no counterpart: the planes always apply.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public IReadOnlyList<Plane>? ClippingPlanes { get => clippingPlanes; init => clippingPlanes = ForwardClippingPlanes.From(value, $"Material '{Id}'"); }
+    public IReadOnlyList<Plane>? ClippingPlanes { get => surface.ClippingPlanes; init => surface = surface with { ClippingPlanes = ForwardClippingPlanes.From(value, $"Material '{Id}'") }; }
     /// <summary>Remove only the points that are outside every plane (Three.js <c>material.clipIntersection</c>).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool ClipIntersection { get; init; }
+    public bool ClipIntersection { get => surface.ClipIntersection; init => surface = surface with { ClipIntersection = value }; }
     /// <summary>Also cut the shadow this material casts (Three.js <c>material.clipShadows</c>). The cut is made on the
     /// mesh, so a shadow-casting instance needs true here; false with castShadow is rejected with MATERIAL_CLIPPING_SHADOW.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool ClipShadows { get; init; }
+    public bool ClipShadows { get => surface.ClipShadows; init => surface = surface with { ClipShadows = value }; }
     /// <summary>Set by RenderSceneBuilder on frame materials whose meshes it already cut.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] internal bool ClippedGeometry { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal bool ClippedGeometry { get => surface.ClippedGeometry; init => surface = surface with { ClippedGeometry = value }; }
 
     /// <summary>Three.js <c>new ShadowMaterial({ color, opacity })</c>: a transparent surface that shows only the shadows it
     /// receives, for example an invisible floor under a model. The color is linear; alpha = opacity * (1 - shadow).
@@ -152,7 +190,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
         RasterState.Validate(Id);
         if (PbrMaps?.ShadowOnly == true && Blend != ForwardMaterialBlend.AlphaBlend)
             throw new RenderContractException("MATERIAL_SHADOW_ONLY_BLEND", $"Shadow-only material '{Id}' needs Blend = AlphaBlend; ForwardMaterial.Shadow sets it.");
-        if (clippingPlanes is null && (ClipIntersection || ClipShadows))
+        if (surface.ClippingPlanes is null && (ClipIntersection || ClipShadows))
             throw new RenderContractException("MATERIAL_CLIPPING_PLANES",
                 $"Material '{Id}' sets ClipIntersection or ClipShadows without ClippingPlanes.");
         if (RasterState.AlphaToCoverage && Blend != ForwardMaterialBlend.Opaque)
@@ -245,6 +283,29 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 {
     internal bool HasRetainedInstances { get; init; }
     internal RetainedSceneVersion? RetainedVersion { get; init; }
+
+    // Only attribute payloads may differ from the shared rows. Geometry, tint,
+    // sort keys and attribute names/types remain identical for every consumer.
+    internal IReadOnlyList<ForwardInstanceAttribute>? AttributesFor(ForwardInstance row) =>
+        RetainedVersion?.AttributeRows?.GetValueOrDefault(row.ObjectId) ?? row.InstanceAttributes;
+
+    internal ForwardInstance[] CopyRows()
+    {
+        var copy = (ForwardInstance[])Instances.Clone();
+        if (RetainedVersion is { AttributeRows: { } changes } version)
+            foreach (var (id, attributes) in changes)
+            {
+                int index = version.Layout.Objects[id];
+                copy[index] = copy[index] with { OwnedInstanceAttributes = attributes };
+            }
+        return copy;
+    }
+
+    internal ForwardScene WithoutRetainedVersion() => this with
+    {
+        Instances = RetainedVersion?.AttributeRows is null ? Instances : CopyRows(),
+        RetainedVersion = null
+    };
     /// <summary>Additional Forward lights. Omission preserves camera and environment lighting.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public ForwardSceneLighting? Lighting { get; init; }
@@ -459,12 +520,35 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 
 // One bounded link: a missed frame can fall back to the ordinary comparisons without retaining its scene.
 internal sealed record RetainedSceneVersion(object Identity, object? Previous, RetainedSceneLayout Layout,
-    ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowChanges);
+    ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowChanges,
+    Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? AttributeRows = null);
 
 internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
 {
     private sealed record BlendSelection(bool[] Blended, int[] Indices);
     private BlendSelection? blendSelection;
+    private Dictionary<string, int>? materialSlots;
+
+    internal static Dictionary<string, int> IndexMaterials(ForwardMaterial[] materials)
+    {
+        var slots = new Dictionary<string, int>(materials.Length, StringComparer.Ordinal);
+        for (int i = 0; i < materials.Length; i++) slots.Add(materials[i].Id, i);
+        return slots;
+    }
+
+    internal Dictionary<string, int> MaterialSlots(ForwardMaterial[] materials)
+    {
+        var slots = Volatile.Read(ref materialSlots);
+        if (slots?.Count == materials.Length)
+        {
+            int i = 0;
+            while (i < materials.Length && slots.TryGetValue(materials[i].Id, out int slot) && slot == i) i++;
+            if (i == materials.Length) return slots;
+        }
+        slots = IndexMaterials(materials);
+        Volatile.Write(ref materialSlots, slots);
+        return slots;
+    }
 
     // Retained patches preserve row order and material indices. Keep just one selection
     // per layout, in original diagnostic order, even when several snapshots share it.

@@ -12,7 +12,7 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardCamera? _transparentPreviousCamera;
     private ForwardCamera? TemporalTransparentCamera =>
         _scheduledTemporalValid ? _scheduledTransparentCamera : _transparentPreviousCamera;
-    private bool UsesTransparentTemporal=>_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.IsTemporal(d.Fragment)||_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsTemporal(p.Fragment))==true;
+    private bool UsesTransparentTemporal=>_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.IsTemporal(d.Fragment)||_materialProgramLibrary?.UsesTransparentTemporal==true;
     private uint ForwardColorAttachmentCount=>UsesTransparentTemporal?7u:UsesForwardSurfaceData?3u:2u;
     private void CreateTransparentTemporal()
     {

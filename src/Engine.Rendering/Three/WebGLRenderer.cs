@@ -456,7 +456,7 @@ public static partial class THREE
             else if (geometryChanged || batchChanged || swapBatchChanged || deformationChanged || poseUpdates.Count != 0)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
-                Dictionary<Mesh, Batch>? nextBatches = null;
+                pendingBatches.Clear();
                 Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwap = null;
                 bool batchValuesOnly = !geometryChanged && !deformationChanged && !swapBatchChanged &&
                     poseUpdates.Count == 0 && !batches.Values.Any(entry => BatchStructureChanged(entry,
@@ -480,10 +480,9 @@ public static partial class THREE
                     if (deformationChanged) ApplyDeformations(candidate);
                     if (batchChanged)
                     {
-                        nextBatches = new(batches);
                         foreach (var (mesh, batch) in batches)
                             if (BatchChanged(batch, BatchCastShadow(mesh), BatchReceiveShadow(mesh), BatchOrder(mesh, view)))
-                                nextBatches[mesh] = ApplyBatch(candidate, mesh, batch.GeometryId, batchRecipes[mesh], batch, view);
+                                pendingBatches.Add((mesh, ApplyBatch(candidate, mesh, batch.GeometryId, batchRecipes[mesh], batch, view)));
                     }
                     if (swapBatchChanged)
                     {
@@ -495,10 +494,16 @@ public static partial class THREE
                     }
                 }, batchValuesOnly);
                 if (nextGeometry is not null) geometries = nextGeometry;
-                if (nextBatches is not null)
+                if (pendingBatches.Count != 0)
                 {
-                    bool membershipChanged = nextBatches.Any(pair => pair.Value.Worlds.Length != batches[pair.Key].Worlds.Length);
-                    batches = nextBatches;
+                    // Publish only after the candidate has passed the retained validation.
+                    bool membershipChanged = false;
+                    foreach (var (mesh, batch) in pendingBatches)
+                    {
+                        membershipChanged |= batch.Worlds.Length != batches[mesh].Worlds.Length;
+                        batches[mesh] = batch;
+                    }
+                    pendingBatches.Clear();
                     // Rows only carry view layers when a frame selects visibility per draw or scene.
                     if (membershipChanged && useInstanceLayers) RefreshLayers();
                 }
@@ -519,14 +524,11 @@ public static partial class THREE
             foreach (var recipe in recipeOrder)
             {
                 if (recipe.Standard is not null) continue;
-                foreach (var (name, value) in recipe.Material.ReadValues())
-                    setUniform(recipe.Id, name, value);
+                recipe.Material.SubmitValues(recipe.Id, setUniform);
                 if (!recipe.PerViewCamera)
-                    foreach (var (name, value) in ThreeMaterialRecipe.CameraValues(view, render.Projection, render.RenderCamera!.Eye))
-                        setUniform(recipe.Id, name, value);
+                    recipe.SubmitCamera(view, render.Projection, render.RenderCamera!.Eye, setUniform);
                 if (recipe.Instanced is { } mesh)
-                    foreach (var (name, value) in ThreeMaterialRecipe.ObjectValues(mesh.World))
-                        setUniform(recipe.Id, name, value);
+                    recipe.SubmitObject(mesh.World, setUniform);
             }
             RefreshLayers(membershipChanged: false);
             firstUpdateOfReplacement = false;
@@ -673,24 +675,60 @@ public static partial class THREE
             }
         }
 
+        private readonly List<(Mesh Mesh, Batch Batch)> pendingBatches = [];
+        private Dictionary<Mesh, (double Group, double Object)>? orderInputs;
+        private Dictionary<Mesh, float>? rankedOrders;
+
+        private static (double Group, double Object) OrderInput(Mesh mesh)
+        {
+            var parent = mesh.parent;
+            while (parent is not null && parent is not Group) parent = parent.parent;
+            return (parent?.renderOrder ?? 0, mesh.renderOrder);
+        }
+
         private void CaptureRenderOrder()
         {
             renderOrders = null;
-            if (!nodes.Any(entry => entry.Object is Mesh or Group && entry.Object.renderOrder != 0)) return;
+            if (!nodes.Any(static entry => entry.Object is Mesh or Group && entry.Object.renderOrder != 0))
+            {
+                orderInputs = null;
+                rankedOrders = null;
+                return;
+            }
+            if (orderInputs is not null)
+            {
+                int count = 0;
+                foreach (var (node, _) in nodes)
+                {
+                    if (node is not Mesh mesh) continue;
+                    if (!orderInputs.TryGetValue(mesh, out var prior) || prior != OrderInput(mesh)) { count = -1; break; }
+                    count++;
+                }
+                if (count == orderInputs.Count)
+                {
+                    renderOrders = rankedOrders;
+                    return;
+                }
+            }
             var orders = new Dictionary<Mesh, (double Group, double Object)>();
             foreach (var (node, _) in nodes)
             {
                 if (node is not Mesh mesh) continue;
-                var parent = mesh.parent;
-                while (parent is not null && parent is not Group) parent = parent.parent;
-                orders.Add(mesh, (parent?.renderOrder ?? 0, mesh.renderOrder));
+                orders.Add(mesh, OrderInput(mesh));
             }
             var sorted = orders.Values.Append((0d, 0d)).Distinct().Order().ToArray();
-            if (sorted.Length == 1) return;
+            if (sorted.Length == 1)
+            {
+                orderInputs = orders;
+                rankedOrders = null;
+                return;
+            }
             int baseline = Array.BinarySearch(sorted, (0d, 0d));
             // Rank the author numbers to fit the retained Forward float field without tying nearby doubles.
             renderOrders = orders.ToDictionary(entry => entry.Key,
                 entry => (float)(Array.BinarySearch(sorted, entry.Value) - baseline));
+            orderInputs = orders;
+            rankedOrders = renderOrders;
         }
 
         private float Order(Mesh mesh, N.Matrix4x4 view) => Order(mesh, view, mesh.material);

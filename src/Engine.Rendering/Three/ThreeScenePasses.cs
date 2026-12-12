@@ -41,24 +41,35 @@ public static partial class THREE
 
         private readonly Stack<(Object3D Node, bool ParentHidden)> visibilityStack = new();
 
-        private HashSet<Object3D>? HiddenMeshes(Scene scene, Object3D? viewer = null)
+        private readonly HashSet<Object3D> hiddenScratch = [];
+
+        private HashSet<Object3D>? HiddenMeshes(Scene scene, Object3D? viewer = null, HashSet<Object3D>? previous = null)
         {
-            var materials = scene.InvisibleMaterials();
-            HashSet<Object3D>? hidden = materials.Length == 0 ? null : new(materials);
+            // The scratch set never leaves this call. Only a complete, immutable
+            // selection may be shared by previously accepted draw plans.
+            var hidden = hiddenScratch;
+            hidden.Clear();
+            foreach (var mesh in scene.InvisibleMaterials()) hidden.Add(mesh);
             // Layers are tested per mesh (not inherited), as in Three.js. Skip the walk while every object is on layer 0.
             int viewMask = viewer?.layers.mask ?? 1;
             bool layered = Layers.NonDefaultCount != 0 || (viewMask & 1) == 0;
-            if (!layered && scene.HiddenSubtreeCount == 0) return hidden;
-            visibilityStack.Push((scene, false));
+            if (layered || scene.HiddenSubtreeCount != 0) visibilityStack.Push((scene, false));
             while (visibilityStack.TryPop(out var item))
             {
                 var (node, parentHidden) = item;
                 bool hide = parentHidden || !node.visible;
-                if (node is Mesh && (hide || layered && (node.layers.mask & viewMask) == 0)) (hidden ??= []).Add(node);
-                foreach (var child in node.children)
+                if (node is Mesh && (hide || layered && (node.layers.mask & viewMask) == 0)) hidden.Add(node);
+                var children = node.children;
+                for (int i = 0; i < children.Count; i++)
+                {
+                    var child = children[i];
                     if (hide || layered || child.HiddenSubtreeCount != 0) visibilityStack.Push((child, hide));
+                }
             }
-            return hidden;
+            if (hidden.Count == 0) return null;
+            var snapshot = previous is not null && previous.SetEquals(hidden) ? previous : new HashSet<Object3D>(hidden);
+            hidden.Clear();
+            return snapshot;
         }
 
         // Three.js calls these while drawing each listed object. Here a render call is recorded and submitted later,

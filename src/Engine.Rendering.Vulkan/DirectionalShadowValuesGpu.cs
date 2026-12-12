@@ -50,7 +50,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private MaterialProgramBinding CurrentMaterialShadowBinding(MaterialProgramBinding binding,RenderDirectionalShadow? pending=null)
     {
-        if(binding.Shadows.Count==0)
+        if(!binding.HasShadowBindings)
         {
             if(binding.Lighting is{} unshadowed&&unshadowed.Lights.Any(l=>_directionalSunValues.Any(id=>_directionalShadowValues[id].LightId==l.Id)))
                 throw new RenderContractException("RENDER_SUN_UNBOUND_LIGHT");
@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var write in colorWrites)Write(write.Buffer,write.Bytes,write.Offset);
         _directionalShadowValues[values.Id]=values;_directionalShadowValueRevisions[values.Id]=revision;_directionalShadowComposition=nextPlan?.Composition;
         foreach(var target in _directionalShadows.Values.Where(t=>t.Definition.Id==values.Id))target.Definition=values;
-        foreach(var write in materialWrites){write.Target.Binding=write.Binding;write.Target.ValueHash=write.Binding.ContentSha256;write.Target.UniformWrites++;}
+        foreach(var write in materialWrites){write.Target.Binding=write.Binding;write.Target.ValueDigest=UniformDigest.From(write.Binding);write.Target.UniformWrites++;}
         foreach(var write in lightingWrites){write.Target.Binding=write.Binding;write.Target.UniformWrites++;write.Target.ValuesPending=true;}
         _developmentInput=nextDevelopment;_developmentFrame=null;_preparedPreview=null;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;
     }

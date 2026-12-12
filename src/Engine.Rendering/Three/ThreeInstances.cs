@@ -186,6 +186,14 @@ public static partial class THREE
             /// collapses the rows past count, so later count changes patch transforms instead of the row set.</summary>
             internal int Drawn { get; init; } = Worlds.Length;
             internal bool CheckStableCount { get; init; }
+            // Only allocate identities for rows actually edited, for this registration.
+            internal Dictionary<int, RenderSceneBuilder.BatchKey>? EditKeys { get; set; }
+            internal RenderSceneBuilder.BatchKey EditKey(int row)
+            {
+                EditKeys ??= [];
+                if (!EditKeys.TryGetValue(row, out var key)) EditKeys.Add(row, key = new(RowId(Id, row)));
+                return key;
+            }
         }
 
         private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
@@ -406,8 +414,13 @@ public static partial class THREE
                     {
                         if (colors[row] == previous.Colors[row] && SameAttributes(streams, previous.Attributes, row))
                             continue;
-                        var values = streams.Select(s => new ForwardInstanceAttribute(s.Data.Name, s.Data.Type, s.Data[row])).ToArray();
-                        builder.SetThreeBatchValues(RowId(id, row), colors[row], values);
+                        var values = new ForwardInstanceAttribute[streams.Length];
+                        for (int i = 0; i < streams.Length; i++)
+                        {
+                            var data = streams[i].Data;
+                            values[i] = new(data.Name, data.Type, data[row]);
+                        }
+                        builder.SetOwnedThreeBatchValues(previous.EditKey(row), colors[row], values);
                     }
                 }
                 if (worlds.Length > before)
@@ -421,7 +434,7 @@ public static partial class THREE
             }
             return new(id, first, reserved, mesh, mesh.geometry, geometry, mesh.World, mesh.frustumCulled, castShadow, receiveShadow, order, matrixVersion,
                 colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw)
-                { Drawn = count, CheckStableCount = firstUpdateOfReplacement && rows > count };
+                { Drawn = count, CheckStableCount = firstUpdateOfReplacement && rows > count, EditKeys = newId ? null : previous?.EditKeys };
         }
 
         private static N.Vector3 BatchSortPosition(Mesh mesh, ReadOnlySpan<N.Matrix4x4> localRows, bool boundsChanged)
@@ -497,6 +510,6 @@ public static partial class THREE
             for (int i = 0; i < entry.Worlds.Length; i++) builder.RemoveInstance(RowId(entry.Id, i));
         }
 
-        private static string RowId(string id, int row) => id + "/" + row.ToString("D10", CultureInfo.InvariantCulture);
+        private static string RowId(string id, int row) => string.Create(CultureInfo.InvariantCulture, $"{id}/{row:D10}");
     }
 }

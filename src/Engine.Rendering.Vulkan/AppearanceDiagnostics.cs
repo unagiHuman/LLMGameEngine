@@ -14,18 +14,45 @@ public sealed record RenderAppearanceResetObservation(string[] Causes, int Conse
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private Dictionary<string,string>? _completedAppearanceDetails, _scheduledAppearanceDetails;
+    // Keep the complete digest in frame snapshots. Reinterpreting the same
+    // bytes both ways preserves their order independently of host endianness.
+    private readonly record struct UniformDigest(ulong A, ulong B, ulong C, ulong D)
+    {
+        public static UniformDigest From(MaterialProgramBinding binding)
+        {
+            Span<byte> bytes = stackalloc byte[SHA256.HashSizeInBytes];
+            binding.WriteContentDigest(bytes);
+            return MemoryMarshal.Read<UniformDigest>(bytes);
+        }
+
+        public string Hex() => Convert.ToHexStringLower(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in this, 1)));
+
+        public void WriteHex(Span<char> output)
+        {
+            if (!Convert.TryToHexStringLower(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in this, 1)), output, out _))
+                throw new InvalidOperationException("MATERIAL_UNIFORM_IDENTITY");
+        }
+    }
+
+    private readonly record struct AppearanceDetail(string Text, string? Native = null, UniformDigest? Uniform = null)
+    {
+        public static implicit operator AppearanceDetail(string text) => new(text);
+    }
+
+    private readonly List<string> _changedAppearanceKeys = [];
+    private string[]? _lastChangedAppearanceKeys;
+    private Dictionary<string,AppearanceDetail>? _completedAppearanceDetails, _scheduledAppearanceDetails;
     private RenderAppearanceResetObservation? _appearanceResetObservation;
     private string? _lastAppearanceCause;
     private bool? _lastAppearanceTaaPreserved;
     private bool _lastAppearanceResetHistory;
     private int _appearanceResetFrames;
-    private Dictionary<string,string>? TemporalAppearanceDetails=>_scheduledTemporalValid?_scheduledAppearanceDetails:_completedAppearanceDetails;
+    private Dictionary<string,AppearanceDetail>? TemporalAppearanceDetails=>_scheduledTemporalValid?_scheduledAppearanceDetails:_completedAppearanceDetails;
 
     // The last captured details and the appearance hash of the same frame. The hash covers every input of the
     // details (light and camera values, material values and identities, assignments, lights, pass uniforms and
     // shadows), so an equal hash yields equal details. The transparent-layer hash covers fewer inputs and is excluded.
-    private (byte[] Appearance, Dictionary<string,string> Details)? _appearanceDetailsMemo;
+    private (byte[] Appearance, Dictionary<string,AppearanceDetail> Details)? _appearanceDetailsMemo;
     private (RetainedSceneLayout Layout, string Text)? _assignmentDetails;
 
     private string AssignmentDetails(ForwardScene scene)
@@ -41,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         return text;
     }
 
-    private Dictionary<string,string> AppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments, byte[] appearance)
+    private Dictionary<string,AppearanceDetail> AppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments, byte[] appearance)
     {
         if (_pipelinePaths?.ColorPipeline?.UsesTransparentLayerHistoryAppearance != true &&
             _appearanceDetailsMemo is { } memo && appearance.AsSpan().SequenceEqual(memo.Appearance))
@@ -51,9 +78,32 @@ public sealed unsafe partial class ForwardRenderer
         return details;
     }
 
-    private Dictionary<string,string> CaptureAppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments)
+    // A memo hit can hand one snapshot to several submissions. A slot remains in
+    // the pending queue through fence completion and its final diagnostic read.
+    private readonly List<Dictionary<string, AppearanceDetail>> _appearancePool = [];
+
+    private Dictionary<string, AppearanceDetail> AcquireAppearanceDetails(int capacity)
     {
-        var result=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach (var buffer in _appearancePool)
+        {
+            if (buffer == _completedAppearanceDetails || buffer == _scheduledAppearanceDetails ||
+                buffer == _appearanceDetailsMemo?.Details) continue;
+            bool pending = false;
+            foreach (var slot in _pendingGpuFrames)
+                if (slot.AppearanceReader == buffer) { pending = true; break; }
+            if (pending) continue;
+            buffer.Clear();
+            return buffer;
+        }
+        var created = new Dictionary<string, AppearanceDetail>(capacity, StringComparer.Ordinal);
+        // Completed, two in flight, last memo and candidate.
+        if (_appearancePool.Count < 5) _appearancePool.Add(created);
+        return created;
+    }
+
+    private Dictionary<string,AppearanceDetail> CaptureAppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments)
+    {
+        var result=AcquireAppearanceDetails(input.Scene.Materials.Length + _colorUniformValues.Count + 4);
         static string Floats(ReadOnlySpan<float> values)=>Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(values)));
         var camera=input.Scene.Camera;
         var projection=new[]{camera.LightViewProjection};
@@ -61,11 +111,32 @@ public sealed unsafe partial class ForwardRenderer
         var plan=_pipelinePaths?.ColorPipeline;
         bool transparent=plan?.UsesTransparentLayerHistoryAppearance==true;
         var dependencies=new List<string>();
-        foreach(var material in input.Scene.Materials.Where(m=>!transparent||m.Blend!=ForwardMaterialBlend.Opaque))
+        Span<float> scalars = stackalloc float[6];
+        foreach (var material in input.Scene.Materials)
         {
-            var accepted=_materials[material.Id];
-            result["material "+material.Id]=assignments is not null ? GetMaterialAppearance(material, accepted).Diagnostic! :
-                Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,material.BaseColorLinear.W,material.Metallic,material.Roughness])+accepted.Hash+accepted.ValueHash;
+            if (transparent && material.Blend == ForwardMaterialBlend.Opaque) continue;
+            var accepted = _materials[material.Id];
+            if (accepted.DiagnosticId != material.Id)
+            {
+                accepted.DiagnosticId = material.Id;
+                accepted.DiagnosticKey = "material " + material.Id;
+            }
+            if (assignments is not null)
+                result[accepted.DiagnosticKey!] = new(GetMaterialAppearance(material, accepted).ScalarText, accepted.Hash, accepted.ValueDigest);
+            else
+            {
+                var color = material.BaseColorLinear;
+                color.CopyTo(scalars);
+                scalars[4] = material.Metallic;
+                scalars[5] = material.Roughness;
+                if (accepted.DiagnosticInputs is null || !MemoryMarshal.AsBytes(scalars).SequenceEqual(
+                    MemoryMarshal.AsBytes(accepted.DiagnosticInputs.AsSpan())))
+                {
+                    accepted.DiagnosticScalars = Floats(scalars);
+                    scalars.CopyTo(accepted.DiagnosticInputs ??= new float[6]);
+                }
+                result[accepted.DiagnosticKey!] = new(accepted.DiagnosticScalars!, accepted.Hash, accepted.ValueDigest);
+            }
             if(transparent&&accepted.Binding is {} binding)dependencies.AddRange(binding.Fields.Values.Select(f=>f.ResourceId));
         }
         result["material/shadow assignments"]=assignments is not null ? Convert.ToHexString(assignments.Values) :
@@ -80,27 +151,38 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var output in _deferredOutputs){var value=GBufferLighting(output.Value);result["light "+value.Handle.Id]=value.Binding.ContentSha256;}
             foreach(var layer in _deferredLayers){var value=GBufferLighting(layer.Value.Lighting);result["light "+value.Handle.Id]=value.Binding.ContentSha256;}
         }
-        foreach(var pass in _colorUniformValues.Where(p=>included is null||included.Contains(p.Key)))
+        foreach(var pass in _colorUniformValues)
         {
-            if (assignments is not null && !transparent)
+            if (included is not null && !included.Contains(pass.Key)) continue;
+            if (!transparent)
             {
-                foreach (var entry in GetUniformAppearance(pass.Key, pass.Value))
-                    result["pass "+pass.Key+" uniform "+entry.Key]=entry.Diagnostic;
+                foreach (var entry in GetUniformAppearance(pass.Key, pass.Value, assignments is not null))
+                    result[entry.Subject]=new(string.Empty, Uniform: MemoryMarshal.Read<UniformDigest>(entry.Hash));
                 continue;
             }
             var declaration=plan?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
             foreach(var uniform in pass.Value)
                 if(declaration?.HistoryClockUniforms.Contains(uniform.Key,StringComparer.Ordinal)!=true&&declaration?.NumericHistoryInputUniforms.Contains(uniform.Key,StringComparer.Ordinal)!=true)
-                    result["pass "+pass.Key+" uniform "+uniform.Key]=Floats(uniform.Value);
+                    result["pass "+pass.Key+" uniform "+uniform.Key]=new(string.Empty,
+                        Uniform: MemoryMarshal.Read<UniformDigest>(SHA256.HashData(MemoryMarshal.AsBytes(uniform.Value.AsSpan()))));
         }
         foreach(var shadow in _directionalShadowValues)result["shadow "+shadow.Key]=shadow.Value.ContentSha256;
         return result;
     }
-    private static string[] ChangedAppearanceDetails(Dictionary<string,string>? previous,Dictionary<string,string> current)
+    private string[] ChangedAppearanceDetails(Dictionary<string,AppearanceDetail>? previous,Dictionary<string,AppearanceDetail> current)
     {
         if(previous is null)return ["appearance (details unavailable)"];
-        var changes=previous.Keys.Concat(current.Keys).Distinct(StringComparer.Ordinal).Where(k=>!previous.TryGetValue(k,out var a)||!current.TryGetValue(k,out var b)||a!=b).Order(StringComparer.Ordinal).ToArray();
-        return changes.Length==0?["appearance (details unavailable)"]:changes;
+        var changes = _changedAppearanceKeys;
+        changes.Clear();
+        foreach (var (key, value) in previous)
+            if (!current.TryGetValue(key, out var next) || value != next) changes.Add(key);
+        foreach (var key in current.Keys)
+            if (!previous.ContainsKey(key)) changes.Add(key);
+        if (changes.Count == 0) changes.Add("appearance (details unavailable)");
+        changes.Sort(StringComparer.Ordinal);
+        if (CollectionsMarshal.AsSpan(changes).SequenceEqual(_lastChangedAppearanceKeys))
+            return _lastChangedAppearanceKeys!;
+        return _lastChangedAppearanceKeys = changes.ToArray();
     }
     private (string Description, bool ResetHistory) DescribeAppearanceHistory(bool viewOnly,bool preserveTaa,bool taaOnly)
     {
@@ -120,7 +202,7 @@ public sealed unsafe partial class ForwardRenderer
         return ($"reset: {(reset.Count==0?"none":string.Join(", ",reset))}; kept: {(kept.Count==0?"none":string.Join(", ",kept))}", reset.Count != 0);
     }
 
-    private void CommitAppearanceDiagnostics(Dictionary<string,string> current,string[]? causes,
+    private void CommitAppearanceDiagnostics(Dictionary<string,AppearanceDetail> current,string[]? causes,
         (string Description, bool ResetHistory)? history,bool? taaPreserved)
     {
         _completedAppearanceDetails=current;
@@ -132,7 +214,8 @@ public sealed unsafe partial class ForwardRenderer
                 _appearanceResetObservation = previous with { Warning = null };
             return;
         }
-        string cause=string.Join(", ",causes);
+        string cause = _lastAppearanceCause is not null && ReferenceEquals(causes, _appearanceResetObservation?.Causes)
+            ? _lastAppearanceCause : string.Join(", ", causes);
         var change=history.GetValueOrDefault();
         bool resetHistory=change.ResetHistory;
         _appearanceResetFrames=cause==_lastAppearanceCause&&taaPreserved==_lastAppearanceTaaPreserved&&resetHistory==_lastAppearanceResetHistory
@@ -143,7 +226,7 @@ public sealed unsafe partial class ForwardRenderer
             : null;
         if(warning is not null&&UsesForwardTaa&&!PreservesTaaAppearance)
             warning+=" To retain Forward TAA across value-only changes, set AppearancePolicy to ForwardTaaAppearancePolicy.PreserveOnValueChange.";
-        _appearanceResetObservation=new(causes.ToArray(),_appearanceResetFrames,warning){TaaHistoryPreserved=taaPreserved};
+        _appearanceResetObservation=new(causes,_appearanceResetFrames,warning){TaaHistoryPreserved=taaPreserved};
         // A change that resets no History loses nothing; keep it inspectable but off stderr so value-updating scenes stay quiet.
         if(!resetHistory)return;
         // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.

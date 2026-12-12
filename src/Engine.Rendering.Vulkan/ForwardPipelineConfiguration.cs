@@ -37,7 +37,7 @@ public sealed unsafe partial class ForwardRenderer
         ReferenceEquals(before, after) ||
         before.ProgramBinding is { } oldBinding && after.ProgramBinding is { } newBinding &&
         ReferenceEquals(oldBinding.AuthorUniformLayout, newBinding.AuthorUniformLayout) &&
-        before == (after with { ProgramBinding = oldBinding });
+        before.SameExceptProgramBinding(after);
 
     private static bool SamePipelineDeclarations(ForwardScene before, ForwardScene after)
     {
@@ -190,7 +190,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             var entry = ensured[index];
             var binding = DeclaredMaterialBinding(scene.Materials[index]);
-            if (binding is null || entry.Target.ValueHash == binding.ContentSha256) continue;
+            if (binding is null || (ReferenceEquals(binding, entry.Target.Binding) && entry.Target.ValueDigest.HasValue)) continue;
+            var digest = UniformDigest.From(binding);
+            if (entry.Target.ValueDigest == digest) continue;
             if (entry.Bytes is { } bytes)
             {
                 var uniforms = entry.Uniforms!;
@@ -204,7 +206,7 @@ public sealed unsafe partial class ForwardRenderer
                 WriteMaterialUniforms(entry.Target, bytes);
             }
             entry.Target.Binding = binding;
-            entry.Target.ValueHash = binding.ContentSha256;
+            entry.Target.ValueDigest = digest;
             _preparedPreview = null;
         }
         return true;

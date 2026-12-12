@@ -100,8 +100,18 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private sealed class MaterialTarget
     {
-        public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;
+        public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public bool HasBaseTexture, BaseTextureOpaque;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public long UniformWrites;
+        private string? valueHash;
+        private UniformDigest? valueDigest;
+        public UniformDigest? ValueDigest
+        {
+            get => valueDigest;
+            set { valueDigest = value; valueHash = null; }
+        }
+        public string ValueHash => valueHash ??= valueDigest?.Hex() ?? "";
         public Dictionary<int, uint>? CubeMipCounts;
+        public string? DiagnosticId, DiagnosticKey, DiagnosticScalars;
+        public float[]? DiagnosticInputs;
     }
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     /// <summary>Create the default renderer without a pipeline settings/paths pair.
@@ -713,6 +723,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyForwardAttributes();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();DestroySharedPreparationCommands();
+            _appearancePool.Clear();
+            _appearanceDetailsMemo = null;
+            _completedAppearanceDetails = _scheduledAppearanceDetails = null;
             DestroyGpuInterval(_synchronousIntervalCommands);
             DestroySynchronousFrameTiming();
             DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();
