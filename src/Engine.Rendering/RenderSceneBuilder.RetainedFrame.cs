@@ -122,6 +122,8 @@ public sealed partial class RenderSceneBuilder
         }
         var scene = oldScene with { Meshes = meshArray ?? oldScene.Meshes, Instances = rows ?? oldScene.Instances,
             Materials = materialArray ?? oldScene.Materials };
+        if (rows is not null && deviceBudget is not null)
+            RenderSceneBudget.CachePatchedInstanceBytes(oldScene.Instances, rows, changedRows);
         if (materialArray is not null)
         {
             RenderSceneBudget.Validate(scene);

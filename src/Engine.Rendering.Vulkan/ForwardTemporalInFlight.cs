@@ -82,9 +82,11 @@ public sealed unsafe partial class ForwardRenderer
     private void ResetFrameTemporalHistory(string reason,bool viewOnly=false,bool appearanceOnly=false,
         bool preserveTaa=false,bool taaOnly=false)
     {
-        // Value-only changes can preserve every History and all motion. There is
-        // no GPU clear or camera state to protect in this case.
-        if(RecordingLocalFrame&&preserveTaa&&!UsesTransparentTemporal&&
+        // With no selected history, an appearance change only resets unpreserved
+        // motion and the transparent camera. If neither applies, draining the
+        // previous frame would serialize an otherwise empty reset.
+        if(RecordingLocalFrame&&appearanceOnly&&_colorHistories.Count!=0&&
+            (preserveTaa||!_usesMotion)&&!UsesTransparentTemporal&&
             !_colorHistories.Values.Any(history=>ShouldResetColorHistory(history,viewOnly,appearanceOnly,preserveTaa,taaOnly)))
             return;
 

@@ -107,6 +107,26 @@ internal static partial class Program
             !ReferenceEquals(view.AuthorUniformLayout, resized.AuthorUniformLayout) &&
             view.AuthorUniformValue("a")[0] == 0.5f && source.AuthorUniformValue("a")[0] == -2.5f,
             "A resized uniform requires validation and rejected edits preserve owned values.");
+        var changes = new Dictionary<string, float[]> { ["z"] = [-0f, 2f] };
+        var first = view.WithAuthorUniformChanges(changes);
+        changes["z"][1] = 7;
+        var second = first.WithAuthorUniformChanges(new() { ["a"] = [float.Epsilon] });
+        Check("author-uniform-patch", first.AuthorUniformValue("z")[1] == 2 &&
+            second.ContentSha256 == layout.WithUniforms(new Dictionary<string, float[]>
+                { ["a"] = [float.Epsilon], ["z"] = [-0f, 2f] }).ContentSha256 &&
+            first.AuthorUniformValue("a")[0] == .5f && view.AuthorUniformValue("z")[0] == 1,
+            "Successive disjoint edits retain earlier values and own all submitted arrays.");
+        MaterialHashReject("author-patch-shape", "MATERIAL_UNIFORM_VALUE", () =>
+            second.WithAuthorUniformChanges(new() { ["a"] = [1, 2] }));
+        MaterialHashReject("author-patch-nonfinite", "MATERIAL_UNIFORM_VALUE", () =>
+            second.WithAuthorUniformChanges(new() { ["z"] = [0, float.PositiveInfinity] }));
+        var many = Enumerable.Range(0, 96).ToDictionary(i => $"param{i}", i => new[] { (float)i, 0f, -1f, .5f });
+        var large = new MaterialProgramBinding("large", many, null, null, null, null, null, new RenderBudgetPolicy());
+        var patched = large.WithAuthorUniformChanges(new() { ["param9"] = [float.MaxValue, -0f, 1f, -1f] });
+        many["param9"] = [float.MaxValue, -0f, 1f, -1f];
+        Check("author-uniform-long-identity", patched.ContentSha256 == large.WithUniforms(many).ContentSha256 &&
+            new MaterialProgramBinding("empty").ContentSha256 == ShaderTypes.Hash("empty\n\n"),
+            "Empty and pooled identities preserve separators, ordinal names and all component bits.");
     }
 
     private static void MaterialHashPolicyChecks(MaterialHashFixture data)
