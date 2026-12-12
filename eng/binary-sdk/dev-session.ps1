@@ -100,7 +100,15 @@ function Format-Stats($result) {
     $samples=if($result.samples){$result.samples}else{@(@{stats=$result.stats})}
     $summary=foreach($sample in $samples){
         $viewName=$sample.stats.view ?? $state.fixedView ?? 'default'
-        'view={0} mean={1:F2} ms p95={2:F2} ms fps={3:F2}' -f $viewName,$sample.stats.meanMs,$sample.stats.p95Ms,$sample.stats.fps
+        $line='view={0} mean={1:F2} ms p95={2:F2} ms fps={3:F2}' -f $viewName,$sample.stats.meanMs,$sample.stats.p95Ms,$sample.stats.fps
+        if($sample.stats.measurement -eq 'product-submission'){
+            $line+=' submission'
+            foreach($key in 'gpuIntervalMeanMs','gpuIntervalP95Ms','gpuMeanMs','gpuP95Ms'){
+                $value=$sample.stats.$key
+                $line+=' '+$key+'='+$(if($null -eq $value){'n/a'}else{'{0:F2}' -f $value})
+            }
+        }
+        $line
     }
     $comparison=if($result.comparison){
         ' | product delta mean={0:+0.0;-0.0;0.0}% p95={1:+0.0;-0.0;0.0}%' -f $result.comparison.meanDeltaPercent,$result.comparison.p95DeltaPercent

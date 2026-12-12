@@ -224,6 +224,8 @@ internal sealed class DevelopmentProductTiming : IDisposable
     };
 
     private readonly IDisposable pacing;
+    private readonly Engine.Rendering.Vulkan.GpuFrameStatistics gpuStatistics = new();
+    private readonly bool productPacing;
     private readonly Action<string?> setView;
     private readonly string?[] views;
     private readonly int seconds;
@@ -239,15 +241,17 @@ internal sealed class DevelopmentProductTiming : IDisposable
     private object? sample;
 
     internal DevelopmentProductTiming(Engine.Rendering.Vulkan.ForwardWindowPresenter window,
-        int seconds, string?[] views, bool markerPipeline, Action<string?> setView)
+        int seconds, string?[] views, bool markerPipeline, Action<string?> setView, bool productPacing = true)
     {
         this.seconds = seconds;
         this.views = views;
         this.markerPipeline = markerPipeline;
         this.setView = setView;
         presentMode = window.Observation().PresentMode;
-        pacing = window.BeginProductPacingSample();
-        setView(views[0]);
+        this.productPacing = productPacing;
+        pacing = window.BeginDevelopmentFrameSample(gpuStatistics, productPacing);
+        try { setView(views[0]); }
+        catch { pacing.Dispose(); throw; }
     }
 
     internal bool ProfileNextFrame => sample is not null;
@@ -280,15 +284,20 @@ internal sealed class DevelopmentProductTiming : IDisposable
         int count = intervals.Count;
         double Percentile(double fraction) => intervals[(int)Math.Ceiling(count * fraction) - 1];
         var framePacing = window.InspectFramePacing();
+        // Match SkeletonProductStats. GPU samples belong to the interval in which
+        // their fence was observed. The final drain and detailed profile are outside it.
+        var (gpuIntervalMeanMs, gpuIntervalP95Ms, gpuMeanMs, gpuP95Ms) = gpuStatistics.Summarize(started, last);
         sample = new
         {
             view = views[index], requestedSeconds = seconds, seconds = elapsed,
             warmupSeconds = Stopwatch.GetElapsedTime(warmupStarted, started).TotalSeconds,
             frames = count, width, height, presentMode, framePacing, fps = count / elapsed,
+            startQpc = started, endQpc = last, qpcFrequency = Stopwatch.Frequency,
+            gpuIntervalMeanMs, gpuIntervalP95Ms, gpuMeanMs, gpuP95Ms,
             measurement = "product-submission",
             meanMs = elapsed * 1000 / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
             cpu = new { sceneBuildMs = sceneBuild / count, allocatedBytes, gcCollections },
-            differenceFactors = new[] { "coreclr-dev-host", "product-parity-iteration-shaders",
+            differenceFactors = new[] { "coreclr-dev-host", productPacing ? "product-parity-iteration-shaders" : "iteration-shaders",
                 markerPipeline ? "development-pipeline-layout" : null, framePacing.FallbackReason }
                 .OfType<string>().ToArray()
         };
