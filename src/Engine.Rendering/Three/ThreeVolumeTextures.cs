@@ -9,7 +9,7 @@ public static partial class THREE
     /// (UnsignedByteType, read as value / 255) or float[] (FloatType) in x, then y, then z order, with
     /// RGBAFormat (4 values per texel) or RedFormat (1 value, read as (r, 0, 0, 1)). Set needsUpdate after changing
     /// data or format. min/magFilter: NearestFilter or LinearFilter (trilinear), equal; one mip level; coordinates are
-    /// clamped to the edge. At most 512 per side. Create it in ThreeScene.Create().</summary>
+    /// clamped or repeated independently on S, T and R. At most 512 per side. Create it in ThreeScene.Create().</summary>
     public sealed class Data3DTexture : Texture
     {
         internal LayeredData Layered { get; }
@@ -66,7 +66,7 @@ public static partial class THREE
         private readonly bool volume;
         private readonly float[] pixels;
         private int convertedVersion = -1;
-        private TextureFilter? cookedFilter;
+        private (TextureFilter Filter, Wrapping S, Wrapping T, Wrapping R)? cooked;
         internal Array? Source { get; }
         internal int Width { get; }
         internal int Height { get; }
@@ -83,20 +83,34 @@ public static partial class THREE
             Backing = new DataTexture(pixels, width, height * depth);
         }
 
-        /// <summary>The layout for the GLSL compiler. The filter is fixed at the first Cook.</summary>
+        /// <summary>The filter and addressing are fixed at the first Cook.</summary>
         internal ShaderGlslVolumeLayout Layout()
         {
             Refresh();
-            return new(Width, Height, Depth, volume, [pixels], cookedFilter!.Value);
+            var sampler = cooked!.Value;
+            return new(Width, Height, Depth, volume, [pixels], sampler.Filter)
+            {
+                RepeatX = sampler.S == RepeatWrapping,
+                RepeatY = sampler.T == RepeatWrapping,
+                RepeatZ = sampler.R == RepeatWrapping
+            };
         }
 
         /// <summary>Converts the data again after needsUpdate (owner.version changed).</summary>
         internal void Refresh()
         {
-            var filter = Filter();
-            if (cookedFilter is { } cooked && cooked != filter)
-                throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", $"{Name} filter changed after Cook.");
-            cookedFilter = filter;
+            var r = owner is Data3DTexture t3 ? t3.wrapR : ((DataArrayTexture)owner).wrapR;
+            var sampler = (Filter(), owner.wrapS, owner.wrapT, r);
+            if (owner.wrapS is not (ClampToEdgeWrapping or RepeatWrapping) ||
+                owner.wrapT is not (ClampToEdgeWrapping or RepeatWrapping) ||
+                r != ClampToEdgeWrapping && (!volume || r != RepeatWrapping))
+                throw new RenderContractException("THREE_DATA_WRAP",
+                    $"{Name} wrapS/T/R = {owner.wrapS}/{owner.wrapT}/{r}. Use ClampToEdgeWrapping or RepeatWrapping." +
+                    (volume ? "" : " For array layer indices keep wrapR = ClampToEdgeWrapping."));
+            if (cooked is { } initial && initial != sampler)
+                throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED",
+                    $"{Name} filter or wrapping changed after Cook. Set minFilter, magFilter and wrapS/T/R in Create() and rebuild.");
+            cooked = sampler;
             if (owner.version == convertedVersion) return;
             var (format, type, alignment) = owner switch
             {
