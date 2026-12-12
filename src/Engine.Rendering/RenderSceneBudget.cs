@@ -110,6 +110,12 @@ public static class RenderSceneBudget
         instanceSizes.Add(clone, new(bytes));
     }
 
+    internal static void CacheTransformBytes(ForwardInstance[] previous, ForwardInstance[] clone)
+    {
+        // Only fixed-width matrices changed. All strings and attributes are shared.
+        if (instanceSizes.TryGetValue(previous, out var size)) instanceSizes.Add(clone, size);
+    }
+
     private static long EnvironmentBytes(ForwardScene scene)
         => scene.Environment is null && scene.EnvironmentBackground is null ? 0
             : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes)

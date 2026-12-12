@@ -164,6 +164,27 @@ public sealed class PreparedRenderWorld
         foreach (var (index, row) in updates) visible[index] = row;
     }
 
+    // The single-view pipeline already has every row in draw order, including the
+    // culled suffix. Prove the prefix is unchanged before updating either list.
+    internal bool TryMoveInPlace(ForwardScene scene, ReadOnlySpan<int> changes, int[] slots,
+        List<ForwardInstance> ordered, ReadOnlySpan<float> displacement, Func<ForwardMesh, ForwardClipBounds?> bounds)
+    {
+        foreach (int index in changes)
+        {
+            var row = scene.Instances[index];
+            float radius = displacement.IsEmpty ? 0 : displacement[row.MaterialIndex];
+            bool selected = scene.Views?.IncludesMain(row) != false && IsVisible(scene, row, 0, radius, true, bounds);
+            if (selected != (slots[index] < VisibleCount)) return false;
+        }
+        foreach (int index in changes)
+        {
+            int slot = slots[index];
+            var row = ordered[slot] = scene.Instances[index];
+            if (slot < VisibleCount) visible[slot] = row;
+        }
+        return true;
+    }
+
     // The caller has already proved ordered row identity, layer selection and displacement.
     // Unchanged meshes keep the original decision. Recheck changed ordinary geometry in the
     // exact classifier and keep the order only if it gives the same answer.

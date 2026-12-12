@@ -103,7 +103,25 @@ public sealed partial class RenderSceneBuilder
     private Dictionary<string, Texture2DAsset> textures = new(StringComparer.Ordinal);
     private Dictionary<string, ForwardCamera> cameras = new(StringComparer.Ordinal);
     private Dictionary<string, RenderDirectionalLight> lights = new(StringComparer.Ordinal);
-    private SortedDictionary<string, InstanceEntry> instances = new(StringComparer.Ordinal);
+    private SortedDictionary<string, InstanceEntry> instances
+    {
+        get
+        {
+            // The retained rows are authoritative after a bulk pose edit. Materialize the
+            // registration records only when an ordinary edit, fork or build needs them.
+            if (pendingWorlds is { } rows)
+            {
+                foreach (var row in rows)
+                {
+                    var entry = field[row.SourceEntityId];
+                    if (!Bits(entry.World, row.World)) field[row.SourceEntityId] = entry with { World = row.World };
+                }
+                pendingWorlds = null;
+            }
+            return field;
+        }
+        set { field = value; pendingWorlds = null; }
+    } = new(StringComparer.Ordinal);
     private HashSet<uint> objectIds = [];
     private List<UiQuad> ui = [];
 

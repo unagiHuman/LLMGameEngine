@@ -286,6 +286,39 @@ public sealed unsafe partial class ForwardRenderer
         PrepareAttributeUploads(scene, instances, shareWithViews, selection, attributeLayouts ?? SceneAttributeLayouts(scene));
         bool partial = selection?.HasBatch ?? instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
+        var scratch = _transformScratchVersion;
+        _transformScratchVersion = null;
+        // This renderer owns the staging bytes. No additional view can reuse them
+        // between these writes. Never issue a packing/asset receipt for mutable scratch.
+        if (!shareWithViews && !HasAdditionalViews(scene.Views) && _activeAttributeOffsets.Length == 0 &&
+            selection?.TransformSlots is { } slots && scene.RetainedVersion is { TransformsOnly: true } delta &&
+            ReferenceEquals(delta.LayoutRows, scene.Instances)
+#if SHADER_DEVELOPMENT_WORKER
+            && !_developmentBorrowedBuffers.Contains(_instances)
+#endif
+            )
+        {
+            var staging = _instanceBytes.AsSpan(0, instances.Count * 160);
+            if (ReferenceEquals(scratch, delta.Previous) && scratch is not null)
+            {
+                foreach (int index in delta.RowChanges)
+                    PackForwardInstance(scene, scene.Instances[index], staging.Slice(slots[index] * 160, 160));
+                _cpuInstanceRowsPacked += delta.RowChanges.Length;
+            }
+            else
+            {
+                PackForwardInstances(scene, instances, staging);
+                _cpuInstanceRowsPacked += instances.Count;
+            }
+            _retainedInstancePacking = null;
+            _uploadedInstancePayload = null;
+            Write(_instances, staging);
+            _cpuInstancePacks++;
+            _cpuInstanceUploads++;
+            _cpuInstanceUploadBytes += staging.Length;
+            _transformScratchVersion = delta.Identity;
+            return null;
+        }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
         var reused = retained is not null && ReferenceEquals(retained.Order, selection!.Order) &&
             _instancePackingSnapshots.Contains(retained.Snapshot) ? retained.Snapshot : null;

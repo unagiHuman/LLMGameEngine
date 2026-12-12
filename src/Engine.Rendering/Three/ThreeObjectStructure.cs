@@ -49,7 +49,11 @@ public static partial class THREE
         public string uuid { get; } = Guid.NewGuid().ToString().ToUpperInvariant();
         public Layers layers { get; } = new();
         /// <summary>When false, the renderer uses <see cref="matrix"/> as set by updateMatrix() or a direct write.</summary>
-        public bool matrixAutoUpdate { get; set; } = true;
+        public bool matrixAutoUpdate
+        {
+            get;
+            set { field = value; transforms?.Mark(slot); }
+        } = true;
         public static Vector3 DEFAULT_UP => new(0, 1, 0);
 
         /// <summary>The world transform. Reading it refreshes this object's ancestors and itself.</summary>
