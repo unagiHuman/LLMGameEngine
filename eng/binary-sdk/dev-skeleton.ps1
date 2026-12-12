@@ -795,7 +795,12 @@ try{
                     else{$result.stats=$batch.samples[0].stats;$result.gpuProfile=$batch.samples[0].gpuProfile}
                 }else{
                     if($command.views){throw 'GAME_DEV_STATS_VIEWS: pass -ProductPacing to stats.'}
-                    $result.stats=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
+                    $sample=Send-Host $script:active ("sample-frames "+$command.seconds) -AsJson
+                    if($sample.samples){
+                        $result.stats=$sample.samples[0].stats
+                        $result.gpuProfile=$sample.samples[0].gpuProfile
+                        $result.elapsedMs=$sample.elapsedMs
+                    }else{$result.stats=$sample}
                 }
                 if($hasFrameStats){
                     $memory=(Get-DevFrameStats $script:active).memory
