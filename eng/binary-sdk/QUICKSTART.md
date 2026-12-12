@@ -1,5 +1,22 @@
 # Quickstart
 
+## Start with game-three
+
+First write the same scene and draw calls in the same order as you would in Three.js. Edit `AuthorShaders/ThreeScene.cs`. Keep the generated `THREE.IScene` class and return the renderer from `Create()`.
+
+| JavaScript | C# in game-three |
+| --- | --- |
+| `import * as THREE from 'three'` | `using THREE = Engine.Three.THREE;` |
+| `const scene = new THREE.Scene()` | `var scene = new THREE.Scene();` |
+| `uniforms: { t: { value: 0 } }` | `uniforms = new() { ["t"] = new(0f) }` |
+| `mat.uniforms.t.value = time` | `mat.uniforms["t"].value = time;` |
+| `renderer.setAnimationLoop(() => renderer.render(scene, camera))` | `renderer.setAnimationLoop(() => renderer.render(scene, camera));` |
+
+- In `Create()`, construct materials, textures, targets and passes. Cook fixes the GLSL, uniform types, texture layouts and draw dependencies from the first frame. Include each intended pass on that frame.
+- In the loop, move objects and cameras, update numeric uniform values, and mark edited data and instance attributes with `needsUpdate = true`. For feedback, keep the same target pair and swap their roles. Rebuild after changing the pass order or shader interface.
+
+For realistic water, start with [flow, previous-frame foam and depth compositing](docs/threejs-differences.md#river-water). [three-river-foam](examples/three-river-foam/README.md) demonstrates additive blending and instancing.
+
 Use PowerShell 7. Point `$sdk` at the extracted SDK directory. Save a C# or GLSL edit and run `dev-game.ps1 iterate` to apply it and capture a sheet from the running game.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
@@ -7,7 +24,7 @@ Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a techn
 Porting a Three.js scene? Start with [geometry and instancing](docs/threejs-differences.md#geometry-and-instancing), [shader materials](docs/threejs-differences.md#shadermaterial-and-uniforms), [depth targets](docs/threejs-differences.md#render-targets-and-light-depth), [fullscreen passes](docs/threejs-differences.md#fullscreen-passes-and-feedback) or [input events](docs/threejs-differences.md#keyboard-and-pointer-events).
 
 ~~~powershell
-& "$sdk/new-game.ps1" -Name MyGame # add -Physics for a rigid World
+& "$sdk/new-game.ps1" -Template game-three -Name MyGame
 Set-Location MyGame
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 # Choose a new directory outside the game and SDK for this session.
@@ -19,7 +36,7 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Register your scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. For many static copies of one mesh, register a `RetainedInstanceSet` with `AddRetainedInstances` and replace the affected group only when its contents change. Existing rules can keep `Describe` as a compatibility entry point. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
+For the lower-level `game-skeleton` template, use `-Template game-skeleton` (optionally `-Physics`). Register the scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
 
 Read `SceneDraw.CaptureView` to choose a camera preset. Open the review's original-size crops at 100% and use `overview.png` to locate them in the full frame. Add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames to find flicker. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
 

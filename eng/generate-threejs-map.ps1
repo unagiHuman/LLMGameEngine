@@ -12,22 +12,27 @@ $lines.Add('If you already use Three.js, start with [Three.js differences](three
 $lines.Add('')
 $lines.Add('Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.')
 $lines.Add('')
-$lines.Add('| Three.js | Engine entry | Difference | Example |')
-$lines.Add('| --- | --- | --- | --- |')
-$category = ''
-for ($i = 0; $i -lt $map.rows.Count; $i++) {
-    $row = $map.rows[$i]
-    if (-not $row.name -or -not $row.engine -or -not $row.difference) { throw "Incomplete mapping row $i" }
-    if ($row.engine -ceq '無し') {
-        if (-not $row.noEquivalent -or $row.plannedGroup -cnotmatch '^G(?:[1-9]|10)$') { throw "Incomplete unavailable mapping row $i" }
-    } elseif (-not $row.example -or -not $row.refs.Count) { throw "Incomplete mapping row $i" }
-    if ($row.category -cne $category) { $category = $row.category; $lines.Add("| **$category** | | | |") }
-    $number = $i + 1
-    $difference = if ($row.plannedGroup) { "$($row.difference) 計画 $($row.plannedGroup)。" } else { $row.difference }
-    $label = if ($row.example) { 'C#' } else { '詳細' }
-    $lines.Add(('| `{0}` | `{1}` | {2} | [{3}](#example-{4}) |' -f $row.name, $row.engine, $difference, $label, $number))
+foreach ($scope in 'game-three','Lower-level engine APIs and other templates') {
+    $lines.Add("## $scope")
+    $lines.Add('')
+    $lines.Add('| Three.js | Engine entry | Difference | Example |')
+    $lines.Add('| --- | --- | --- | --- |')
+    $category = ''
+    for ($i = 0; $i -lt $map.rows.Count; $i++) {
+        $row = $map.rows[$i]
+        if (($row.engine -clike 'Engine.Three.*') -ne ($scope -eq 'game-three')) { continue }
+        if (-not $row.name -or -not $row.engine -or -not $row.difference) { throw "Incomplete mapping row $i" }
+        if ($row.engine -ceq '無し') {
+            if (-not $row.noEquivalent -or $row.plannedGroup -cnotmatch '^G(?:[1-9]|10)$') { throw "Incomplete unavailable mapping row $i" }
+        } elseif (-not $row.example -or -not $row.refs.Count) { throw "Incomplete mapping row $i" }
+        if ($row.category -cne $category) { $category = $row.category; $lines.Add("| **$category** | | | |") }
+        $number = $i + 1
+        $difference = if ($row.plannedGroup) { "$($row.difference) 計画 $($row.plannedGroup)。" } else { $row.difference }
+        $label = if ($row.example) { 'C#' } else { '詳細' }
+        $lines.Add(('| `{0}` | `{1}` | {2} | [{3}](#example-{4}) |' -f $row.name, $row.engine, $difference, $label, $number))
+    }
+    $lines.Add('')
 }
-$lines.Add('')
 for ($i = 0; $i -lt $map.rows.Count; $i++) {
     $row = $map.rows[$i]
     $lines.Add(('## Example {0}' -f ($i + 1)))

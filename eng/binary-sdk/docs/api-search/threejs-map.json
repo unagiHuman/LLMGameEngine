@@ -926,7 +926,7 @@
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
       "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning",
-      "difference": "game-three（THREE）には AnimationMixer が無い。下の型は Engine.Gameplay.Scene 用で、ThreeScene からは使えない。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
+      "difference": "game-three は THREE.AnimationMixer と THREE.SkinnedMesh を使う。この行は Engine.Gameplay.Scene の別 API。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
       "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -1216,15 +1216,15 @@
     {
       "category": "Environment and post",
       "name": "material.envMap",
-      "engine": "無し",
-      "difference": "標準材質ごとの環境 cube は未提供。",
-      "refs": [],
-      "noEquivalent": true,
-      "examplePath": "examples/scene-environment/README.md",
+      "engine": "Engine.Three.THREE.MeshStandardMaterial",
+      "difference": "game-three の標準材質では撮影した cube を材質ごとに指定できる。CubeCamera.update で描いてから使う。",
+      "example": "using Engine.Three;\nvar probe = new THREE.WebGLCubeRenderTarget(128);\n_ = new THREE.MeshStandardMaterial(new() { envMap = probe.texture });",
+      "refs": ["T:Engine.Three.THREE.MeshStandardMaterial"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md",
       "searchTerms": [
         "envMap"
-      ],
-      "plannedGroup": "G1"
+      ]
     },
     {
       "category": "Environment and post",
@@ -1333,7 +1333,7 @@
       "category": "Environment and post",
       "name": "PMREMGenerator.fromScene",
       "engine": "ForwardEnvironment.FromScene / RenderCubePrefilter",
-      "difference": "同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。",
+      "difference": "game-three の PMREMGenerator に fromScene はない。場面の撮影には CubeCamera.update を使う。下層では同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, Prefilter: new RenderCubePrefilter());\nvar views = RenderViews.ForCube(capture);\nvar environment = ForwardEnvironment.FromScene(capture.Id);",
       "refs": [
         "T:Engine.Rendering.ForwardEnvironment",
@@ -3075,6 +3075,262 @@
     {"category": "Three.js-style authoring", "name": "Sprite / SpriteMaterial", "engine": "Engine.Three.THREE.Sprite", "difference": "camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。", "example": "using Engine.Three;\nvar label = new THREE.Sprite(new THREE.SpriteMaterial(new() { color = new(0xffffff), depthTest = false }));\nlabel.scale.set(1.6, 0.4, 1);\nlabel.center.set(0.5, 0);", "refs": ["T:Engine.Three.THREE.Sprite", "T:Engine.Three.THREE.SpriteMaterial"], "searchTerms": ["THREE.Sprite", "SpriteMaterial", "billboard", "label", "HUD"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
     {"category": "Three.js-style authoring", "name": "LOD", "engine": "Engine.Three.THREE.LOD", "difference": "addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。", "example": "using Engine.Three;\nvar lod = new THREE.LOD();\nlod.addLevel(new THREE.Group(), 0);\nlod.addLevel(new THREE.Group(), 20);\nint level = lod.getCurrentLevel();", "refs": ["T:Engine.Three.THREE.LOD"], "searchTerms": ["THREE.LOD", "addLevel", "getCurrentLevel", "level of detail"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
     {"category": "Three.js-style authoring", "name": "BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose", "engine": "Engine.Three.THREE.BufferGeometry.dispose", "difference": "scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。", "example": "using Engine.Three;\nvar geometry = new THREE.BoxGeometry(1, 1, 1);\nvar mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());\nvar scene = new THREE.Scene();\nscene.add(mesh);\nscene.remove(mesh);\ngeometry.dispose();", "refs": ["M:Engine.Three.THREE.BufferGeometry.dispose", "M:Engine.Three.THREE.Texture.dispose", "M:Engine.Three.THREE.WebGLRenderTarget.dispose"], "searchTerms": ["dispose", "geometry.dispose", "texture.dispose", "renderTarget.dispose", "memory leak"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
-    {"category": "Three.js-style authoring", "name": "Scene.overrideMaterial", "engine": "Engine.Three.THREE.Scene.overrideMaterial", "difference": "render(scene, camera) の時点の値で、その描画の見えている Mesh 全部をこの材質で描く（各 render の材質差し替えと同じ経路）。材質は Create() で作る。上書きした描画は影を落とさない。InstancedMesh・InstancedBufferGeometry は行を上書き材質でもう一度描く（初回フレームに出た組み合わせだけ）。Line・Points・Sprite は THREE_OVERRIDE_MATERIAL、CubeCamera.update は上書き中の Scene を拒否する。", "example": "using Engine.Three;\nvar scene = new THREE.Scene();\nscene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));\nvar normals = new THREE.MeshNormalMaterial();\nvar renderer = new THREE.WebGLRenderer();\nvar target = new THREE.WebGLRenderTarget(256, 256);\nvar camera = new THREE.PerspectiveCamera();\nscene.overrideMaterial = normals;\nrenderer.setRenderTarget(target); renderer.render(scene, camera);\nscene.overrideMaterial = null;\nrenderer.setRenderTarget(null); renderer.render(scene, camera);", "refs": ["P:Engine.Three.THREE.Scene.overrideMaterial"], "searchTerms": ["overrideMaterial", "override material", "scene.overrideMaterial", "normal pass", "depth pass"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"}
+    {"category": "Three.js-style authoring", "name": "Scene.overrideMaterial", "engine": "Engine.Three.THREE.Scene.overrideMaterial", "difference": "render(scene, camera) の時点の値で、その描画の見えている Mesh 全部をこの材質で描く（各 render の材質差し替えと同じ経路）。材質は Create() で作る。上書きした描画は影を落とさない。InstancedMesh・InstancedBufferGeometry は行を上書き材質でもう一度描く（初回フレームに出た組み合わせだけ）。Line・Points・Sprite は THREE_OVERRIDE_MATERIAL、CubeCamera.update は上書き中の Scene を拒否する。", "example": "using Engine.Three;\nvar scene = new THREE.Scene();\nscene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));\nvar normals = new THREE.MeshNormalMaterial();\nvar renderer = new THREE.WebGLRenderer();\nvar target = new THREE.WebGLRenderTarget(256, 256);\nvar camera = new THREE.PerspectiveCamera();\nscene.overrideMaterial = normals;\nrenderer.setRenderTarget(target); renderer.render(scene, camera);\nscene.overrideMaterial = null;\nrenderer.setRenderTarget(null); renderer.render(scene, camera);", "refs": ["P:Engine.Three.THREE.Scene.overrideMaterial"], "searchTerms": ["overrideMaterial", "override material", "scene.overrideMaterial", "normal pass", "depth pass"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {
+      "category": "Three.js-style authoring",
+      "name": "GLSL3 / ShaderMaterial.glslVersion",
+      "engine": "Engine.Three.THREE.ShaderMaterial",
+      "difference": "頂点 out とフラグメント in は型と名前を合わせる。複数宣言を同じ行に置ける。数値 uniform は名前ごとに値を登録する。",
+      "example": "using Engine.Three;\n_ = new THREE.ShaderMaterial(new() {\n    glslVersion = THREE.GLSL3, uniforms = new() { [\"a\"] = new(.2), [\"b\"] = new(.6) },\n    vertexShader = \"out vec2 vUv; out vec3 vPos; void main(){vUv=uv;vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}\",\n    fragmentShader = \"uniform float a,b; in vec2 vUv; in vec3 vPos; out vec4 col; void main(){col=vec4(vUv,a+b*abs(vPos.y),1.0);}\"\n});",
+      "refs": [
+        "T:Engine.Three.THREE.ShaderMaterial"
+      ],
+      "searchTerms": [
+        "glslVersion",
+        "THREE.GLSL3",
+        "vertexShader",
+        "fragmentShader",
+        "varying",
+        "THREE_SHADER_GLSL"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Vector3.reflect / applyAxisAngle / applyEuler",
+      "engine": "Engine.Three.THREE.Vector3",
+      "difference": "単位法線で反射する。回転軸も単位ベクトル、角度はラジアン。いずれも自身を書き換えて返す。",
+      "example": "using Engine.Three;\nvar v = new THREE.Vector3(1, -2, 0);\nv.reflect(new(0, 1, 0)).applyAxisAngle(new(0, 0, 1), System.Math.PI).applyEuler(new(0, 0, 0));\nif (v.distanceTo(new(-1, -2, 0)) > .00001) throw new System.InvalidOperationException();",
+      "refs": [
+        "T:Engine.Three.THREE.Vector3"
+      ],
+      "searchTerms": [
+        "reflect",
+        "Vector3.applyEuler",
+        "Vector3.applyAxisAngle"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Vector2 / Vector3 / Vector4.setComponent",
+      "engine": "Engine.Three.THREE.Vector4",
+      "difference": "添字は x から 0、1、2、3。ベクトルの次元を超える添字は例外。",
+      "example": "using Engine.Three;\n_ = new THREE.Vector2().setComponent(1, .5);\n_ = new THREE.Vector3().setComponent(2, 1);\n_ = new THREE.Vector4().setComponent(3, 0);",
+      "refs": [
+        "T:Engine.Three.THREE.Vector2",
+        "T:Engine.Three.THREE.Vector3",
+        "T:Engine.Three.THREE.Vector4"
+      ],
+      "searchTerms": [
+        "Vector2.setComponent",
+        "Vector3.setComponent",
+        "setComponent"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "BufferGeometry.clone / deleteAttribute",
+      "engine": "Engine.Three.THREE.BufferGeometry",
+      "difference": "自作形状を属性・索引・境界ごと複製。glTF の取り込み形状は共有するか必要な属性を新しい形状に複製する。",
+      "example": "using Engine.Three;\nvar plane = new THREE.PlaneGeometry(1, 1);\nvar copy = plane.clone().deleteAttribute(\"uv\");\nif (copy.getAttribute(\"uv\") != null || plane.getAttribute(\"uv\") == null) throw new System.InvalidOperationException();",
+      "refs": [
+        "T:Engine.Three.THREE.BufferGeometry"
+      ],
+      "searchTerms": [
+        "BufferGeometry.deleteAttribute",
+        "clone",
+        "deleteAttribute"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "BufferAttribute.setXYZW / clone",
+      "engine": "Engine.Three.THREE.BufferAttribute",
+      "difference": "4 成分の属性を行単位で更新し needsUpdate を立てる。addUpdateRange の部分更新指定は使わない。",
+      "example": "using Engine.Three;\nvar a = new THREE.BufferAttribute(new float[4], 4);\nvar b = a.clone().setXYZW(0, .1, .2, .3, 1);\nb.needsUpdate = true;\nif (a.array[3] != 0 || b.array[3] != 1) throw new System.InvalidOperationException();",
+      "refs": [
+        "T:Engine.Three.THREE.BufferAttribute"
+      ],
+      "searchTerms": [
+        "setXYZW",
+        "BufferAttribute.clone",
+        "addUpdateRange",
+        "clearUpdateRanges"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Data3DTexture / sampler3D",
+      "engine": "Engine.Three.THREE.Data3DTexture",
+      "difference": "各軸で RepeatWrapping または ClampToEdgeWrapping。線形補間は端と先頭をまたぐ。texelFetch の整数座標には反復を適用しない。",
+      "example": "using Engine.Three;\nvar volume = new THREE.Data3DTexture(new byte[] {255,0,0,255, 0,255,0,255}, 1, 1, 2)\n    { wrapR = THREE.RepeatWrapping, needsUpdate = true };\n_ = new THREE.ShaderMaterial(new() {\n    uniforms = new() { [\"volume\"] = new(volume) },\n    fragmentShader = \"uniform sampler3D volume; void main(){gl_FragColor=texture(volume,vec3(0.5,0.5,1.25));}\"\n});",
+      "refs": [
+        "T:Engine.Three.THREE.Data3DTexture"
+      ],
+      "searchTerms": [
+        "RepeatWrapping",
+        "wrapR",
+        "wrapS",
+        "wrapT",
+        "THREE_DATA_WRAP",
+        "textureLod",
+        "texelFetch"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "DataArrayTexture / sampler2DArray",
+      "engine": "Engine.Three.THREE.DataArrayTexture",
+      "difference": "層内で S・T の反復指定が可能。層番号は整数に丸めて範囲内に制限する。wrapR は ClampToEdgeWrapping。",
+      "example": "using Engine.Three;\n_ = new THREE.DataArrayTexture(new byte[8], 1, 1, 2) { wrapS = THREE.RepeatWrapping, needsUpdate = true };",
+      "refs": [
+        "T:Engine.Three.THREE.DataArrayTexture"
+      ],
+      "searchTerms": [
+        "sampler2DArray"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "AnimationMixer",
+      "engine": "Engine.Three.THREE.AnimationMixer",
+      "difference": "Create で対象とクリップを作り、毎フレーム update に秒数を渡す。SkinnedMesh の骨や通常の Object3D の位置などを動かせる。",
+      "example": "using Engine.Three;\nvar root = new THREE.Group();\nvar mixer = new THREE.AnimationMixer(root);\nvar path = new THREE.VectorKeyframeTrack(\".position\", [0, 1], [0, 0, 0, 2, 0, 0]);\nmixer.clipAction(new THREE.AnimationClip(\"slide\", 1, [path])).play();\nmixer.update(.25);",
+      "refs": [
+        "T:Engine.Three.THREE.AnimationMixer",
+        "T:Engine.Three.THREE.SkinnedMesh"
+      ],
+      "searchTerms": [
+        "AnimationAction",
+        "AnimationClip",
+        "VectorKeyframeTrack",
+        "SkinnedMesh",
+        "clipAction",
+        "crossFadeTo",
+        "Skeleton",
+        "QuaternionKeyframeTrack"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "WebGLRenderTarget / DepthTexture",
+      "engine": "Engine.Three.THREE.WebGLRenderTarget",
+      "difference": "最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は mip なし・clamp。MRT や samples は下層の主ビュー設定とは別。",
+      "example": "using Engine.Three;\nvar rt = new THREE.WebGLRenderTarget(512, 512, new() { depthTexture = new THREE.DepthTexture(512, 512) });\nvar renderer = new THREE.WebGLRenderer();\nrenderer.setRenderTarget(rt);\nrenderer.setRenderTarget(null);",
+      "refs": [
+        "T:Engine.Three.THREE.WebGLRenderTarget"
+      ],
+      "searchTerms": [
+        "WebGLRenderTargetOptions",
+        "WebGLRenderTarget.samples",
+        "MRT",
+        "layout(location)",
+        "THREE_TARGET_COUNT",
+        "THREE_TARGET_LOAD",
+        "textures",
+        "count",
+        "setRenderTarget"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "FullScreenQuad / ping-pong",
+      "engine": "Engine.Three.THREE.FullScreenQuad",
+      "difference": "前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。",
+      "example": "using Engine.Three;\nvar a = new THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, type = THREE.HalfFloatType });\nvar b = new THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, type = THREE.HalfFloatType });\nvar step = new THREE.ShaderMaterial(new() { uniforms = new() { [\"prev\"] = new(a.texture) },\n    fragmentShader = \"uniform sampler2D prev; void main(){gl_FragColor=texture(prev,vUv)*0.98;}\" });\nvar quad = new THREE.FullScreenQuad(step);\nvar r = new THREE.WebGLRenderer();\nr.setAnimationLoop(() => {\n    r.setRenderTarget(b);\n    quad.render(r);\n    (a, b) = (b, a);\n    step.uniforms[\"prev\"].value = a.texture;\n    r.setRenderTarget(null);\n    // Draw the scene here using a.texture.\n});",
+      "refs": [
+        "T:Engine.Three.THREE.FullScreenQuad"
+      ],
+      "searchTerms": [
+        "GPUComputationRenderer",
+        "ping pong",
+        "feedback",
+        "THREE_SAMPLER_ORDER",
+        "THREE_TARGET_SWAP",
+        "THREE_TARGET_FEEDBACK"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Clock / setAnimationLoop",
+      "engine": "Engine.Three.THREE.Clock",
+      "difference": "Clock.getDelta() は秒。setAnimationLoop の時刻はミリ秒。",
+      "example": "using Engine.Three;\nvar clock = new THREE.Clock();\nvar renderer = new THREE.WebGLRenderer();\nrenderer.setAnimationLoop(() => { double dt = clock.getDelta(); });",
+      "refs": [
+        "T:Engine.Three.THREE.Clock"
+      ],
+      "searchTerms": [
+        "getDelta",
+        "renderer.setAnimationLoop",
+        "requestAnimationFrame"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass",
+      "engine": "Engine.Three.Addons.EffectComposer",
+      "difference": "RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar composer = new EffectComposer(new THREE.WebGLRenderer());\ncomposer.addPass(new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()));\ncomposer.addPass(new UnrealBloomPass());\ncomposer.addPass(new ShaderPass(PostShaders.FXAAShader));\ncomposer.addPass(new OutputPass());",
+      "refs": [
+        "T:Engine.Three.Addons.EffectComposer"
+      ],
+      "searchTerms": [
+        "FXAAShader",
+        "SMAAPass",
+        "THREE_COMPOSER_PASS_UNSUPPORTED"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "OrbitControls",
+      "engine": "Engine.Three.Addons.OrbitControls",
+      "difference": "カメラと renderer.domElement を渡す。減衰中も描画前に update を呼ぶ。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar controls = new OrbitControls(new THREE.PerspectiveCamera(), renderer.domElement);",
+      "refs": [
+        "T:Engine.Three.Addons.OrbitControls"
+      ],
+      "searchTerms": [],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Reflector",
+      "engine": "Engine.Three.Addons.Reflector",
+      "difference": "場面内の平面鏡には Reflector を使う。任意のクリップ平面の指定とは異なる。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\n_ = new Reflector(new THREE.PlaneGeometry(2, 2));",
+      "refs": [
+        "T:Engine.Three.Addons.Reflector"
+      ],
+      "searchTerms": [
+        "Plane",
+        "planar reflection"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    }
   ]
 }
