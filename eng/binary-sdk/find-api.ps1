@@ -99,10 +99,7 @@ if ($Query) {
     return
 }
 if($ThreeJs){
-    $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex) | Sort-Object -Stable @{
-        Expression = { if (!$Regex -and $_.row.engine -clike 'Engine.Three.*' -and
-            (Get-ThreeJsKey $_.row.name) -ceq (Get-ThreeJsKey $ThreeJs)) { 0 } else { 1 } }
-    })
+    $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
     if(-not $Regex){
         # A porting guide can answer a named element more directly than an incidental map match.
         $guides=@(Find-ApiGuidance $ThreeJs 'docs/threejs-differences.md' -ExactAlias)
@@ -115,8 +112,7 @@ if($ThreeJs){
                     difference=$guide.summary;examplePath=$guide.related;noEquivalent=$false
                 }}
             })
-            $exact=@($mapped | Where-Object { $_.row.engine -clike 'Engine.Three.*' -and (Get-ThreeJsKey $_.row.name) -ceq (Get-ThreeJsKey $ThreeJs) })
-            $mapped=$exact + $guideRows + @($mapped | Where-Object { $_ -notin $exact })
+            $mapped += $guideRows
         }
     }
     if(-not $mapped){
@@ -124,20 +120,46 @@ if($ThreeJs){
         if($Json){$empty | ConvertTo-Json -Depth 4}else{Write-Output ('API_FIND_EMPTY: no match. '+$empty.hint)}
         exit 1
     }
+    # Keep the existing flat JSON list and apply the limit only after grouping.
+    $key=Get-ThreeJsKey $ThreeJs
+    $mapped=@($mapped | Sort-Object -Stable @{
+        Expression={ if($_.row.engine -clike 'Engine.Three.*' -or $_.path -like 'docs/threejs-differences.md*'){0}else{1} }
+    }, @{
+        Expression={
+            if($Regex){return 0}
+            if((Get-ThreeJsKey $_.row.name) -ceq $key){return 0}
+            $names=$_.row.name -split ' / '
+            if((Get-ThreeJsKey $names[0]) -ceq $key){return 1}
+            foreach($term in @($names)+@($_.row.searchTerms)){
+                if((Get-ThreeJsKey $term) -ceq $key){return 2}
+            }
+            if($_.row.category -eq 'Guide'){return 3}
+            return 4
+        }
+    })
     $result=@(foreach($match in $mapped | Select-Object -First $Limit){
         $row=$match.row
         $paths=@($match.path)
         if($row.examplePath){$paths+=@($row.examplePath)}
         $item=[ordered]@{type=$row.name;category=$row.category;assemblies=@();members=@([ordered]@{kind='mapping';signature=$row.engine;summary=$row.difference});totalMembers=1;truncatedMembers=$false;examples=$paths;diagnostics=@();notes=@($row.difference);engine=$row.engine;difference=$row.difference;examplePath=$match.path;noEquivalent=$row.noEquivalent}
         if($row.plannedGroup){$item['plannedGroup']=$row.plannedGroup}
+        $item['scope']=if($row.engine -clike 'Engine.Three.*' -or $match.path -like 'docs/threejs-differences.md*'){'game-three'}else{'engine'}
+        if($item.scope -eq 'game-three' -and $row.example){$item['example']=$row.example}
         $item
     })
     $hint='Use -Limit to show more mapping rows; search the actual engine entry with -Type.'
     if($Json){[ordered]@{matchedTypes=$mapped.Count;shownTypes=$result.Count;truncatedTypes=($mapped.Count -gt $Limit);hint=$hint;types=$result} | ConvertTo-Json -Depth 8;return}
+    $scope=''
     foreach($item in $result){
+        if($scope -ne $item.scope){
+            $scope=$item.scope
+            if($scope -eq 'game-three'){Write-Output '--- game-three (ThreeScene.cs) ---'}
+            else{Write-Output '--- Lower-level engine APIs and other templates ---'}
+        }
         Write-Output ($item.type+' ['+$item.category+']')
         Write-Output ('  Engine: '+$item.engine)
         Write-Output ('  Difference: '+$item.difference)
+        if($item.example){Write-Output $item.example}
         if($item.plannedGroup){Write-Output ('  Plan: '+$item.plannedGroup)}
         foreach($path in $item.examples){Write-Output ('  Example: '+$path)}
     }

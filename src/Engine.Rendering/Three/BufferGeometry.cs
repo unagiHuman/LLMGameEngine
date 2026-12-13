@@ -72,6 +72,27 @@ public static partial class THREE
         }
 
         public double getX(int index) => array[checked(index * itemSize)];
+        public BufferAttribute setXYZW(int index, double x, double y, double z, double w)
+        {
+            if (itemSize < 4) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "setXYZW requires itemSize >= 4.");
+            int i = checked(index * itemSize);
+            (array[i], array[i + 1], array[i + 2], array[i + 3]) = (ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+            return this;
+        }
+
+        public BufferAttribute clone()
+        {
+            BufferAttribute copy = this switch
+            {
+                InstancedBufferAttribute instance => new InstancedBufferAttribute(array, itemSize, normalized, instance.meshPerAttribute),
+                Uint16BufferAttribute => new Uint16BufferAttribute(Array.ConvertAll(array, v => checked((int)v)), itemSize, normalized),
+                Float32BufferAttribute => new Float32BufferAttribute(array, itemSize, normalized),
+                _ => new BufferAttribute(array, itemSize, normalized)
+            };
+            copy.name = name;
+            return copy.setUsage(usage);
+        }
+
         public double getY(int index) => array[checked(index * itemSize + 1)];
         public double getZ(int index) => array[checked(index * itemSize + 2)];
         public BufferAttribute setY(int index, double y)
@@ -286,6 +307,37 @@ public static partial class THREE
         internal int UvVersion => getAttribute("uv")?.Version ?? 0;
 
         public BufferAttribute? getAttribute(string name) => inputs.GetValueOrDefault(name);
+        public BufferGeometry deleteAttribute(string name)
+        {
+            CheckAlive();
+            if (inputs.Remove(name, out var attribute))
+            {
+                if (attribute is not InstancedBufferAttribute && name != "color" && !IsBuiltInAttribute(name))
+                    VertexAttributeCount--;
+                Revision++;
+            }
+            return this;
+        }
+
+        /// <summary>Independent CPU geometry, including morph and instance attributes. Imported assets retain their Cook ownership.</summary>
+        public BufferGeometry clone()
+        {
+            CheckAlive();
+            if (HasImportedMesh)
+                throw ThreeContract.Unsupported("clone() on imported geometry", "Share the imported geometry or copy its attributes to a new BufferGeometry.");
+            BufferGeometry copy = this is InstancedBufferGeometry instance
+                ? new InstancedBufferGeometry { instanceCount = instance.instanceCount } : new BufferGeometry();
+            foreach (var (name, attribute) in inputs) copy.setAttribute(name, attribute.clone());
+            copy.indices = indices?.ToArray();
+            copy.groups = groups.ToArray();
+            copy.morphAttributes.position = morphAttributes.position?.Select(a => a.clone()).ToArray();
+            copy.morphAttributes.normal = morphAttributes.normal?.Select(a => a.clone()).ToArray();
+            copy.morphTargetsRelative = morphTargetsRelative;
+            copy.boundingBox = boundingBox?.clone();
+            if (boundingSphere is { } sphere) copy.boundingSphere = new(sphere.center.clone(), sphere.radius);
+            return copy;
+        }
+
         public BufferGeometry setAttribute(string name, BufferAttribute attribute)
         {
             ArgumentNullException.ThrowIfNull(attribute);

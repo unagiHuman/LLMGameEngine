@@ -138,6 +138,7 @@ public static partial class THREE
             if (clearRequested)
                 throw ThreeContract.Unsupported("WebGLRenderer.clear() without a following draw");
             CheckComposerDraws();
+            if (!frozen || returnSteps != null && animation != null) ResolveTargetReturns();
         }
 
         /// <summary>Record the initial main pass at time zero and enumerate its shader recipes on the CPU.</summary>

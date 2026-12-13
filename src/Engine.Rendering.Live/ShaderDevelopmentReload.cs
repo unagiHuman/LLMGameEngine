@@ -597,7 +597,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
             DataTexturePayloadMilliseconds = dataTexturePayloadMs
         };
         if (!compile.Succeeded || compile.Candidate is null)
-            return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
+            return new(id, file, false, "SHADER_DEV_CSHARP_FAILED",
+                threeSceneFile is null ? compile.Diagnostics : compile.Diagnostics.Select(ThreeCompilerHint).ToArray(),
+                compile.SourceSha256, Timing(), null, null, retired);
         using var candidate = compile.Candidate; retired = candidate.LoadContextWeakReference;
         Stopwatch? cookClock = null;
         try
@@ -828,12 +830,54 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 origin?.Line ?? location?.GetFileLineNumber() ?? 0,
                 origin?.Column ?? location?.GetFileColumnNumber() ?? 0)
             {
-                Hint = shader?.Hint ?? contract?.Hint ?? (threeSceneFile is not null && contract?.Code == "DEVICE_BUDGET_INPUT"
-                    ? Engine.Three.THREE.DataBudgetHint : null)
+                Hint = shader?.Hint ?? (threeSceneFile is null ? contract?.Hint : ThreeDrawHint(contract))
             };
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
         finally { cooker.ObserveGlslControl = null; }
+    }
+
+    private static string? ThreeDrawHint(RenderContractException? contract)
+    {
+        if (contract?.Code == "THREE_SAMPLER_ORDER" && contract.Message.Contains("feedback loop"))
+            return "If the same quad runs twice, start with one update per frame. Sample prev.texture, draw to dst, then swap (prev, dst) and update the sampler.";
+        return contract?.Hint ?? contract?.Code switch
+        {
+            "DEVICE_BUDGET_INPUT" => Engine.Three.THREE.DataBudgetHint,
+            "THREE_TARGET_COUNT" or "THREE_GLSL3_OUTPUT" =>
+                "For MRT, use two to four layout(location = i) out vec4 and set WebGLRenderTarget count to match; otherwise give each draw its own ShaderMaterial and bind that output's texture in the next pass.",
+            "THREE_TARGET_SWAP" or "THREE_TARGET_SWAP_LAYOUT" or "THREE_TARGET_FEEDBACK" =>
+                "Use two matching targets. Sample prev.texture, draw to dst, then swap (prev, dst) and update the sampler.",
+            "THREE_TARGET_LOAD" =>
+                "Move the copy after both scene draws, or copy to a separate target and composite into a third target with THREE.FullScreenQuad.",
+            _ => null
+        };
+    }
+
+    private static RenderLiveDiagnostic ThreeCompilerHint(RenderLiveDiagnostic diagnostic)
+    {
+        if (diagnostic.Hint is not null || diagnostic.Code is not ("CS1061" or "CS0117" or "CS0426" or "CS0246" or "CS1729"))
+            return diagnostic;
+        string? hint = diagnostic.Message switch
+        {
+            var m when m.Contains("'GPUComputationRenderer'") => "Use THREE.FullScreenQuad with two WebGLRenderTargets before the first scene draw. See docs/threejs-differences.md#fullscreen-passes-and-feedback.",
+            var m when m.Contains("'addUpdateRange'") && m.Contains("BufferAttribute") => "Edit the array and set needsUpdate = true to upload the entire attribute.",
+            var m when m.Contains("'onBeforeCompile'") => "Set vertexShader and fragmentShader on a THREE.ShaderMaterial in Create().",
+            var m when m.Contains("'fromScene'") && m.Contains("PMREMGenerator") => "Use CubeCamera.update for scene capture or fromEquirectangular for HDR input.",
+            var m when m.Contains("WebGLRenderer") && (m.Contains("'getContext'") || m.Contains("'readRenderTargetPixels'")) =>
+                "For GPU processing, sample target.texture in a ShaderMaterial. For a file, use the product --capture and --out options.",
+            var m when m.Contains("'samples'") && m.Contains("WebGLRenderTargetOptions") =>
+                "Omit samples and apply FXAA with new ShaderPass(PostShaders.FXAAShader) before OutputPass.",
+            var m when m.Contains("'Camera'") && m.Contains("'THREE'") => "Choose THREE.PerspectiveCamera or THREE.OrthographicCamera.",
+            var m when m.Contains("'Frustum'") && m.Contains("'THREE'") => "Use renderer culling or test bounds in your own scene code.",
+            var m when m.Contains("'Plane'") && m.Contains("'THREE'") => "For a mirror use Engine.Three.Addons.Reflector. For plane math store a unit normal and a signed offset.",
+            var m when m.Contains("'AlwaysDepth'") && m.Contains("'THREE'") => "For an overlay set depthTest and depthWrite to false. This does not write depth.",
+            var m when m.Contains("'DataUtils'") && m.Contains("'THREE'") => "For binary16 storage use System.BitConverter.HalfToUInt16Bits and UInt16BitsToHalf.",
+            var m when m.Contains("'THREE.Texture'") => "Use THREE.DataTexture for pixel arrays or THREE.TextureLoader for image files.",
+            var m when m.Contains("'SimplexNoise'") => "Generate a noise table in C# and upload it as a THREE.DataTexture.",
+            _ => null
+        };
+        return hint is null ? diagnostic : diagnostic with { Hint = hint };
     }
 
     private RenderLiveDiagnostic? ShadowDepthNotice(MaterialShaderPackage? package, string? program = null)

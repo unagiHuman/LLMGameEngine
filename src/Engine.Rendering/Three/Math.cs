@@ -27,6 +27,11 @@ public static partial class THREE
         public double width { get => x; set => x = value; }
         public double height { get => y; set => y = value; }
         internal N.Vector2 value => current;
+        public Vector2 setComponent(int index, double value)
+        {
+            current[index] = ToFloat(value);
+            return this;
+        }
         public Vector2 set(double x, double y)
         {
             current = new(ToFloat(x), ToFloat(y));
@@ -144,6 +149,18 @@ public static partial class THREE
         }
 
         public Vector3 applyQuaternion(Quaternion q) => set(N.Vector3.Transform(value, q.value));
+        public Vector3 applyEuler(Euler euler) => set(N.Vector3.Transform(value, euler.ToQuaternion()));
+        /// <summary>Rotate about a unit axis by angle radians.</summary>
+        public Vector3 applyAxisAngle(Vector3 axis, double angle)
+            => set(N.Vector3.Transform(value, N.Quaternion.CreateFromAxisAngle(axis.value, ToFloat(angle))));
+        /// <summary>Reflect this vector about a plane with the given unit normal.</summary>
+        public Vector3 reflect(Vector3 normal) => set(N.Vector3.Reflect(value, normal.value));
+        public Vector3 setComponent(int index, double value)
+        {
+            current[index] = ToFloat(value);
+            table?.Mark(slot);
+            return this;
+        }
         public Vector3 lerp(Vector3 v, double alpha) => set(value + (v.value - value) * ToFloat(alpha));
         public Vector3 lerpVectors(Vector3 a, Vector3 b, double alpha) => set(a.value + (b.value - a.value) * ToFloat(alpha));
         public Vector3 addVectors(Vector3 a, Vector3 b) => set(a.value + b.value);
@@ -198,6 +215,11 @@ public static partial class THREE
         public double width { get => z; set => z = value; }
         public double height { get => w; set => w = value; }
         internal N.Vector4 value => current;
+        public Vector4 setComponent(int index, double value)
+        {
+            current[index] = ToFloat(value);
+            return this;
+        }
 
         public Vector4 set(double x, double y, double z, double w)
         {
