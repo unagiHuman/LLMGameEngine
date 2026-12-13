@@ -192,17 +192,18 @@ public static partial class THREE
             var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden) : null;
             N.Matrix4x4 view = default, projection = default;
             ForwardCamera? renderCamera = null;
+            var depthType = (activeTarget ?? composer?.Target)?.depthTexture?.type;
             if (camera is not null)
             {
                 view = camera.View();
                 projection = camera.projectionMatrix.value;
-                renderCamera = camera.Forward(view, projection) with { ClearColor = color };
+                renderCamera = camera.Forward(view, projection) with { ClearColor = color, ThreeDepthType = depthType };
             }
             if (orthographic is not null)
             {
                 view = orthographic.View();
                 projection = orthographic.projectionMatrix.value;
-                renderCamera = orthographic.Forward(view, projection) with { ClearColor = color };
+                renderCamera = orthographic.Forward(view, projection) with { ClearColor = color, ThreeDepthType = depthType };
             }
             var draw = new ThreeDraw(id, activeTarget, scene, camera, material, color)
             {

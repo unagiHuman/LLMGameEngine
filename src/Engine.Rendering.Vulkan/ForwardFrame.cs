@@ -240,10 +240,15 @@ public sealed unsafe partial class ForwardRenderer
         PackFrameUniform(input, shadowSize, _uniformBytes, _renderWidth, _renderHeight);
         UploadFrameUniform(_uniformBytes);
     }
-    private static void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes, uint width, uint height)
+    private void PackFrameUniform(ForwardFrameInput input, uint shadowSize, Span<byte> bytes, uint width, uint height)
     {
         // Bytes 208..223 (render view values) exist only in colour-pass frames; shadow frames copy the first 208.
         var c = input.Scene.Camera;
+        // Main and offscreen views share the selected depth precision, even for raw and nearest reads.
+        if (_depthFormat != Format.D32Sfloat && c.ThreeDepthType is { } depthType)
+            throw new RenderContractException("THREE_DEPTH_FORMAT_UNSUPPORTED",
+                $"DepthTexture({depthType}Type) requires D32_SFLOAT on this renderer. The selected depth format is {_depthFormat}.")
+                { Hint = "Use a device supporting D32_SFLOAT depth attachment, sampling and transfer source." };
         Span<float> data=MemoryMarshal.Cast<byte,float>(bytes);
         if (bytes.Length >= ForwardLayout.ViewFrameBytes) Vector(data, 52, c.ThreeCamera?.Projection ?? c.ViewMaterialValues);
         // Three's per-view color camera uses the light matrix slots and the four
