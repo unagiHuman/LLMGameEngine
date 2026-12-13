@@ -4,7 +4,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public enum SourceKind { Data, NumericTarget, View, Main, ColorPass, Cube }
+    public enum SourceKind { Data, NumericTarget, View, Main, ColorPass, Cube, RasterAttachment }
 
     public sealed record ThreeTextureSource(string Id, SourceKind Kind, Texture Texture, RenderViewPlane Plane);
     public sealed record ThreeColorRecipe(string Id, ShaderMaterial Material, TextureType Type);
@@ -67,7 +67,8 @@ public static partial class THREE
             var variants = new List<ThreeColorRecipe>();
             foreach (var material in resources.Materials)
             {
-                if (!material.UsedAsQuad || cookedQuads.Contains(material) || IsComposerMaterial(material)) continue;
+                if (!material.UsedAsQuad || cookedQuads.Contains(material) || IsComposerMaterial(material) ||
+                    returnSteps?.Any(step => step.Copy != null && step.Original.Material == material) == true) continue;
                 foreach (var format in formats) variants.Add(new(Name("threeColor", (uint)variants.Count), material, format));
             }
             optionalColors = variants.ToArray();
@@ -95,6 +96,13 @@ public static partial class THREE
 
         private static ThreeTextureSource LatestWrite(IReadOnlyList<ThreeDraw> draws, int reader, Texture texture, ThreeTextureSource first)
         {
+            if (first.Kind == SourceKind.NumericTarget && texture is RenderTargetTexture numeric)
+            {
+                for (int j = Math.Min(reader, draws.Count) - 1; j >= 0; j--)
+                    if (draws[j].Target == numeric.Target)
+                        return first with { Id = AttachmentId(draws[j].Id, numeric.Location) };
+                return first;
+            }
             if (first.Plane != RenderViewPlane.Color || first.Kind is not (SourceKind.Main or SourceKind.ColorPass) ||
                 texture is not RenderTargetTexture color) return first;
             for (int j = Math.Min(reader, draws.Count) - 1; j >= 0; j--)
@@ -114,8 +122,17 @@ public static partial class THREE
                 : throw new RenderContractException("THREE_SAMPLER_PRODUCER", "The texture has no producer in the recorded frame.");
         }
 
+        internal static string AttachmentId(string id, int location) => location == 0 ? id : $"{id}Out{location}";
+
+        internal Texture PassTexture(ThreeDraw draw, string name)
+        {
+            var material = draw.Material!;
+            return iterations.Count > 0 && pingPongQuads.Contains(material) ? QuadSampler(draw, material, name) : material.Samplers[name];
+        }
+
         private void FreezeResources()
         {
+            CheckMultipleOutputs();
             postTargets.Clear();
             var written = new HashSet<WebGLRenderTarget>();
             for (int i = 0; i < declaration.Length; i++)
@@ -123,17 +140,31 @@ public static partial class THREE
                 var draw = declaration[i];
                 if (draw.LoadsTarget || draw.Target is not { } target) continue;
                 // A later fullscreen write of the same target (a → b → a) is resolved per reader by LatestWrite.
-                if (!written.Add(target)) continue;
+                if (!written.Add(target))
+                {
+                    if (i < mainDraw && draw.Material is not null)
+                        sources[target.texture] = sources[target.texture] with { Id = draw.Id };
+                    continue;
+                }
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
                 if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
                     (draw.Layout!.Value.Width, draw.Layout.Value.Height) != viewport))
                     postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
-                if (!target.DepthOnly) sources.Add(target.texture, new(draw.Id, kind, target.texture, RenderViewPlane.Color));
+                if (!target.DepthOnly)
+                    foreach (var color in target.textures)
+                        sources.Add(color, new(AttachmentId(draw.Id, color.Location),
+                            color.Location != 0 && kind == SourceKind.Main ? SourceKind.RasterAttachment : kind, color, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
             ClassifyPreviousReads();
+            // A mesh can be constructed with the initial input and bound to the result
+            // after an odd number of swaps. Only accept a rebind within the proven pair.
+            if (iterations.Count > 0)
+                foreach (var recipe in recipeOrder)
+                    recipe.Material.RefreshCookSamplers((before, after) => iterations.Any(chain =>
+                        chain.Includes(TextureTarget(before)) && chain.Includes(TextureTarget(after))));
             var readers = new List<RenderViewMaterialInput>();
             var cubeReaders = new List<RenderCubeMaterialInput>();
             int fieldBindings = 0;
@@ -173,12 +204,17 @@ public static partial class THREE
                 bool numerical = draw.Target is { } target && sources[target.texture].Kind == SourceKind.NumericTarget;
                 if (numerical && hasRaster)
                     throw ThreeContract.Unsupported(draw.Label + " numeric target order", "Draw fixed-size fullscreen targets before scene cameras.");
-                foreach (var (name, texture) in material.Samplers)
+                foreach (var name in material.SamplerNames)
                 {
+                    var texture = PassTexture(draw, name);
                     var source = LatestWrite(declaration, i, texture, RequireSource(texture, name));
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
-                    int producer = Array.FindIndex(declaration, pass => pass.Id == source.Id);
+                    if (draw.Target is not null && TextureTarget(QuadSampler(draw, material, name)) == draw.Target && (numerical || draw.Target.textures.Count > 1))
+                        throw new RenderContractException("THREE_TARGET_FEEDBACK", $"{draw.Id}/{name}: do not read any attachment of the destination. Swap two different targets before the next draw.");
+                    int producer = texture is RenderTargetTexture { Location: > 0 } attachment
+                        ? Array.FindIndex(declaration, pass => pass.Target == attachment.Target)
+                        : Array.FindIndex(declaration, pass => pass.Id == source.Id);
                     // A numerical draw reads the previous frame of a target written later in the frame (ThreePingPong).
                     if (source.Kind != SourceKind.Data && producer >= 0 && groupEnds[producer] > i && !(numerical && previousReads.ContainsKey((draw.Id, name))))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", numerical && source.Kind == SourceKind.NumericTarget
@@ -301,6 +337,9 @@ public static partial class THREE
             if (target is not null && cookedTargets.TryGetValue(target, out var cooked))
             {
                 target.texture.CheckSampler("WebGLRenderTarget");
+                if (target.textures.Count > 1)
+                    throw new RenderContractException("THREE_TARGET_MRT_OUTPUT",
+                        $"Sampler '{name}' needs a recorded MRT producer. Render all attachments before sampling textures[i].");
                 if (target.format == RedFormat || target.texture.generateMipmaps)
                     throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
                         "Record RedFormat or mipmapped targets as fullscreen draws before the first scene render.");
@@ -368,7 +407,11 @@ public static partial class THREE
         private void CheckResourceLayouts()
         {
             foreach (var recipe in recipeOrder) recipe.Material.CheckLayout();
-            foreach (var draw in declaration) draw.Material?.CheckLayout();
+            foreach (var draw in declaration)
+            {
+                draw.Material?.CheckLayout();
+                if (draw.Target is { textures.Count: > 1 } target) CheckAttachments(target);
+            }
             foreach (var (data, layout) in dataLayouts)
                 if (data.Layout != layout.Layout || data.flipY != layout.FlipRows || data.anisotropy != layout.Anisotropy)
                     throw new RenderContractException("THREE_DATA_LAYOUT_CHANGED", "DataTexture sampler changed after Cook.");
@@ -402,10 +445,13 @@ public static partial class THREE
         {
             if (frameRejected) return;
             SubmitComposerValues(setValue);
-            foreach (var draw in declaration)
+            for (int i = 0; i < declaration.Length; i++)
+            {
+                var draw = declaration[i];
                 if (draw.Material is { } material)
-                    foreach (var (name, value) in material.ReadValues())
+                    foreach (var (name, value) in iterations.Count != 0 && commands[i].QuadValues is { } snapshot ? snapshot : material.ReadValues())
                         setValue(draw.Target is null ? null : draw.Id, name, value);
+            }
         }
 
         public RenderViews? SceneViews()

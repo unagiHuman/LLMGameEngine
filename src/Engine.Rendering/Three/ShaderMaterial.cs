@@ -48,7 +48,7 @@ public static partial class THREE
         public double opacity { get; init; } = 1;
         public bool toneMapped { get; init; } = true;
         public Dictionary<string, bool> extensions { get; init; } = new(StringComparer.Ordinal);
-        /// <summary>null or THREE.GLSL1 for GLSL ES 1.00 spelling; THREE.GLSL3 for in/out and one 'out vec4' color output.</summary>
+        /// <summary>null or THREE.GLSL1 for GLSL ES 1.00 spelling; THREE.GLSL3 for in/out and up to four located vec4 outputs.</summary>
         public string? glslVersion { get; init; }
 
         /// <summary>Optional engine bound in local mesh units for culling displaced vertices. Omit to use the original geometry bounds.</summary>
@@ -120,7 +120,8 @@ public static partial class THREE
             if (glslVersion == GLSL3)
             {
                 vertexShader = ThreeGlsl3.Vertex(vertexShader);
-                fragmentShader = ThreeGlsl3.Fragment(fragmentShader);
+                OutputNames = ThreeGlsl3.MultipleOutputs(fragmentShader);
+                fragmentShader = OutputNames.Length == 0 ? ThreeGlsl3.Fragment(fragmentShader) : ThreeGlsl3.MultipleFragment(fragmentShader);
             }
             (vertexShader, fragmentShader) = (IntUniforms(vertexShader), IntUniforms(fragmentShader));
             (side, transparent, depthWrite, forceSinglePass, displacementBound) =
@@ -211,11 +212,12 @@ public static partial class THREE
         /// (for example a placeholder replaced by a baked DataTexture) is bound as that texture. The sampler
         /// names stay fixed; after Cook a changed texture is still checked against the cooked producer.
         /// </summary>
-        internal void RefreshCookSamplers()
+        internal void RefreshCookSamplers(Func<Texture, Texture, bool>? accept = null)
         {
             Dictionary<string, Texture>? next = null;
             foreach (var (name, texture) in Samplers)
-                if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture current && current != texture)
+                if (uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture current && current != texture &&
+                    (accept is null || accept(texture, current)))
                     (next ??= new(Samplers, StringComparer.Ordinal))[name] = current;
             if (next is not null) Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(next);
         }
@@ -348,6 +350,7 @@ public static partial class THREE
 
         private string GlslUniformName(string name) => intUniforms.Contains(name) ? IntUniformPrefix + name : name;
 
+        internal string[] OutputNames { get; } = [];
         internal string CookVertexSource => definePrefix + vertexShader;
         internal int DefineLines => defineLines;
         internal bool InvertFrontFacing => cookedSide == BackSide && (fragmentShader.Contains("gl_FrontFacing", StringComparison.Ordinal)

@@ -5,7 +5,7 @@ using THREE = Engine.Three.THREE;
 namespace Engine.Rendering.Live;
 
 /// <summary>Compile recorded fullscreen draws and data sources through the skeleton color pipeline.</summary>
-public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing
+public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing, ISkeletonMultisampling
     where TScene : THREE.IScene
 {
     private THREE.WebGLRenderer? capturedRenderer;
@@ -14,7 +14,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = THREE.CurrentDataBudget ??
         new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
-    public bool EnableFxaa => !renderer.HasComposer && (renderer.Antialias ?? true);
+    public RenderMsaaSamples Msaa => (RenderMsaaSamples)(Draws[renderer.MainDrawIndex].Target?.samples ?? 0);
+    public bool EnableFxaa => !renderer.HasComposer && Msaa == RenderMsaaSamples.Disabled && (renderer.Antialias ?? true);
     public RenderHdrColorFormat HdrColor => renderer.HasComposer ? RenderHdrColorFormat.Rgba16Float :
         Draws[renderer.MainDrawIndex].Target?.type switch
     {
@@ -84,6 +85,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             colors.StorageBudget(ThreeDataBudget.StorageBytes(dataBudget));
         var buffers = new Dictionary<string, RenderStorageBuffer>(StringComparer.Ordinal);
         var images = new Dictionary<string, RenderColor>(StringComparer.Ordinal);
+        var attachments = new Dictionary<string, RenderImage>(StringComparer.Ordinal);
         foreach (var source in renderer.CaptureTextures())
             if (source.Texture is THREE.DataTexture data)
                 buffers.Add(source.Id, colors.DataTexture(source.Id, data.width, data.height, data.CopyPixels(),
@@ -118,10 +120,63 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         {
             if (draw.Material is not { } material || draw.Target is not { } target) continue;
             var dest = previousWriters.Count != 0 ? buffers[draw.Id] : NumericTarget(draw.Id, target);
-            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
-            var rgba = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw);
-            var program = dest.BuildGlslPass(graph, draw.Id, rgba);
-            colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, material.InitialValues(program), Samples(draw, program));
+            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,
+                target.textures.Count > 1 ? ShaderNumericChecks.PerNode : ShaderNumericChecks.FinalOutput);
+            var compiler = GlslInputs.ThreeQuad(graph, numerical: true, material.FullscreenDepth, material.uniforms);
+            ShaderProgram program;
+            if (target.textures.Count > 1)
+            {
+                BindInputs(graph, compiler, draw);
+                string source = material.ThreeFragmentSource(false);
+                material.BindInactiveSamplers(compiler, source);
+                compiler.ThreeControlFlow = true;
+                string stage = draw.Id + ".frag";
+                try { program = compiler.CompilePassOutputs(draw.Id, source, stage); }
+                catch (ShaderBuildException error) { throw material.GlslDiagnostic(draw.Id, stage, error, material.DefineLines); }
+                var outputs = new RenderComputeOutputBinding[target.textures.Count];
+                // ComputeOutputs writes simultaneous RGBA32F values. For half storage use an
+                // explicit conversion per attachment, before exposing any of them to readers.
+                bool half = target.type == THREE.HalfFloatType;
+                var destinations = new RenderStorageBuffer[outputs.Length];
+                destinations[0] = dest;
+                for (int i = 1; i < outputs.Length; i++)
+                {
+                    string id = THREE.WebGLRenderer.AttachmentId(draw.Id, i);
+                    var buffer = NumericTarget(id, target);
+                    buffers.Add(id, buffer);
+                    destinations[i] = buffer;
+                }
+                for (int i = 0; i < outputs.Length; i++)
+                    outputs[i] = new(material.OutputNames[i], half
+                        ? colors.GlslTarget(draw.Id + "Full" + i, target.width, target.height)
+                        : destinations[i]);
+                colors.ComputeOutputs(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, outputs,
+                    uniforms: material.InitialValues(program), samples: Samples(draw, program));
+                if (half)
+                {
+                    for (int i = 0; i < outputs.Length; i++)
+                    {
+                        var conversion = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+                        var pass = GlslInputs.Pass(conversion);
+                        pass.BindResource("src", outputs[i].Buffer.Sampler(conversion, "src"));
+                        var pixel = pass.CompilePass("uniform sampler2D src; void main(){gl_FragColor=texelFetch(src,ivec2(gl_FragCoord.xy),0);}");
+                        string id = draw.Id + "Half" + i;
+                        var store = destinations[i].BuildGlslPass(conversion, id, pixel);
+                        colors.Compute(id, cooker.Cook(store, RenderShaderKind.Compute).Package, destinations[i],
+                            samples: new Dictionary<string, ColorSampleBinding> { ["src"] = ColorSampleBinding.Buffer(outputs[i].Buffer) });
+                    }
+                }
+            }
+            else
+            {
+                var rgba = Compile(graph, compiler, draw);
+                program = dest.BuildGlslPass(graph, draw.Id, rgba);
+                var values = draw.QuadValues is { } snapshot
+                    ? snapshot.Where(input => program.Parameters.Any(p => p.Kind == "uniform" && p.Name == input.Name))
+                        .ToDictionary(input => input.Name, input => input.Value.Components(), StringComparer.Ordinal)
+                    : material.InitialValues(program);
+                colors.Compute(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, dest, values, Samples(draw, program));
+            }
             if (previousWriters.Count == 0) buffers.Add(draw.Id, dest);
         }
         foreach (var (id, history) in histories) colors.StoreHistory(history, buffers[id]);
@@ -143,6 +198,17 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var main = Draws[renderer.MainDrawIndex];
         var input = colors.SceneColor;
         images.Add(main.Id, input);
+        for (int i = 1; i < renderer.RasterNames.Length; i++)
+        {
+            var format = main.Target!.type switch
+            {
+                THREE.HalfFloatType => RenderImageFormat.Rgba16Float,
+                THREE.UnsignedByteType => RenderImageFormat.Rgba8Unorm,
+                _ => RenderImageFormat.Rgba32Float
+            };
+            attachments.Add(THREE.WebGLRenderer.AttachmentId(main.Id, i),
+                colors.RasterOutput(renderer.RasterNames[i], format, main.ClearColor ?? default));
+        }
         foreach (var draw in Draws.Skip(renderer.MainDrawIndex + 1).SkipLast(1))
         {
             if (draw.Material is not { } material) continue;
@@ -194,7 +260,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var samples = new Dictionary<string, ColorSampleBinding>(StringComparer.Ordinal);
             foreach (var resource in program.Resources)
             {
-                var texture = draw.Material!.Samplers[resource.Name];
+                var texture = renderer.PassTexture(draw, resource.Name);
                 if (renderer.PreviousFrameWriter(draw, resource.Name) is { } writer)
                 {
                     samples.Add(resource.Name, ColorSampleBinding.NumericHistory(histories[writer], texture.SamplingFilter, texture.SamplingAddress));
@@ -204,6 +270,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 samples.Add(resource.Name, source.Kind switch
                 {
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
+                    THREE.SourceKind.RasterAttachment => ColorSampleBinding.Image(attachments[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.NumericTarget => ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.ColorPass when buffers.TryGetValue(source.Id, out var buffer) =>
                         ColorSampleBinding.Buffer(buffer, texture.SamplingFilter, texture.SamplingAddress),
@@ -229,17 +296,18 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 
-    private ShaderExpr<ShaderFloat4> Compile(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw,
-        bool encodeForDisplay = false, THREE.TextureType? targetType = null)
+    private void BindInputs(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw, THREE.TextureType? targetType = null)
     {
         var material = draw.Material!;
         material.BindValues(graph, glsl);
-        foreach (var (name, texture) in material.Samplers)
+        foreach (var name in material.SamplerNames)
         {
+            var texture = renderer.PassTexture(draw, name);
             var source = renderer.TextureSource(texture, draw);
             if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
+                THREE.SourceKind.RasterAttachment => graph.Texture2D(name, ShaderSemantic.None),
                 THREE.SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, texture),
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
                 THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
@@ -259,6 +327,13 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         }
         glsl.RedThreeColorTarget = draw.Target?.format == THREE.RedFormat;
         glsl.QuantizeThreeColorTarget = (targetType ?? draw.Target?.type) == THREE.UnsignedByteType;
+    }
+
+    private ShaderExpr<ShaderFloat4> Compile(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw,
+        bool encodeForDisplay = false, THREE.TextureType? targetType = null)
+    {
+        var material = draw.Material!;
+        BindInputs(graph, glsl, draw, targetType);
         if (encodeForDisplay && renderer.Display == THREE.ThreeDisplay.Default)
             return material.CompileThreePass(glsl, material.FragmentSource(encodeForDisplay: true), draw.Id);
         if (encodeForDisplay)

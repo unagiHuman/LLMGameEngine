@@ -14,5 +14,6 @@ Windows の `game-skeleton` にこの作例の `GameRules.cs`、`AuthorShaders/`
   明示的に読む GLSL のカメラ uniform は主カメラの値を共有します。ラスタの投影は描画中のカメラを使います。
 - 主カメラの target と以降の中間色 target は窓サイズに合わせます。主色は Float／HalfFloat、中間色は Float です。
   全画面の頂点は組み込み、最後の色は表示用 sRGB です。
-- `clear()` は次の描画の初期化です。`autoClear = false` を選ぶ場合は各描画の前に `clear()` が必要です。
+- `clear()` は次の描画を初期化します。`autoClear = false` で同じカメラの背景なしの場面を重ねられます。
+  [反復、複数出力、色と深度を保持した再開、MSAA の最小例](ORDER.md) を参照してください。
   DataTexture の左右と上下は同じ wrap、min／mag は同じフィルターを使います。
