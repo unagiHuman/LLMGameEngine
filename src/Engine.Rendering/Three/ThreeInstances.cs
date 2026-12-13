@@ -335,7 +335,7 @@ public static partial class THREE
 
             int count = BatchCount(mesh);
             // Keep the transition frame (including one-shot captures) intact. If the
-            // replacement owner's count settles, retire its spare rows once: even
+            // count settles after a replacement or initial cube, retire spare rows once: even
             // collapsed rows run the vertex shader in every view. A changing count
             // keeps the ordinary capacity and transform patches. Forward needs at
             // least one registered row, so do not trim the last batch to zero.
@@ -436,7 +436,11 @@ public static partial class THREE
             }
             return new(id, first, reserved, mesh, mesh.geometry, geometry, mesh.World, mesh.frustumCulled, castShadow, receiveShadow, order, matrixVersion,
                 colorVersion, mesh.geometry.Revision, mesh.geometry.PositionVersion, localRows, worlds, colors, streams, transparentDraw)
-                { Drawn = count, CheckStableCount = firstUpdateOfReplacement && rows > count, EditKeys = newId ? null : previous?.EditKeys };
+                {
+                    Drawn = count,
+                    CheckStableCount = rows > count && (firstUpdateOfReplacement || afterInitialCube && requestedCube is null),
+                    EditKeys = newId ? null : previous?.EditKeys
+                };
         }
 
         private static N.Vector3 BatchSortPosition(Mesh mesh, ReadOnlySpan<N.Matrix4x4> localRows, bool boundsChanged)

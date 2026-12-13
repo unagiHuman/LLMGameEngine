@@ -18,6 +18,10 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
     public RenderViewColorFormat? SampleColorFormat { get; init; }
     public Vector4? ClearColor { get; init; }
 
+    // Ordered capture counts 2D views, the main view and output cameras, in that order.
+    // Null retains the original ForCube contract (first, excluding target readers).
+    internal int? AfterViews { get; init; }
+
     internal void Validate()
     {
         RenderLight.ValidateId(Id);
