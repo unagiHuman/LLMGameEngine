@@ -271,6 +271,8 @@ Example: [skeleton render budget](../examples/skeleton-render-budget/README.md)
 
 Color and shadow evaluate the same authored cutout in their respective projections. The diagnostic gives the offending name and kind, GLSL file, line, column, and a concrete fix in `hint`. A rejected development update retains the accepted process, scene, and frame.
 
+Opaque `CompileMaterial` and `CompileLitMaterial` fragments can [discard in a helper](threejs-differences.md#discard-in-a-fragment-function) called directly or indirectly from `main`. A helper's discard condition includes the branch guarding the call. Keep derivatives and implicit mip selection out of this condition. Use a linked UV or an explicit `textureLod`. Derivatives used only for color can be computed before the call. The pass-local footprint rules below apply to `discard` in `main`.
+
 Fix: Use the material's existing named samplers, including `DataTexture` with or without mips and `Texture2DAsset`. For identical UV and LOD, `textureLod(leafAtlas, vUv, 1.0)` reads the same value in both passes. Implicit `texture()` uses the current pass's footprint. The existing opt-in `CoverageProjectedMip` mode can also promote eligible ordinary image reads at literal LOD zero to the shadow footprint. It leaves explicit DataTexture LODs as authored.
 - `vViewDirection` is a world-space direction toward the raster eye. `vMaterialViewDirection` and `vMaterialViewNormal` use the raster view basis. `vMaterialViewDepth` is linear depth and `vMaterialDeviceDepth` is Vulkan raster depth. In color passes these use the active camera, including an additional color view. In shadows they use that shadow map's light projection. Perspective shadow depth starts at the light eye. Orthographic shadow depth starts at the near plane and its view direction is parallel. `BindMaterialCameraProjection()` exposes the corresponding matrix as `cameraViewProjection`.
 - An opaque Three `ShaderMaterial` on a shadow-casting mesh reads the directional light's camera matrices and eye when evaluating the shadow. The same rule applies when the vertex shader passes a camera-dependent varying to the fragment.
@@ -1026,7 +1028,9 @@ API: `Engine.Rendering.ShaderGlslCompiler`
 
 Example: [glsl-lit-material](../examples/glsl-lit-material/README.md)
 
-Codes: SHADER_GLSL_DISCARD_SCOPE, SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DEPTH_DISCARD, SHADER_GLSL_FRAG_DEPTH_ENTRY, SHADER_GLSL_FRAG_DEPTH_RANGE, SHADER_GLSL_OUTPUT_LOCATION, SHADER_GLSL_PASS_OUTPUT, SHADER_GLSL_PHYSICAL_ENTRY, SHADER_GLSL_RASTER_MRT_UNSUPPORTED
+`SHADER_GLSL_DISCARD_STAGE` rejects discard in vertex, post, compute and translucent programs, including their helpers.
+
+Codes: SHADER_GLSL_DISCARD_STAGE, SHADER_GLSL_FRAG_DEPTH_DISCARD, SHADER_GLSL_FRAG_DEPTH_ENTRY, SHADER_GLSL_FRAG_DEPTH_RANGE, SHADER_GLSL_OUTPUT_LOCATION, SHADER_GLSL_PASS_OUTPUT, SHADER_GLSL_PHYSICAL_ENTRY, SHADER_GLSL_RASTER_MRT_UNSUPPORTED
 
 ## GLSL typed program diagnostics
 

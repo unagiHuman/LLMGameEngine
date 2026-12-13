@@ -119,6 +119,22 @@ Use `new THREE.ShaderMaterial(new() { uniforms = new() { ["name"] = new(value) }
 | Fog | `Scene.fog` supports `Fog` and `FogExp2`. Built-in materials default to `fog = true`. A direct screen draw mixes by view depth after lighting, tone mapping and output encoding, before alpha blend. The fog color receives output encoding only. Render targets and authored post pipelines keep linear fog. Use one fog configuration for the lit scene and its views. `ShaderMaterial.fog` is unsupported. |
 | Draw order | Create shader materials, quads, render targets and data textures in `Create()`. A frame may add, remove or reorder offscreen scene draws. It may toggle cooked, window-sized byte or float fullscreen passes in their cooked order. Chains with reduced or half-float targets keep the intermediate pass list and non-view sampler bindings from Cook. The final screen shader, main target identity, and numeric prepasses are fixed. A target's first draw initializes color and depth. Use `autoClear = false` for consecutive scene draws with the same camera and an empty overlay background. Author uniforms are shared for the frame. The renderer supports up to 32 distinct scene visibility selections. Returning later to a target already drawn in the same frame is unsupported. |
 
+## Discard in a fragment function
+<!-- Search terms: discard in function; discard in helper; nested discard; SHADER_GLSL_DISCARD_SHADOW -->
+
+An opaque `ShaderMaterial` can call a helper that executes `discard`, including through another function. The color mask and directional shadow both use the condition and the branches that lead to the call. Recursive calls are unsupported.
+
+```glsl
+varying vec2 tex;
+void clipEdge(vec2 p) { if (p.y < 0.2) discard; }
+void main() {
+    clipEdge(tex);
+    gl_FragColor = vec4(tex, 0.0, 1.0);
+}
+```
+
+Use UVs or an explicit `textureLod` for the helper's decision. A derivative or implicit mip footprint in that condition raises [SHADER_GLSL_DISCARD_SHADOW](render-diagnostics.md#shader_glsl_discard_shadow). Existing `discard` statements in `main` retain the pass-local raster behavior described above. For shading, compute derivatives unconditionally before the call.
+
 ## Texture data
 <!-- Search terms: DataUtils; DataUtils.toHalfFloat; DataUtils.fromHalfFloat; HalfFloatType; RGBAFormat; RedFormat; UnsignedByteType; NearestFilter; ClampToEdgeWrapping; PMREMGenerator.fromScene; PMREMGenerator; TextureLoader -->
 
