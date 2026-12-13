@@ -16,7 +16,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private sealed class ForwardCubeTarget(ForwardCubeKey key)
     {
-        public ForwardCubeKey Key { get; } = key;
+        public ForwardCubeKey Key = key;
         public List<RenderViewTarget> Faces { get; } = [];
         public List<ImageView> FilterViews { get; } = [];
         public List<CubeFilterJob> FilterJobs { get; } = [];
@@ -29,6 +29,7 @@ public sealed unsafe partial class ForwardRenderer
         public SceneEnvironmentTarget? Environment;
         public long Generation;
         public bool Update;
+        public int? AfterViews;
         public long NativeBytes => Faces.Sum(face => face.NativeBytes) +
             checked((long)((Source?.Allocation ?? 0) + (Samples?.Allocation ?? 0) + (Diffuse?.Allocation ?? 0) + (Specular?.Allocation ?? 0)
                 + (Environment?.Parameters?.Allocation ?? 0)));
@@ -108,11 +109,7 @@ public sealed unsafe partial class ForwardRenderer
                 target.Samples = BorrowResizeImage(retained?.Samples) ?? Image(size, size, sampleFormat,
                     usage & ~ImageUsageFlags.StorageBit, ImageAspectFlags.ColorBit, (uint)capture.SampleMips, cube: true);
             target.Generation = retained?.Generation ?? 0;
-            for (int face = 0; face < 6; face++)
-                target.Faces.Add(CreateRenderViewTarget(new(capture.Id, key.Size, key.Size, RenderViewColorFormat.Rgba32Float,
-                    false, key.Instances, key.ShadowSize, key.Shadowless), shadow,
-                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled, fullColorCube: CubeUsesFullColorPass,
-                    retained: retained?.Faces[face]));
+            AllocateCubeFaces(target, key, shadow, retained);
             if (capture.Prefilter is { } options)
             {
                 target.Diffuse = BorrowResizeImage(retained?.Diffuse) ?? CubeImage((uint)options.DiffuseSize, 1);
@@ -128,6 +125,30 @@ public sealed unsafe partial class ForwardRenderer
             DestroyForwardCubeTarget(target);
             throw;
         }
+    }
+
+    // Instance growth can replace the face framebuffers without losing the
+    // sampled generation. Stage all six before releasing the old framebuffers.
+    private void AllocateCubeFaces(ForwardCubeTarget target, ForwardCubeKey key, ShadowTarget shadow, ForwardCubeTarget? retained)
+    {
+        var faces = new List<RenderViewTarget>(6);
+        try
+        {
+            for (int face = 0; face < 6; face++)
+                faces.Add(CreateRenderViewTarget(new(key.Id, key.Size, key.Size, RenderViewColorFormat.Rgba32Float,
+                    false, key.Instances, key.ShadowSize, key.Shadowless), shadow,
+                    discardUnusedAttachments: Msaa != RenderMsaaSamples.Disabled, fullColorCube: CubeUsesFullColorPass,
+                    retained: retained?.Faces[face]));
+        }
+        catch
+        {
+            foreach (var face in faces) DestroyRenderViewTarget(face);
+            throw;
+        }
+        foreach (var face in target.Faces) DestroyRenderViewTarget(face);
+        target.Faces.Clear();
+        target.Faces.AddRange(faces);
+        target.Key = key;
     }
 
     private void PrepareForwardCube(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
@@ -147,6 +168,9 @@ public sealed unsafe partial class ForwardRenderer
         int count = Math.Max(previous?.Key.Instances ?? 0, input.Scene.Instances.Length);
         var key = new ForwardCubeKey(capture.Id, capture.FaceSize, count, shadowSize, _needsShadowlessFrame,
             capture.Prefilter, capture.SampleColorFormat, capture.GenerateMipmaps);
+        if (update && capture.AfterViews is not null && previous is not null &&
+            previous.Key != key && IsCompletedCube(previous, capture))
+            AllocateCubeFaces(previous, key, shadow, null);
         var target = previous is not null && (!update || previous.Key == key)
             ? previous : CreateForwardCubeTarget(key, capture, shadow, retained);
         try
@@ -154,6 +178,7 @@ public sealed unsafe partial class ForwardRenderer
             if (!update && target.Generation == 0)
                 throw new RenderContractException("RENDER_CUBE_UPDATE_REQUIRED", capture.Id);
             target.Update = update;
+            target.AfterViews = capture.AfterViews;
             if (update)
             {
                 var instances = input.Scene.Instances.Where(instance =>
@@ -236,19 +261,59 @@ public sealed unsafe partial class ForwardRenderer
 
     private DescriptorSet EffectiveMaterialEnvironmentSet(SceneEnvironmentTarget fallback, ForwardEnvironment? material)
     {
-        if (!_recordingCubeFace && (material ?? fallback.Lighting)?.ViewCaptureId is not null && _forwardCube?.Environment is { } live)
+        if ((!_recordingCubeFace || _forwardCube?.AfterViews is not null) &&
+            (material ?? fallback.Lighting)?.ViewCaptureId is not null && _forwardCube?.Environment is { } live)
             return live.Set;
         if (material is { ViewCaptureId: null } && fallback.MaterialSets?.TryGetValue(material, out var owned) == true)
             return owned.Set;
         return fallback.Set;
     }
 
-    private void RecordForwardCube(ref int draws, ref int instanceDraws)
+    // Before the first ordered capture even the preceding views and the cube
+    // itself can sample every level of the public cube or its convolution.
+    private void InitializeCubeReaders(RenderCubeCapture? capture)
     {
-        if (_forwardCube is not { Update: true } target) return;
+        if (_forwardCube is not { Update: true, Generation: 0, AfterViews: not null } target) return;
+        var prior = _resizeCandidate ? _developmentDonor?._forwardCube : null;
+        if (!IsCompletedCube(prior, capture!)) prior = null;
+        Initialize(target.SampleImage, prior?.SampleImage);
+        if (target.Diffuse is { } diffuse) Initialize(diffuse, prior?.Diffuse);
+        if (target.Specular is { } specular) Initialize(specular, prior?.Specular);
+
+        void Initialize(NativeImage image, NativeImage? source)
+        {
+            if (source is not null)
+            {
+                for (uint mip = 0; mip < image.MipLevels; mip++)
+                    BlitCubeMip(source, mip, image, mip, Filter.Nearest);
+                return;
+            }
+            var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, image.MipLevels, 0, 6);
+            var barrier = CubeMipTransition(image, 0, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit);
+            barrier.SubresourceRange = range;
+            _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, in barrier);
+            ClearColorValue black = default;
+            _vk.CmdClearColorImage(_command, image.Handle, ImageLayout.TransferDstOptimal, &black, 1, &range);
+            barrier = CubeMipTransition(image, 0, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
+            barrier.SubresourceRange = range;
+            _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, CubeReaders, 0, 0, null, 0, null, 1, in barrier);
+        }
+    }
+
+    private const PipelineStageFlags CubeReaders = PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+
+    private void RecordCubeAt(int boundary, ref int draws, ref int instanceDraws)
+    {
+        if (_forwardCube is not { Update: true } target || (target.AfterViews ?? 0) != boundary) return;
+        int work = BeginGpuWork("forward-cube");
+        RecordForwardCube(target, ref draws, ref instanceDraws);
+        EndGpuWork("forward-cube", work);
+    }
+
+    private void RecordForwardCube(ForwardCubeTarget target, ref int draws, ref int instanceDraws)
+    {
         var cube = target.Source!;
-        CubeMipBarrier(cube, 0, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
-            PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, AccessFlags.TransferWriteBit);
         if (CubeUsesFullColorPass && target.Faces[0].Input?.Scene.EnvironmentBackground is not null &&
             _fullColorCubeBackgroundPipeline.Handle == 0)
             _fullColorCubeBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
@@ -257,21 +322,25 @@ public sealed unsafe partial class ForwardRenderer
         _recordingCubeFace = true;
         try
         {
-            for (int face = 0; face < 6; face++)
-            {
-                var record = target.Faces[face];
+            foreach (var record in target.Faces)
                 RecordRenderViewRaster(record, ref draws, ref instanceDraws);
-                var raster = record.Raster!;
-                Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
-                    PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit,
-                    AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit);
-                CopyCubeLevels(raster, 0, cube, 0, (uint)face, 1, Filter.Nearest);
-            }
         }
         finally { _recordingCubeFace = false; }
 
+        // Six independent attachments let every face sample the same completed
+        // generation. Only now may copies, blits and convolution overwrite it.
+        CubeMipBarrier(cube, 0, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
+            CubeReaders | PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit);
+        for (int face = 0; face < 6; face++)
+        {
+            var raster = target.Faces[face].Raster!;
+            Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
+                PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit,
+                AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit);
+            CopyCubeLevels(raster, 0, cube, 0, (uint)face, 1, Filter.Nearest);
+        }
         CubeMipBarrier(cube, 0, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
-            PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit,
+            PipelineStageFlags.TransferBit, CubeReaders,
             AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
         RecordCubeFilter(target);
         if (target.Key.Prefilter is null && target.Key.Mipmaps)
@@ -284,11 +353,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BlitCubeMip(NativeImage source, uint from, NativeImage destination, uint to, Filter filter)
     {
-        const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        const PipelineStageFlags readers = CubeReaders;
         CubeMipBarrier(source, from, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal,
             readers, PipelineStageFlags.TransferBit, AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit);
         CubeMipBarrier(destination, to, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
-            PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, AccessFlags.TransferWriteBit);
+            readers | PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit);
         CopyCubeLevels(source, from, destination, to, 0, 6, filter);
         CubeMipBarrier(source, from, ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal,
             PipelineStageFlags.TransferBit, readers, AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit);

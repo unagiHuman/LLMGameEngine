@@ -23,6 +23,7 @@ public static partial class THREE
         private bool initialized;
         private bool selectingInitialView;
         private bool firstUpdateOfReplacement;
+        private bool afterInitialCube;
         private (int innerWidth, int innerHeight) viewport = (1280, 720);
 
         public void SetViewport(int width, int height)
@@ -378,6 +379,7 @@ public static partial class THREE
             // Both precede the requested camera's first instance selection.
             selectingInitialView = !initialized;
             firstUpdateOfReplacement = initialized;
+            afterInitialCube = false;
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
             return DrawCamera(mainDraw);
@@ -402,36 +404,41 @@ public static partial class THREE
             CaptureRenderOrder();
             bool topologyChanged = treeChanged;
             poseUpdates.Clear();
-            foreach (var entry in instances.Values)
-            {
-                var mesh = entry.Mesh;
-                if (!entry.Matches(mesh, DrawGeometry(mesh)) || DeformedDraw(mesh) != deformations.ContainsKey(mesh)) { topologyChanged = true; continue; }
-                var world = DrawWorld(mesh);
-                float order = Order(mesh, view);
-                if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled ||
-                    entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
-                    poseUpdates.Add((entry, world, order));
-            }
             bool swapBatchChanged = false;
-            if (swapInstances.Count != 0 || swapBatches.Count != 0 || commands.Any(static draw => draw.Materials is not null))
+            // ApplyTopology rebuilds all poses from the new tree. A mesh removed
+            // after capture no longer has a rank in the current render order.
+            if (!treeChanged)
             {
-                if (SwapInstancesChanged()) topologyChanged = true;
-                else
+                foreach (var entry in instances.Values)
                 {
-                    swapBatchChanged = swapBatches.Count != 0 && swapBatches.Any(pair => SwapBatchChanged(pair, view));
-                    foreach (var entry in swapInstances.Values)
+                    var mesh = entry.Mesh;
+                    if (!entry.Matches(mesh, DrawGeometry(mesh)) || DeformedDraw(mesh) != deformations.ContainsKey(mesh)) { topologyChanged = true; continue; }
+                    var world = DrawWorld(mesh);
+                    float order = Order(mesh, view);
+                    if (entry.World != world || entry.Order != order || entry.FrustumCulled != mesh.frustumCulled ||
+                        entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
+                        poseUpdates.Add((entry, world, order));
+                }
+                if (swapInstances.Count != 0 || swapBatches.Count != 0 || commands.Any(static draw => draw.Materials is not null))
+                {
+                    if (SwapInstancesChanged()) topologyChanged = true;
+                    else
                     {
-                        var world = DrawWorld(entry.Mesh);
-                        float order = Order(entry.Mesh, view, entry.Material);
-                        if (entry.World != world || entry.Order != order || entry.FrustumCulled != entry.Mesh.frustumCulled ||
-                            entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
-                            poseUpdates.Add((entry, world, order));
+                        swapBatchChanged = swapBatches.Count != 0 && swapBatches.Any(pair => SwapBatchChanged(pair, view));
+                        foreach (var entry in swapInstances.Values)
+                        {
+                            var world = DrawWorld(entry.Mesh);
+                            float order = Order(entry.Mesh, view, entry.Material);
+                            if (entry.World != world || entry.Order != order || entry.FrustumCulled != entry.Mesh.frustumCulled ||
+                                entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry))
+                                poseUpdates.Add((entry, world, order));
+                        }
                     }
                 }
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
             bool deformationChanged = deformations.Count != 0 && DeformationsChanged();
-            bool batchChanged = batches.Values.Any(entry => BatchChanged(entry,
+            bool batchChanged = !treeChanged && batches.Values.Any(entry => BatchChanged(entry,
                 BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
             topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
                 !MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh));
@@ -545,6 +552,9 @@ public static partial class THREE
                     recipe.SubmitObject(mesh.World, setUniform);
             }
             RefreshLayers(membershipChanged: false);
+            // A one-shot cube can need a different instance selection from
+            // the normal camera. Check only the transition off that first view.
+            afterInitialCube = selectingInitialView && acceptedCube is not null;
             selectingInitialView = false;
             firstUpdateOfReplacement = false;
             return DrawCamera(mainDraw);

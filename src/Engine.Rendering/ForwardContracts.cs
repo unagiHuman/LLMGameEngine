@@ -250,6 +250,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     /// <summary>RenderView2D.ShadowPcfRadius of the view this camera draws; null for the main view.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal int? ViewShadowPcfRadius {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] internal ThreeCameraFrame? ThreeCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal Three.THREE.TextureType? ThreeDepthType { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeDisplay { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeRenderOrder { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal ThreeRasterSequence? ThreeSequence { get; init; }

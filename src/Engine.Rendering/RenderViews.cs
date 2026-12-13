@@ -212,6 +212,8 @@ public sealed class RenderViews
             !MaterialInputs.Any(input => input?.UseFallback == true) && !PostInputs.Any(input => input?.UseFallback == true))
             throw new RenderContractException("RENDER_VIEW_COUNT");
         CubeCapture?.Validate();
+        if (CubeCapture?.AfterViews is { } after && (after < 0 || after > Views.Count + 1 + OutputViews.Count))
+            throw new RenderContractException("RENDER_CUBE_ORDER", $"Invalid view boundary {after}.");
 
         viewOrder = new(StringComparer.Ordinal);
         long bytes = checked(256L + InstanceLayers.Count * 32L);
@@ -354,6 +356,17 @@ public sealed class RenderViews
         {
             foreach (var entry in InstanceLayers)
                 if (!ContainsObject(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
+            if (CubeCapture is { AfterViews: { } after } ordered &&
+                MaterialInputs.Any(input => !input.UseFallback && viewOrder[input.ViewId] >= after))
+                foreach (var instance in scene.Instances)
+                {
+                    string id = scene.Materials[instance.MaterialIndex].Id;
+                    if (!IncludesCube(ordered, id, instance)) continue;
+                    foreach (var input in readsByMaterial[id])
+                        if (!input.UseFallback && viewOrder[input.ViewId] >= after)
+                            throw new RenderContractException("THREE_CUBE_READ_ORDER",
+                                $"CubeCamera.update reads {input.ViewId} via {id}/{input.SampleName}. Render that view before capture.");
+                }
             for (int index = 0; index < Views.Count; index++)
             {
                 var view = Views[index];
@@ -393,8 +406,9 @@ public sealed class RenderViews
 
     internal bool IncludesCube(RenderCubeCapture capture, string materialId, ForwardInstance instance)
     {
-        if (capture.ExcludeObjectId == instance.ObjectId || (capture.Layers & LayersOf(instance)) == 0 ||
-            readsByMaterial.Contains(materialId)) return false;
+        if (capture.ExcludeObjectId == instance.ObjectId || (capture.Layers & LayersOf(instance)) == 0) return false;
+        if (capture.AfterViews is not null) return true;
+        if (readsByMaterial.Contains(materialId)) return false;
         for (int i = 0; i < CubeMaterialInputs.Count; i++)
             if (CubeMaterialInputs[i].MaterialId == materialId) return false;
         return true;

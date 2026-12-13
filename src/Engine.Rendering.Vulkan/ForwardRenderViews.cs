@@ -178,8 +178,8 @@ public sealed unsafe partial class ForwardRenderer
                 .SequenceEqual(next.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))) &&
             previous.OutputViews.Select(view => (view.Id, view.Layers, view.EffectiveScissor.Width > 0 && view.EffectiveScissor.Height > 0))
                 .SequenceEqual(next.OutputViews.Select(view => (view.Id, view.Layers, view.EffectiveScissor.Width > 0 && view.EffectiveScissor.Height > 0))) &&
-            (previous.CubeCapture?.Id, previous.CubeCapture?.Layers, previous.CubeCapture?.ExcludeObjectId) ==
-            (next.CubeCapture?.Id, next.CubeCapture?.Layers, next.CubeCapture?.ExcludeObjectId);
+            (previous.CubeCapture?.Id, previous.CubeCapture?.Layers, previous.CubeCapture?.ExcludeObjectId, previous.CubeCapture?.AfterViews) ==
+            (next.CubeCapture?.Id, next.CubeCapture?.Layers, next.CubeCapture?.ExcludeObjectId, next.CubeCapture?.AfterViews);
 
     private (string Id, bool Cube)? SelectedAdditionalView(RenderViews views, string materialId, ForwardInstance instance)
     {
@@ -1242,10 +1242,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordRenderViews(ref int draws, ref int instanceDraws)
     {
-        if (_renderViewTargets.Count == 0) return;
-        const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        int boundary = 0;
         foreach (var target in _renderViewTargets)
         {
+            RecordCubeAt(boundary++, ref draws, ref instanceDraws);
             if (target.Hold && target.Initialized) continue;
             string? profileId = _gpuProfileActive ? "view-offscreen-" + target.Key.Id : null;
             int viewTiming = _gpuProfileDetailQueries.Handle != 0
@@ -1294,6 +1295,7 @@ public sealed unsafe partial class ForwardRenderer
             EndGpuProfileDetail(publicationTiming);
             EndGpuProfileDetail(viewTiming);
         }
+        RecordCubeAt(boundary, ref draws, ref instanceDraws);
     }
 
     private void RecordRenderViewRaster(RenderViewTarget target, ref int draws, ref int instanceDraws)

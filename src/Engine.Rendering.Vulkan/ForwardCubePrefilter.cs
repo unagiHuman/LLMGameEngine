@@ -128,7 +128,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordCubeFilter(ForwardCubeTarget target)
     {
-        const PipelineStageFlags readers = PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit;
+        const PipelineStageFlags readers = CubeReaders;
         // The downsample chain reads the previous mip, so each step waits for the last one. The diffuse and
         // specular jobs only read the finished source and write distinct mips, so they run without barriers
         // between them; one barrier before and one after the group give the same results with GPU overlap.
@@ -139,7 +139,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // The updated generation discards every destination mip before writing it.
                 CubeMipBarrier(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General,
-                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit, 0, AccessFlags.ShaderWriteBit);
+                    readers | PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit);
                 DispatchCubeFilter(job);
                 CubeMipBarrier(job.Output, job.Mip, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal,
                     PipelineStageFlags.ComputeShaderBit, readers, AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit);
@@ -152,8 +152,8 @@ public sealed unsafe partial class ForwardRenderer
         int count = 0;
         foreach (var job in target.FilterJobs)
             if (!job.Downsample)
-                barriers[count++] = CubeMipTransition(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General, 0, AccessFlags.ShaderWriteBit);
-        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 0, null, (uint)count, barriers);
+                barriers[count++] = CubeMipTransition(job.Output, job.Mip, ImageLayout.Undefined, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit);
+        _vk.CmdPipelineBarrier(_command, readers | PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 0, null, (uint)count, barriers);
         count = 0;
         foreach (var job in target.FilterJobs)
             if (!job.Downsample)
