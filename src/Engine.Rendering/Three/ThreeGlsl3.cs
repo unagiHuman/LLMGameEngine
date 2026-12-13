@@ -10,7 +10,7 @@ public static partial class THREE
     /// <summary>
     /// GLSL ES 3.00 spelling for ShaderMaterial (glslVersion = THREE.GLSL3): vertex 'out' and fragment 'in' globals become
     /// varyings, and the single fragment 'out vec4' (location 0) becomes the color output. Lines are kept in place so
-    /// diagnostics point at the author's line. Several fragment outputs (MRT) are rejected with THREE_GLSL3_OUTPUT.
+    /// diagnostics point at the author's line. Two to four layout(location = i) outputs (MRT) go through MultipleFragment.
     /// </summary>
     internal static partial class ThreeGlsl3
     {
@@ -75,7 +75,7 @@ public static partial class THREE
             var output = outputs[0];
             if (outputs.Count > 1 || output.Groups[4].Value == "," || output.Groups[1].Success && output.Groups[1].Value != "0" || output.Groups[2].Value != "vec4")
                 throw new Engine.Rendering.RenderContractException("THREE_GLSL3_OUTPUT",
-                    "ShaderMaterial needs one out vec4 at location 0. For multiple results, use separate targets and draw once per output with a single out vec4.");
+                    "ShaderMaterial needs one out vec4 at location 0, or two to four layout(location = i) out vec4 declarations (one per line) with WebGLRenderTarget count set to the same number.");
             string name = output.Groups[3].Value;
             var declaration = output.Groups["output"];
             int first = declaration.Index, last = first + declaration.Length;

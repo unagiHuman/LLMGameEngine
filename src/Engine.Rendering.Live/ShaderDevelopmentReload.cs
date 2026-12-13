@@ -845,7 +845,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
         {
             "DEVICE_BUDGET_INPUT" => Engine.Three.THREE.DataBudgetHint,
             "THREE_TARGET_COUNT" or "THREE_GLSL3_OUTPUT" =>
-                "Give each draw its own ShaderMaterial and bind that output's texture in the next pass.",
+                "For MRT, use two to four layout(location = i) out vec4 and set WebGLRenderTarget count to match; otherwise give each draw its own ShaderMaterial and bind that output's texture in the next pass.",
             "THREE_TARGET_SWAP" or "THREE_TARGET_SWAP_LAYOUT" or "THREE_TARGET_FEEDBACK" =>
                 "Use two matching targets. Sample prev.texture, draw to dst, then swap (prev, dst) and update the sampler.",
             "THREE_TARGET_LOAD" =>

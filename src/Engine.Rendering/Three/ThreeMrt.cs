@@ -9,7 +9,7 @@ public static partial class THREE
     {
         // Leave the output declarations and their identifiers intact for the typed GLSL compiler.
         internal static string MultipleFragment(string source)
-            => FragmentIn().Replace(Version().Replace(source, ""), "$1varying$2");
+            => Varyings(source, "in");
 
         [GeneratedRegex(@"\blayout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;")]
         private static partial Regex LocatedOutput();
