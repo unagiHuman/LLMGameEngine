@@ -146,6 +146,10 @@ public sealed partial class ShaderGraphBuilder
             return LoadBufferTexel(buffer, texel, Constant(0f, at), at);
         return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, at);
     }
+    internal ShaderExpr<ShaderFloat2> ThreeTargetSize(ShaderSampled2D target, ShaderSourceSpan source)
+        => Append<ShaderFloat2>(ShaderOperation.BufferExtent, ShaderSemantic.None, [], [], Own(target).Name, source);
+    internal ShaderExpr<ShaderFloat4> ThreeTargetTexel(ShaderSampled2D target, ShaderExpr<ShaderFloat2> pixel, ShaderSourceSpan source)
+        => Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [Own(pixel).Id], [], Own(target).Name, source);
     internal ShaderExpr<ShaderFloat2> BufferExtent(ShaderSampled2D buffer, ShaderSourceSpan source)
     {
         var binding = Own(buffer);
@@ -651,7 +655,7 @@ public sealed partial class ShaderGraphBuilder
         ChargeDeclaration(checked(128L + arguments.Length * 4L + values.Length * 4L + RenderDeclarationBudget.TextBytes(name) + RenderDeclarationBudget.TextBytes(source.File))); Mutable(); if (NodeCount >= NodeLimit) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", $"The node limit is exceeded (capacity {Capacity}).", expected:NodeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), actual:NodeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach(int argument in arguments){RequireConditionalReference(Node(argument));RequireFoldReference(Node(argument));}
         var node = new ShaderNode(nodes.Count, operation, type, semantic, arguments, values, name, source);
-        ShaderValidation.Node(node, nodes, functions, resources, graphFunctions); nodes.Add(node); return node.Id;
+        ShaderValidation.Node(node, nodes, functions, resources, graphFunctions, NumericChecks == ShaderNumericChecks.ThreeGpu); nodes.Add(node); return node.Id;
     }
     private void Mutable() { RequireValidComponentConstruction(); if(foldConstructionFailed)throw ShaderErrors.Fail("SHADER_FOLD_CONSTRUCTION_FAILED","A Fold step failed; construct a separate candidate graph."); if(conditionalConstructionFailed)throw ShaderErrors.Fail("SHADER_CONDITIONAL_CONSTRUCTION_FAILED","A conditional factory failed; construct a separate candidate graph."); if (frozen) throw ShaderErrors.Fail("SHADER_GRAPH_FROZEN", "Build completed; construct a separate candidate graph to make changes."); }
     private static void Identifier(string value) { if (!ShaderTypes.Identifier(value)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "Use a nonreserved ASCII Shader identifier of at most 64 characters.", actual: value); }
