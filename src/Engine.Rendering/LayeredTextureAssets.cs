@@ -31,6 +31,9 @@ internal sealed class ShaderGlslVolumeLayout
     internal int Rows { get; }
     internal bool IsVolume { get; }
     internal TextureFilter Filter { get; }
+    internal bool RepeatX { get; init; }
+    internal bool RepeatY { get; init; }
+    internal bool RepeatZ { get; init; }
     private readonly float[][] values;
 
     internal ShaderGlslVolumeLayout(int width, int height, int depth, bool volume, IReadOnlyList<float[]> mipLevels, TextureFilter filter)

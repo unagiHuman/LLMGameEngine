@@ -16,6 +16,16 @@ foreach($type in @('WaterCoastAuthoring','WaterFoamDetailAuthoring','WaterFilmAu
 }
 $foundWater=(& (Join-Path $sdk 'find-api.ps1') -ThreeJs Water -Json | Out-String | ConvertFrom-Json)
 if(-not @($foundWater.types | Where-Object type -CEQ 'Water / Water2').Count){throw 'Water / Water2 is not discoverable.'}
+foreach($term in 'AnimationMixer','WebGLRenderTarget','ShaderMaterial','Data3DTexture','Vector3.reflect','GLSL3','ping-pong'){
+    $found=& (Join-Path $sdk 'find-api.ps1') -ThreeJs $term -Json | Out-String | ConvertFrom-Json
+    $first=$found.types[0]
+    if($first.scope -cne 'game-three' -or $first.engine -cnotlike 'Engine.Three.*' -or !$first.example){
+        throw "Expected a game-three example first for '$term'."
+    }
+    if(($found.types.scope -join ',') -cmatch 'engine,game-three'){
+        throw "Lower-level results precede game-three for '$term'."
+    }
+}
 $sourceMap=Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json'
 if((Get-FileHash -LiteralPath $sourceMap).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json')).Hash){throw 'SDK mapping source differs from checkout.'}
 & (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check

@@ -72,10 +72,18 @@ public sealed partial class ShaderGlslCompiler
             var x = Axis(pos, 0); var y = Axis(pos, 1);
             var z = fetch || layout.IsVolume ? Axis(pos, 2) : Axis(coords, 2);
             var backingLimit = Sub(ShaderGlslArithmetic.From(graph.BufferExtent(resource, at)), Scalar(1));
+            // Address each neighbour independently: filtering across the seam needs both ends.
+            // Integer texelFetch is independent of sampler wrap modes.
+            Value Address(Value index, Value extent, bool repeat)
+            {
+                if (!fetch && repeat)
+                    index = Sub(index, Mul(extent, Floor(math.Binary("/", index, extent, at))));
+                return Clamp(index, Scalar(0), Sub(extent, Scalar(1)));
+            }
             Value Load(Value col, Value row, Value slice)
             {
-                var texel = Vector(Clamp(col, Scalar(0), Sub(width, Scalar(1))),
-                    Add(firstRow, Add(Mul(Clamp(slice, Scalar(0), Sub(depth, Scalar(1))), height), Clamp(row, Scalar(0), Sub(height, Scalar(1))))));
+                var texel = Vector(Address(col, width, layout.RepeatX),
+                    Add(firstRow, Add(Mul(Address(slice, depth, layout.RepeatZ), height), Address(row, height, layout.RepeatY))));
                 var boundedTexel = math.Call("min", [texel, backingLimit], at);
                 return ShaderGlslArithmetic.From(graph.LoadBufferTexel(resource, math.As<ShaderFloat2>(boundedTexel, at), at));
             }

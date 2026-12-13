@@ -178,7 +178,11 @@ public static partial class THREE
             string detail = symbol.Length == 0 ? "" : $" [{symbol}]";
             return new RenderContractException("THREE_SHADER_GLSL",
                 $"{DiagnosticLabel(id)}, GLSL {at.File}:{at.Line}:{at.Column}{detail}: {error.Message}", at, diagnostic.NodeId)
-            { Hint = diagnostic.Hint ?? "Check the named GLSL expression and its declaration at the reported location." };
+            {
+                Hint = diagnostic.Code == "SHADER_GLSL_SYMBOL"
+                    ? $"Declare '{symbol}' before use. For GLSL3 set glslVersion = THREE.GLSL3 and match vertex out to fragment in by type and name. For a uniform, declare it in GLSL and set uniforms[\"{symbol}\"]. {diagnostic.Hint}".TrimEnd()
+                    : diagnostic.Hint ?? "Check the named GLSL expression and its declaration at the reported location."
+            };
         }
 
         /// <summary>Declares the texture uniforms that main() never reaches (see Samplers) so that dead functions still resolve.</summary>
