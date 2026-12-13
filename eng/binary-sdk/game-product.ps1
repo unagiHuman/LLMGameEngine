@@ -39,7 +39,8 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
     if([IO.File]::Exists($threeAdapter) -and [IO.File]::Exists($threeRules)){
         $adapterHash=(Get-FileHash -LiteralPath $threeRules).Hash
         $threeGame=$adapterHash -ceq (Get-FileHash -LiteralPath $threeAdapter).Hash -or
-            $adapterHash -cin @('B9C9645F006C7FBADFE8D756ED08AEBE31B91581212117BB3C5A4EAB633DB656',
+            $adapterHash -cin @('5756E5E8BBE44EA6EDC716D35ACA0D828FE34D5F25F9D11EDEB791FFEBD3D49B',
+                'B9C9645F006C7FBADFE8D756ED08AEBE31B91581212117BB3C5A4EAB633DB656',
                 '915D61DB25EC7C5A4AF72B6D350031AB9E41CEC5C28D8C0D4781FF2A2C9646C9',
                 'BE573D844AA111BA5A0FA6D27F2B10F29F9F34D2D083440F027E65C7EBC324DE')
     }
@@ -166,7 +167,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     # The last synchronous session host uses the same shell. Compile the current
     # development host for this exact pair without editing the game's files.
     $beforeSessionOverlap=$true
-    $beforeSessionOverlapHashes=@{'Program.cs'='8242c0f60a4da541bc63c0db85b6dbc81acfed232d92d6b52ce192ec12fc73e1';'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
+    $beforeSessionOverlapHashes=@{'Program.cs'=@('8242c0f60a4da541bc63c0db85b6dbc81acfed232d92d6b52ce192ec12fc73e1',
+        '470e63b5c1fe28b2bdf59c2d046ffce3e644a3624067c0673a3549b29af09dd4');'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
     $beforeMemoryStats=$true
     $beforeInputReplay=$true
     $beforeInputReplayHashes=@{'Program.cs'='d4073527db53c0b84bb346ec9a4d1f4df2791d2a3f3fdb0e2e1f68254fffb679';'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
@@ -188,7 +190,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($name -ceq 'GameShell.cs'){$canonical=Get-SkeletonCanonicalHost $canonical $expected 'RENDER_SCALE'}
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
-        if($canonicalHash -cne $beforeSessionOverlapHashes[$name]){$beforeSessionOverlap=$false}
+        if($canonicalHash -cnotin $beforeSessionOverlapHashes[$name]){$beforeSessionOverlap=$false}
         if($canonicalHash -cne $beforeInputReplayHashes[$name]){$beforeInputReplay=$false}
         if($canonicalHash -cne $beforeCommandProgressHashes[$name]){$beforeCommandProgress=$false}
         if($canonicalHash -cne $beforeMemoryStatsHashes[$name]){$beforeMemoryStats=$false}

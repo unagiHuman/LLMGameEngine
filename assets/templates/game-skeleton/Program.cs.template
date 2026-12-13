@@ -183,8 +183,11 @@ static void LoadAuthorShaders(GameShell game)
                 : AuthorShaderComposition.Create(shaderDirectory, paths, material, post));
         }
     }
-    catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: " + error.Message, error); }
+    catch (Exception error) when (error is not RenderContractException)
+    { throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: " + error.Message, error); }
 }
+try
+{
 if (args.Length == 1 && args[0] == "--self-test")
 {
     using var tested = GameShell.Create(); tested.Step(new(1,0,true,false)); var saved = tested.Save();
@@ -525,16 +528,7 @@ developmentStage = Stopwatch.GetTimestamp();
 #else
 var renderer = useGpu1 ? CreateProductRenderer() : null;
 #endif
-ForwardRenderer? CreateProductRenderer()
-{
-    try { return game.Renderer(true, productWidth, productHeight); }
-    catch (RenderContractException error) when (product is not null)
-    {
-        Console.Error.WriteLine(error.Message);
-        Environment.ExitCode = 2;
-        return null;
-    }
-}
+ForwardRenderer CreateProductRenderer() => game.Renderer(true, productWidth, productHeight);
 if (useGpu1 && renderer is null) return;
 var productGpuStats = product is { StatsSeconds: > 0 } ? new GpuFrameStatistics() : null;
 T CreatePresenter<T>(Func<RenderPresentMode, T> create)
@@ -1855,6 +1849,14 @@ finally
     devProductTiming?.Dispose();
     if (combinedLogic is not null) devReload.Reject(combinedLogic);
 #endif
+}
+
+}
+catch (RenderContractException error)
+{
+    // Message already includes the contract code. Leave through the normal using/finally paths.
+    Console.Error.WriteLine("GAME_RENDER_REJECTED " + error.Message);
+    Environment.ExitCode = 2;
 }
 
 #if DEBUG

@@ -74,8 +74,10 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
 
     public void SetupScene(SceneDraw draw)
     {
-        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, draw.CaptureView, draw.RenderBudget);
-        renderer.SetCaptureView(draw.CaptureView);
+        // Replay the same declaration as the shader cooker. The requested view belongs
+        // to the first presented UpdateScene, even when starting at a nonzero tick.
+        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, null, draw.RenderBudget);
+        renderer.CapturePrograms();
         renderer.SetViewport(draw.Width, draw.Height);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);
         draw.SceneLighting = renderer.SceneLighting;

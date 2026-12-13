@@ -27,6 +27,8 @@ public static partial class THREE
         ShaderMaterial? Material, N.Vector4? ClearColor)
     {
         internal OrthographicCamera? OrthographicCamera { get; init; }
+        internal int CookIndex { get; init; }
+        internal bool Hold { get; init; }
         internal Object3D? SceneCamera => (Object3D?)Camera ?? OrthographicCamera;
         internal bool LoadsTarget { get; init; }
         internal bool FullscreenCopy { get; init; }
@@ -153,8 +155,7 @@ public static partial class THREE
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
             if (scene is not null) scene.UpdateLods((Object3D?)camera ?? orthographic!);
-            // The owned target starts a new lifetime each frame. The first draw must
-            // initialize its attachments even when subsequent draws will load them.
+            // The first write initializes its attachments. No write keeps the previous image.
             bool drawn = false;
             foreach (var command in commands)
                 if (command.Target == activeTarget) { drawn = true; break; }
@@ -182,10 +183,12 @@ public static partial class THREE
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearValue;
-            string id = commands.Count < declaration.Length ? declaration[commands.Count].Id : Name("threePass", (uint)commands.Count);
+            TargetLayout? layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget);
+            int slot = !frozen ? commands.Count :
+                MatchCookDraw(activeTarget, scene, (Object3D?)camera ?? orthographic, material, load, overlay || split, layout);
+            string id = frozen ? CookCall(slot).Id : Name("threePass", (uint)slot);
             var previous = commands.Count < layerDraws.Length ? layerDraws[commands.Count] : null;
             var hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic, previous?.Hidden);
-            TargetLayout? layout = activeTarget is null ? null : TargetLayout.Capture(activeTarget);
             var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden) : null;
             N.Matrix4x4 view = default, projection = default;
             ForwardCamera? renderCamera = null;
@@ -203,6 +206,7 @@ public static partial class THREE
             }
             var draw = new ThreeDraw(id, activeTarget, scene, camera, material, color)
             {
+                CookIndex = slot,
                 LoadsTarget = load, Overlay = overlay || split, ScreenRect = screenRect, OrthographicCamera = orthographic,
                 Hidden = hidden, Layout = layout, Materials = overrides, View = view, Projection = projection, RenderCamera = renderCamera
             };

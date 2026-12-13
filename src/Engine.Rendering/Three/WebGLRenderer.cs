@@ -21,6 +21,7 @@ public static partial class THREE
         private Action<double>? animation;
         private bool frozen;
         private bool initialized;
+        private bool selectingInitialView;
         private bool firstUpdateOfReplacement;
         private (int innerWidth, int innerHeight) viewport = (1280, 720);
 
@@ -373,8 +374,9 @@ public static partial class THREE
             RefreshLayers();
             submittedValues = new ThreeForwardMaterial.Values?[forwardRecipeOrder.Count];
             submittedMaterials = acceptedForward.Materials.ToArray();
-            // A repeated Setup registers the previous frame, before the new view's
-            // animation callback has selected its instances.
+            // The first owner registers the Cook view, a replacement the previous view.
+            // Both precede the requested camera's first instance selection.
+            selectingInitialView = !initialized;
             firstUpdateOfReplacement = initialized;
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
@@ -543,6 +545,7 @@ public static partial class THREE
                     recipe.SubmitObject(mesh.World, setUniform);
             }
             RefreshLayers(membershipChanged: false);
+            selectingInitialView = false;
             firstUpdateOfReplacement = false;
             return DrawCamera(mainDraw);
         }

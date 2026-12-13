@@ -70,7 +70,7 @@ public static partial class THREE
                     resolved.Add(draw with { Scene = restore, LoadsTarget = false, Hidden = null, Materials = null });
                 resolved.Add(draw);
             }
-            for (int i = 0; i < resolved.Count; i++) resolved[i] = resolved[i] with { Id = Name("threePass", (uint)i) };
+            for (int i = 0; i < resolved.Count; i++) resolved[i] = resolved[i] with { Id = Name("threePass", (uint)i), CookIndex = i };
             commands = resolved;
         }
 

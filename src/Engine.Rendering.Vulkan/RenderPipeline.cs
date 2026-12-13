@@ -263,10 +263,8 @@ public sealed unsafe partial class ForwardRenderer
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&CanAliasTransientBuffer(buffer);
         var retained = buffer is { Extent.Width: > 0, Lifetime: RenderResourceLifetime.Retained }
             ? BorrowResizeBuffer(output, bytes) : null;
-#if SHADER_DEVELOPMENT_WORKER
-        if (!transient && buffer is { PostRasterGlsl: true } && buffer.Resource == output)
-            retained ??= BorrowDevelopmentPostScratch([output], bytes);
-#endif
+        // A Three post target can survive a skipped draw. Never lend its contents to
+        // an unaccepted development candidate as disposable scratch.
         var kind = buffer?.DataTexture is not null ? RenderMemoryKind.AuthorTextures
             : buffer is not null || authorOutput ? RenderMemoryKind.AuthorTargets : RenderMemoryKind.EngineTargets;
         _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } :
@@ -922,6 +920,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         else{if(deferredFrame is not null)_gpuProfileSubmission="deferred-frame";Submit();}
         CommitDataTextureCopies();
+        _colorTargetsInitialized = true;
         if(_recordingGpuFrame is{} pending)
         {
             var completedSource=deferredFrame;

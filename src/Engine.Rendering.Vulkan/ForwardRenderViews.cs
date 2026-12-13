@@ -49,6 +49,8 @@ public sealed unsafe partial class ForwardRenderer
         public int VisibleCount;
         public int CulledCount;
         public string? SkipReason;
+        public bool Hold;
+        public bool Initialized;
         public bool ReverseWinding;
         public ForwardFrameInput? Input;
         public long NativeBytes => checked((long)((Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
@@ -501,6 +503,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         _developmentViewAttachmentsAreTransient = _pipelinePaths?.ColorPipeline is { Histories.Count: 0 } plan &&
             plan.UsesOrderedGlslPostPasses && views.CubeCapture is null &&
+            !views.Views.Any(view => view.Camera.ThreeCamera is not null) &&
             views.MaterialInputs.All(input => input.Previous is null) && views.PostInputs.All(input => input.Previous is null);
 #endif
         var old = _renderViewTargets.ToDictionary(target => target.Key);
@@ -516,6 +519,11 @@ public sealed unsafe partial class ForwardRenderer
                 var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
                 var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
                     input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly);
+                // No instance or shadow data is read while held. A membership change in
+                // another scene must not replace an otherwise identical saved image.
+                if (view.Hold && _renderViewTargets.FirstOrDefault(prior =>
+                    ViewColorStageKey(prior.Key) == ViewColorStageKey(key) && prior.Key.DepthOnly == key.DepthOnly) is { } held)
+                    key = held.Key;
                 if (!old.Remove(key, out var target))
                 {
                     if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
@@ -546,6 +554,21 @@ public sealed unsafe partial class ForwardRenderer
             }
             for (int i = 0; i < next.Count; i++)
             {
+                var target = next[i];
+                target.Hold = views.Views[i].Hold;
+                if (target.Hold)
+                {
+                    target.Selection = null;
+                    target.Visible.Clear();
+                    target.VisibleCount = target.CulledCount = 0;
+                    target.SkipReason = "conditional render";
+                    // The first use performs only the attachment clears. Use the declared
+                    // clear color (opaque black by default) and the usual far depth.
+                    var camera = views.Views[i].Camera;
+                    target.Input = target.Initialized ? null : input with { Scene = input.Scene with
+                        { Camera = camera with { ClearColor = camera.ClearColor ?? new System.Numerics.Vector4(0, 0, 0, 1) }, Views = null, Instances = [] } };
+                    continue;
+                }
                 if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds,
                     packed: packed, ownedRows: ownedRows);
                 else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
@@ -1223,6 +1246,7 @@ public sealed unsafe partial class ForwardRenderer
         const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         foreach (var target in _renderViewTargets)
         {
+            if (target.Hold && target.Initialized) continue;
             string? profileId = _gpuProfileActive ? "view-offscreen-" + target.Key.Id : null;
             int viewTiming = _gpuProfileDetailQueries.Handle != 0
                 ? BeginGpuProfileDetail(profileId!)
@@ -1348,6 +1372,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CommitRenderViewInspection()
     {
+        foreach (var target in _renderViewTargets) target.Initialized = true;
         _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
             target.Key.Id, target.Key.Width, target.Key.Height,
             target.Key.DepthOnly || target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? target.Key.Format :
