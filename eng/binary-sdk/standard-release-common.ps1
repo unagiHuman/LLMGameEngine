@@ -48,7 +48,7 @@ function Read-StandardDeclaration([string]$Path,[string]$TemplateId) {
     if($Path){
         try{$d=Get-Content -LiteralPath ([IO.Path]::GetFullPath($Path)) -Raw | ConvertFrom-Json -ErrorAction Stop}catch{throw 'DISTRIBUTION_DECLARATION: JSON cannot be read'}
     }elseif($TemplateId -ceq 'game-skeleton-v1'){
-        $d=[pscustomobject]@{schemaVersion=1;views=@([pscustomobject]@{id='default';args=@('--capture','{capture}');extension='ppm';package=$true});stats=[pscustomobject]@{seconds=3;args=@('--release-stats','{seconds}','{shaders}','{runOutput}');pattern='DISTRIBUTION_STATS frames=(?<frames>\d+) seconds=(?<seconds>[0-9.]+) meanMs=(?<mean>[0-9.]+) p95Ms=(?<p95>[0-9.]+)'};allowedWarnings=@()}
+        $d=[pscustomobject]@{schemaVersion=1;views=@([pscustomobject]@{id='default';args=@('--capture','{capture}');extension='ppm';package=$true});stats=[pscustomobject]@{seconds=3;args=@('--release-stats','{seconds}','{shaders}','{runOutput}');pattern='DISTRIBUTION_STATS frames=(?<frames>\S+) seconds=(?<seconds>\S+) meanMs=(?<mean>\S+) p95Ms=(?<p95>\S+)'};allowedWarnings=@()}
     }else{throw 'DISTRIBUTION_DECLARATION: this host requires an explicit declaration'}
     if($null -eq $d -or ($d.schemaVersion -isnot [int] -and $d.schemaVersion -isnot [long]) -or $d.schemaVersion -ne 1 -or $d.views -isnot [array] -or $d.views.Count -lt 1 -or $d.views.Count -gt 32 -or $null -eq $d.stats){throw 'DISTRIBUTION_DECLARATION: schemaVersion, views and stats are required'}
     Assert-StandardKeys $d @('schemaVersion','views','stats','allowedWarnings','input','sdkFiles')
@@ -82,7 +82,7 @@ function Read-StandardDeclaration([string]$Path,[string]$TemplateId) {
 function Expand-StandardArgs([object[]]$Arguments,[hashtable]$Values){
     @($Arguments | ForEach-Object { $a=[string]$_;foreach($key in $Values.Keys){$a=$a.Replace('{'+$key+'}',[string]$Values[$key])};if($a -match '\{[A-Za-z][A-Za-z0-9]*\}'){throw 'DISTRIBUTION_DECLARATION: unknown argument placeholder'};$a })
 }
-function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[string]$Prefix,[string]$ShaderRoot,[string[]]$AllowedWarnings,[object]$InputConfig=$null){
+function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[string]$Prefix,[string]$ShaderRoot,[string[]]$AllowedWarnings,[object]$InputConfig=$null,[switch]$Stats){
     $receipt=$Prefix+'.resources.json';$psi=[Diagnostics.ProcessStartInfo]::new($Exe);$psi.WorkingDirectory=$Product;$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
     foreach($arg in $Arguments){[void]$psi.ArgumentList.Add($arg)}
     foreach($name in @('LLM_GAME_SMOKE_FRAMES','LLM_GAME_SMOKE_KEYS','LLM_GAME_SMOKE_RECEIPT','LLM_GAME_SCRIPT_FRAMES','LLM_GAME_SCRIPT_GATE','LLM_GAME_SCRIPT_RECEIPT','LLM_GAME_SCRIPT_READY')){[void]$psi.Environment.Remove($name)}
@@ -92,12 +92,45 @@ function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[
         $psi.Environment['LLM_GAME_SCRIPT_FRAMES']=[string]$InputConfig.frames;$psi.Environment['LLM_GAME_SCRIPT_GATE']=$Prefix+'.gate'
         $psi.Environment['LLM_GAME_SCRIPT_RECEIPT']=$Prefix+'.inspect.json';$psi.Environment['LLM_GAME_SCRIPT_READY']=$Prefix+'.gate.ready'
     }
-    $elapsed=[Diagnostics.Stopwatch]::StartNew();$process=[Diagnostics.Process]::Start($psi);$out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
-    if($InputConfig){try{Invoke-WindowInputScript $process $inputScript ($Prefix+'.gate')|Out-Null}catch{if(-not $process.HasExited){$process.Kill($true);$process.WaitForExit()};throw 'DISTRIBUTION_INPUT_FAILED'}}
-    if(-not $process.WaitForExit(600000)){$process.Kill($true);$process.WaitForExit();throw 'DISTRIBUTION_RUN_TIMEOUT'}
-    $process.WaitForExit();$elapsed.Stop();$code=$process.ExitCode;$stdout=$out.GetAwaiter().GetResult();$stderr=$err.GetAwaiter().GetResult();$process.Dispose()
+    $marker=$Prefix+'.first-present'
+    [void]$psi.Environment.Remove('ENGINE_DISTRIBUTION_FIRST_PRESENT')
+    if($Stats){$psi.Environment['ENGINE_DISTRIBUTION_FIRST_PRESENT']=$marker}
+    $start=[Diagnostics.Stopwatch]::GetTimestamp()
+    $first=$start
+    $startup=0.0
+    $process=[Diagnostics.Process]::Start($psi)
+    try{
+        $out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
+        if($InputConfig){try{Invoke-WindowInputScript $process $inputScript ($Prefix+'.gate')|Out-Null}catch{throw 'DISTRIBUTION_INPUT_FAILED'}}
+        if($Stats){
+            while(-not [IO.File]::Exists($marker) -and -not $process.HasExited){
+                $wait=[Diagnostics.Stopwatch]::GetElapsedTime($start).TotalSeconds
+                if($wait -gt 60 -and -not [IO.File]::Exists($marker)){throw "DISTRIBUTION_STARTUP_TIMEOUT: startupSeconds required<=60 actual>$wait (no first Present)"}
+                [void]$process.WaitForExit(25)
+            }
+            if([IO.File]::Exists($marker)){
+                $observed=[Diagnostics.Stopwatch]::GetTimestamp()
+                $raw=[IO.File]::ReadAllText($marker)
+                if(-not [long]::TryParse($raw,[ref]$first) -or $first -lt $start -or $first -gt $observed){
+                    throw "DISTRIBUTION_STATS_FAILED: first Present required=[$start,$observed] actual=$raw"
+                }
+                $startup=[Diagnostics.Stopwatch]::GetElapsedTime($start,$first).TotalSeconds
+                if($startup -gt 60){throw "DISTRIBUTION_STARTUP_TIMEOUT: startupSeconds required<=60 actual=$startup"}
+            }
+        }
+        if(-not $process.WaitForExit(600000)){throw 'DISTRIBUTION_RUN_TIMEOUT'}
+        $end=[Diagnostics.Stopwatch]::GetTimestamp()
+        $code=$process.ExitCode;$stdout=$out.GetAwaiter().GetResult();$stderr=$err.GetAwaiter().GetResult()
+    }finally{
+        if(-not $process.HasExited){$process.Kill($true);$process.WaitForExit()}
+        $process.Dispose()
+    }
     [IO.File]::WriteAllText($Prefix+'.stdout.log',$stdout);[IO.File]::WriteAllText($Prefix+'.stderr.log',$stderr)
-    if($code -ne 0){throw "DISTRIBUTION_RUN_FAILED: exit=$code"}
+    if($code -ne 0){
+        if($Stats -and $stderr -match '(?m)^DISTRIBUTION_STATS_INCOMPLETE [^\r\n]+'){throw "DISTRIBUTION_STATS_FAILED: $($Matches[0])"}
+        throw "DISTRIBUTION_RUN_FAILED: exit=$code"
+    }
+    if($Stats -and -not [IO.File]::Exists($marker)){throw 'DISTRIBUTION_STATS_FAILED: first Present required, actual=missing. Rebuild with the current presenter.'}
     $inspect=$null
     if($InputConfig){if(-not(Test-Path -LiteralPath ($Prefix+'.inspect.json'))){throw 'DISTRIBUTION_INPUT_FAILED: missing inspect receipt'};$inspect=Get-Content -LiteralPath ($Prefix+'.inspect.json') -Raw|ConvertFrom-Json;if($inspect.frames -ne $InputConfig.frames){throw 'DISTRIBUTION_INPUT_FAILED: incomplete frames'}}
     if(($stdout+"`n"+$stderr) -match '(?i)\bFATAL\b|unhandled exception|\bException:|VK_ERROR|device.?lost|validation error|vulkan[^\r\n]*(error|failed)|vk[A-Za-z0-9_]+[^\r\n]*(error|failed)|shader[^\r\n]*(error|failed)|(?:error|failed)[^\r\n]*shader'){throw 'DISTRIBUTION_LOG_FAILURE'}
@@ -109,7 +142,30 @@ function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[
     if(-not(Test-Path -LiteralPath $receipt -PathType Leaf)){throw 'DISTRIBUTION_RESOURCE_CHECK: missing owner receipt'}
     try{$resources=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json}catch{throw 'DISTRIBUTION_RESOURCE_CHECK: invalid owner receipt'}
     if($resources.schemaVersion -ne 1 -or $resources.rendererCreated -lt 1 -or $resources.rendererLive -ne 0 -or $resources.presenterLive -ne 0 -or $resources.failures -ne 0){throw 'DISTRIBUTION_RESOURCE_CHECK: owner resources retained'}
-    return [pscustomobject]@{stdout=$stdout;stderr=$stderr;resources=$resources;input=$inspect;wallSeconds=$elapsed.Elapsed.TotalSeconds}
+    return [pscustomobject]@{stdout=$stdout;stderr=$stderr;resources=$resources;input=$inspect;startupSeconds=$startup;wallSeconds=[Diagnostics.Stopwatch]::GetElapsedTime($first,$end).TotalSeconds}
+}
+function Read-StandardStats($Run,$Stats){
+    try{$m=[regex]::Match($Run.stdout,$Stats.pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))}catch{throw 'DISTRIBUTION_DECLARATION: invalid stats pattern'}
+    if(-not $m.Success){throw 'DISTRIBUTION_STATS_FAILED: required=frames,seconds,mean,p95 actual=no matching statistics'}
+    $culture=[Globalization.CultureInfo]::InvariantCulture
+    $values=@{}
+    $failures=foreach($name in 'frames','seconds','wallSeconds','mean','p95'){
+        $raw=if($name -eq 'wallSeconds'){$Run.wallSeconds.ToString('R',$culture)}else{$m.Groups[$name].Value}
+        $minimum=if($name -eq 'frames'){2}elseif($name -in 'seconds','wallSeconds'){[double]$Stats.seconds}else{0}
+        $expected=if($minimum){">=$minimum"}else{'>0'}
+        $value=0.0
+        if($name -eq 'frames'){
+            $count=0L
+            $valid=[long]::TryParse($raw,[Globalization.NumberStyles]::Integer,$culture,[ref]$count)
+            $value=$count
+        }else{
+            $valid=[double]::TryParse($raw,[Globalization.NumberStyles]::Float,$culture,[ref]$value) -and [double]::IsFinite($value)
+        }
+        if(-not $valid -or $value -lt $minimum -or $value -le 0){"$name required=finite $expected actual='$raw'"}
+        $values[$name]=$value
+    }
+    if($failures){throw "DISTRIBUTION_STATS_FAILED: $($failures -join ', ')"}
+    return @{frames=$values.frames;seconds=$values.seconds;wallSeconds=$values.wallSeconds;startupSeconds=$Run.startupSeconds;meanMs=$values.mean;p95Ms=$values.p95;resources=$Run.resources;input=$Run.input}
 }
 function Assert-StandardImage([string]$Path,[string]$Extension){
     if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){throw 'DISTRIBUTION_CAPTURE_FAILED: missing image'}

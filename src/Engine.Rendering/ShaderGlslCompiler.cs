@@ -600,14 +600,12 @@ public sealed partial class ShaderGlslCompiler
                         if (!materialFragment || translucentMaterial)
                             throw Error("SHADER_GLSL_DISCARD_STAGE", cut.Span,
                                 "discard requires an opaque CompileMaterial or CompileLitMaterial fragment.");
-                        if (functionName != "main")
-                            throw Error("SHADER_GLSL_DISCARD_SCOPE", cut.Span,
-                                "Put discard in main; a helper can return the boolean cutout condition.", functionName);
+                        if (functionName != "main") functionsWithDiscard.Add(functionName);
                         break;
                 }
             }
             static bool AlwaysReturns(Statement statement) => statement switch {
-                Jump {Keyword.Text:"return"}=>true,
+                Jump {Keyword.Text:"return"} or Discard=>true,
                 Block block=>block.Statements.Any(AlwaysReturns),
                 Sequence sequence=>sequence.Statements.Any(AlwaysReturns),
                 If branch when branch.No is not null=>AlwaysReturns(branch.Yes)&&AlwaysReturns(branch.No),
@@ -627,11 +625,17 @@ public sealed partial class ShaderGlslCompiler
                 }
                 int gradientSamples = 0;
                 bool inputDerivative = false;
-                foreach(var call in Statements(function.Body,function.Identifier.Text))
+                foreach(var statement in function.Body.Statements)
+                foreach(var call in Statements(statement,function.Identifier.Text))
                 {
                     if(functions.TryGetValue(call.Identifier.Text,out var target))
                     {
                         Visit(target,depth+1);
+                        if (functionsWithDiscard.Contains(target.Identifier.Text))
+                        {
+                            if (function.Identifier.Text == "main") helperCutouts.Add(statement);
+                            else functionsWithDiscard.Add(function.Identifier.Text);
+                        }
                         if (functionsWithWriteback.Contains(target.Identifier.Text)) functionsWithWriteback.Add(function.Identifier.Text);
                         if (functionsWithGradientFootprints.Contains(target.Identifier.Text)) functionsWithGradientFootprints.Add(function.Identifier.Text);
                         if (functionsWithImplicitFootprints.Contains(target.Identifier.Text)) functionsWithImplicitFootprints.Add(function.Identifier.Text);
@@ -643,6 +647,12 @@ public sealed partial class ShaderGlslCompiler
                         if (collectImplicitFootprints && call.Identifier.Text is ("texture" or "texture2D") && call.Arguments is [Name, _])
                             functionsWithImplicitFootprints.Add(function.Identifier.Text);
                     }
+                }
+                if (functionsWithDiscard.Contains(function.Identifier.Text))
+                {
+                    // A kill is a masked effect on the caller, including in short-circuit expressions.
+                    expressionEffects = true;
+                    catalog.Reasons[function.Identifier.Text] = "discard";
                 }
                 if (inputDerivative && gradientSamples >= 2) functionsWithGradientFootprints.Add(function.Identifier.Text);
                 state[function.Identifier.Text]=2;
@@ -1196,6 +1206,8 @@ public sealed partial class ShaderGlslCompiler
         internal ShaderExpr<ShaderFloat>? Coverage()
         {
             if (discardSource is not { } at) return null;
+            foreach (var (condition, source) in helperPredicates)
+                graph.ValidateGlslDiscardCondition(condition, source, discardInputs, discardCalls, helper: true);
             ShaderExpr<ShaderFloat> coverage;
             if (discarded.Constant is { } always) coverage = graph.Constant(always ? 0f : 1f, at);
             else
@@ -1241,6 +1253,8 @@ public sealed partial class ShaderGlslCompiler
             if(statement is Sequence sequence)return ExecuteSequence(sequence.Statements,mask);
             if (statement is Discard cut)
             {
+                if (activeCalls.Count != 0 && mask.Constant is null)
+                    helperPredicates.Add((mask.Expression, cut.Span));
                 discardSource ??= cut.Span;
                 discarded = Or(discarded, mask, cut.Span);
                 return new(mask, False, False, False);
@@ -1820,7 +1834,8 @@ public sealed partial class ShaderGlslCompiler
             Member member => MayWrite(member.Target),
             Subscript subscript => MayWrite(subscript.Target) || MayWrite(subscript.Index),
             Call call => (hasPrivateGlobals && functions.ContainsKey(call.Identifier.Text))
-                || functionsWithWriteback.Contains(call.Identifier.Text) || call.Arguments.Any(MayWrite),
+                || functionsWithWriteback.Contains(call.Identifier.Text) || functionsWithDiscard.Contains(call.Identifier.Text)
+                || call.Arguments.Any(MayWrite),
             _ => false
         };
 
@@ -1934,7 +1949,8 @@ public sealed partial class ShaderGlslCompiler
                         var frame=new Frame(function.Type.Text,function.Type.Text=="void"?null:Zero(function.Type.Text,at));frames.Push(frame);
                         // Local parameters belong to this invocation. Mask external side effects with
                         // the caller's flow so writes in inactive branches leave live values intact.
-                        try { _ = Execute(function.Body, hasPrivateGlobals || functionsWithWriteback.Contains(name) ? expressionMask : True); }
+                        bool masked = hasPrivateGlobals || functionsWithWriteback.Contains(name) || functionsWithDiscard.Contains(name);
+                        try { _ = Execute(function.Body, masked ? expressionMask : True); }
                         finally { frames.Pop(); }
                         if (results is not null)
                             for (int i = 0; i < results.Length; i++)

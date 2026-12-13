@@ -119,6 +119,22 @@ Use `new THREE.ShaderMaterial(new() { uniforms = new() { ["name"] = new(value) }
 | Fog | `Scene.fog` supports `Fog` and `FogExp2`. Built-in materials default to `fog = true`. A direct screen draw mixes by view depth after lighting, tone mapping and output encoding, before alpha blend. The fog color receives output encoding only. Render targets and authored post pipelines keep linear fog. Use one fog configuration for the lit scene and its views. `ShaderMaterial.fog` is unsupported. |
 | Draw order | Declare every possible draw in the first callback. [Conditional render](#conditional-render) keeps the relative order and skips the requested producers. Chains with reduced or half-float targets keep their non-view sampler bindings. Use `autoClear = false` for consecutive scene draws with the same camera and an empty overlay background. Author uniforms are shared for the frame. The renderer supports up to 32 distinct visibility selections. See “Overlay after a copy” for interrupted draws. |
 
+## Discard in a fragment function
+<!-- Search terms: discard in function; discard in helper; nested discard; SHADER_GLSL_DISCARD_SHADOW -->
+
+An opaque `ShaderMaterial` can call a helper that executes `discard`, including through another function. The color mask and directional shadow both use the condition and the branches that lead to the call. Recursive calls are unsupported.
+
+```glsl
+varying vec2 tex;
+void clipEdge(vec2 p) { if (p.y < 0.2) discard; }
+void main() {
+    clipEdge(tex);
+    gl_FragColor = vec4(tex, 0.0, 1.0);
+}
+```
+
+Use UVs or an explicit `textureLod` for the helper's decision. A derivative or implicit mip footprint in that condition raises [SHADER_GLSL_DISCARD_SHADOW](render-diagnostics.md#shader_glsl_discard_shadow). Existing `discard` statements in `main` retain the pass-local raster behavior described above. For shading, compute derivatives unconditionally before the call.
+
 ## Texture data
 <!-- Search terms: DataUtils; DataUtils.toHalfFloat; DataUtils.fromHalfFloat; HalfFloatType; RGBAFormat; RedFormat; UnsignedByteType; NearestFilter; ClampToEdgeWrapping; PMREMGenerator.fromScene; PMREMGenerator; TextureLoader -->
 

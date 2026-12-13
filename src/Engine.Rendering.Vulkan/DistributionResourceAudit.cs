@@ -8,6 +8,7 @@ namespace Engine.Rendering.Vulkan;
 internal static class DistributionResourceAudit
 {
     private static readonly string? PathName = Environment.GetEnvironmentVariable("ENGINE_DISTRIBUTION_RESOURCE_RECEIPT");
+    private static string? firstPresentPath = Environment.GetEnvironmentVariable("ENGINE_DISTRIBUTION_FIRST_PRESENT");
     private static readonly object Gate = new();
     private static long rendererCreated, rendererLive, presenterCreated, presenterLive, failures;
     static DistributionResourceAudit()
@@ -15,6 +16,14 @@ internal static class DistributionResourceAudit
         if (!string.IsNullOrWhiteSpace(PathName)) AppDomain.CurrentDomain.ProcessExit += (_, _) => WriteReceipt();
     }
     internal static bool Enabled => !string.IsNullOrWhiteSpace(PathName);
+    internal static void FirstPresent()
+    {
+        if (!Enabled || Interlocked.Exchange(ref firstPresentPath, null) is not { } path) return;
+        // Stopwatch uses the same performance counter as the Windows verification process.
+        long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        File.WriteAllText(path + ".tmp", timestamp.ToString(CultureInfo.InvariantCulture));
+        File.Move(path + ".tmp", path);
+    }
     internal static void RendererStarted() { if (!Enabled) return; lock (Gate) { rendererCreated++; rendererLive++; } }
     internal static void PresenterStarted() { if (!Enabled) return; lock (Gate) { presenterCreated++; presenterLive++; } }
     internal static void RendererFinished(long live, long bytes, bool poisoned)
