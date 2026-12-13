@@ -750,9 +750,11 @@ public sealed unsafe partial class ForwardRenderer
         _materialProgramsDrawnForward.Clear();
         if (threeSequence is not null)
         {
-            if (input.ThreeDepthPrepass && CanColorDepthPrepass(input, outputViewport is not null))
+            bool prepass = input.ThreeDepthPrepass && CanColorDepthPrepass(input, outputViewport is not null);
+            bool prepassView = prepass && _recordingRenderView is not null && !depthOnly && input.Scene.Camera.ThreeRenderOrder;
+            if (prepass && !prepassView)
                 ReportThreeDepthPrepassSkip("ordered scene passes", "explicit Three draw and attachment order");
-            RecordThreeScenePasses(input, frame, instances, threeSequence, ref draws, ref instanceDraws);
+            RecordThreeScenePasses(input, frame, instances, threeSequence, prepassView, ref draws, ref instanceDraws);
             RecordForwardUi(uiCount, ref draws);
             _vk.CmdEndRenderPass(_command);
             return;
@@ -783,7 +785,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         int statistics = BeginColorStatistics(opaqueWidth, opaqueHeight);
         int opaqueWork = mainWork ? BeginGpuWork("main-opaque") : -1;
-        if (threeDepth) RecordThreeDepthOpaque(input, target, instances, ref draws, ref instanceDraws);
+        if (threeDepth) RecordThreeDepthOpaque(input, frame, instances, ref draws, ref instanceDraws);
         else RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws,depthPhase);
         if (mainWork) EndGpuWork("main-opaque", opaqueWork);
         if (statistics >= 0) _vk.CmdEndQuery(_command, _colorStatisticsPool, (uint)statistics);
@@ -831,7 +833,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void RecordThreeScenePasses(ForwardFrameInput input, DescriptorSet frame, List<ForwardInstance> instances,
-        ThreeRasterSequence sequence, ref int draws, ref int instanceDraws)
+        ThreeRasterSequence sequence, bool prepassView, ref int draws, ref int instanceDraws)
     {
         var scene = input.Scene;
         int visible = ForwardGeometryVisibleCount;
@@ -840,7 +842,10 @@ public sealed unsafe partial class ForwardRenderer
             Pipeline current = default;
             if (scene.Camera.ThreeRenderOrder)
             {
-                foreach (var range in ThreeOrderedOpaqueRanges(input, instances, sequence, mask))
+                // Never prefill across a scene boundary, even on the same target.
+                var ranges = ThreeOrderedOpaqueRanges(input, instances, sequence, mask);
+                if (prepassView) RecordThreeDepthOpaque(input, frame, instances, ref draws, ref instanceDraws, ranges);
+                else foreach (var range in ranges)
                 {
                     DrawForwardMaterial(scene, frame, instances[range.Offset], range.Offset, range.Count, ref current, ref draws);
                     if (range.Count > 1) instanceDraws++;
@@ -1130,10 +1135,10 @@ public sealed unsafe partial class ForwardRenderer
                 BindForwardMaterialSet(scene, frame, baseTexture);
                 if (depthPhase != ColorDepthPhase.Prepass) BindForwardSceneLights(_pipelineLayout, receiveShadow, material.ShadowPcfRadius);
             }
-            int timing = depthPhase != ColorDepthPhase.Prepass &&
-                (_recordMainDrawProfile || _recordTransparentDrawProfile || _recordViewDrawProfile is not null)
+            int timing = _recordViewDrawProfile is not null ||
+                depthPhase != ColorDepthPhase.Prepass && (_recordMainDrawProfile || _recordTransparentDrawProfile)
                 ? BeginGpuProfileMainDraw(material.Id, recordProgram ? target.Binding?.ProgramId ?? "standard" : "standard",
-                    instance.ObjectId, count, face)
+                    instance.ObjectId, count, face, depthPhase == ColorDepthPhase.Prepass)
                 : -1;
             Draw(scene, instance, index, count);
             EndGpuProfileMainDraw(timing);

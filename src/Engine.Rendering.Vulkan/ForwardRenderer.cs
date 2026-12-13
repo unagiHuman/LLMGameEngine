@@ -482,7 +482,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 return i;
         return null;
     }
-    private enum BufferMemoryRole { CpuMapped,GpuStorage,LargeInstanceRows,DirectMeshUpload,StagedMeshTarget }
+    private enum BufferMemoryRole { CpuMapped,GpuStorage,PreferLocalMapped,DirectMeshUpload,StagedMeshTarget }
     private readonly bool _gpuProfileLocalInstanceRows = GpuProfileOutput.DirectoryPath is not null &&
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_INSTANCE_ROWS") == "1";
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped,bool recoverable=false,
@@ -520,7 +520,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=memoryType};
             uint systemType = allocate.MemoryTypeIndex;
             Result result = Result.ErrorOutOfDeviceMemory;
-            if (role == BufferMemoryRole.LargeInstanceRows &&
+            if (role == BufferMemoryRole.PreferLocalMapped &&
                 FindMemoryType(requirements.MemoryTypeBits, required | MemoryPropertyFlags.DeviceLocalBit) is { } localType &&
                 localType != systemType)
             {

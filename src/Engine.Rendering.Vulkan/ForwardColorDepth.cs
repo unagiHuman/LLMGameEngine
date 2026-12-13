@@ -13,7 +13,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool CanColorDepthPrepass(ForwardFrameInput input, bool outputViewport) =>
         input.DepthPrepass && !IsDeferred && !UsesForwardSurfaceData && !outputViewport && !_recordingCubeFace &&
-        (_recordingRenderView is null || _profileDepthPrepassViews) &&
+        (_recordingRenderView is null || _profileDepthPrepassViews ||
+            input.ThreeDepthPrepass && input.Scene.Camera.ThreeRenderOrder && !RecordingDepthOnlyView) &&
         (!_gpuProfileActive || _profileColorExperiment is null);
 
     private bool UseColorDepthPrepass(ForwardFrameInput input, bool outputViewport)
@@ -30,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
-    private string? ColorDepthPrepassRejection(ForwardMaterial material, ForwardDepthCompare compare)
+    private string? ColorDepthPrepassRejection(ForwardMaterial material, ForwardDepthCompare compare, bool threeView = false)
     {
         var raster = material.RasterState;
         if (raster.DepthTest == false || raster.DepthWrite == false || raster.DepthCompare != compare)
@@ -40,9 +41,19 @@ public sealed unsafe partial class ForwardRenderer
         var program = _materials[material.Id].Program;
         var package = program?.Package ?? _defaultMaterialPackage;
         if (package?.Fragment.SurfaceOutputs?.FragmentDepth is not null) return "authored fragment depth";
+        // The unlit Three program uses the same fragment on both sides. A
+        // facing-specific lighting program cannot use front-face coverage.
         if (package is not null && MaterialShaderAuthoring.IsMasked(package.Fragment) &&
-            (program is null || package.ColorDepthAsset is null || raster.UsesFacingNormals))
+            (program is null || package.ColorDepthAsset is null ||
+             raster.UsesFacingNormals && (!threeView || MaterialShaderAuthoring.IsGlslLit(package.Fragment))))
             return "cutout without compatible depth coverage";
+        if (threeView)
+        {
+            if (program?.Package.ColorDepthAsset is null) return "offscreen prepass requires cooked cutout coverage";
+            // Re-reading host-only attribute rows for the second draw can cost
+            // more than the fragment work it saves.
+            if (_attributeStorage is not null && !_attributeStorageDeviceLocal) return "offscreen attributes are not device-local";
+        }
         return null;
     }
 
@@ -55,8 +66,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<(int Index, int Count, bool Prepass)> _threeOpaqueDraws = [];
     private readonly Dictionary<int, bool> _threeDepthEligible = [];
 
-    private void RecordThreeDepthOpaque(ForwardFrameInput input, ShadowTarget target, List<ForwardInstance> instances,
-        ref int draws, ref int instanceDraws)
+    private void RecordThreeDepthOpaque(ForwardFrameInput input, DescriptorSet frame, List<ForwardInstance> instances,
+        ref int draws, ref int instanceDraws, List<OpaqueDrawRange>? ordered = null)
     {
         // Ineligible draws split the sorted queue. Prepass each intervening run
         // independently so an unusual depth/color/stencil write keeps its position.
@@ -67,11 +78,18 @@ public sealed unsafe partial class ForwardRenderer
         {
             int materialIndex = instances[index].MaterialIndex;
             var material = scene.Materials[materialIndex];
-            if (material.Blend != ForwardMaterialBlend.Opaque || material.PbrMaps?.UsesTransmission == true) return;
+            if (material.Blend != ForwardMaterialBlend.Opaque) return;
+            if (material.PbrMaps?.UsesTransmission == true)
+            {
+                if (ordered is not null) _threeOpaqueDraws.Add((index, count, false));
+                return;
+            }
             if (!_threeDepthEligible.TryGetValue(materialIndex, out bool eligible))
             {
                 var reason = material.RasterState.ColorBlend is null
-                    ? ColorDepthPrepassRejection(material, ForwardDepthCompare.LessOrEqual) : "explicit color blending";
+                    ? ColorDepthPrepassRejection(material, ForwardDepthCompare.LessOrEqual,
+                        threeView: _recordingRenderView is not null && !RecordingDepthOnlyView)
+                    : "explicit color blending";
                 if (reason is null && material.RasterState.AlphaToCoverage &&
                     _materials[material.Id].Program?.Package.ColorDepthAsset is null)
                     reason = "alpha-to-coverage without a depth coverage shader";
@@ -82,7 +100,10 @@ public sealed unsafe partial class ForwardRenderer
             _threeOpaqueDraws.Add((index, count, eligible));
         }
 
-        if (scene.Camera.ThreeRenderOrder && PrepareOpaqueDrawRanges(input, instances) is { } ranges)
+        if (ordered is not null)
+            foreach (var range in ordered)
+                Add(range.Offset, range.Count);
+        else if (scene.Camera.ThreeRenderOrder && PrepareOpaqueDrawRanges(input, instances) is { } ranges)
             foreach (var range in ranges)
                 Add(range.Offset, range.Count);
         else if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
@@ -115,7 +136,7 @@ public sealed unsafe partial class ForwardRenderer
             for (int i = start; i < end; i++)
             {
                 var (index, count, _) = _threeOpaqueDraws[i];
-                DrawForwardMaterial(scene, target.Set, instances[index], index, count, ref pipeline, ref runDraws, depthPhase: phase);
+                DrawForwardMaterial(scene, frame, instances[index], index, count, ref pipeline, ref runDraws, depthPhase: phase);
                 if (count > 1) runInstances += HasTwoFaceDraws(scene.Materials[instances[index].MaterialIndex]) ? 2 : 1;
             }
         }
