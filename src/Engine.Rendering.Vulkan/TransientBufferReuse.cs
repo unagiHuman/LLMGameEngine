@@ -54,7 +54,8 @@ public sealed unsafe partial class ForwardRenderer
     // The inline validator reads float32 words. Keep packed half outputs available
     // through the explicit binary16 scan after the frame.
     private static bool CanAliasTransientBuffer(RenderStorageBufferDefinition buffer)
-        => buffer.Lifetime == RenderResourceLifetime.FrameTransient && buffer.Format != RenderBufferFormat.Rgba16Float;
+        // Ordered Three post targets may be read again when their producer is skipped.
+        => buffer.Lifetime == RenderResourceLifetime.FrameTransient && !buffer.PostRasterGlsl && buffer.Format != RenderBufferFormat.Rgba16Float;
     private void ConfigureTransientBufferReuse()
     {
         if(_transientValidationAsset is not {} asset)return;

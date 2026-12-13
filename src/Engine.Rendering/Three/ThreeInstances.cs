@@ -339,7 +339,9 @@ public static partial class THREE
             // collapsed rows run the vertex shader in every view. A changing count
             // keeps the ordinary capacity and transform patches. Forward needs at
             // least one registered row, so do not trim the last batch to zero.
-            bool trim = previous is { CheckStableCount: true } && previous.Drawn == count &&
+            // Before the first display the Cook view has never been submitted. Register
+            // only the requested view's rows, without expanding to capacity for one frame.
+            bool trim = (selectingInitialView || previous is { CheckStableCount: true } && previous.Drawn == count) &&
                 (count > 0 || nodes.Any(static node => node.Object is Mesh m && (!IsBatch(m) || BatchCount(m) > 0)));
             bool collapse = !trim && instanced is not null && previous is not null &&
                 (previous.Worlds.Length != previous.Drawn || count != previous.Drawn);

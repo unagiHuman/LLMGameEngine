@@ -448,7 +448,7 @@ public static partial class THREE
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
-                if (draw.Material is { } material)
+                if (!draw.Hold && draw.Material is { } material)
                     foreach (var (name, value) in iterations.Count != 0 && commands[i].QuadValues is { } snapshot ? snapshot : material.ReadValues())
                         setValue(draw.Target is null ? null : draw.Id, name, value);
             }
@@ -484,15 +484,15 @@ public static partial class THREE
                 var extent = RenderViewExtent.Fixed(layout.Width, layout.Height);
                 if (count >= offscreenViews.Length) Array.Resize(ref offscreenViews, count + 1);
                 var previous = previousViews is not null && count < previousViews.Views.Count ? previousViews.Views[count] : null;
-                uint layers = useInstanceLayers ? drawLayers[i] : uint.MaxValue;
+                uint layers = draw.Hold ? 0 : useInstanceLayers ? drawLayers[i] : uint.MaxValue;
                 bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null &&
                     depthOnlyViews.Contains(target) && !promotedColorViews.Contains(target);
                 if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
-                    previous.Layers != layers || previous.DepthOnly != depthOnly)
+                    previous.Layers != layers || previous.DepthOnly != depthOnly || previous.Hold != draw.Hold)
                 {
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
-                        ExcludeReaders: true) { DepthOnly = depthOnly };
+                        ExcludeReaders: true) { DepthOnly = depthOnly, Hold = draw.Hold };
                     contractChanged |= previous is null || previous.Id != id || previous.Extent != extent ||
                         previous.Layers != layers || previous.DepthOnly != depthOnly || previous.ColorFormat != format ||
                         previous.RetainDepth != (layout.Depth is not null) ||

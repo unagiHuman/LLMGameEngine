@@ -180,5 +180,5 @@ public sealed unsafe partial class ForwardRenderer
     private static bool SameColorSchedule(RenderColorSchedule? previous, RenderColorSchedule? next)
         => ReferenceEquals(previous, next) || previous is not null && next is not null &&
             previous.BypassedPasses.SequenceEqual(next.BypassedPasses) && previous.Samples.SequenceEqual(next.Samples) &&
-            previous.OmittedComputes.SequenceEqual(next.OmittedComputes);
+            previous.OmittedComputes.SequenceEqual(next.OmittedComputes) && previous.HeldPasses.SequenceEqual(next.HeldPasses);
 }
