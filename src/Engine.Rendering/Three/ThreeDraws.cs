@@ -29,6 +29,7 @@ public static partial class THREE
         internal OrthographicCamera? OrthographicCamera { get; init; }
         internal Object3D? SceneCamera => (Object3D?)Camera ?? OrthographicCamera;
         internal bool LoadsTarget { get; init; }
+        internal bool FullscreenCopy { get; init; }
         /// <summary>A screen draw after clearDepth() with autoClear = false: keeps the color and draws with its own camera.</summary>
         internal bool Overlay { get; init; }
         /// <summary>setViewport/setScissor rectangle of a screen draw (top-left pixels); null covers the screen. See ThreeViewports.cs.</summary>
@@ -42,6 +43,7 @@ public static partial class THREE
         internal TargetLayout? Layout { get; init; }
         /// <summary>Sampler values at the draw call (ping-pong), in <see cref="ShaderMaterial.Samplers"/> order.</summary>
         internal Texture[]? QuadSamplers { get; init; }
+        internal (string Name, ThreeUniformValue Value)[]? QuadValues { get; init; }
         internal string Label => (Scene is null ? "quad" : "render(scene, camera)") +
             (Layout is { } layout ? $" → target {layout.Width}×{layout.Height}" : " → screen");
     }
@@ -247,6 +249,7 @@ public static partial class THREE
                     "A clearDepth() overlay after fullscreen passes is not supported: the overlay draws inline with the main Forward pass. Remove the passes or draw the HUD as sprites in the main scene.");
             if (draws[lastScene].OrthographicCamera is not null)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
+            if (frozen) CheckMrtPlan(draws);
             int main = lastScene;
             while (main > 0 && draws[main].LoadsTarget && draws[main - 1].Target == draws[main].Target) main--;
             int[] ends = new int[draws.Length];
@@ -277,6 +280,9 @@ public static partial class THREE
                 if (target.DepthOnly && (i >= main || draw.OrthographicCamera is null))
                     throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Draw a depth-only target with an offscreen OrthographicCamera before the main scene.");
                 target.texture.CheckSampler(draw.Label);
+                if (target.samples != 0 && (i != main || draw.Scene == null))
+                    throw new RenderContractException("THREE_TARGET_SAMPLES",
+                        $"{draw.Label}: samples = {target.samples} requires the main scene. Use samples = 0 on additional views and fullscreen destinations.");
                 if (!targets.TryAdd(target, i))
                 {
                     CheckRewrite(draws, targets[target], i, main);
@@ -288,7 +294,7 @@ public static partial class THREE
                 if (draw.Scene is not null && (target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
                     throw new RenderContractException("THREE_TARGET_RASTER_SAMPLER",
                         $"{draw.Label}: scene targets support clamp without mipmaps. Use a fullscreen numerical target before the first scene render for mipmaps or repeat.");
-                if (draw.Scene is not null && !target.depthBuffer)
+                if (draw.Scene is not null && !draw.FullscreenCopy && !target.depthBuffer)
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
                         "Scene targets require depthBuffer and clamp sampling without mipmaps.");
                 if (i > main && target.format == RedFormat)
@@ -314,11 +320,17 @@ public static partial class THREE
         {
             var draw = draws[index];
             var target = draw.Target!;
+            if (index < main && draw.Material is not null && draws[first].Material == draw.Material &&
+                draw.Layout == draws[first].Layout && draw.Target!.depthTexture is null)
+            {
+                // DetectIterations proves the complete alternating chain before any pass is published.
+                return;
+            }
             if (draw.Scene is not null || first < main || index <= main)
                 throw new RenderContractException("THREE_TARGET_LOAD",
                     $"Draw {index + 1} ({draw.Label}) writes a target already drawn this frame. Only a FullScreenQuad after the main " +
                     "scene draw may write a target again, and only the main scene target or a fullscreen pass target. " +
-                    "Keep scene draws to one target consecutive and set autoClear = false after the first clear.");
+                    "To resume a scene, set autoClear = false and keep the same camera and target layout.");
             if (target.depthTexture is not null)
                 throw new RenderContractException("THREE_TARGET_LOAD",
                     $"Draw {index + 1} ({draw.Label}) writes a target with depthTexture again. Write the fullscreen result to another WebGLRenderTarget.");
@@ -370,7 +382,7 @@ public static partial class THREE
                 first.SceneCamera != load.SceneCamera || first.View != load.View || first.Projection != load.Projection || first.Layout != load.Layout ||
                 load.Scene.background is not null)
                 throw new RenderContractException("THREE_TARGET_LOAD",
-                    $"Draw {index + 1}: use consecutive scene draws with the same camera and no overlay background. The first draw initializes the target.");
+                    $"Draw {index + 1}: use scene draws with the same camera and no overlay background. The first draw initializes the target.");
         }
     }
 }

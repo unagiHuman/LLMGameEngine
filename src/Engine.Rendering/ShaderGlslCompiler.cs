@@ -272,7 +272,13 @@ public sealed partial class ShaderGlslCompiler
             var result=lower.Run(module,translucent,pass,lit,outputLimit);
             if (ThreeMaterialOutput is { } display) result = display(result);
             if (RedThreeColorTarget) result = StoreThreeRed(result, lower.Current);
-            if (QuantizeThreeColorTarget) result = StoreThreeUnorm(result, lower.Current);
+            if (QuantizeThreeColorTarget)
+            {
+                result = StoreThreeUnorm(result, lower.Current);
+                if (lower.PairedOutputs is { } colors)
+                    for (int i = 0; i < colors.Length; i++)
+                        colors[i] = colors[i] with { Value = i == 0 ? result : StoreThreeUnorm(colors[i].Value, lower.Current) };
+            }
             linked?.Finish();
             var coverage = lower.Coverage();
             var fragmentDepth = lower.ReadFragmentDepth();

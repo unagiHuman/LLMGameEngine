@@ -234,14 +234,17 @@ public static partial class THREE
         public Filter magFilter { get; init; } = LinearFilter;
         public Wrapping wrapS { get; init; } = ClampToEdgeWrapping;
         public Wrapping wrapT { get; init; } = ClampToEdgeWrapping;
-        /// <summary>Number of color attachments. Only 1 is drawn: several outputs (MRT) are rejected with THREE_TARGET_COUNT.</summary>
+        /// <summary>Number of simultaneous GLSL color outputs (1 to 4, subject to device limits).</summary>
         public int count { get; init; } = 1;
+        /// <summary>Vulkan main scene samples (0, 2, 4 or 8). Resolved before post processing.</summary>
+        public int samples { get; init; }
     }
 
     public sealed class RenderTargetTexture : Texture
     {
         public WebGLRenderTarget Target { get; }
-        internal RenderTargetTexture(WebGLRenderTarget target) => Target = target;
+        internal int Location { get; }
+        internal RenderTargetTexture(WebGLRenderTarget target, int location = 0) => (Target, Location) = (target, location);
     }
 
     public sealed class WebGLRenderTarget
@@ -252,10 +255,11 @@ public static partial class THREE
         public TextureType type { get; }
         public Format format { get; }
         public bool depthBuffer { get; }
+        public int samples { get; }
         internal bool DepthOnly { get; }
-        public RenderTargetTexture texture { get; }
-        /// <summary>The color attachments; one element (count = 1).</summary>
-        public IReadOnlyList<RenderTargetTexture> textures => [texture];
+        public RenderTargetTexture texture => textures[0];
+        /// <summary>The owned color attachments, indexed by GLSL layout location.</summary>
+        public IReadOnlyList<RenderTargetTexture> textures { get; }
         public DepthTexture? depthTexture
         {
             get => depth;
@@ -278,21 +282,26 @@ public static partial class THREE
         public WebGLRenderTarget(double width, double height, WebGLRenderTargetOptions? options = null)
         {
             options ??= new();
-            if (options.count != 1)
+            if (options.count is < 1 or > 4 || options.count > 1 && options.depthOnly)
                 throw new RenderContractException("THREE_TARGET_COUNT",
-                    $"WebGLRenderTarget count = {options.count}: several color outputs (MRT) are not drawn yet. " +
-                    "Use one target per output and render the scene once per target with a ShaderMaterial that writes that output.");
+                    $"WebGLRenderTarget count = {options.count}: declare 1–4 color attachments (depthOnly requires count = 1). Split larger sets into separate passes.");
             if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
                     "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
+            if (options.samples is not (0 or 2 or 4 or 8) || options.samples > 0 && (options.count != 1 || options.depthOnly))
+                throw new RenderContractException("THREE_TARGET_SAMPLES",
+                    "Use samples = 2, 4 or 8 on a single-color main scene target, or 0 to disable MSAA.");
+            samples = options.samples;
             DepthOnly = options.depthOnly;
             (type, format, depthBuffer) = (options.type, options.format, options.depthBuffer);
-            texture = new(this)
+            var attachments = new RenderTargetTexture[options.count];
+            for (int i = 0; i < attachments.Length; i++) attachments[i] = new(this, i)
             {
                 generateMipmaps = options.generateMipmaps,
                 minFilter = options.minFilter, magFilter = options.magFilter,
                 wrapS = options.wrapS, wrapT = options.wrapT
             };
+            textures = Array.AsReadOnly(attachments);
             setSize(width, height);
             depthTexture = options.depthTexture;
             resourceRegistration?.Targets.Add(this);
@@ -304,7 +313,7 @@ public static partial class THREE
         public void dispose()
         {
             Disposed = true;
-            texture.dispose();
+            foreach (var attachment in textures) attachment.dispose();
         }
 
         public void setSize(double width, double height)
