@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+using THREE = Engine.Three.THREE;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -101,9 +102,40 @@ internal static partial class Program
         return 0;
     }
 
+    private static void ThreeViewSamples()
+    {
+        var renderer = new THREE.WebGLRenderer();
+        var camera = new THREE.PerspectiveCamera(55, 1, .1, 10);
+        var scene = new THREE.Scene();
+        scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial(new()
+        {
+            fragmentShader = "void main(){ gl_FragColor = vec4(1.0); }"
+        })));
+        var target = new THREE.WebGLRenderTarget(64, 64, new() { samples = 4, depthTexture = new THREE.DepthTexture(64, 64) });
+        renderer.setAnimationLoop(() =>
+        {
+            renderer.setRenderTarget(target);
+            renderer.render(scene, camera);
+            renderer.setRenderTarget(null);
+            renderer.render(scene, camera);
+        });
+        var draws = renderer.CaptureDraws();
+        Check("three-view-samples", draws[renderer.MainDrawIndex].Target is null &&
+            renderer.SceneViews()?.Views is [{ Msaa: RenderMsaaSamples.Four, RetainDepth: true }],
+            "An intermediate scene keeps its samples and depth independently of the main pass.");
+        foreach (var options in new THREE.WebGLRenderTargetOptions[]
+            { new() { samples = 3 }, new() { samples = 4, count = 2, depthTexture = new THREE.DepthTexture(64, 64) } })
+        {
+            try { _ = new THREE.WebGLRenderTarget(64, 64, options); throw new InvalidOperationException("Accepted unsupported scene samples."); }
+            catch (RenderContractException error) when (error.Code == "THREE_TARGET_SAMPLES")
+            { Check($"three-view-reject-{options.samples}", true, error.Message); }
+        }
+    }
+
     private static int RenderViewsRun(string shaders, string output)
     {
         if (Directory.Exists(output) || File.Exists(output)) return 2;
+        ThreeViewSamples();
         Directory.CreateDirectory(output);
         string S(string name) => Path.Combine(shaders, name);
         var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("hdr.frag.spv"), S("shadow.vert.spv"),
@@ -144,6 +176,35 @@ internal static partial class Program
             Check("view-completed", views is [{ Id: "monitor", Width: 512, Height: 288, RetainDepth: true, VisibleInstances: 2 }],
                 string.Join(", ", views.Select(view => view.ToString())));
             Check("view-standard-material", !frame.ColorRgba.AsSpan().SequenceEqual(baseline.ColorRgba), "The monitor changes the main frame.");
+            var rotated = monitor with { Camera = auxiliaryCamera with
+                { ViewProjection = auxiliaryCamera.ViewProjection * Matrix4x4.CreateRotationZ(.27f) } };
+            var single = CaptureMonitor(rotated);
+            foreach (var samples in new[] { RenderMsaaSamples.Two, RenderMsaaSamples.Four, RenderMsaaSamples.Eight })
+            {
+                var multi = rotated with { Msaa = samples };
+                try
+                {
+                    var resolved = CaptureMonitor(multi);
+                    Check($"view-resolve-{samples}", renderer.Msaa == RenderMsaaSamples.Disabled &&
+                        renderer.InspectRenderViews().Single().Msaa == samples && !resolved.AsSpan().SequenceEqual(single),
+                        $"Rotated edges, {(int)samples}x offscreen only: {Hash(resolved)}");
+                    var colorOnly = CaptureMonitor(multi with { RetainDepth = false });
+                    Check($"view-resolve-color-{samples}", resolved.AsSpan().SequenceEqual(colorOnly),
+                        "Depth publication does not change color.");
+                }
+                catch (RenderContractException error) when (error.Code is "TARGET_RENDER_VIEW_DEVICE_FORMAT" or
+                    "TARGET_RENDER_VIEW_DEPTH_RESOLVE" or "TARGET_RENDER_VIEW_MSAA_VERSION")
+                {
+                    Check($"view-reject-{samples}", error.Message.Contains($"{(int)samples}x"), error.Message);
+                }
+            }
+            Check("view-return-to-single", CaptureMonitor(rotated).AsSpan().SequenceEqual(single), Hash(single));
+            RequireRejection("RENDER_VIEW_ATTACHMENT_BUDGET", candidate with { Views = new([monitor with
+                { Extent = RenderViewExtent.Fixed(2048, 1024), Msaa = RenderMsaaSamples.Four }], [monitorInput]) });
+
+            byte[] CaptureMonitor(RenderView2D view) => renderer.CapturePipeline(input with
+                { Scene = scene with { Views = new([view], [monitorInput]) } }).ColorRgba;
+
             var moved = candidate with { Views = new([monitor with { Camera = camera }], [monitorInput]) };
             var movedFrame = renderer.CapturePipeline(input with { Scene = moved });
             WriteViewPpm("monitor-moved", movedFrame.ColorRgba);

@@ -31,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
     private Format RecordingViewColorFormat => _recordingRenderView?.Raster is { } raster && raster.Format != _color.Format
         ? raster.Format : Format.Undefined;
     private bool RecordingDepthOnlyView => _recordingRenderView?.Key.DepthOnly == true;
-    private bool RecordingSingleSampleView => (Msaa != RenderMsaaSamples.Disabled || RecordingViewColorFormat != Format.Undefined || RecordingDepthOnlyView) &&
+    private bool RecordingSeparateView => (RecordingViewResolve.Enabled || Msaa != RenderMsaaSamples.Disabled || RecordingViewColorFormat != Format.Undefined || RecordingDepthOnlyView) &&
         _recordingRenderView is not null && _recordingOutputViewport is null;
     private bool CanSplitMultisampledForward => UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth;
     private bool UsesMultisampledTransparentPass => Msaa != RenderMsaaSamples.Disabled && CanSplitMultisampledForward;

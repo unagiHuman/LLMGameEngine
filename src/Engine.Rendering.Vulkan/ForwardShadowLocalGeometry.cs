@@ -49,7 +49,7 @@ public sealed unsafe partial class ForwardRenderer
         if (FindMemoryType(uint.MaxValue, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit | MemoryPropertyFlags.DeviceLocalBit) is null)
             return null;
         NativeBuffer candidate;
-        try { candidate = Buffer((ulong)bytes.Length, usage, BufferMemoryRole.LargeInstanceRows, recoverable: true); }
+        try { candidate = Buffer((ulong)bytes.Length, usage, BufferMemoryRole.PreferLocalMapped, recoverable: true); }
         catch (RenderContractException error) when (ShadowOptionalAllocationUnavailable(error)) { return null; }
         try
         {

@@ -12,12 +12,16 @@ public sealed record ForwardRenderViewInspection(string Id, int Width, int Heigh
     /// <summary>Reason a reflector was skipped. A skipped image receives only its attachment clear.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SkipReason { get; init; }
+    /// <summary>Raster samples before resolving this view's outputs.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public RenderMsaaSamples Msaa { get; init; }
 }
 
 public sealed unsafe partial class ForwardRenderer
 {
     private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
-        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false);
+        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false,
+        RenderMsaaSamples Msaa = RenderMsaaSamples.Disabled);
     private sealed record OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
 
     private sealed class RenderViewTarget(RenderViewKey key)
@@ -28,6 +32,9 @@ public sealed unsafe partial class ForwardRenderer
         public NativeImage? Conversion;
         public NativeImage? Depth;
         public NativeImage? ObjectIds;
+        public NativeImage? MultisampleColor;
+        public NativeImage? MultisampleDepth;
+        public ViewResolve Resolve;
         public NativeBuffer? Uniform;
         public NativeBuffer? Instances;
         public byte[]? InstanceSource;
@@ -54,6 +61,7 @@ public sealed unsafe partial class ForwardRenderer
         public bool ReverseWinding;
         public ForwardFrameInput? Input;
         public long NativeBytes => checked((long)((Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
+            + (MultisampleColor?.Allocation ?? 0) + (MultisampleDepth?.Allocation ?? 0)
             + (Depth?.Allocation ?? 0) + (ObjectIds?.Allocation ?? 0) + Uniform!.Allocation + (Instances?.Allocation ?? 0)
             + (ShadowlessFrame?.Uniform?.Allocation ?? 0)));
     }
@@ -130,7 +138,7 @@ public sealed unsafe partial class ForwardRenderer
         if (views.Views.Any(view => (byteMain || view.ColorFormat == RenderViewColorFormat.Rgba8Unorm) && view.Camera.ThreeCamera is null))
             throw new RenderContractException("RENDER_VIEW_FORMAT", "RGBA8 additional scene targets require the Three renderer.");
         if (_color.Format != Format.R16G16B16A16Sfloat &&
-            views.Views.Any(view => !view.DepthOnly && view.ColorFormat == RenderViewColorFormat.Rgba16Float))
+            views.Views.Any(view => !view.DepthOnly && view.Msaa == RenderMsaaSamples.Disabled && view.ColorFormat == RenderViewColorFormat.Rgba16Float))
         {
             RequireViewFormat(byteMain ? Format.R32G32B32A32Sfloat : _color.Format, FormatFeatureFlags.BlitSrcBit);
             RequireViewFormat(Format.R16G16B16A16Sfloat, FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageBit);
@@ -273,7 +281,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
         if ((properties.OptimalTilingFeatures & required) != required)
-            throw new RenderContractException("TARGET_RENDER_VIEW_DEVICE_FORMAT", format.ToString());
+            throw new RenderContractException("TARGET_RENDER_VIEW_DEVICE_FORMAT",
+                $"{DeviceInfo.Name} lacks {required & ~properties.OptimalTilingFeatures} for {format} on an offscreen view.");
     }
 
     private void ValidateRenderViewPostInputs(RenderViews? views, CompiledRenderGraph graph)
@@ -307,10 +316,23 @@ public sealed unsafe partial class ForwardRenderer
         uint width = (uint)key.Width, height = (uint)key.Height;
         try
         {
-            if (key.DepthOnly)
+            if (key.Msaa != RenderMsaaSamples.Disabled)
+            {
+                if (!key.DepthOnly && _threeViewColorStages.Remove(ViewColorStageKey(key), out var staged))
+                {
+                    target.MultisampleColor = staged.MultisampleColor;
+                    target.MultisampleDepth = staged.MultisampleDepth;
+                    target.Raster = staged.Raster;
+                    target.Depth = staged.Depth;
+                    target.Resolve = staged.Resolve;
+                }
+                else CreateMultisampleViewImages(target, retained);
+                CreateMultisampleViewFramebuffer(target);
+            }
+            else if (key.DepthOnly)
             {
                 const ImageUsageFlags usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
-                RequireSingleSampleViewImage(key, _depthFormat, usage);
+                RequireViewImage(key, _depthFormat, usage);
                 target.Depth = BorrowRenderViewImage(retained?.Depth, _depthFormat) ?? Image(width, height, _depthFormat, usage, ImageAspectFlags.DepthBit,
                     memoryKind: RenderMemoryKind.AuthorTargets);
                 target.Pass = _shadowPass;
@@ -329,7 +351,7 @@ public sealed unsafe partial class ForwardRenderer
                     CreateRenderViewAttachments(target, fullColorCube, retained);
             }
             target.Uniform = Buffer(ColorFrameBytes, BufferUsageFlags.UniformBufferBit);
-            if (!key.OutputOnly && !key.DepthOnly)
+            if (!key.OutputOnly && !key.DepthOnly && key.Msaa == RenderMsaaSamples.Disabled)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
                 var rasterFormat = target.Raster!.Format;
@@ -397,10 +419,10 @@ public sealed unsafe partial class ForwardRenderer
         var depthUsage = ImageUsageFlags.DepthStencilAttachmentBit | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0);
         if (Msaa != RenderMsaaSamples.Disabled || separatePass || recoverable)
         {
-            RequireSingleSampleViewImage(key, rasterFormat, colorUsage);
-            RequireSingleSampleViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
-            RequireSingleSampleViewImage(key, _depthFormat, depthUsage);
-            if (convertToHalf) RequireSingleSampleViewImage(key, Format.R16G16B16A16Sfloat, conversionUsage);
+            RequireViewImage(key, rasterFormat, colorUsage);
+            RequireViewImage(key, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit);
+            RequireViewImage(key, _depthFormat, depthUsage);
+            if (convertToHalf) RequireViewImage(key, Format.R16G16B16A16Sfloat, conversionUsage);
         }
         target.Raster = BorrowRenderViewImage(retained?.Raster, rasterFormat) ?? Image(width, height, rasterFormat,
             colorUsage, ImageAspectFlags.ColorBit, recoverable: recoverable, memoryKind: RenderMemoryKind.AuthorTargets);
@@ -428,20 +450,20 @@ public sealed unsafe partial class ForwardRenderer
         return BorrowResizeImage(image);
     }
 
-    private void RequireSingleSampleViewImage(RenderViewKey key, Format format, ImageUsageFlags usage)
+    private void RequireViewImage(RenderViewKey key, Format format, ImageUsageFlags usage, SampleCountFlags samples = SampleCountFlags.Count1Bit)
     {
         var result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
             ImageTiling.Optimal, usage, 0, out var supported);
         if (result == Result.ErrorFormatNotSupported ||
-            result == Result.Success && ((supported.SampleCounts & SampleCountFlags.Count1Bit) == 0 ||
+            result == Result.Success && ((supported.SampleCounts & samples) == 0 ||
                 supported.MaxExtent.Width < key.Width || supported.MaxExtent.Height < key.Height))
             throw new RenderContractException("TARGET_RENDER_VIEW_DEVICE_FORMAT",
-                $"View '{key.Id}' requires 1x {format} ({usage}) at {key.Width}x{key.Height} on {DeviceInfo.Name}.");
+                $"View '{key.Id}' requires {(int)samples}x {format} ({usage}) at {key.Width}x{key.Height} on {DeviceInfo.Name}. Supported counts: {supported.SampleCounts}.");
         CandidateCheck(result, "GetPhysicalDeviceImageFormatProperties");
     }
 
     private static ThreeRenderer.ViewColorAttachment ViewColorStageKey(RenderViewKey key)
-        => new(key.Id, key.Width, key.Height, key.Format, key.RetainDepth);
+        => new(key.Id, key.Width, key.Height, key.Format, key.RetainDepth, key.Msaa);
 
     private Action? StageThreeViewColors(IReadOnlyList<ThreeRenderer.ViewColorAttachment> requests)
     {
@@ -463,10 +485,11 @@ public sealed unsafe partial class ForwardRenderer
                     continue;
 #endif
                 var staged = new RenderViewTarget(new(request.Id, request.Width, request.Height, request.Format,
-                    request.RetainDepth, 0, 0, false));
+                    request.RetainDepth, 0, 0, false, Msaa: request.Msaa));
                 _threeViewColorStages.Add(request, staged);
                 stagedByRequest.Add(request);
-                CreateRenderViewAttachments(staged, fullColorCube: false, retained: null, recoverable: true);
+                if (request.Msaa != RenderMsaaSamples.Disabled) CreateMultisampleViewImages(staged, null, recoverable: true);
+                else CreateRenderViewAttachments(staged, fullColorCube: false, retained: null, recoverable: true);
             }
         }
         catch
@@ -518,7 +541,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
                 var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
-                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly);
+                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly, Msaa: view.Msaa);
                 // No instance or shadow data is read while held. A membership change in
                 // another scene must not replace an otherwise identical saved image.
                 if (view.Hold && _renderViewTargets.FirstOrDefault(prior =>
@@ -555,6 +578,8 @@ public sealed unsafe partial class ForwardRenderer
             for (int i = 0; i < next.Count; i++)
             {
                 var target = next[i];
+                if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
+                    PrepareMultisampleViewBackground(target);
                 target.Hold = views.Views[i].Hold;
                 if (target.Hold)
                 {
@@ -635,12 +660,7 @@ public sealed unsafe partial class ForwardRenderer
     private void MakeRenderViewRoom(RenderViewKey key, RenderViews views)
     {
         if (ActiveDeviceBudget is not { } policy) return;
-        int bytesPerPixel = key.Format switch
-        {
-            RenderViewColorFormat.Rgba16Float => 32,
-            RenderViewColorFormat.Rgba8Unorm => 12,
-            _ => 24
-        };
+        int bytesPerPixel = RenderViews.AttachmentPixelBytes(key.Format, key.Msaa);
         long required = checked((long)key.Width * key.Height * bytesPerPixel + (long)key.InstanceCapacity * 160 + (256 << 10));
         long committed;
         lock (RenderDeviceMemoryLedger.Sync)
@@ -1289,8 +1309,8 @@ public sealed unsafe partial class ForwardRenderer
                     PipelineStageFlags.ColorAttachmentOutputBit, readers, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
             if (target.Key.RetainDepth)
                 Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
-                    PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
-                    AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
+                    target.Resolve.Enabled ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
+                    target.Resolve.Enabled ? AccessFlags.ColorAttachmentWriteBit : AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
             if (publicationId is not null) EndGpuWork(publicationId, publicationWork);
             EndGpuProfileDetail(publicationTiming);
             EndGpuProfileDetail(viewTiming);
@@ -1300,12 +1320,16 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordRenderViewRaster(RenderViewTarget target, ref int draws, ref int instanceDraws)
     {
-        if (!target.Key.DepthOnly)
-            foreach (var image in new[] { target.Raster!, target.ObjectIds! })
-                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
-                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
-        Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
-            PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
+        // Multisample view passes own their initial transitions and the dependency on earlier readers.
+        if (!target.Resolve.Enabled)
+        {
+            if (!target.Key.DepthOnly)
+                foreach (var image in new[] { target.Raster!, target.ObjectIds! })
+                    Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                        PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+            Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
+                PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
+        }
         _recordingRenderView = target;
         try { RecordForward(target.Input!, target.Frame, target.Visible, 0, ref draws, ref instanceDraws); }
         finally { _recordingRenderView = null; }
@@ -1363,6 +1387,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyOffscreenViewPasses()
     {
+        foreach (var pass in _multisampleViewPasses.Values)
+        {
+            _vk.DestroyRenderPass(_device, pass, null);
+            Destroyed();
+        }
         foreach (var pass in new[] { _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass, _fullColorViewDepthPass,
             _byteColorViewPass, _byteColorViewDepthPass })
         {
@@ -1379,7 +1408,7 @@ public sealed unsafe partial class ForwardRenderer
             target.Key.Id, target.Key.Width, target.Key.Height,
             target.Key.DepthOnly || target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? target.Key.Format :
                 target.Color.Format == Format.R16G16B16A16Sfloat ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float, target.Key.RetainDepth,
-            target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason }).ToArray();
+            target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason, Msaa = target.Key.Msaa }).ToArray();
     }
 
     private void DestroyRenderViewTarget(RenderViewTarget target)
@@ -1393,7 +1422,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.DestroyFramebuffer(_device, target.Framebuffer, null);
             Destroyed();
         }
-        foreach (var image in new[] { target.Raster, target.Conversion, target.Depth, target.ObjectIds })
+        foreach (var image in new[] { target.Raster, target.Conversion, target.Depth, target.ObjectIds, target.MultisampleColor, target.MultisampleDepth })
             if (image is not null) Free(image);
         if (target.Uniform is not null) Free(target.Uniform);
         if (target.Instances is not null) Free(target.Instances);

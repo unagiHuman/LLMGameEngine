@@ -44,7 +44,11 @@ public sealed unsafe partial class ForwardRenderer
         // Each visible instance draws at most twice (two-sided materials). The other
         // queries cover the attachment boundaries, background, UI and MSAA resolve.
         if (ProfileDrawTimings) capacity = checked(capacity + 4 * ForwardGeometryVisibleCount + 5);
-        if (ProfileDrawTimings) foreach (var view in _renderViewTargets) capacity = checked(capacity + 2 * view.VisibleCount);
+        if (ProfileDrawTimings) foreach (var view in _renderViewTargets)
+        {
+            int phases = view.Input?.ThreeDepthPrepass == true ? 2 : 1;
+            capacity = checked(capacity + phases * 2 * view.VisibleCount);
+        }
         capacity = checked(capacity + _remainingShadowDrawTimings);
         if (_gpuProfileDetailCapacity >= capacity) return;
         DestroyGpuProfileDetails();
@@ -126,13 +130,14 @@ public sealed unsafe partial class ForwardRenderer
         public void End() => renderer.EndGpuProfileDetail(_query);
     }
 
-    private int BeginGpuProfileMainDraw(string materialId, string programId, uint objectId, int instances, int face)
+    private int BeginGpuProfileMainDraw(string materialId, string programId, uint objectId, int instances, int face,
+        bool depthPrepass = false)
     {
         if (!_recordMainDrawProfile && !_recordTransparentDrawProfile && _recordViewDrawProfile is null) return -1;
         // Additional views share the pool; a view whose draws were not counted at initialization is left unprofiled.
         if (_recordViewDrawProfile is not null && _gpuProfileDetailIds.Count >= _gpuProfileDetailCapacity - 1) return -1;
         int index = BeginGpuProfileDetail(_recordViewDrawProfile is { } view
-            ? $"view-draw/{view}/{materialId}/{programId}/{objectId}/{instances}/{face}"
+            ? $"{(depthPrepass ? "view-depth-draw" : "view-draw")}/{view}/{materialId}/{programId}/{objectId}/{instances}/{face}"
             : $"{(_recordTransparentDrawProfile ? "transparent-draw" : "main-draw")}/{materialId}/{programId}/{objectId}/{instances}/{face}");
         if (index >= 0 && _gpuProfileCoverageQueries.Handle != 0)
         {

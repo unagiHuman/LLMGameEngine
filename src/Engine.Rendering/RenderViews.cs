@@ -54,6 +54,7 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
     uint Layers = uint.MaxValue, bool ExcludeReaders = false)
 {
     internal bool DepthOnly { get; init; }
+    internal RenderMsaaSamples Msaa { get; init; }
     // A cooked Three target with no write this frame. Its extent and ownership still apply.
     internal bool Hold { get; init; }
     /// <summary>Optionally derive the view camera from the frame camera and a reflector plane.</summary>
@@ -506,6 +507,20 @@ public sealed class RenderViews
     internal static bool IsFilteredDepthSlot(Texture2DAsset? asset)
         => asset?.ContentSha256 == FilteredDepthSlot.ContentSha256;
 
+    internal static int AttachmentPixelBytes(RenderViewColorFormat format, RenderMsaaSamples msaa)
+    {
+        // Preserve the single-sample reservation (including possible HDR conversion and IDs).
+        // MSAA adds exact-format raster color and depth. Only resolved images are sampled.
+        int single = format switch
+        {
+            RenderViewColorFormat.Rgba16Float => 32,
+            RenderViewColorFormat.Rgba8Unorm => 12,
+            _ => 24
+        };
+        int color = format == RenderViewColorFormat.Rgba8Unorm ? 4 : format == RenderViewColorFormat.Rgba16Float ? 8 : 16;
+        return single + (int)msaa * (color + 4);
+    }
+
     internal long ValidateAttachments(int outputWidth, int outputHeight, int maxDimension, RenderBudgetPolicy? policy)
     {
         int maximum = policy is null ? Math.Min(DefaultMaxDimension, maxDimension) : maxDimension;
@@ -516,14 +531,7 @@ public sealed class RenderViews
             var (width, height) = view.Extent.Resolve(outputWidth, outputHeight);
             if (width > maximum || height > maximum)
                 throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{view.Id}: {width}x{height}, maximum {maximum}");
-            // Reuse the HDR Forward render pass at RGBA32F. Half targets have an additional conversion image.
-            // Reserve four bytes each for raster depth and object IDs.
-            int pixelBytes = view.ColorFormat switch
-            {
-                RenderViewColorFormat.Rgba16Float => 32,
-                RenderViewColorFormat.Rgba8Unorm => 12,
-                _ => 24
-            };
+            int pixelBytes = AttachmentPixelBytes(view.ColorFormat, view.Msaa);
             if ((long)width * height > (limit - bytes) / pixelBytes)
                 throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET", $"{view.Id}: maximum {limit} bytes");
             bytes += (long)width * height * pixelBytes;

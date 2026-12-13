@@ -206,13 +206,19 @@ public sealed unsafe partial class ForwardRenderer
         Created();
     }
 
+    private bool _attributeStorageDeviceLocal;
+
     private void EnsureAttributeStorage(int bytes)
     {
         if (bytes == 0 || _attributeStorage is { } storage && storage.Bytes >= (ulong)bytes) return;
         DrainGpuFrames("attribute-buffer-growth");
         CreateAttributeFrameLayout();
-        // Vertex shaders read this mapped storage directly as part of the mesh.
+        // Every view fetches these rows again. Keep the coherent CPU mapping for
+        // incremental writes, but prefer device-local memory for vertex reads.
+        bool profileHost = GpuProfileOutput.DirectoryPath is not null &&
+            Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_HOST_ATTRIBUTES") == "1";
         var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
+            profileHost ? BufferMemoryRole.CpuMapped : BufferMemoryRole.PreferLocalMapped,
             memoryKind: RenderMemoryKind.GeometryAndInstances);
         try
         {
@@ -263,6 +269,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (_attributeStorage is not null) Free(_attributeStorage);
         _attributeStorage = next;
+        _vk.GetPhysicalDeviceMemoryProperties(_physical, out var properties);
+        _attributeStorageDeviceLocal = IsDeviceLocal(next, properties);
+        _profileAttributeMemory = null;
         _uploadedAttributeStorage = [];
     }
 

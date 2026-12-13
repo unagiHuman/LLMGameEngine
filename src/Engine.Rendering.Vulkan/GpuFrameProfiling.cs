@@ -55,6 +55,9 @@ public sealed record GpuProfileTaaPreparation(int MotionRows, int AssignmentRows
 public sealed record GpuProfileSceneWork(int SubmittedInstances, GpuProfileViewWork MainView, GpuProfileViewWork[] AdditionalViews,
     int ColorDrawCalls, int BatchedColorDrawCalls, GpuProfilePhase[] PreparationPhases, GpuProfileShadowWork[] ShadowPasses)
 {
+    /// <summary>Shared vertex and instance attribute storage, including its actual Vulkan memory type.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GpuProfileMemory? AttributeStorage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GpuProfileRasterWork[]? RasterPasses { get; init; }
     public GpuProfileInstanceWork? InstanceWork { get; init; }
@@ -180,6 +183,8 @@ public sealed unsafe partial class ForwardRenderer
         return new(scene.Instances.Length, main, views, _pipelineDraws, _pipelineInstanceDraws,
             _gpuProfileScenePhases.ToArray(), _gpuProfileShadows.ToArray())
         {
+            AttributeStorage = _attributeStorage is { } attributes
+                ? _profileAttributeMemory ??= ObserveBufferMemory([("frame-attributes", attributes)])[0] : null,
             RasterPasses = _gpuProfileRasterPasses.Count == 0 ? null : _gpuProfileRasterPasses.ToArray(),
             TemporalPreparation = UsesForwardTaa ? new(_profileTaaMotionRows, _profileTaaAssignmentRows,
                 _profileTaaMaterials, _profileTaaUniforms) : null,
@@ -257,6 +262,7 @@ public sealed unsafe partial class ForwardRenderer
         _gpuProfilePasses=passes.ToArray();_gpuProfileTimestamps=timestamps.ToArray();ProfileMark("timestamp-results");
     }
     private GpuProfileMemory[]? _gpuProfilePipelineMemory;
+    private GpuProfileMemory? _profileAttributeMemory;
     private TransientBufferReuseObservation? _gpuProfileTransientReuse;
     // This dictionary describes constructor-owned pipeline allocations, which do not change between draws.
     // Retain the complete receipt on every profile record without querying/formating it again each frame.
@@ -276,6 +282,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();var buffers=_pipelineBuffers.Select(pair=>(pair.Key,pair.Value)).ToList();
         buffers.AddRange([("frame-uniform",_uniform),("frame-instances",_instances),("frame-ui",_ui)]);
+        if (_attributeStorage is { } attributes) buffers.Add(("frame-attributes", attributes));
         if (_readback is { } frameReadback) buffers.Add(("frame-readback", frameReadback));
         if(_deferredSourceUniform is {} source)buffers.Add(("deferred-source-uniform",source));
         if(_pipelineUi is {} ui)buffers.Add(("pipeline-ui",ui));if(_pipelineReadback is {} readback)buffers.Add(("pipeline-readback",readback));

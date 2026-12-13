@@ -67,7 +67,7 @@ public sealed unsafe partial class ForwardRenderer
         bool borrowed = _developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances);
 #endif
         var role = _gpuProfileLocalInstanceRows && _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
-            ? BufferMemoryRole.LargeInstanceRows : BufferMemoryRole.CpuMapped;
+            ? BufferMemoryRole.PreferLocalMapped : BufferMemoryRole.CpuMapped;
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit,role);
         try
         {
