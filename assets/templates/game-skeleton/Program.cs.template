@@ -652,7 +652,7 @@ void FollowWindowExtent()
     }
 }
 var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
-var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
+var releaseFrames = new List<double>(); double releaseStart = -1, releaseLast = -1;
 var productStats = product is { StatsSeconds: > 0 } ? new SkeletonProductStats(product.StatsSeconds,
     threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode) : null;
 #if SKELETON_DEV
@@ -1741,8 +1741,17 @@ while (window.IsOpen)
         if (releaseSeconds > 0)
         {
             double observed = clock.Elapsed.TotalSeconds;
-            releaseFrames.Add((observed-releaseLast)*1000); releaseLast = observed;
-            if (observed-releaseStart >= releaseSeconds && Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is null) window.Close();
+            if (releaseStart < 0)
+            {
+                // With frames in flight the first draw can still be waiting for Present.
+                if ((threaded?.Observation().PresentCount ?? synchronous!.Observation().PresentCount) > 0)
+                    releaseStart = releaseLast = observed;
+            }
+            else
+            {
+                releaseFrames.Add((observed-releaseLast)*1000); releaseLast = observed;
+                if (observed-releaseStart >= releaseSeconds && Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is null) window.Close();
+            }
         }
         if (productStats is not null)
         {
@@ -1830,7 +1839,12 @@ if (releaseBatch?.ReviewEnabled == true)
 Console.WriteLine($"GPU frames={(useGpu1?1:2)}; Present={native.PresentCount}; renderer={gpu.Created}/{gpu.Destroyed}; presenter={native.Created}/{native.Destroyed}; handles={native.NtHandlesOpened}/{native.NtHandlesClosed}; peakBytes={gpu.PeakAllocationBytes}");
 if (releaseSeconds > 0)
 {
-    if (releaseFrames.Count == 0 || releaseLast-releaseStart < releaseSeconds) throw new InvalidOperationException("DISTRIBUTION_STATS_INCOMPLETE");
+    if (releaseFrames.Count < 2 || releaseLast-releaseStart < releaseSeconds)
+    {
+        Console.Error.WriteLine(FormattableString.Invariant($"DISTRIBUTION_STATS_INCOMPLETE frames required>=2 actual={releaseFrames.Count} seconds required>={releaseSeconds} actual={releaseLast-releaseStart:F6}"));
+        Environment.ExitCode = 1;
+        return;
+    }
     releaseFrames.Sort(); double mean = releaseFrames.Average(); double p95 = releaseFrames[(int)Math.Ceiling(releaseFrames.Count*.95)-1];
     Console.WriteLine(System.FormattableString.Invariant($"DISTRIBUTION_STATS frames={releaseFrames.Count} seconds={releaseLast-releaseStart:F6} meanMs={mean:F6} p95Ms={p95:F6} presentMode={actualPresentMode}"));
     if (releaseFramePacing is { } pacing)

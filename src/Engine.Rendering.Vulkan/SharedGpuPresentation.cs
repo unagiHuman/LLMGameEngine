@@ -349,7 +349,11 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         Result result=wait?_vk.WaitForFences(_device,1,in fence,true,10_000_000_000):_vk.GetFenceStatus(_device,fence);
         if(!wait&&result==Result.NotReady)return false;LatchFatalPresentFailure(result);SharedGpuNative.Check(result,wait?"PresenterPresentFenceWait":"PresenterPresentFenceStatus");
         context.Pending=false;_presentFenceCompletions++;if(wait)_presentFenceWaits++;
-        if(context.Countable){_presents++;if(context.ConnectionId==_connection.Id&&context.Sequence>_lastCompletedSequence){_lastCompletedSequence=context.Sequence;_lastCompletedSlot=context.SourceSlot;}}
+        if(context.Countable)
+        {
+            if (++_presents == 1) DistributionResourceAudit.FirstPresent();
+            if(context.ConnectionId==_connection.Id&&context.Sequence>_lastCompletedSequence){_lastCompletedSequence=context.Sequence;_lastCompletedSlot=context.SourceSlot;}
+        }
         var receipt=new SharedGpuPresentCompletion(context.ConnectionId,context.Sequence,context.SourceSlot,index,context.ImageIndex,fence.Handle,(int)context.PresentResult,wait,System.Diagnostics.Stopwatch.GetTimestamp());
         _presentCompletionRing[(int)(_presentCompletionRecords%_presentCompletionRing.Length)]=receipt;_presentCompletionRecords++;ProfilePresentCompletion(receipt);return true;
     }

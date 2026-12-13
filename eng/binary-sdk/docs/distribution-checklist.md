@@ -14,6 +14,8 @@ When the fixed SDK is not discoverable, pass `-Dotnet <path-to-dotnet.exe>`; it 
 
 A `game-skeleton` project needs no declaration: the default uses its offscreen capture and three seconds of window frame statistics. Its fixed shaders are included in the candidate. Other compatible hosts supply `distribution-validation.json` in the game or use `-Declaration <path>`. The host must be a Windows NativeAOT executable, support its declared command arguments, and use the current SDK's Forward renderer/presenter owners so that the opt-in resource receipt is available. Unsupported hosts are rejected; a process exit by itself is not a proof of owner recovery. `-ProductDirectory` can inspect an existing NativeAOT candidate; it does not build it.
 
+For window statistics the presenter records the first completed Present. The verifier reports launch through that point as `startupSeconds` and the remaining process time as `wallSeconds`. Startup over 60 seconds raises `DISTRIBUTION_STARTUP_TIMEOUT`. Rebuild older products if the first Present marker is missing. The skeleton starts collecting frame intervals after that first display. A custom host must likewise exclude setup from its reported duration and frame times. Both measured duration and wall time must reach the requested seconds, with at least two intervals and finite, positive mean and p95. Check the required and actual values in `DISTRIBUTION_STATS_FAILED`.
+
 Example for a host with three views and a named statistics line:
 
 ```json
