@@ -848,14 +848,14 @@ public sealed unsafe partial class ForwardRenderer
             if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;
             if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass"){RecordShadow(input,shadow,instances);RecordLocalShadows(input,instances);}else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")
             {
-                int cubeWork = input.Scene.Views?.CubeCapture is not null ? BeginGpuWork("forward-cube") : -1;
-                RecordForwardCube(ref draws, ref instanceDraws);
-                if (input.Scene.Views?.CubeCapture is not null) EndGpuWork("forward-cube", cubeWork);
+                InitializeCubeReaders(input.Scene.Views?.CubeCapture);
                 RecordRenderViews(ref draws, ref instanceDraws);
                 RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
                 int viewportWork = BeginGpuWork("output-viewports");
                 RecordOutputViewports(ref draws, ref instanceDraws);
                 EndGpuWork("output-viewports", viewportWork);
+                if (_forwardCube is { Update: true } && !graph.Passes.Any(p => p.Id == "transparent-pass"))
+                    RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
             }
             else if (pass.Id == "ui-pack-pass" && earlyOutput)
             {
@@ -878,6 +878,8 @@ public sealed unsafe partial class ForwardRenderer
                     CopyPipelineOutput();
             }
             else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
+            if (pass.Id == "transparent-pass")
+                RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
             RecordTransientValidation(pass.Id);
             RecordDevelopmentNonfinite(pass);
             EndGpuWork(pass.Id, passWork);

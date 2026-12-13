@@ -355,6 +355,7 @@ public static partial class THREE
         private void CheckFrameValues()
         {
             CheckVisibilityCapacity();
+            CheckCubeOrder();
             int start = 0;
             for (int i = 0; i < commands.Count; i++)
             {

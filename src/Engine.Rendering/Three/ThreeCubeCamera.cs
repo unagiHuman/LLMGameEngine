@@ -88,21 +88,16 @@ public static partial class THREE
     public sealed partial class WebGLRenderer
     {
         private const string CubeId = "threeCube";
-        private sealed record CubeDraw(CubeCamera Camera, ThreeDraw Selection, N.Vector3 Origin, int Size, TextureLayout Sampler);
+        private sealed record CubeDraw(CubeCamera Camera, ThreeDraw Selection, N.Vector3 Origin, int Size, TextureLayout Sampler, int Boundary);
         private CubeDraw? requestedCube, cookedCube, acceptedCube;
         private bool cubePrefilter;
         private RenderCubeMaterialInput[] cubeMaterialInputs = [];
 
         internal void RecordCube(CubeCamera camera, Scene scene, N.Vector3 origin)
         {
-            if (requestedCube is not null || commands.Count != 0)
-                throw new RenderContractException("THREE_CUBE_ORDER", requestedCube is not null
-                    ? "CubeCamera.update was already called this frame. Call it once per frame."
-                    : $"CubeCamera.update was called after draw 1 ({commands[0].Label}). Call it once before the scene and fullscreen draws of the frame.")
-                {
-                    Hint = "The cube pass runs first in the frame. Move cubeCamera.update to the start of the frame, before numeric FullScreenQuad steps " +
-                        "(they keep their own order after it); or call it only on frames that need a new capture, since skipping it keeps the last capture."
-                };
+            if (requestedCube is not null)
+                throw new RenderContractException("THREE_CUBE_ORDER", "CubeCamera.update was already called this frame. Call it once per frame.")
+                { Hint = "Skipping the update keeps the last completed capture." };
             if (!RenderMath.Finite(origin))
                 throw new RenderContractException("THREE_CUBE_CAMERA", "CubeCamera.position must be finite.");
             if (scene.overrideMaterial is not null)
@@ -118,7 +113,58 @@ public static partial class THREE
                 _ => throw new RenderContractException("THREE_CUBE_BACKGROUND", "Use a Color or the main scene's HDR background for cube capture.")
             };
             requestedCube = new(camera, new(CubeId, null, scene, null, null, clear) { Hidden = HiddenMeshes(scene, camera) },
-                origin, target.width, target.texture.Layout);
+                origin, target.width, target.texture.Layout, commands.Count == 0 ? 0 : commands[^1].CookIndex + 1);
+        }
+
+        // KeepSkippedTargets restores omitted Cook slots. A return can also insert
+        // a depth/color restore in front of a call. Neither changes the call site.
+        private int CubeBoundary(CubeDraw cube)
+        {
+            int end = cube.Boundary;
+            if (returnSteps is not null)
+                for (int i = 0; i < cube.Boundary; i++)
+                    if (returnSteps[i].Restore is not null) end++;
+            // Loaded draws and overlays can be omitted without a Hold entry.
+            // Map the Cook slot back to this frame's compacted draw list.
+            int next = 0;
+            while (next < commands.Count && (commands[next].CookIndex < end || commands[next].Hold)) next++;
+            return next;
+        }
+
+        private void CheckCubeOrder()
+        {
+            if (requestedCube is not { } cube) return;
+            int end = CubeBoundary(cube);
+            if (end < commands.Count && commands[end].LoadsTarget)
+                throw new RenderContractException("THREE_CUBE_TARGET_LOAD",
+                    $"CubeCamera.update splits a loaded raster pass at {commands[end].Id}. Finish the pass before capture.");
+
+            // Numeric quads execute in the source prepass. Never let a cube see
+            // a future write just because it ran early on the GPU.
+            Dictionary<WebGLRenderTarget, string>? later = null;
+            for (int i = end; i < mainDraw; i++)
+            {
+                var draw = commands[i];
+                if (!draw.Hold && draw.Material is not null && draw.Target is { } target)
+                    (later ??= []).TryAdd(target, draw.Id);
+            }
+            if (later is null) return;
+            cube.Selection.Scene!.traverse(node =>
+            {
+                if (node is not Mesh mesh || cube.Selection.Hidden?.Contains(mesh) == true) return;
+                if (mesh.material is ShaderMaterial shader)
+                {
+                    foreach (var name in shader.SamplerNames) Check(shader.SamplerValue(name), name);
+                }
+                else if (mesh.material is MeshColorMaterial { map: { } map }) Check(map, "map");
+            });
+
+            void Check(Texture texture, string name)
+            {
+                if (TextureTarget(texture) is { } target && later.TryGetValue(target, out string? id))
+                    throw new RenderContractException("THREE_CUBE_READ_ORDER",
+                        $"CubeCamera.update reads '{name}' before {id}. Finish writing the numeric target before capture.");
+            }
         }
 
         private void FreezeCube()
@@ -154,10 +200,16 @@ public static partial class THREE
         {
             if (acceptedCube is not { } cube) return null;
             var target = cube.Camera.renderTarget;
+            int end = CubeBoundary(cube);
+            int preceding = 0;
+            for (int i = 0; i < end; i++)
+                if (commands[i].Scene is not null && !commands[i].LoadsTarget)
+                    preceding += i == mainDraw && commands[i].ScreenRect is not null ? 2 : 1;
             return new(CubeId, cube.Origin, cube.Size, requestedCube is not null && animation is not null, ToFloat(cube.Camera.near), ToFloat(cube.Camera.far),
                 cubeLayers, Prefilter: cubePrefilter ? new(8, 64) : null)
             {
                 CaptureIfMissing = true,
+                AfterViews = preceding,
                 GenerateMipmaps = cube.Sampler.Mip,
                 SampleColorFormat = target.type switch
                 {

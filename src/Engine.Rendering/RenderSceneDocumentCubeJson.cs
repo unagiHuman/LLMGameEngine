@@ -12,6 +12,7 @@ public static partial class RenderSceneDocumentJson
         Numbers(writer, "origin", [capture.Origin.X, capture.Origin.Y, capture.Origin.Z]);
         writer.WriteNumber("faceSize", capture.FaceSize);
         writer.WriteBoolean("update", capture.Update);
+        if (capture.AfterViews is { } after) writer.WriteNumber("afterViews", after);
         if (capture.CaptureIfMissing) writer.WriteBoolean("captureIfMissing", true);
         if (capture.GenerateMipmaps) writer.WriteBoolean("generateMipmaps", true);
         if (capture.SampleColorFormat is { } format) writer.WriteString("sampleColorFormat", format.ToString());
@@ -60,6 +61,8 @@ public static partial class RenderSceneDocumentJson
         bool hasMipmaps = cube.TryGetProperty("generateMipmaps", out var mipmaps);
         bool hasColorFormat = cube.TryGetProperty("sampleColorFormat", out _);
         bool hasClearColor = cube.TryGetProperty("clearColor", out _);
+        bool hasOrder = cube.TryGetProperty("afterViews", out var after);
+        if (hasOrder) fields = [.. fields, "afterViews"];
         if (hasCaptureIfMissing) fields = [.. fields, "captureIfMissing"];
         if (hasMipmaps) fields = [.. fields, "generateMipmaps"];
         if (hasColorFormat) fields = [.. fields, "sampleColorFormat"];
@@ -78,6 +81,7 @@ public static partial class RenderSceneDocumentJson
             exclude.ValueKind == JsonValueKind.Null ? null : exclude.GetUInt32(), options)
         {
             CaptureIfMissing = hasCaptureIfMissing && captureIfMissing.GetBoolean(),
+            AfterViews = hasOrder ? after.GetInt32() : null,
             GenerateMipmaps = hasMipmaps && mipmaps.GetBoolean(),
             SampleColorFormat = hasColorFormat ? EnumValue<RenderViewColorFormat>(cube, "sampleColorFormat") : null,
             ClearColor = hasClearColor ? Vector4Value(cube, "clearColor") : null

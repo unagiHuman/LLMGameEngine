@@ -90,8 +90,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordOutputViewports(ref int draws, ref int instanceDraws)
     {
+        int boundary = _renderViewTargets.Count + 1;
         foreach (var output in _outputViews)
         {
+            RecordCubeAt(boundary++, ref draws, ref instanceDraws);
             if (output.Scissor.Width <= 0 || output.Scissor.Height <= 0) continue;
             const PipelineStageFlags raster = PipelineStageFlags.ColorAttachmentOutputBit |
                 PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
