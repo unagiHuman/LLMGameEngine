@@ -392,7 +392,7 @@ internal static class ShaderJson
             allowPassEnvelope:true, allowPostViewEnvelope:true, allowNumericEnvelope:true, typedNumericEnvelope: true, topLevel: true);
         return program;
     }
-    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool previouslyValidated,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false,bool vertexFieldEnvelope=false,bool allowPostViewEnvelope=false,bool allowNumericEnvelope=false,IReadOnlyDictionary<string,NumericTextureLayout>? numericSamplers=null,bool typedNumericEnvelope=false,bool topLevel=false)
+    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool previouslyValidated,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false,bool vertexFieldEnvelope=false,bool allowPostViewEnvelope=false,bool allowNumericEnvelope=false,IReadOnlyDictionary<string,NumericTextureLayout>? numericSamplers=null,bool typedNumericEnvelope=false,bool topLevel=false,bool threeRasterEnvelope=false)
     {
         try
         {
@@ -562,7 +562,8 @@ internal static class ShaderJson
                 if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The GLSL translucent material must be the outer shader schema.");
                 Keys(root,"schemaVersion","stage","numericChecks","fragmentSource","fragmentLines","program");
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,sceneEnvelope:sceneEnvelope,extentEnvelope:extentEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                // The fragment graph is validated before the outer Three policy is attached, including nested vertex interfaces.
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,sceneEnvelope:sceneEnvelope,extentEnvelope:extentEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:EnumValue<ShaderNumericChecks>(root,"numericChecks")==ShaderNumericChecks.ThreeGpu);
                 if(String(root,"stage")!="fragment"||inner.Stage!=ShaderStage.Fragment||inner.HasGlslTranslucentMaterial||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid GLSL translucent material envelope.");
                 var origin=ReadGlslSpan(root.GetProperty("fragmentSource"));
@@ -581,7 +582,7 @@ internal static class ShaderJson
                 // The writer emits displacementBound only for displaced vertices; schema 46 (vertex field reads) may omit it.
                 bool displaced=schema==41||schema==46&&root.TryGetProperty("displacementBound",out _);
                 Keys(root,displaced?[..keys,"displacementBound"]:keys);
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,sceneEnvelope:sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:schema==46,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,sceneEnvelope:sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:schema==46,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope || EnumValue<ShaderNumericChecks>(root,"numericChecks")==ShaderNumericChecks.ThreeGpu);
                 if(inner.HasGlslTranslucentMaterial||inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid material vertex interface envelope.");
                 var vertexSource=root.GetProperty("vertexSource");
@@ -606,7 +607,7 @@ internal static class ShaderJson
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","GLSL vertex field reads require shader schema 46.");
                 if(!program.HasMaterialVertexInterface)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema 40 requires a material vertex interface.");
-                if (!previouslyValidated) ShaderValidation.Program(program);
+                if (!previouslyValidated) ShaderValidation.Program(program, threeRasterEnvelope:threeRasterEnvelope);
                 return program;
             }
             if (schema == 39)
@@ -632,14 +633,14 @@ internal static class ShaderJson
                     }
                     parsed.Add(new(String(item, "name"), EnumValue<ShaderValueType>(item, "returnType"), EnumValue<ShaderSemantic>(item, "returnSemantic"), parameters.ToArray(), bodyNodes.ToArray(), item.GetProperty("outputNodeId").GetInt32()));
                 }
-                return ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes, previouslyValidated, deviceMaterialAbi, parsed.ToArray(),sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                return ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes, previouslyValidated, deviceMaterialAbi, parsed.ToArray(),sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
             }
             if(schema==38)
             {
                 Keys(root,"schemaVersion","numericChecks","program");
                 var checks = EnumValue<ShaderNumericChecks>(root,"numericChecks");
                 if(checks == ShaderNumericChecks.PerNode || capacity!=ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid numeric checks envelope.");
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,deviceMaterialAbi,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,deviceMaterialAbi,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:checks==ShaderNumericChecks.ThreeGpu);
                 if(inner.NumericChecks!=ShaderNumericChecks.PerNode) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Duplicate numeric checks envelope.");
                 return inner.WithNumericChecks(checks);
             }
@@ -648,7 +649,7 @@ internal static class ShaderJson
                 Keys(root,"schemaVersion","colorOutputEncoding","program");
                 if(String(root,"colorOutputEncoding")!="DisplaySrgb")throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
                 if(root.GetProperty("program").GetProperty("schemaVersion").GetInt32()==37)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,deviceMaterialAbi,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes, previouslyValidated,deviceMaterialAbi,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
                 if(inner.ColorOutputEncoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
                 return inner.WithColorOutputEncoding(ColorOutputEncoding.DisplaySrgb);
             }
@@ -660,7 +661,7 @@ internal static class ShaderJson
                 long limit=root.GetProperty("inputBudgetBytes").GetInt64();
                 if(limit is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
                 RenderDeclarationBudget.Check(Encoding.UTF8.GetByteCount(json),limit);
-                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit, previouslyValidated,schema==35,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel);
+                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit, previouslyValidated,schema==35,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
             }
             string stageText=String(root,"stage");
             if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 33 and 36 are supported.");
@@ -832,7 +833,7 @@ internal static class ShaderJson
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Explicit GLSL derivatives require shader schema 51.");
             if (result.UsesImplicitImageSampling && numericSamplers is null)
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Implicit image samples require shader schema 52.");
-            if (!previouslyValidated) ShaderValidation.Program(result,vertexFieldEnvelope);
+            if (!previouslyValidated) ShaderValidation.Program(result,vertexFieldEnvelope,threeRasterEnvelope);
             if((schema==36)!=result.UsesTranscendentalExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Typed transcendental operations require schema36.");
             if(schema!=36&&(schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");
             if(!vertexFieldEnvelope&&result.UsesBufferExtent!=extentEnvelope)
