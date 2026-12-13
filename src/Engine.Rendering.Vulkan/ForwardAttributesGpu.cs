@@ -206,6 +206,8 @@ public sealed unsafe partial class ForwardRenderer
         Created();
     }
 
+    private bool _attributeStorageDeviceLocal;
+
     private void EnsureAttributeStorage(int bytes)
     {
         if (bytes == 0 || _attributeStorage is { } storage && storage.Bytes >= (ulong)bytes) return;
@@ -267,6 +269,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (_attributeStorage is not null) Free(_attributeStorage);
         _attributeStorage = next;
+        _vk.GetPhysicalDeviceMemoryProperties(_physical, out var properties);
+        _attributeStorageDeviceLocal = IsDeviceLocal(next, properties);
         _profileAttributeMemory = null;
         _uploadedAttributeStorage = [];
     }

@@ -32,7 +32,7 @@
 
 `ENGINE_GPU_PROFILE_COLOR_STATISTICS=1` は同じ Vulkan 機能で主ビューとオフスクリーンビューの不透明メッシュを数える。`colorStatistics.views` の各レコードは `passId`、`width`、`height`、`result`、`inputPrimitives`、`vertexInvocations`、`clippingPrimitives`、`fragmentInvocations` を持つ。追加の出力ビューポートとスキップしたビューは対象外。ビューの実ピクセル領域を分母にしてフラグメント起動数を比較する。計測時だけ有効な実験は [SDK の性能ガイド](../eng/binary-sdk/docs/render-performance.md#color-view-pipeline-statistics) を参照。
 
-色ビューの `view-publication/<id>` はオフスクリーン描画後の画像遷移と形式変換の区間で、`view-offscreen-<id>` に内包される。`ENGINE_GPU_PROFILE_DRAWS=1` は分離された半透明パスにも `transparent-draw/<material>/<program>/<object>/<instances>/<face>` を記録する。
+色ビューの `view-publication/<id>` はオフスクリーン描画後の画像遷移と形式変換の区間で、`view-offscreen-<id>` に内包される。`ENGINE_GPU_PROFILE_DRAWS=1` は分離された半透明パスにも `transparent-draw/<material>/<program>/<object>/<instances>/<face>` を記録する。追加ビューの色描画は `view-draw/<view>/<material>/<program>/<object>/<instances>/<face>`、同じ描画の深度先行分は `view-depth-draw/` で始まる同形式の ID で記録する。
 
 切り分け用に `ENGINE_GPU_PROFILE_SHADOW_REBIND=1` は連続する同一材質の再 bind を強制する。`ENGINE_GPU_PROFILE_SHADOW_SORT=1` は提出済みのバッチをプログラム・メッシュ順に並べる。`ENGINE_GPU_PROFILE_SHADOW_OPAQUE=1` は名前付き材質の影から切り抜きフラグメントを外す。後二者は深度結果や画質が変わり得る比較専用の設定。いずれも `ENGINE_GPU_PROFILE_DIRECTORY` を指定した場合だけ有効。
 
