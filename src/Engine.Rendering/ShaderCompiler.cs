@@ -368,7 +368,9 @@ public static class ShaderCompiler
                 lines.Add("struct _engineVertexResult { float4 position; float3 normal; "+(glslVertex?"uint fault; "+
                     string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
             var raster = program.SurfaceOutputs?.Raster?.Additional().ToArray();
-            if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+
+            int? threeColor = MaterialShaderAuthoring.IsGlslDiscard(program) && MaterialShaderAuthoring.WritesThreeRgba(program)
+                ? MaterialShaderAuthoring.ThreeCutoutColor(program) : null;
+            if(surface)lines.Add("struct _engineSurface { float4 baseColor; "+(threeColor.HasValue ? "float threeAlpha; " : "")+"float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+
                 (program.SurfaceOutputs.ThreePbrFactors is not null ? "float2 threePbrFactors; " : "") + (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+
                 (raster is null ? "" : string.Concat(raster.Select((_, index) => $"float4 raster{index}; ")))+"};");
             if(paired)
@@ -556,6 +558,7 @@ public static class ShaderCompiler
                 EmitRange(0,shaderNodes.Length,coordinateGroups);
             }
             if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+(outputs.FragmentDepth is {} depth?$"{resultName}.deviceDepth=_engineN{depth};":"")
+                +(threeColor is { } rgbaNode ? $"{resultName}.threeAlpha=_engineN{rgbaNode}.w;" : "")
                 +(outputs.ThreePbrFactors is { } factors ? $"{resultName}.threePbrFactors=_engineN{factors};" : "")
                 +(outputs.Physical is {} p
                     ? $"{resultName}.coatAnisotropy=_engineN{p.CoatAnisotropy};{resultName}.coatNormal=_engineN{p.CoatNormal};"
@@ -682,7 +685,7 @@ public static class ShaderCompiler
 
 internal static class ShaderValidation
 {
-    internal static void Program(ShaderProgram program,bool vertexFieldEnvelope=false)
+    internal static void Program(ShaderProgram program,bool vertexFieldEnvelope=false,bool threeRasterEnvelope=false)
     {
         if(program.UsesOutlinedComputeValidation&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:program.Stage.ToString());
         if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions||program.UsesFunctionNumericComponents||program.UsesFunctionExtendedNumericExpressions||program.UsesTranscendentalExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment or ShaderStage.Vertex))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute, Fragment or Vertex.",actual:program.Stage.ToString());
@@ -763,7 +766,8 @@ internal static class ShaderValidation
             if(node.Operation==ShaderOperation.Sample2DWhen&&program.Stage!=ShaderStage.Compute)
                 throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
-            Node(node, previous, functions, resources, graphFunctions);
+            Node(node, previous, functions, resources, graphFunctions,
+                (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null);
             if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
             { if (!symbols.Add(node.Name!)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.", node); parameters++; }
             previous.Add(node);
@@ -906,7 +910,8 @@ internal static class ShaderValidation
     }
 
     internal static void Node(ShaderNode node, IReadOnlyList<ShaderNode> previous, IReadOnlyDictionary<string, ShaderNativeFunction> functions,
-        IReadOnlyDictionary<string, ShaderResourceBinding>? resources = null, IReadOnlyDictionary<string, ShaderGraphFunction>? graphFunctions = null)
+        IReadOnlyDictionary<string, ShaderResourceBinding>? resources = null, IReadOnlyDictionary<string, ShaderGraphFunction>? graphFunctions = null,
+        bool threeRaster = false)
     {
         if (!Enum.IsDefined(node.Operation) || !Enum.IsDefined(node.Type) || !Enum.IsDefined(node.Semantic)) throw ShaderErrors.Fail("SHADER_ENUM", "A node contains an unknown operation, type or semantic.", node);
         if (node.Source is null || node.Source.File is not { Length: > 0 and <= 4096 } || node.Source.Symbol is not { Length: <= 4096 } || node.Source.Line < 0 || node.Source.Column < 0)
@@ -1013,7 +1018,8 @@ internal static class ShaderValidation
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
             case ShaderOperation.BufferExtent:
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
-                    &&extentResource.Kind=="storageBuffer"&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
+                    &&(extentResource.Kind=="storageBuffer" || threeRaster && extentResource.Kind=="texture2D")
+                    &&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Count(resources![node.Name!].HasTexelLevel ? 1 : 0);
                 if (node.Arguments.Length == 1)
                     Require(A(0).Type == ShaderValueType.Float && A(0).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
@@ -1050,7 +1056,9 @@ internal static class ShaderValidation
                 Count(texelResource.HasTexelLevel ? 2 : 1);
                 if (node.Arguments.Length == 2)
                     Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
-                Require(texelResource.Kind=="storageBuffer"&&texelResource.Type==ShaderValueType.Float4&&texelResource.Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
+                Require((texelResource.Kind=="storageBuffer" && texelResource.Semantic==ShaderSemantic.None ||
+                    threeRaster && texelResource.Kind=="texture2D") && texelResource.Type==ShaderValueType.Float4 &&
+                    node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
             case ShaderOperation.SampleImageImplicit:
                 bool imageFootprint = node.Arguments.Length == 3;

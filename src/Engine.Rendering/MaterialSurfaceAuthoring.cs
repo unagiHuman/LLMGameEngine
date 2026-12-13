@@ -125,6 +125,54 @@ public static partial class MaterialShaderAuthoring
         "f0","one","f","diffuse","specular","linear","mapped","local","world"
     };
 
+    // Three ShaderMaterial writes RGBA even with blending disabled. Keep the exact
+    // legacy shader source for a literal alpha of one, including existing packages.
+    internal static bool WritesThreeRgba(ShaderProgram program)
+    {
+        if (!program.UsesThreeGpuMath || program.SurfaceOutputs is not { Raster: null } surface ||
+            !IsGlslOpaqueEntry(program.EntryPoint) || IsGlslLit(program) || IsAlphaToCoverage(program))
+            return false;
+        int baseColor = IsGlslDiscard(program) ? ThreeCutoutColor(program) : surface.BaseColor;
+        var nodes = program.NodeData;
+        // GlslOutputs.Material tags vec4(0,0,0,rgba.w) by adding a linear zero.
+        var color = nodes[baseColor];
+        if (color.Operation == ShaderOperation.Add &&
+            nodes[color.Arguments[1]] is { Operation: ShaderOperation.Constant, Values: [_, _, _, 0f] })
+            color = nodes[color.Arguments[0]];
+        // Peel only the base color, the optional cutout copy and the author's vec4.
+        for (int i = 0; i < 3; i++)
+        {
+            // A discard followed by an unconditional assignment is lowered as
+            // select(test || !test, assigned, initial). No other branch is assumed.
+            if (color.Operation == ShaderOperation.Select)
+            {
+                var condition = nodes[color.Arguments[0]];
+                if (condition.Operation != ShaderOperation.Or ||
+                    nodes[condition.Arguments[1]] is not { Operation: ShaderOperation.Not } complement ||
+                    complement.Arguments[0] != condition.Arguments[0]) break;
+                color = nodes[color.Arguments[1]];
+            }
+            if (color is { Operation: ShaderOperation.Constant, Values: [_, _, _, 1f] }) return false;
+            if (color.Operation is not (ShaderOperation.NumericConstruct or ShaderOperation.Compose)) break;
+            var alpha = nodes[color.Arguments[^1]];
+            if (alpha is { Operation: ShaderOperation.Constant, Values: [1f] }) return false;
+            if (alpha is not { Operation: ShaderOperation.Components, Values: [3f] }) break;
+            color = nodes[alpha.Arguments[0]];
+        }
+        return true;
+    }
+
+    // BuildSurface stores coverage in Compose(Rgb(baseColor), coverage).
+    // Use the original input for the HDR alpha without changing the shadow test.
+    internal static int ThreeCutoutColor(ShaderProgram program)
+    {
+        var color = program.NodeData[program.SurfaceOutputs!.BaseColor];
+        if (color.Operation != ShaderOperation.Compose ||
+            program.NodeData[color.Arguments[0]].Operation != ShaderOperation.Rgb)
+            throw ShaderErrors.Fail("SHADER_THREE_CUTOUT_ALPHA", "Rebuild the Three cutout with GlslOutputs.Material to retain its RGBA output.", color);
+        return program.NodeData[color.Arguments[0]].Arguments[0];
+    }
+
     private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false,bool transcendental=false,bool threeGpu=false)
     {
         if (threeGpu)
@@ -377,6 +425,11 @@ public static partial class MaterialShaderAuthoring
                 output = " float alpha=_engineAuthoredSurface.baseColor.w; float fresnel=lerp(max(f0.x,max(f0.y,f0.z)),1,pow(1-saturate(dot(n,view)),5));" +
                     " FragmentOutput o;o.color=float4(max(linear,0)*alpha,alpha*(1-_engineAuthoredSurface.threePbrFactors.y*(1-metallic)*(1-fresnel)));";
             if (hdr && alphaToCoverage) { cutout = ""; output = AlphaToCoverageOutput; }
+            if (hdr && WritesThreeRgba(fragment))
+            {
+                string alpha = IsGlslDiscard(fragment) ? "threeAlpha" : "baseColor.w";
+                output = $" FragmentOutput o;o.color=float4(linear,_engineAuthoredSurface.{alpha});";
+            }
             if (hdr && fragment.UsesThreeGpuMath) output = output.Replace("max(linear,0)", "linear", StringComparison.Ordinal);
             if (writesDepth)
             {

@@ -195,7 +195,8 @@ public sealed partial class ShaderGlslCompiler
                             break;
                         }
                         bool implicitSample = name is "texture" or "texture2D" || ThreeControlFlow && name == "textureCube";
-                        if (!implicitSample || call.Arguments.Length != 2) break;
+                        if (!implicitSample || call.Arguments.Length != 2 &&
+                            !(name is "texture" or "texture2D" && call.Arguments.Length == 3)) break;
                         if (call.Arguments[0] is not Name sampler)
                         {
                             RejectFootprint("implicit LOD uses a sampler expression inside the region", call.Span);
@@ -279,7 +280,7 @@ public sealed partial class ShaderGlslCompiler
                     call.Identifier.Text is "float" or "vec2" or "vec3" or "vec4" && call.Arguments.All(Available),
                 _ => false
             };
-            static Expression Coordinate(Call call) => call.Arguments[^1];
+            static Expression Coordinate(Call call) => call.Arguments.Length == 1 ? call.Arguments[0] : call.Arguments[1];
 
             InspectStatement(statement);
             var helperCoordinates = new List<(Call Call, FootprintCall Invocation, ShaderSampled2D? Resource, Expression Coordinate)>();

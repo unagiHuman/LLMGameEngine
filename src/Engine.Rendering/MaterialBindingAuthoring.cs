@@ -180,6 +180,10 @@ public static partial class MaterialShaderAuthoring
                 s.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{return {texture}.SampleLevel({sampler},uv,lod);}}");
                 s.AppendLine($"float4 _engineSampleImage_{name}(float2 uv){{return {texture}.Sample({sampler},uv);}}");
                 s.AppendLine($"float4 _engineSampleImage_{name}(float2 uv,float2 dx,float2 dy){{return {texture}.SampleGrad({sampler},uv,dx,dy);}}");
+                if (program.UsesBufferExtent && program.NodeData.ToArray().Any(n => n.Operation == ShaderOperation.BufferExtent && n.Name == name))
+                    s.AppendLine($"float2 _engineBufferExtent_{name}(){{uint w,h;{texture}.GetDimensions(w,h);return float2(w,h);}}");
+                if (program.UsesBufferExtent && program.NodeData.ToArray().Any(n => n.Operation == ShaderOperation.SampleBufferTexel && n.Name == name))
+                    s.AppendLine($"float4 _engineLoadBufferTexel_{name}(float2 p){{return {texture}.Load(int3(int2(p),0));}}");
                 continue;
             }
             s.AppendLine($"float4 _engineMaterialLevel{i}(float2 uv,int level,bool linear,bool repeat){{uint w,h,count;{texture}.GetDimensions(level,w,h,count);int2 size=int2(w,h);uv=repeat?frac(uv):saturate(uv);if(!linear)return {texture}.Load(int3(engineAddressTexel(int2(floor(uv*float2(size))),size,repeat),level));float2 p=uv*float2(size)-.5;int2 low=int2(floor(p));float2 f=frac(p);float4 a={texture}.Load(int3(engineAddressTexel(low,size,repeat),level)),b={texture}.Load(int3(engineAddressTexel(low+int2(1,0),size,repeat),level)),c={texture}.Load(int3(engineAddressTexel(low+int2(0,1),size,repeat),level)),d={texture}.Load(int3(engineAddressTexel(low+int2(1,1),size,repeat),level));return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);}}");

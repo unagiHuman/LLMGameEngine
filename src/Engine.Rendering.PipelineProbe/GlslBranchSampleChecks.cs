@@ -215,6 +215,68 @@ internal static class GlslBranchSampleChecks
             ShaderAuthoringInspection.InspectGlslControl(ImplicitHelper("", "p", "readLayer(vUv) + readLayer(vUv * 3.0)"))
                 is { Branches: 0, Eager: > 0 },
             "A region with multiple implicit footprints keeps the original filtering.");
+        foreach (bool cutout in new[] { false, true })
+        foreach (bool unitAlpha in new[] { true, false })
+        {
+            var shader = new Engine.Three.THREE.ThreeMaterialRecipe("rgbaTest",
+                new Engine.Three.THREE.ShaderMaterial(new()
+                {
+                    vertexShader = "varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+                    fragmentShader = "varying vec2 p; void main(){ " + (cutout ? "if (p.y < 0.4) discard;" : "") +
+                        "gl_FragColor=vec4(p,0.0," + (unitAlpha ? "1.0" : "3.5") + "); }"
+                })).Cook();
+            var fragment = ShaderJson.Read(shader.Fragment.CanonicalJson);
+            var output = ShaderCompiler.GenerateMaterialFragment(fragment, shader.Vertex, MaterialShaderAuthoring.AbiFor(fragment, shader.Vertex));
+            Check((cutout ? "rgba-cutout" : "rgba-opaque") + (unitAlpha ? "-unit" : ""),
+                output.Success && MaterialShaderAuthoring.WritesThreeRgba(fragment) == !unitAlpha &&
+                output.GeneratedSource.Contains(".threeAlpha=_engineN", StringComparison.Ordinal) == (cutout && !unitAlpha) &&
+                fragment.IrSha256 == shader.Fragment.IrSha256,
+                "An HDR fourth channel survives opaque output independently of discard coverage.");
+        }
+
+        ShaderProgram ThreeRead(string expression, bool target)
+        {
+            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.ThreeGpu);
+            var compiler = GlslInputs.Material(graph, graph.Constant(0f));
+            compiler.ThreeControlFlow = true;
+            var input = target ? graph.Texture2D("inputMap", ShaderSemantic.None)
+                : graph.ThreeUploadedImage("inputMap", new Engine.Three.THREE.DataTexture(new byte[64], 4, 4)
+                {
+                    generateMipmaps = true, minFilter = Engine.Three.THREE.LinearMipmapLinearFilter
+                });
+            input.ThreeTarget = target;
+            compiler.BindResource("inputMap", input);
+            var result = compiler.CompileMaterial($$"""
+                uniform sampler2D inputMap;
+                varying vec2 vUv;
+                void main() {
+                    vec4 c = vec4(0.0);
+                    if (vUv.x > 0.25) c = {{expression}};
+                    gl_FragColor = c;
+                }
+                """, "material-read.glsl");
+            return graph.BuildSurface("threeRead", GlslOutputs.Material(graph, result), deviceMaterialAbi: true);
+        }
+        var biased = ThreeRead("texture(inputMap, vUv, -1.0)", false);
+        int start = biased.Nodes.First(n => n.Name == "if").Id;
+        var read = biased.Nodes.Single(n => n.Operation == nameof(ShaderOperation.SampleImageImplicit));
+        Check("bias-footprint", read.Id > start && read.Arguments.Length == 3 &&
+            read.Arguments.Skip(1).All(i => biased.Nodes[i].Operation == nameof(ShaderOperation.Scale) &&
+                biased.Nodes[i].Arguments[0] < start),
+            "Bias scales the two UV derivatives prepared before the branch.");
+        var fetched = ThreeRead("texelFetch(inputMap, ivec2(1, 2), 0)", true);
+        Check("raster-texel", ShaderJson.Read(fetched.CanonicalJson).IrSha256 == fetched.IrSha256 && fetched.Nodes.Any(n => n.Operation == nameof(ShaderOperation.BufferExtent)) &&
+            fetched.Nodes.Any(n => n.Operation == nameof(ShaderOperation.SampleBufferTexel)),
+            "A raw raster depth read uses the target extent and an unfiltered texel.");
+        foreach (var (expression, target, code) in new[] {
+            ("texelFetch(inputMap, ivec2(0), 1)", true, "SHADER_GLSL_SAMPLE_LOD0"),
+            ("texture(inputMap, vUv, vec2(1.0))", false, "SHADER_GLSL_TYPE") })
+        {
+            string? diagnostic = null;
+            try { ThreeRead(expression, target); }
+            catch (ShaderBuildException e) { diagnostic = e.Diagnostic.Code; }
+            Check("reject-" + code, diagnostic == code, expression);
+        }
         return checks.ToArray();
     }
 }
