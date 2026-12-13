@@ -148,12 +148,64 @@ internal static partial class Program
                 optInCutout.AuthoringWarnings.Any(d => d is { Code: "SHADER_GLSL_CONTROL_EAGER", Severity: "warning", Hint: not null } && d.Actual!.Contains("discard")),
                 "a prior operand can be hoisted, and derivative and cutout fallbacks warn with a source and a hint");
 
-            THREE.ThreeMaterialProgram Cutout(string body) => new THREE.ThreeMaterialRecipe("cutout",
+            const string helper = "bool cut(float u){if(u<0.5) discard; return true;} bool outer(float u){return cut(u);}";
+            const string maskedCall = "bool b = vUv.x > 0.25 && outer(vUv.x);";
+            var helperSurface = Surface(helper + "void main(){" + maskedCall + "gl_FragColor=vec4(1.0);}");
+            var litGraph = new ShaderGraphBuilder();
+            var litHelper = litGraph.BuildSurface("litHelper", GlslInputs.Material(litGraph, litGraph.Constant(0f))
+                .CompileLitMaterial(helper + "void main(){" + maskedCall + "}"));
+            foreach (var program in new[] { helperSurface, litHelper })
+            {
+                var restored = ShaderProgram.ParseJson(program.CanonicalJson);
+                Check("glsl-helper-discard-" + program.EntryPoint, MaterialShaderAuthoring.CastsMaskedShadow(restored) &&
+                    BranchValue(restored, .125f).BaseColor.W == 1 && BranchValue(restored, .375f).BaseColor.W == 0 &&
+                    BranchValue(restored, .75f).BaseColor.W == 1, "nested discard respects short circuit and survives serialization");
+            }
+            void RejectHelper(string label, string code, Action compile)
+            {
+                try { compile(); throw new Exception(label + " unexpectedly compiled"); }
+                catch (ShaderBuildException error) { Check(label, error.Diagnostic.Code == code, error.Diagnostic.ToString()); }
+            }
+            const string stage = "SHADER_GLSL_DISCARD_STAGE";
+            const string helperOutside = "void kill(){discard;} void main(){kill();}";
+            RejectHelper("helper-vertex", stage, () => Vertex(helperOutside));
+            RejectHelper("helper-post", stage, () => GlslInputs.Post(new ShaderGraphBuilder())
+                .CompilePost("void kill(){discard;} void mainImage(out vec4 c,in vec2 p){kill();}"));
+            RejectHelper("helper-compute", stage, () => GlslInputs.Pass(new ShaderGraphBuilder()).CompilePass(helperOutside));
+            RejectHelper("helper-transparent", stage, () =>
+            {
+                var g = new ShaderGraphBuilder();
+                GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(helperOutside);
+            });
+            RejectHelper("helper-recursion", "SHADER_GLSL_UNSUPPORTED", () =>
+                Surface("void kill(){kill(); discard;} void main(){kill();}"));
+            RejectHelper("helper-shadow", "SHADER_GLSL_DISCARD_SHADOW", () =>
+                Surface(helper + "void main(){outer(dFdx(vUv.x));gl_FragColor=vec4(1.0);}"));
+            ShaderProgram TextureCutout(string sample)
+            {
+                var g = new ShaderGraphBuilder();
+                var compiler = GlslInputs.Material(g, g.Constant(0f));
+                compiler.BindResource("leaf", g.Texture2D("leaf"));
+                var color = compiler.CompileMaterial("uniform sampler2D leaf; void cut(vec2 p){if(" + sample +
+                    ".a < 0.5)discard;} void main(){cut(vUv);gl_FragColor=vec4(1.0);}");
+                return g.BuildSurface("leafCutout", GlslOutputs.Material(g, color));
+            }
+            RejectHelper("helper-shadow-mip", "SHADER_GLSL_DISCARD_SHADOW", () => TextureCutout("texture(leaf,p)"));
+            Check("helper-shadow-lod", MaterialShaderAuthoring.CastsMaskedShadow(TextureCutout("textureLod(leaf,p,0.0)")),
+                "explicit level is available in both projections");
+
+            THREE.ThreeMaterialProgram Cutout(string body, string helpers = "") => new THREE.ThreeMaterialRecipe("cutout",
                 new THREE.ShaderMaterial(new()
                 {
                     vertexShader = "varying vec2 tex; void main() { tex = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-                    fragmentShader = "varying vec2 tex; void main() { " + body + " }"
+                    fragmentShader = "varying vec2 tex; " + helpers + "void main() { " + body + " }"
                 })).Cook();
+            var nestedCutout = Cutout("float d=widthOf(tex.x); outer(tex.x); float x=d; if(tex.y>0.5)x=0.0; gl_FragColor=vec4(x,x,x,1.0);",
+                helper + "float widthOf(float x){return abs(dFdx(x));}");
+            Check("three-helper-discard-order", nestedCutout.Fragment.ThreeShadowCoverage is not null &&
+                ShaderAuthoringInspection.InspectGlslControl(nestedCutout.Fragment) is { Branches: >= 2, Eager: 0 } &&
+                !nestedCutout.Fragment.AuthoringWarnings.Any(d => d.Code == "SHADER_GLSL_DISCARD_DEFERRED"),
+                "uniform derivative before nested discard preserves runtime color control and shadow coverage");
             var colorCutout = Cutout("if (tex.x < 0.25) discard; float x = 0.0; if (tex.y > 0.5) x = dFdx(tex.x); gl_FragColor = vec4(x, x, x, 1.0);");
             var restoredCutout = ShaderProgram.ParseJson(colorCutout.Fragment.CanonicalJson);
             var colorSlang = ShaderCompiler.GenerateMaterialFragment(restoredCutout, colorCutout.Vertex,

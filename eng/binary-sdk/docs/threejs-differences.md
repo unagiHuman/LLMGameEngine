@@ -81,7 +81,7 @@ The Windows Forward device and Cook determine the shader, texture, geometry and 
 | Shader Cook budget | Development and product Cook use up to one sixteenth of the available device-local Vulkan heap, capped at 512 MiB per Cook job. The cache count allows one entry per 2 MiB and a product file uses up to one thirty-second of that Cook budget, capped at 2 MiB and subject to its shader IR limit. An offline Cook without Forward Vulkan hardware uses the compatibility budget. Set `material.name` to identify a shader in budget diagnostics. |
 | Scene data budget | Three uses up to one thirty-second of the available device-local Vulkan heap, capped at 256 MiB of input. Canvas checks 24 bytes per pixel for the bitmap, clip and linear upload. DataTexture checks 16 bytes per pixel for the expanded linear data and counts all declared DataTextures together. The native limit is one quarter of the available heap, up to 2048 MiB, and includes both owners and staging during a live update. To request more input or Canvas capacity, set `skeleton-three-data-budget.txt` to a whole number of MiB, up to one sixteenth of the available heap and at most 512 MiB. Rebuild the product or restart the development session. |
 | Resident GPU memory | A DataTexture used through Three image samplers keeps its declared image format and mip chain on the GPU. Sampler settings can share that image. A 1024×1024 RGBA8 image with all mip levels contributes 5,592,404 payload bytes plus Vulkan alignment. An additional numerical buffer is needed when the same resource also has a storage-buffer consumer. Upload storage is retired after the consuming submission completes, including updates submitted through `needsUpdate`. A GPU1 frame can present straight from the packed output into its shared display slot. Readback or an image overlay can still require a local output image. |
-| GPU allocations during a live edit | A Windows development candidate on the same Vulkan device can reuse unchanged geometry and uploaded textures, identical packed view instance rows, and matching Three render targets that are drawn again before sampling. Inactive or previous-frame view images and History retain their existing ownership rules. Updating a borrowed texture or instance buffer during validation gives the candidate private storage. Run `dev-game.ps1 stats` for native bytes and the largest categories, or add `-Json` for the full receipt. See [GPU memory diagnostics](render-diagnostics.md#device_budget_memory). |
+| GPU allocations during a live edit | A Windows development candidate on the same Vulkan device can reuse unchanged geometry and uploaded textures, identical packed view instance rows, and compatible scratch buffers. Three render targets that can be skipped stay private to the owner so a rejected candidate cannot overwrite their contents. Updating a borrowed texture or instance buffer during validation gives the candidate private storage. Run `dev-game.ps1 stats` for native bytes and the largest categories, or add `-Json` for the full receipt. See [GPU memory diagnostics](render-diagnostics.md#device_budget_memory). |
 
 ## Shader declarations
 <!-- Search terms: defines; gl_Position; gl_FragColor; gl_FragCoord; gl_FrontFacing; onBeforeCompile; AlwaysDepth; LessEqualDepth; depthFunc; THREE_GLSL3_OUTPUT; THREE_SHADER_GLSL -->
@@ -117,7 +117,23 @@ Use `new THREE.ShaderMaterial(new() { uniforms = new() { ["name"] = new(value) }
 | Lights | `Scene.add()` accepts ambient, hemisphere, directional, point and spot lights. Lights and targets follow their world transforms. Light colors are linear after hex conversion. Punctual lights use the Forward candela falloff, with `distance = 0` for no cutoff and `decay = 2` by default. Forward folds ambient into the sky and ground colors. Use one hemisphere and up to 16 visible lights. Lit views share one scene light configuration. |
 | Shadows | Turn on `renderer.shadowMap.enabled` and set `castShadow` on a directional light and its casters. Set `receiveShadow` on lit meshes. Directional, `PointLight` and `SpotLight` cast shadows; up to four lights share one depth array (one layer per directional or spot light, six cube faces per point light, all at the largest `mapSize`). `mapSize` is a square power of two from 16 to 4096 within device budget; `THREE_SHADOW_CAPACITY` and `THREE_SHADOW_BUDGET` name the casting lights and the bytes needed. The directional orthographic lens is read from `light.shadow.camera`. Point and spot shadows read `shadow.camera.near` and `far`; a positive light `distance` replaces `far`, and the spot cone sets the fov (`shadow.focus` must stay 1). `bias` is normalized depth and `normalBias` is in world units. `PCFShadowMap` and `PCFSoftShadowMap` use Forward PCF with receiver-plane correction. `BasicShadowMap` uses zero filter radius. `VSMShadowMap` is rejected. |
 | Fog | `Scene.fog` supports `Fog` and `FogExp2`. Built-in materials default to `fog = true`. A direct screen draw mixes by view depth after lighting, tone mapping and output encoding, before alpha blend. The fog color receives output encoding only. Render targets and authored post pipelines keep linear fog. Use one fog configuration for the lit scene and its views. `ShaderMaterial.fog` is unsupported. |
-| Draw order | Create shader materials, quads, render targets and data textures in `Create()`. A frame may add, remove or reorder offscreen scene draws. It may toggle cooked, window-sized byte or float fullscreen passes in their cooked order. Chains with reduced or half-float targets keep the intermediate pass list and non-view sampler bindings from Cook. The final screen shader, main target identity, and numeric prepasses are fixed. A target's first draw initializes color and depth. Use `autoClear = false` for consecutive scene draws with the same camera and an empty overlay background. Author uniforms are shared for the frame. The renderer supports up to 32 distinct scene visibility selections. Returning later to a target already drawn in the same frame is unsupported. |
+| Draw order | Declare every possible draw in the first callback. [Conditional render](#conditional-render) keeps the relative order and skips the requested producers. Chains with reduced or half-float targets keep their non-view sampler bindings. Use `autoClear = false` for consecutive scene draws with the same camera and an empty overlay background. Author uniforms are shared for the frame. The renderer supports up to 32 distinct visibility selections. See “Overlay after a copy” for interrupted draws. |
+
+## Discard in a fragment function
+<!-- Search terms: discard in function; discard in helper; nested discard; SHADER_GLSL_DISCARD_SHADOW -->
+
+An opaque `ShaderMaterial` can call a helper that executes `discard`, including through another function. The color mask and directional shadow both use the condition and the branches that lead to the call. Recursive calls are unsupported.
+
+```glsl
+varying vec2 tex;
+void clipEdge(vec2 p) { if (p.y < 0.2) discard; }
+void main() {
+    clipEdge(tex);
+    gl_FragColor = vec4(tex, 0.0, 1.0);
+}
+```
+
+Use UVs or an explicit `textureLod` for the helper's decision. A derivative or implicit mip footprint in that condition raises [SHADER_GLSL_DISCARD_SHADOW](render-diagnostics.md#shader_glsl_discard_shadow). Existing `discard` statements in `main` retain the pass-local raster behavior described above. For shading, compute derivatives unconditionally before the call.
 
 ## Texture data
 <!-- Search terms: DataUtils; DataUtils.toHalfFloat; DataUtils.fromHalfFloat; HalfFloatType; RGBAFormat; RedFormat; UnsignedByteType; NearestFilter; ClampToEdgeWrapping; PMREMGenerator.fromScene; PMREMGenerator; TextureLoader -->
@@ -138,6 +154,28 @@ Use `new THREE.WebGLRenderTarget(width, height, new() { depthTexture = new THREE
 | Overlay after a copy | `setRenderTarget(rt); render(scene, camera); setRenderTarget(saved); copy.render(renderer); renderer.autoClear = false; setRenderTarget(rt); render(overlay, camera);` keeps the color and depth of `rt`. Use the same camera. The copy must be an opaque fullscreen pass that writes every pixel, and the order, scenes, camera and copy sources stay as on the first frame. It is not available with a depth-compare sampler, `clearDepth()` or a partial viewport. To return to the screen, draw the scene to `null` first. [Example](../examples/three-targets/ORDER.md). |
 | MSAA target | `samples = 2`, `4` or `8` on a single main-scene target resolves color before the next pass reads it. The default is 0. MSAA cannot be combined with MRT, overlays after a copy, or reduced or half-precision intermediate post. [Example](../examples/three-targets/ORDER.md#主場面の-msaa). |
 | Depth-only light camera | Attach a `depthTexture` and render an `OrthographicCamera` before the main scene on Windows Forward. A cooked light target without an initial color binding can start without color and object IDs. Keep color from the first frame by binding `target.texture` to a cooked material or fullscreen sampler in `Create()`. The Three host reports each decision and later promotion as `THREE_TARGET_COLOR` in `threeDiagnostic`. Use `depthOnly = true` to require depth-only and diagnose an explicit color binding with `THREE_TARGET_DEPTH_ONLY`. A development save rechecks the initial readers before accepting the replacement. |
+
+## Conditional render
+<!-- Search terms: conditional render; skip pass; render only when; THREE_PASS_NOT_COOKED; THREE_PASS_ORDER; skip reflection -->
+
+Call each possible `render` at time zero in the initial view. Later frames can skip an offscreen draw. The target keeps its last color and attached depth until it is written again or resized. A scene target read before its first write starts with its declared clear color and far depth. The main scene and screen output still run each frame.
+
+Inside `ThreeScene.Create()`, with a reflection scene, camera and target already created, update the reflection every other frame. The main material can sample `mirror.texture` on every frame.
+
+```csharp
+renderer.setAnimationLoop(ms =>
+{
+    if ((int)System.Math.Round(ms * .064) % 2 == 0)
+    {
+        renderer.setRenderTarget(mirror);
+        renderer.render(reflected, mirrorCamera);
+    }
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+});
+```
+
+Keep the target, scene, camera, fullscreen material and attachment layout of each call. Matching consumes identical calls in declaration order. Changing their relative order raises `THREE_PASS_ORDER`. An extra call raises `THREE_PASS_NOT_COOKED` in both development and the product. Include it in the initial callback and cook again. The product reports `GAME_RENDER_REJECTED` followed by the diagnostic code and exits with status 2.
 
 ## CanvasTexture and texture uploads
 <!-- Search terms: CanvasTexture; CanvasElement; CanvasRenderingContext2D; getContext; document.createElement; leaf canvas; texture needsUpdate; generateMipmaps; texture minFilter; DataTexture -->
@@ -199,7 +237,7 @@ Use `THREE.FullScreenQuad` from `Engine.Three.THREE` for a fullscreen pass. For 
 
 The generated `game-three` accepts view names `1` through `9`. Change `GameRules.ViewNames` to use other names. A request such as `--view 3` exposes `"?view=3"` through `window.location.search`. Without a requested view the string is empty. `URLSearchParams` is available through the template's `using Engine.Three.Addons;`. Call `get("view")` for the first value or `has("view")` to test for the key. A missing key returns `null` from `get`.
 
-During runtime `Create()` sees the initial request, while Cook has an empty query. A value saved during `Create()` stays fixed until the scene is recreated. Read the query in the animation callback for each view in `dev-game.ps1 update -Views '1..9' -Capture <new-directory>`. Use it for camera and other frame values while keeping the Cook-time declarations stable. See [the three-view example](../examples/three-views/README.md).
+The generated host runs `Create()` and the time-zero declaration with the same empty query as Cook. The requested view applies from the first displayed frame. Read the query in the animation callback for each view in `dev-game.ps1 update -Views '1..9' -Capture <new-directory>`. Use it for camera and other frame values while keeping the Cook-time declarations stable. See [the three-view example](../examples/three-views/README.md).
 
 ## EffectComposer
 
@@ -225,12 +263,12 @@ Add `using Engine.Three.Addons;` and `using static Engine.Three.Addons.PostShade
 | `THREE_SHADER_GLSL` | Check the indicated symbol and line. Declare the matching vertex output, fragment input or uniform before use. A C# uniform entry alone does not declare the GLSL variable. |
 | `THREE_TARGET_FEEDBACK` | A pass reads the target it writes. Write to another target and read that one. |
 | `THREE_VIEW_CAMERA_PROJECTION`, `THREE_VIEW_CAMERA_TRANSFORM` | Update the projection with `camera.updateProjectionMatrix()` and remove scale or shear from the camera hierarchy. Set `filmOffset` / `setViewOffset` of a split-screen camera in `Create()` so the first render is already off-center. |
-| `THREE_MATERIAL_NOT_COOKED`, `THREE_TARGET_NOT_COOKED`, `THREE_DATA_NOT_COOKED` | Construct these objects inside `Create()`. For a dormant intermediate shader, construct its `FullScreenQuad` there as well. |
-| `THREE_COLOR_PLAN_CHANGED`, `THREE_MAIN_TARGET_CHANGED` | Keep the final screen shader, main target identity and numeric prepasses. Keep intermediate quads in their cooked order. |
+| `THREE_MATERIAL_NOT_COOKED`, `THREE_TARGET_NOT_COOKED`, `THREE_DATA_NOT_COOKED` | Construct these objects inside `Create()`. Call every conditional quad in the initial animation callback. |
+| `THREE_COLOR_PLAN_CHANGED`, `THREE_MAIN_TARGET_CHANGED` | Keep the final screen shader and main target identity. Keep intermediate quads in their cooked order. |
 | `THREE_TARGET_LAYOUT_CHANGED`, `THREE_MAIN_TARGET_SIZE`, `RENDER_VIEW_ATTACHMENT_BUDGET` | Preserve sampler and depth layout. Match the main and color targets to the window. Reduce the extent of oversized additional views. |
 | `AUTHORING_COOK_CACHE_CAPACITY`, `SHADER_PRODUCT_BUDGET` | Share GLSL and vary uniforms to reduce distinct entries, or simplify or split a reported large shader. Cook on a Vulkan adapter with more available device memory to raise a smaller device-derived limit. |
 | `THREE_DESCRIPTOR_LIMIT` | Read the named program, stage and inputs. The selected Vulkan device supplies the sampler and sampled-image limits, analogous to `MAX_TEXTURE_IMAGE_UNITS`, and the storage-buffer and pipeline-layout limits. |
-| `THREE_SAMPLER_CHANGED`, `THREE_SAMPLER_ORDER` | Inside `ThreeScene.Create()` a sampler uniform may be assigned another texture after the material is constructed (for example a placeholder replaced by a baked `DataTexture`); Cook binds the value it holds when `Create()` returns. After Cook, switch only between compatible producers. Draw intermediate color producers before sampling them. To retain a scene view across frames, use an alternate target. A numerical quad may read the previous frame of a target written later (see Ping-pong across frames); a scene material reads the ping-pong target written this frame. |
+| `THREE_SAMPLER_CHANGED`, `THREE_SAMPLER_ORDER` | Inside `ThreeScene.Create()` a sampler uniform may be assigned another texture after the material is constructed (for example a placeholder replaced by a baked `DataTexture`); Cook binds the value it holds when `Create()` returns. After Cook, switch only between compatible producers. To keep the last result of an offscreen scene, skip its render call. A numerical quad may read the previous frame of a target written later (see Ping-pong across frames); a scene material reads the ping-pong target written this frame. |
 | `THREE_TARGET_SWAP`, `THREE_TARGET_SWAP_LAYOUT`, `THREE_TARGET_HISTORY_MIP` | Swap the two targets once per frame, write the pair once per frame, keep the reader roles of the first frame, and give both targets the same layout without mipmaps. |
 | `THREE_TARGET_FORMAT`, `THREE_WINDOW_SIZE` | Use `RGBAFormat` with `UnsignedByteType`, `FloatType`, or `HalfFloatType` and the dimensions supplied by the host. |
 | `THREE_SHADER_GLSL` | Look for `material.name` or the C# construction site and open the reported GLSL line and column. The diagnostic includes the underlying shader code and a suggested correction. |

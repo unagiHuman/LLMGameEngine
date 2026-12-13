@@ -67,9 +67,64 @@ public static partial class THREE
             SamplerState[] samplers, RenderViewMaterialInput[] materials, RenderViewPostInput[] post, RenderColorSchedule? color)
             => new(draws, main, ends, layers, samplers, materials, post, color,
                 512L + 1280L * draws.Length + 48L * layers.Count + 96L * samplers.Length + 112L * (materials.Length + post.Length) +
-                (color is null ? 0L : 48L * (color.BypassedPasses.Length + color.OmittedComputes.Length) + 128L * color.Samples.Length) +
+                (color is null ? 0L : 48L * (color.BypassedPasses.Length + color.OmittedComputes.Length) +
+                    80L * color.HeldPasses.Length + 128L * color.Samples.Length) +
                 (composerSelection?.Length ?? 0))
             { ComposerPasses = composerSelection, ComposerViewport = viewport };
+
+        // An interrupted scene expands into several internal views only after recording.
+        private ThreeDraw CookCall(int index) => returnSteps is null ? cookDraws[index] : returnSteps[index].Original;
+
+        private int MatchCookDraw(WebGLRenderTarget? target, Scene? scene, Object3D? camera, ShaderMaterial? material,
+            bool load, bool overlay, TargetLayout? layout)
+        {
+            // Greedy subsequence matching gives repeated draws their earliest unused slot.
+            // setSize changes the extent, checked separately by the target-specific rules.
+            int start = commands.Count == 0 ? 0 : commands[^1].CookIndex + 1;
+            bool Same(ThreeDraw expected) =>
+                CanonTarget(target) == CanonTarget(expected.Target) && scene == expected.Scene &&
+                camera == expected.SceneCamera && material == expected.Material &&
+                load == expected.LoadsTarget && overlay == expected.Overlay &&
+                (layout == expected.Layout || layout is { } actual && expected.Layout is { } cooked &&
+                    actual.Sampler == cooked.Sampler && actual.Depth == cooked.Depth && actual.DepthSampler == cooked.DepthSampler);
+
+            int count = returnSteps?.Length ?? cookDraws.Length;
+            for (int i = start; i < count; i++)
+                if (Same(CookCall(i))) return i;
+
+            string destination = target is null ? "screen" :
+                (cookedTargets.TryGetValue(target, out var known) ? known.Id : "new target") + $" ({target.width}×{target.height})";
+            string call = scene is null ? $"FullScreenQuad '{material!.name}'" :
+                $"render({ObjectLabel(scene)} #{scene.id}, {ObjectLabel(camera!)} #{camera!.id})";
+            string detail = $"Draw {commands.Count + 1}: {call} → {destination}";
+            int used = 0;
+            for (int i = 0; i < start; i++)
+                if (Same(CookCall(i)))
+                {
+                    while (used < commands.Count && commands[used].CookIndex < i) used++;
+                    if (used == commands.Count || commands[used].CookIndex != i)
+                        throw new RenderContractException("THREE_PASS_ORDER",
+                            $"{detail} belongs to {CookCall(i).Id}, before {commands[^1].Id}. Keep the Cook order.");
+                }
+            throw new RenderContractException("THREE_PASS_NOT_COOKED",
+                $"{detail} has no remaining Cook declaration. cook 時のフレーム（時刻 0、初期の視点）で、その描画を一度呼んでおく。要らないフレームでは呼ばずに飛ばせばよい");
+        }
+
+        private void KeepSkippedTargets()
+        {
+            if (commands.Count == cookDraws.Length) return;
+            // Keep the attachment in the owned view set, including when it has no reader
+            // this frame. No callback, draw or uniform update runs for the missing producer.
+            int next = 0;
+            for (int i = 0; i < cookDraws.Length; i++)
+            {
+                if (next < commands.Count && commands[next].CookIndex == i) { next++; continue; }
+                var draw = cookDraws[i];
+                if (draw.Target is not { } target || draw.LoadsTarget || i == cookMain) continue;
+                var layout = TargetLayout.Capture(target);
+                commands.Insert(next++, draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
+            }
+        }
 
         private bool Matches(DrawPlan plan)
         {
@@ -80,8 +135,7 @@ public static partial class THREE
             {
                 var draw = commands[i];
                 var expected = plan.Draws[i];
-                if (CanonTarget(draw.Target) != CanonTarget(expected.Target) || draw.Scene != expected.Scene || draw.SceneCamera != expected.SceneCamera ||
-                    draw.Material != expected.Material || draw.LoadsTarget != expected.LoadsTarget || draw.Overlay != expected.Overlay || draw.Layout != expected.Layout)
+                if (draw.CookIndex != expected.CookIndex || draw.Hold != expected.Hold || draw.Layout != expected.Layout)
                     return false;
             }
             for (int i = 0; i < samplerSlots.Length; i++)
@@ -103,6 +157,7 @@ public static partial class THREE
             try
             {
                 Advance(milliseconds);
+                KeepSkippedTargets();
                 AcceptCube();
                 SyncForwardSamplers();
                 foreach (var (material, recipe) in billboardRecipes)
@@ -199,6 +254,7 @@ public static partial class THREE
                 composerSelection = activePlan.ComposerPasses;
                 lastDiagnostic = error.Message;
                 frameRejected = true;
+                if (error.Code is "THREE_PASS_NOT_COOKED" or "THREE_PASS_ORDER") throw;
                 return false;
             }
         }
@@ -299,6 +355,25 @@ public static partial class THREE
 
             var (main, ends, additionalCameras) = DescribeDraws(draws);
             var colorSchedule = composer is null ? PrepareColorSchedule(draws, main) : ComposerSchedule();
+            if (draws.Any(draw => draw.Hold && draw.Material is not null))
+            {
+                var held = new List<HeldColorPass>();
+                for (int i = 0; i < draws.Length; i++)
+                {
+                    var draw = draws[i];
+                    if (!draw.Hold || draw.Material is null) continue;
+                    // Rewrites (a → b → a) use distinct physical slots. The first skipped
+                    // write sees last frame's final slot, later ones see the preceding slot.
+                    int prior = i > main ? Array.FindLastIndex(draws, i - 1, i - main, d => d.Target == draw.Target) : -1;
+                    int last = i > main && prior < 0 ? Array.FindLastIndex(draws, d => d.Target == draw.Target) : -1;
+                    string? source = prior == main ? "extracted" : prior >= 0 ? draws[prior].Id : last > i ? draws[last].Id : null;
+                    held.Add(new(draw.Id, draw.ClearColor ?? default, source, last > i));
+                    if (draw.Target is { textures.Count: > 1, type: HalfFloatType } mrt)
+                        for (int plane = 0; plane < mrt.textures.Count; plane++)
+                            held.Add(new(draw.Id + "Half" + plane, draw.ClearColor ?? default));
+                }
+                colorSchedule = (colorSchedule ?? new RenderColorSchedule([], [])) with { HeldPasses = held.ToArray() };
+            }
             if (additionalCameras && !usesOffscreenCameras)
                 throw new RenderContractException("THREE_VIEW_NOT_COOKED", "Create the offscreen WebGLRenderTarget inside ThreeScene.Create().");
             var viewTargets = new HashSet<string>(StringComparer.Ordinal);
@@ -311,11 +386,9 @@ public static partial class THREE
                 var target = draw.Target!;
                 var layout = draw.Layout!.Value;
                 bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), limit - bytes);
-                string id = cookedTargets[target].Id;
                 if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
-                draws[i] = draw with { Id = id };
-                viewTargets.Add(id);
+                viewTargets.Add(draw.Id);
                 _ = PerViewCamera(draw);
             }
             if (usesOffscreenCameras) _ = PerViewCamera(draws[main]);
@@ -415,7 +488,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
                 if (draw.Layout != cookDraws[expected].Layout)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
-                draws[i] = draw with { Id = cookDraws[expected++].Id };
+                expected++;
             }
             while (expected < cookMain && cookDraws[expected].Material is null) expected++;
             if (expected < cookMain) throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "A cooked numerical fullscreen pass is missing.");
@@ -434,12 +507,10 @@ public static partial class THREE
                         draw.Material is { } shader && shader.Samplers.Any(slot =>
                             sources[slot.Value].Kind != SourceKind.View && shader.SamplerValue(slot.Key) != slot.Value))
                         throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked shaders, targets and non-view sampler bindings in the fullscreen pass chain.");
-                    draws[i] = draw with { Id = cooked.Id };
                 }
                 return optionalColors.Length == 0 ? null : new(optionalColors.Select(variant => variant.Id).ToArray(), []);
             }
 
-            int lastSlot = -1;
             var produced = new Dictionary<WebGLRenderTarget, string?>();
             if (draws[main].Target is { } mainTarget) produced.Add(mainTarget, null);
             var routes = new List<RenderColorSampleRoute>();
@@ -451,20 +522,10 @@ public static partial class THREE
                 string pass = "post";
                 if (draw.Target is { } target)
                 {
-                    // One cooked output per intermediate slot. The logical WebGL target may change without rebinding the shader.
-                    // The same shader may write the same target twice (a → b → a); take the next cooked slot.
-                    var cooked = cookDraws.Skip(cookMain + 1).SkipLast(1)
-                        .FirstOrDefault(item => item.Material == material && item.Target == target &&
-                            Array.IndexOf(intermediatePasses, item.Id) > lastSlot);
-                    var variant = cooked is null ? optionalColors.FirstOrDefault(item => item.Material == material && item.Type == target.type) : null;
-                    pass = cooked?.Id ?? variant?.Id ?? throw new RenderContractException("THREE_COLOR_PLAN_CHANGED",
-                        "Create a fullscreen quad for this intermediate shader in Create(), and use a window-sized byte or float target.");
-                    int slot = Array.IndexOf(intermediatePasses, pass);
-                    if (slot <= lastSlot || target.texture.generateMipmaps)
+                    pass = draw.Id;
+                    if (target.texture.generateMipmaps)
                         throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Use the cooked intermediate pass order, with each slot once and no mipmaps.");
-                    lastSlot = slot;
                     active.Add(pass);
-                    draws[i] = draw with { Id = pass };
                 }
                 foreach (var (name, original) in material.Samplers)
                 {

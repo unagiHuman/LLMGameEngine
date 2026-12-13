@@ -54,6 +54,8 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
     uint Layers = uint.MaxValue, bool ExcludeReaders = false)
 {
     internal bool DepthOnly { get; init; }
+    // A cooked Three target with no write this frame. Its extent and ownership still apply.
+    internal bool Hold { get; init; }
     /// <summary>Optionally derive the view camera from the frame camera and a reflector plane.</summary>
     public RenderPlanarReflection? Reflection { get; init; }
     /// <summary>Four values materials read while this view is drawn (GLSL uniform vec4 uRenderView, or

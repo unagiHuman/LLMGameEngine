@@ -5,7 +5,11 @@ namespace Engine.Rendering;
 internal sealed record RenderColorSchedule(string[] BypassedPasses, RenderColorSampleRoute[] Samples)
 {
     internal string[] OmittedComputes { get; init; } = [];
+    internal HeldColorPass[] HeldPasses { get; init; } = [];
 }
+
+internal readonly record struct HeldColorPass(string Id, System.Numerics.Vector4 Clear,
+    string? CopyFrom = null, bool PreviousFrame = false);
 
 internal readonly record struct RenderColorSampleRoute(string Pass, string Sampler, string? ProducerPass);
 

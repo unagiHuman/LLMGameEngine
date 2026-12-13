@@ -49,7 +49,7 @@ public sealed partial class ShaderGraphBuilder
 
     internal void ValidateGlslDiscardCondition(ShaderExpr<ShaderBool> condition, ShaderSourceSpan discard,
         IReadOnlyDictionary<int, (string Name, ShaderSourceSpan Source)> inputs,
-        IReadOnlyDictionary<ShaderSourceSpan, string> calls)
+        IReadOnlyDictionary<ShaderSourceSpan, string> calls, bool helper = false)
     {
         HashSet<(string? Function, int Node)> visited = [];
         Stack<(ShaderGraphFunction? Function, int Node)> pending = new();
@@ -59,10 +59,16 @@ public sealed partial class ShaderGraphBuilder
             var (function, id) = item;
             if (!visited.Add((function?.Name, id))) continue;
             var node = function is null ? Node(id) : function.NodeData[id];
-            // Coverage runs as a real fragment shader in each pass, so authored derivatives
-            // and gradients take that pass's own raster footprint (the shadow map texel in shadows).
+            // Existing main predicates use the local raster footprint in each pass. The
+            // helper contract requires coverage independent of implicit derivatives.
             string? kind = node.Operation switch
             {
+                ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY or
+                    ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY when helper
+                    => "screen-space derivative",
+                ShaderOperation.GlslGradientLod or ShaderOperation.TextureFootprintLod or
+                    ShaderOperation.SampleImageImplicit when helper => "texture gradient",
+                ShaderOperation.SampleCube when helper && node.Arguments.Length != 2 => "texture gradient",
                 ShaderOperation.Sample2D when !resources.TryGetValue(node.Name!, out var resource) ||
                     !MaterialShaderAuthoring.IsShadowMaterialTexture(resource.Kind)
                     => resource?.Kind ?? "unsupported sampler",

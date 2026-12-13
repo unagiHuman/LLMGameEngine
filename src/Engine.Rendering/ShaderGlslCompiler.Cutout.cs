@@ -13,7 +13,12 @@ public sealed partial class ShaderGlslCompiler
         private bool coverageTailRuntime;
         private readonly Dictionary<Call, Data> preCutoutValues = new(ReferenceEqualityComparer.Instance);
 
-        private static bool ContainsDiscard(Statement statement) => statement switch
+        private readonly HashSet<string> functionsWithDiscard = new(StringComparer.Ordinal);
+        // Top-level statements of main, including calls in arguments, conditions and initializers.
+        private readonly HashSet<Statement> helperCutouts = new(ReferenceEqualityComparer.Instance);
+        private readonly List<(ShaderExpr<ShaderBool> Condition, ShaderSourceSpan Source)> helperPredicates = [];
+
+        private bool ContainsDiscard(Statement statement) => helperCutouts.Contains(statement) || statement switch
         {
             Discard => true,
             Block block => block.Statements.Any(ContainsDiscard),
