@@ -164,8 +164,8 @@ public sealed unsafe partial class ForwardRenderer
             return "taa-main-layers-change";
 
         // Compare output rectangles and producer identities, independent of camera motion and cube revisions.
-        if (!(previous?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Layers, view.Reflection))
-                .SequenceEqual((next?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Layers, view.Reflection))) ||
+        if (!(previous?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Msaa, view.Layers, view.Reflection))
+                .SequenceEqual((next?.Views ?? []).Select(view => (view.Id, view.Extent, view.ColorFormat, view.RetainDepth, view.Msaa, view.Layers, view.Reflection))) ||
             !(previous?.OutputViews ?? []).Select(view => (view.Id, view.Viewport, view.EffectiveScissor, view.Layers))
                 .SequenceEqual((next?.OutputViews ?? []).Select(view => (view.Id, view.Viewport, view.EffectiveScissor, view.Layers))) ||
             (previous?.CubeCapture?.Id, previous?.CubeCapture?.FaceSize) != (next?.CubeCapture?.Id, next?.CubeCapture?.FaceSize) ||

@@ -68,6 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         donor._developmentTrialPending = true;
         _instance = donor._instance;
         _physical = donor._physical;
+        _viewRenderPass2 = donor._viewRenderPass2;
         _device = donor._device;
         _queue = donor._queue;
         _memoryBudgetSupported = donor._memoryBudgetSupported;

@@ -33,7 +33,7 @@ public static partial class THREE
         private readonly HashSet<string> pendingViewColors = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> targetColorReasons = new(StringComparer.Ordinal);
         private string? targetColorDiagnostic;
-        internal readonly record struct ViewColorAttachment(string Id, int Width, int Height, RenderViewColorFormat Format, bool RetainDepth);
+        internal readonly record struct ViewColorAttachment(string Id, int Width, int Height, RenderViewColorFormat Format, bool RetainDepth, RenderMsaaSamples Msaa);
         internal Func<IReadOnlyList<ViewColorAttachment>, Action?>? StageColorAttachments { get; set; }
         private ThreeColorRecipe[] optionalColors = [];
         private bool retainInactiveViews;
@@ -488,14 +488,15 @@ public static partial class THREE
                 bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null &&
                     depthOnlyViews.Contains(target) && !promotedColorViews.Contains(target);
                 if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
-                    previous.Layers != layers || previous.DepthOnly != depthOnly || previous.Hold != draw.Hold)
+                    previous.Layers != layers || previous.DepthOnly != depthOnly || previous.Hold != draw.Hold ||
+                    previous.Msaa != (RenderMsaaSamples)target.samples)
                 {
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
-                        ExcludeReaders: true) { DepthOnly = depthOnly, Hold = draw.Hold };
+                        ExcludeReaders: true) { DepthOnly = depthOnly, Hold = draw.Hold, Msaa = (RenderMsaaSamples)target.samples };
                     contractChanged |= previous is null || previous.Id != id || previous.Extent != extent ||
                         previous.Layers != layers || previous.DepthOnly != depthOnly || previous.ColorFormat != format ||
-                        previous.RetainDepth != (layout.Depth is not null) ||
+                        previous.RetainDepth != (layout.Depth is not null) || previous.Msaa != (RenderMsaaSamples)target.samples ||
                         (previous.Camera.ThreeCamera is null) != (cameraValue.ThreeCamera is null) ||
                         previous.Camera.JitterPixels != cameraValue.JitterPixels;
                     dirty = true;

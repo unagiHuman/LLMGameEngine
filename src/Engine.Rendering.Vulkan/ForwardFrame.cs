@@ -720,6 +720,12 @@ public sealed unsafe partial class ForwardRenderer
             clears[0] = new() { DepthStencil = new(1, 0) };
             clearCount = 1;
         }
+        else if (RecordingViewResolve.Enabled)
+        {
+            // The multisample view has no object-ID attachment.
+            clears[1] = new() { DepthStencil = new(1, 0) };
+            clearCount = 2;
+        }
         uint width = depthOnly ? (uint)_recordingRenderView!.Key.Width : _recordingRenderView?.Raster?.Width ?? _renderWidth;
         uint height = depthOnly ? (uint)_recordingRenderView!.Key.Height : _recordingRenderView?.Raster?.Height ?? _renderHeight;
         var outputViewport = _recordingOutputViewport;
@@ -731,14 +737,14 @@ public sealed unsafe partial class ForwardRenderer
         EndGpuProfileDetail(setupTiming);
         if (_recordingRenderView?.SkipReason is not null ||
             (_gpuProfileActive && _profileColorExperiment == "empty-view" &&
-                (RecordingSingleSampleView || Msaa == RenderMsaaSamples.Disabled)))
+                (RecordingSeparateView || Msaa == RenderMsaaSamples.Disabled)))
         {
             _vk.CmdEndRenderPass(_command);
             return;
         }
         if (outputViewport is null) Viewport(width, height);
         else ApplyOutputViewport(outputViewport);
-        if (!RecordingSingleSampleView)
+        if (!RecordingSeparateView)
             _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _forwardPipeline);
         DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
@@ -816,7 +822,7 @@ public sealed unsafe partial class ForwardRenderer
         int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
         if (mainWork) EndGpuWork("main-background-and-inline", remainderWork);
-        if (!RecordingSingleSampleView) RecordMsaaGuideResolve(mainWork);
+        if (!RecordingSeparateView) RecordMsaaGuideResolve(mainWork);
         EndGpuProfileDetail(resolveTiming);
         if (outputViewport is not null && UsesForwardTaa) ExcludeOutputViewportFromTaa(outputViewport);
         int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;

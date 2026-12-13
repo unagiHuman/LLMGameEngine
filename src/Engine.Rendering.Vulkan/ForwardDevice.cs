@@ -29,7 +29,9 @@ public sealed unsafe partial class ForwardRenderer
             var application = new ApplicationInfo
             {
                 SType = StructureType.ApplicationInfo, PApplicationName = namePointer,
-                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = required
+                // Offscreen targets are declared after device creation. Allow core depth
+                // resolve when available without raising the ordinary device selection floor.
+                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = Math.Min(loaderVersion, Vk.MakeVersion(1, 2, 0))
             };
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
             long instanceStart = InitializationStart();
@@ -45,6 +47,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("FORWARD_MSAA_DEVICE_UNAVAILABLE", "No Vulkan 1.2 device provides the Forward graphics, HDR, identity, and depth formats.");
         if (selectedRank < 0){if(_defaultFxaaShaderPath is not null)throw new RenderContractException("FORWARD_FXAA_DEVICE_UNSUPPORTED", "Requires one graphics+compute queue, RGBA8 sampled/color/transfer, 64 compute invocations and a packed output storage buffer for the selected extent.");if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
         _physical = physical;
+        _viewRenderPass2 = Math.Min(loaderVersion, selectedProperties.ApiVersion) >= Vk.MakeVersion(1, 2, 0);
         var selectedQueueFlags = queue.QueueFlags;
         _timestampBits = queue.TimestampValidBits;
         _timestampPeriod = selectedProperties.Limits.TimestampPeriod;
