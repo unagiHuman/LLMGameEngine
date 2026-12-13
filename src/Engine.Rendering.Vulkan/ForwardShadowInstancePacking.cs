@@ -127,7 +127,7 @@ public sealed unsafe partial class ForwardRenderer
         var buffer = target.MergedInstances;
         if (buffer is null || buffer.Bytes < (ulong)uploadBytes)
         {
-            var replacement = Buffer((ulong)uploadBytes, BufferUsageFlags.VertexBufferBit, BufferMemoryRole.LargeInstanceRows, recoverable: true);
+            var replacement = Buffer((ulong)uploadBytes, BufferUsageFlags.VertexBufferBit, BufferMemoryRole.PreferLocalMapped, recoverable: true);
             if (buffer is not null)
             {
                 if (RecordingLocalFrame) DrainBeforeSceneSnapshotChange();

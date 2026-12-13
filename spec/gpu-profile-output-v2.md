@@ -22,6 +22,8 @@
 
 `sceneWork.rasterPasses` は主ビュー、追加のオフスクリーンビュー、独立した透過パスの draw 数と、発行したメッシュインスタンス数を記録する。背景の全画面描画は draw 数に含む。さらに `ENGINE_GPU_PROFILE_VIEWS=1` を指定すると、`detailTimestamps` の `shadow/<lightId>/<face>` が各影マップの描画区間を示す。カメラ互換マップでは `lightId` に `camera` を使う。影とビューの部分区間は、対応するパスの計測に含まれる。
 
+`sceneWork.attributeStorage` は追加の頂点属性とインスタンス属性を格納するバッファのバイト数、メモリ種別、ヒープ、フラグを示す。`PipelineMemoryObservation()` では `frame-attributes` の行に相当する。CPU から書けるコヒーレントなデバイスローカルメモリを優先し、該当する種類がない場合やヒープの予算・空きが不足する場合は従来のマップ可能なメモリを使う。比較時は `ENGINE_GPU_PROFILE_DIRECTORY` と `ENGINE_GPU_PROFILE_HOST_ATTRIBUTES=1` を指定すると従来の選択順になる。統合メモリなどでは同じ種類が選ばれる場合がある。
+
 `ENGINE_GPU_PROFILE_WORK=1` を追加すると `rasterPasses[].submittedMeshTriangles` と通常のローカル影の `shadowPasses[].submittedTriangles`、`cutoutDrawCalls` を記録する。インデックス数を 3 で割った値に draw の instance 数を掛ける。クリップと深度判定より前の値。背景、UI、GPU indirect の三角形と再利用した影の map はこの値の対象外。
 
 `ENGINE_GPU_PROFILE_SHADOW_DRAWS=1` は互換シャドウと Forward シーンライトの影を、連続する材質・プログラム・メッシュ・面向きごとの GPU 区間に分ける。`detailTimestamps` の ID は `shadow-draw/<light>/<face>/<material>/<program>/<mesh>/<mirrored>`。同じ ID の区間は離れた描画を集計するときに合算する。1 フレーム当たり 2048 区間まで記録し、`ENGINE_GPU_PROFILE_SCENE=1` の `omittedDrawTimings` は各マップで上限を超えた区間数を示す。マップ全体の時間と画質・性能の比較には描画別計測を外す。
