@@ -344,13 +344,23 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
+    private void PrepareMultisampleViewBackground(RenderViewTarget target)
+    {
+        if (_multisampleViewBackgrounds.ContainsKey(target.Resolve)) return;
+        CreateSceneEnvironmentLayout();
+        _multisampleViewBackgrounds.Add(target.Resolve, Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
+            ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), target.Pass,
+            _sceneEnvironmentLayout, false, false, true, sceneBackground: true, rasterState: new(default, false, Resolve: target.Resolve)));
+    }
+
     private void RecordSceneEnvironmentBackground(ForwardScene scene, DescriptorSet frame, ref int draws)
     {
         if (scene.EnvironmentBackground is null || _sceneEnvironment is null) return;
         Matrix4x4.Invert(scene.Camera.ViewProjection, out var inverse);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics,
             _recordingCubeFace && CubeUsesFullColorPass ? _fullColorCubeBackgroundPipeline :
-            RecordingSingleSampleView ? _singleSampleViewBackgroundPipeline : _sceneBackgroundPipeline);
+            RecordingViewResolve.Enabled ? _multisampleViewBackgrounds[RecordingViewResolve] :
+            RecordingSeparateView ? _singleSampleViewBackgroundPipeline : _sceneBackgroundPipeline);
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 1, in frame, 0, null);
         var set = _sceneEnvironment.Set;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 2, 1, in set, 0, null);
@@ -387,6 +397,8 @@ public sealed unsafe partial class ForwardRenderer
         FreePipeline(_sceneBackgroundPipeline);
         FreePipeline(_fullColorCubeBackgroundPipeline);
         FreePipeline(_singleSampleViewBackgroundPipeline);
+        foreach (var pipeline in _multisampleViewBackgrounds.Values) FreePipeline(pipeline);
+        _multisampleViewBackgrounds.Clear();
         FreePipeline(_sceneEnvironmentMaskShadowPipeline);
         if (_sceneEnvironmentLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _sceneEnvironmentLayout, null); Destroyed(); }
         if (_sceneEnvironmentDescriptorLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _sceneEnvironmentDescriptorLayout, null); Destroyed(); }

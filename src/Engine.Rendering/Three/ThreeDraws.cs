@@ -285,9 +285,9 @@ public static partial class THREE
                 if (target.DepthOnly && (i >= main || draw.OrthographicCamera is null))
                     throw new RenderContractException("THREE_TARGET_DEPTH_ONLY", "Draw a depth-only target with an offscreen OrthographicCamera before the main scene.");
                 target.texture.CheckSampler(draw.Label);
-                if (target.samples != 0 && (i != main || draw.Scene == null))
+                if (target.samples != 0 && draw.Scene is null)
                     throw new RenderContractException("THREE_TARGET_SAMPLES",
-                        $"{draw.Label}: samples = {target.samples} requires the main scene. Use samples = 0 on additional views and fullscreen destinations.");
+                        $"{draw.Label}: samples = {target.samples} requires render(scene, camera). FullScreenQuad destinations use compute and require samples = 0.");
                 if (!targets.TryAdd(target, i))
                 {
                     CheckRewrite(draws, targets[target], i, main);

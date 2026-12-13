@@ -16,7 +16,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
         bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, Format ViewColorFormat = Format.Undefined,
-        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null, bool DepthOnlyView = false);
+        ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null, bool DepthOnlyView = false,
+        ViewResolve Resolve = default);
 
     private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
         ForwardStencilOp Fail, ForwardStencilOp DepthFail, ForwardStencilOp Pass)
@@ -120,9 +121,10 @@ public sealed unsafe partial class ForwardRenderer
         bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true, bool singleSampleView = false,
         ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
-        singleSampleView = !shadow && (singleSampleView || RecordingSingleSampleView);
+        var resolve = shadow ? default : RecordingViewResolve;
+        singleSampleView = !shadow && !resolve.Enabled && (singleSampleView || RecordingSeparateView);
         bool requestedLights = !shadow && depthPhase != ColorDepthPhase.Prepass && _activeForwardLights is not null;
-        if (material == default && !mirrored && !requestedLights && !singleSampleView && depthPhase == ColorDepthPhase.Disabled) return basePipeline;
+        if (material == default && !mirrored && !requestedLights && !singleSampleView && !resolve.Enabled && depthPhase == ColorDepthPhase.Disabled) return basePipeline;
         if (material.Wireframe && !_wireframeSupported)
             throw new RenderContractException("FORWARD_WIREFRAME_DEVICE_UNSUPPORTED", "Wireframe requires Vulkan fillModeNonSolid.");
         string? lightFragment = null;
@@ -149,7 +151,7 @@ public sealed unsafe partial class ForwardRenderer
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
                 singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
-                RecordingViewColorFormat, depthPhase, material.ColorBlend, RecordingDepthOnlyView);
+                RecordingViewColorFormat, depthPhase, material.ColorBlend, RecordingDepthOnlyView, resolve);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -187,7 +189,7 @@ public sealed unsafe partial class ForwardRenderer
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
         else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
             fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
-        var pass = state.DepthOnlyView ? _shadowPass :
+        var pass = resolve.Enabled ? MultisampleViewPass(resolve) : state.DepthOnlyView ? _shadowPass :
             state.SingleSampleView ? OffscreenViewPass(retainDepth: false, state.ViewColorFormat) : recipe.Pass;
         pipeline = Pipeline(recipe.Vertex, fragment, pass, layout, recipe.Shadow, false, true,
             recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,

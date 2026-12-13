@@ -267,7 +267,7 @@ public static partial class THREE
             {
                 if (draw.LoadsTarget || draw.Scene is null || draw.Target is not { } target || draw.Layout is not { } layout) continue;
                 if (pendingViewColors.Contains(draw.Id) || promotions.Any(promotion => promotion.Target == target))
-                    requests.Add(new(draw.Id, layout.Width, layout.Height, ViewFormat(target), layout.Depth is not null));
+                    requests.Add(new(draw.Id, layout.Width, layout.Height, ViewFormat(target), layout.Depth is not null, (RenderMsaaSamples)target.samples));
             }
             return requests.Count == 0 ? null : StageColorAttachments(requests);
         }
@@ -291,7 +291,7 @@ public static partial class THREE
                 if (previous is { Extent: var extent, Format: var format })
                 {
                     long limit = budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes;
-                    CheckViewAttachmentBudget(id, extent.Width, extent.Height, format, limit);
+                    CheckViewAttachmentBudget(id, extent.Width, extent.Height, format, (RenderMsaaSamples)target.samples, limit);
                 }
                 promotions.Add(new(id, target, previous));
             }
@@ -385,7 +385,7 @@ public static partial class THREE
                 if (draw.Scene is null || draw.LoadsTarget) continue;
                 var target = draw.Target!;
                 var layout = draw.Layout!.Value;
-                bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), limit - bytes);
+                bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), (RenderMsaaSamples)target.samples, limit - bytes);
                 if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
                 viewTargets.Add(draw.Id);
@@ -435,14 +435,9 @@ public static partial class THREE
             return plan;
         }
 
-        private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, long remaining)
+        private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, RenderMsaaSamples msaa, long remaining)
         {
-            int pixelBytes = format switch
-            {
-                RenderViewColorFormat.Rgba16Float => 32,
-                RenderViewColorFormat.Rgba8Unorm => 12,
-                _ => 24
-            };
+            int pixelBytes = RenderViews.AttachmentPixelBytes(format, msaa);
             long pixels = (long)width * height;
             if (pixels > remaining / pixelBytes)
                 throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET",

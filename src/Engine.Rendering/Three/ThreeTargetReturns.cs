@@ -82,7 +82,9 @@ public static partial class THREE
                 var draw = commands[i];
                 if (!draw.LoadsTarget || commands[i - 1].Target == draw.Target) continue;
                 int from = commands.FindLastIndex(i - 1, other => other.Target == draw.Target);
-                if (from < 0 || draw.Camera is null || draw.Target is { textures.Count: > 1 } or { samples: > 0 } ||
+                if (draw.Target is { samples: > 0 })
+                    throw ReturnError(i, "keep multisample scene draws consecutive. A resolved texture cannot restore per-sample color and depth");
+                if (from < 0 || draw.Camera is null || draw.Target is { textures.Count: > 1 } ||
                     draw.Target?.depthTexture?.compareFunction != null)
                     throw ReturnError(i, "resume a single-color perspective scene with ordinary depth");
                 CheckLoad(commands, from, i);

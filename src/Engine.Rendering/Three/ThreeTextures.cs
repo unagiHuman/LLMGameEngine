@@ -236,7 +236,7 @@ public static partial class THREE
         public Wrapping wrapT { get; init; } = ClampToEdgeWrapping;
         /// <summary>Number of simultaneous GLSL color outputs (1 to 4, subject to device limits).</summary>
         public int count { get; init; } = 1;
-        /// <summary>Vulkan main scene samples (0, 2, 4 or 8). Resolved before post processing.</summary>
+        /// <summary>Vulkan scene samples (0, 2, 4 or 8). Each scene target resolves before subsequent reads.</summary>
         public int samples { get; init; }
     }
 
@@ -288,9 +288,10 @@ public static partial class THREE
             if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
                     "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
-            if (options.samples is not (0 or 2 or 4 or 8) || options.samples > 0 && (options.count != 1 || options.depthOnly))
+            if (options.samples is not (0 or 2 or 4 or 8) || options.samples > 0 && options.count != 1)
                 throw new RenderContractException("THREE_TARGET_SAMPLES",
-                    "Use samples = 2, 4 or 8 on a single-color main scene target, or 0 to disable MSAA.");
+                    $"WebGLRenderTarget samples = {options.samples}, count = {options.count}, depthTexture = {options.depthTexture is not null}. " +
+                    "Use 2, 4 or 8 for a scene with one color output or depthOnly. MRT requires samples = 0.");
             samples = options.samples;
             DepthOnly = options.depthOnly;
             (type, format, depthBuffer) = (options.type, options.format, options.depthBuffer);

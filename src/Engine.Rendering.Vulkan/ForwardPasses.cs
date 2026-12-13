@@ -79,7 +79,9 @@ public sealed unsafe partial class ForwardRenderer
         bool multisampledForward=!resolveGuides&&(pass.Handle==_forwardPass.Handle||(_transparentPass.Handle!=0&&pass.Handle==_transparentPass.Handle));
         // A covered sample can lie inside a primitive whose pixel center is outside.
         // Evaluate all smooth material varyings at a covered interpolation location.
-        if (Msaa != RenderMsaaSamples.Disabled && multisampledForward && !ui && !sceneBackground)
+        var samples = rasterState.Resolve.Enabled ? rasterState.Resolve.Samples :
+            multisampledForward ? ForwardSampleCount : SampleCountFlags.Count1Bit;
+        if (samples != SampleCountFlags.Count1Bit && !ui && !sceneBackground)
             fragment = fragment?.WithCentroidInputs();
         bool colorExperiment = rasterState.DepthPhase == ColorDepthPhase.Disabled && _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
             !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&
@@ -120,7 +122,7 @@ public sealed unsafe partial class ForwardRenderer
             var input=new PipelineVertexInputStateCreateInfo{SType=StructureType.PipelineVertexInputStateCreateInfo,VertexBindingDescriptionCount=sceneBackground?0u:ui?1u:extraVertex?3u:2u,PVertexBindingDescriptions=bindings,VertexAttributeDescriptionCount=attributeCount,PVertexAttributeDescriptions=attrs};var assembly=new PipelineInputAssemblyStateCreateInfo{SType=StructureType.PipelineInputAssemblyStateCreateInfo,Topology=PrimitiveTopology.TriangleList};
             var viewport=new PipelineViewportStateCreateInfo{SType=StructureType.PipelineViewportStateCreateInfo,ViewportCount=1,ScissorCount=1};DynamicState* dynamic=stackalloc DynamicState[2];dynamic[0]=DynamicState.Viewport;dynamic[1]=DynamicState.Scissor;var dynamicState=new PipelineDynamicStateCreateInfo{SType=StructureType.PipelineDynamicStateCreateInfo,DynamicStateCount=2,PDynamicStates=dynamic};
             var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=rasterState.Wireframe?PolygonMode.Line:PolygonMode.Fill,CullMode=RasterCull(rasterState.Side),FrontFace=rasterState.Mirrored?FrontFace.Clockwise:FrontFace.CounterClockwise,LineWidth=1};
-            var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=multisampledForward?ForwardSampleCount:SampleCountFlags.Count1Bit};
+            var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=samples};
             multisample.AlphaToCoverageEnable = rasterState.AlphaToCoverage &&
                 !(colorExperiment && _profileColorExperiment == "no-discard");
             if (rasterState.Offset is { } offset)
@@ -134,7 +136,7 @@ public sealed unsafe partial class ForwardRenderer
             bool alpha=RenderSceneTransparency.IsSorted(materialBlend);
             if(!Enum.IsDefined(materialBlend)||(additive||premultiplied||alpha)&&(shadow||ui||surfaceAttachmentCount>0))throw new RenderContractException("MATERIAL_BLEND_PIPELINE_UNSUPPORTED");
             var depth=new PipelineDepthStencilStateCreateInfo{SType=StructureType.PipelineDepthStencilStateCreateInfo,DepthTestEnable=!ui,DepthWriteEnable=!sceneBackground&&!ui&&!additive&&!premultiplied&&!alpha,DepthCompareOp=sceneBackground?CompareOp.LessOrEqual:CompareOp.Less};PipelineColorBlendAttachmentState* blendAttachments=stackalloc PipelineColorBlendAttachmentState[9];blendAttachments[0]=new(){ColorWriteMask=ColorComponentFlags.RBit|ColorComponentFlags.GBit|ColorComponentFlags.BBit|ColorComponentFlags.ABit};blendAttachments[1]=new(){ColorWriteMask=ColorComponentFlags.RBit};blendAttachments[2]=new(){ColorWriteMask=ui?0:blendAttachments[0].ColorWriteMask};if(surfaceAttachmentCount>0){for(int attachment=0;attachment<surfaceAttachmentCount;attachment++)blendAttachments[attachment]=new(){ColorWriteMask=ColorComponentFlags.RBit|ColorComponentFlags.GBit|ColorComponentFlags.BBit|ColorComponentFlags.ABit};}
-            if (rasterState != default && !shadow)
+            if (rasterState != default && !shadow && !sceneBackground)
             {
                 depth.DepthTestEnable = rasterState.Test ?? !ui;
                 depth.DepthWriteEnable = depth.DepthTestEnable && (rasterState.Write ?? (!sceneBackground && !ui && !additive && !premultiplied && !alpha));
@@ -183,7 +185,7 @@ public sealed unsafe partial class ForwardRenderer
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
             if((rasterState.NoColor||rasterState.DepthPhase==ColorDepthPhase.Prepass)&&!shadow)for(int attachment=0;attachment<9;attachment++)blendAttachments[attachment].ColorWriteMask=0;
             bool multisampledTransparent = UsesMultisampledTransparentPass && pass.Handle == _transparentPass.Handle;
-            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=shadow||rasterState.DepthOnlyView?0u:imageUi||multisampledTransparent?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
+            var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=shadow||rasterState.DepthOnlyView?0u:imageUi||multisampledTransparent||rasterState.Resolve.Enabled?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             if (_rasterOutputs.Length != 0 && pass.Handle == _forwardPass.Handle)
             {
                 var written = fragment?.RasterLocations(inputs: false);
