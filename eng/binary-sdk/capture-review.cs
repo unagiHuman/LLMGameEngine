@@ -148,6 +148,79 @@ public sealed partial class CaptureImage
     private static int PixelDistance(byte[] a, int i, byte[] b, int j) =>
         Math.Abs(a[i] - b[j]) + Math.Abs(a[i + 1] - b[j + 1]) + Math.Abs(a[i + 2] - b[j + 2]);
 
+    // Compare native pixels before any reduction. A one-level change can disappear in a sheet tile.
+    public long AbsoluteDifference(CaptureImage previous, out int changedPixels)
+    {
+        if (Width != previous.Width || Height != previous.Height)
+            throw new ArgumentException("CAPTURE_IMAGE_EXTENT_MISMATCH: compare captures of the same size.");
+        long total = 0;
+        changedPixels = 0;
+        for (int row = 0; row < rgb.Length; row += Width * 3)
+        {
+            if (rgb.AsSpan(row, Width * 3).SequenceEqual(previous.rgb.AsSpan(row, Width * 3))) continue;
+            for (int i = row; i < row + Width * 3; i += 3)
+            {
+                int delta = PixelDistance(rgb, i, previous.rgb, i);
+                total += delta;
+                if (delta != 0) changedPixels++;
+            }
+        }
+        return total;
+    }
+
+    public object SaveChangePair(CaptureImage previous, string path)
+    {
+        if (Width != previous.Width || Height != previous.Height)
+            throw new ArgumentException("CAPTURE_IMAGE_EXTENT_MISMATCH: compare captures of the same size.");
+        int width = Math.Min(384, Width), height = Math.Min(384, Height);
+        // Slide a window by one pixel in both directions with just one row of column sums.
+        var columns = new int[Width];
+        int best = -1, left = 0, top = 0;
+        for (int y = 0; y < Height; y++)
+        {
+            int sum = 0;
+            for (int x = 0; x < Width; x++)
+            {
+                int i = (y * Width + x) * 3;
+                columns[x] += PixelDistance(rgb, i, previous.rgb, i);
+                if (y >= height)
+                {
+                    int old = i - height * Width * 3;
+                    columns[x] -= PixelDistance(rgb, old, previous.rgb, old);
+                }
+                sum += columns[x];
+                if (x >= width) sum -= columns[x - width];
+                if (y + 1 < height || x + 1 < width || sum <= best) continue;
+                best = sum;
+                left = x + 1 - width;
+                top = y + 1 - height;
+            }
+        }
+        // A small edit may fit many equally good windows. Keep every changed pixel of
+        // the winning window, but center the edit instead of leaving it in a corner.
+        int minX = left + width, maxX = left, minY = top + height, maxY = top;
+        for (int y = top; y < top + height; y++)
+        for (int x = left; x < left + width; x++)
+        {
+            int i = (y * Width + x) * 3;
+            if (PixelDistance(rgb, i, previous.rgb, i) == 0) continue;
+            minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+        }
+        left = Math.Clamp((minX + maxX + 1 - width) / 2, 0, Width - width);
+        top = Math.Clamp((minY + maxY + 1 - height) / 2, 0, Height - height);
+        int stride = width * 3;
+        var pair = new byte[stride * 2 * height];
+        for (int row = 0; row < height; row++)
+        {
+            int offset = ((top + row) * Width + left) * 3;
+            Buffer.BlockCopy(previous.rgb, offset, pair, row * stride * 2, stride);
+            Buffer.BlockCopy(rgb, offset, pair, (row * 2 + 1) * stride, stride);
+        }
+        new CaptureImage(width * 2, height, pair).Save(path);
+        return new { path, x = left, y = top, width, height };
+    }
+
     private ImageRegion MapRegion(ImageRegion region, CaptureImage reference)
     {
         int left = (int)((long)region.X * reference.Width / Width);

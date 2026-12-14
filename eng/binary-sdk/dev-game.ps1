@@ -20,7 +20,7 @@ if($iterate){
     if($View -and $Views){throw 'GAME_DEV_ITERATE_VIEWS: pass either -View or -Views.'}
     if(!$Views){$Views=if($View){@($View)}else{@('1..9')};$View=$null;$null=$PSBoundParameters.Remove('View')}
     $Sheet=$true
-    if(!$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference){$NoReview=$true}
+    # Leave review switches unbound so the session can distinguish the default from explicit -NoReview.
 }
 $update=$Command -in @('update','iterate')
 $statsViews=$Command -ceq 'stats' -and $ProductPacing -and $Views -and -not $View -and -not $CaptureTicks
