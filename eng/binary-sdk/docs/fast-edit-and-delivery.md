@@ -10,7 +10,7 @@ Use the development session for intermediate checks. Run `release-game.ps1` once
 ## Iterate on a scene
 <!-- Search terms: dev-game iterate; one command capture; development loop; build capture sheet; 3x3 sheet; contact sheet; save edit capture; reload shader; dev-game present mode; dev start update; capture views -->
 
-After saving an edit, `dev-game.ps1 iterate` starts a Windows skeleton session if the session path is new, applies the edit and returns a sheet for views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset, `-Capture` for a new output directory, and `-Json` for a machine-readable result.
+After saving an edit, `dev-game.ps1 iterate` starts a Windows skeleton session if the session path is new, applies the edit and returns a sheet for views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset, `-Capture` for a new output directory, and `-Json` for a machine-readable result. While you adjust the look, iterate only the view you are changing and inspect its full-resolution PNG or a `-Crop` at 100%. The reduced sheet hides one- or two-pixel patterns; use all nine views for an overall check after a group of edits.
 
 ~~~powershell
 & "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
