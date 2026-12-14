@@ -10,13 +10,15 @@ Use the development session for intermediate checks. Run `release-game.ps1` once
 ## Iterate on a scene
 <!-- Search terms: dev-game iterate; one command capture; development loop; build capture sheet; 3x3 sheet; contact sheet; save edit capture; reload shader; dev-game present mode; dev start update; capture views -->
 
-After saving an edit, `dev-game.ps1 iterate` starts a Windows skeleton session if the session path is new, applies the edit and returns a sheet for views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset, `-Capture` for a new output directory, and `-Json` for a machine-readable result. While you adjust the look, iterate only the view you are changing and inspect its full-resolution PNG or a `-Crop` at 100%. The reduced sheet hides one- or two-pixel patterns; use all nine views for an overall check after a group of edits.
+After saving an edit, run `dev-game.ps1 iterate`. It starts a Windows skeleton session if needed, applies the edit and captures views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset and `-Crop '2:x,y,w,h'` for a specific area.
 
 ~~~powershell
 & "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
 ~~~
 
-With no `-Capture` the files go under `<session>.commands`. The second successful capture with matching views, ticks and sheet layout produces a difference image. A rejected compile or trial frame returns a diagnostic and leaves the accepted version running. Use a fresh path after stopping a session. `-FixedTick` and `-PresentMode Immediate` configure a new session. Add `-Review` for the full per-view review.
+The first run shows a sheet. With matching views, ticks and layout, check the first two paths at 100%. They show the view with the largest sum of absolute RGB differences and its most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. Identical pixels are reported explicitly. Use `-Json` for `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
+
+Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. Use a fresh session path after stopping. `-FixedTick` and `-PresentMode Immediate` configure a new session.
 
 To run the steps separately, `start` waits for the host by default, `-NoWait` returns during startup, and `update` waits for readiness before applying edits and capturing.
 

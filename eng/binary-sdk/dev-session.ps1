@@ -66,6 +66,16 @@ function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
     return $diagnostic
 }
 function Format-Update($result) {
+    $change=$result.nativeChange
+    if($change.status -eq 'changed'){
+        $pair=$change.pair
+        "View $($change.view) tick $($change.tick) ($($change.changedPixels) pixels changed, RGB absolute sum $($change.absoluteDifference)): $($change.path)"
+        "Before | after (1:1, x,y,w,h=$($pair.x),$($pair.y),$($pair.width),$($pair.height)): $($pair.path)"
+    }elseif($change.status -eq 'unchanged'){
+        "No native pixels changed. Sheet: $($result.sheet)"
+    }elseif($change.status -eq 'no-previous'){
+        "No matching previous capture. Sheet: $($result.sheet)"
+    }
     $applied=if($null -ne $result.applied){([string]$result.applied).ToLowerInvariant()}elseif($result.mode -ceq 'restart'){'true'}else{'false'}
     $code=Result-Code $result
     "Update: applied=$applied tier=$($result.tier ?? '-') mode=$($result.mode) code=$code"
@@ -142,6 +152,36 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
         }
     }
 }
+function Get-NativeChange([string]$current,[string]$previous) {
+    if(!$previous -or ![IO.File]::Exists((Join-Path $previous 'captures.tsv'))){return @{status='no-previous'}}
+    . (Join-Path $PSScriptRoot 'capture-review.ps1')
+    $rows=@(Get-CaptureReviewRows $current)
+    $prior=@(Get-CaptureReviewRows $previous -SkipMissing)
+    if($rows.Count -ne $prior.Count){return @{status='no-previous'}}
+    $best=0L
+    for($i=0;$i -lt $rows.Count;$i++){
+        $row=$rows[$i]
+        if($row.view -cne $prior[$i].view -or $row.tick -ne $prior[$i].tick){return @{status='no-previous'}}
+        $after=[CaptureImage]::Open($row.path)
+        $before=[CaptureImage]::Open($prior[$i].path)
+        if($after.Width -ne $before.Width -or $after.Height -ne $before.Height){return @{status='no-previous'}}
+        $pixels=0
+        $score=$after.AbsoluteDifference($before,[ref]$pixels)
+        if($score -le $best){continue}
+        $best=$score
+        $winner=$after
+        $original=$before
+        $change=@{status='changed';view=$row.view;tick=$row.tick;previous=$prior[$i].path;path=$row.path;
+            changedPixels=$pixels;absoluteDifference=$score}
+    }
+    if(!$best){return @{status='unchanged';changedPixels=0;absoluteDifference=0}}
+    if([IO.Path]::GetExtension($change.path) -ine '.png'){
+        $change.path=Join-Path $current 'detail.png'
+        $winner.Save($change.path)
+    }
+    $change.pair=$winner.SaveChangePair($original,(Join-Path $current 'before-after.png'))
+    return $change
+}
 function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
     # Client-side views of the capture: a downscaled grid of every captured view, its difference from the
     # previous matching sheet of this session, and a native-resolution crop.
@@ -165,6 +205,14 @@ function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
                 }catch{$result.sheetDiff=@{previous=$previous;error=$_.Exception.Message}}
             }else{$result.sheetDiff=@{status='no-previous'}}
             Write-Atomic $last $layout.output
+            if($iterate -and $result.applied -ne $false){
+                $lastCapture=Join-Path $control "last-capture-$layoutHash.txt"
+                if($nativeDetail){
+                    $prior=if([IO.File]::Exists($lastCapture)){[IO.File]::ReadAllText($lastCapture)}
+                    $result.nativeChange=Get-NativeChange $result.capture $prior
+                }
+                Write-Atomic $lastCapture $result.capture
+            }
         }
         if($Crop){
             $view=$null;$rect=$Crop
@@ -410,7 +458,8 @@ if($iterate){
     }
     if(!$Views){$Views='1..9'}
     $Sheet=$true
-    if(!$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference){$NoReview=$true}
+    $nativeDetail=!$NoReview -and !$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference
+    if($nativeDetail){$NoReview=$true} # Skip the host's per-view review. Compare the batch on the client.
     if(![IO.Path]::Exists($control) -and ![IO.Path]::Exists($session)){
         $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
         if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_ITERATE_PROFILE: use a Windows game-skeleton session.'}

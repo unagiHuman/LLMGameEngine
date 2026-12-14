@@ -17,13 +17,13 @@ First write the same scene and draw calls in the same order as you would in Thre
 
 For realistic water, start with [flow, previous-frame foam and depth compositing](docs/threejs-differences.md#river-water). [Skeleton stream techniques](examples/skeleton-stream-techniques/README.md) combines all three with reflections, caustics and light shafts. [three-river-foam](examples/three-river-foam/README.md) and [three-targets](examples/three-targets/README.md) demonstrate APIs. Their colors and shapes are not a look reference.
 
-Use PowerShell 7. Point `$sdk` at the extracted SDK directory. Save a C# or GLSL edit and run `dev-game.ps1 iterate` to apply it and capture a sheet from the running game.
+In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLSL edit, run `dev-game.ps1 iterate`.
 
 ## Review loop
 
-- While you adjust the look, capture only the view you are changing, for example `iterate -View 4`. Open its full-resolution PNG, or a `-Crop '4:x,y,w,h'` crop at 100%. The nine-view sheet is reduced and hides patterns one or two pixels wide.
-- Use `iterate` without `-View` for an overall check after a group of edits.
-- Make each change as a small, targeted replacement. Do not rewrite a whole file. Then each turn of the loop applies and captures in seconds.
+- The first run captures views 1–9. After a change, open the first two paths at 100% to see the most changed view and its before/after crop. The reduced sheet gives context.
+- For a faster check, use `iterate -View 4`. Add `-Crop '4:x,y,w,h'` for a specific area.
+- Make small, targeted edits so each update stays fast.
 - Compare the image with what the subject looks like in reality: color, shape, edges and transparency. Fix the largest visible difference first.
 - Build the product, NativeAOT and `--stats` measurements once, at delivery.
 
@@ -46,7 +46,7 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 
 For the lower-level `game-skeleton` template, use `-Template game-skeleton` (optionally `-Physics`). Register the scene in `GameRules.SetupScene` and update the camera, shader values and changed transforms in `UpdateScene`. See the [retained instance example](examples/retained-instances/README.md#static-instances-in-the-game-skeleton) and [retained scene guide](docs/retained-scene.md).
 
-Read `SceneDraw.CaptureView` to choose a camera preset. Open the review's original-size crops at 100% and use `overview.png` to locate them in the full frame. Add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames to find flicker. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
+Read `SceneDraw.CaptureView` to choose a camera preset. For flicker, add `-CaptureTicks '0..3'` and run `capture-image.ps1 diff` on consecutive frames. See [Inspect captures](docs/fast-edit-and-delivery.md#inspect-captures).
 
 Use `dev-game.ps1 stats` in the same window to check mean and p95 frame times. Pause the session before a separate product measurement, then resume it. See [Measure development frame cost](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 
