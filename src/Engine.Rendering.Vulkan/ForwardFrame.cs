@@ -290,7 +290,7 @@ public sealed unsafe partial class ForwardRenderer
         using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
         PrepareAttributeUploads(scene, instances, shareWithViews, selection, attributeLayouts ?? SceneAttributeLayouts(scene));
         bool partial = selection?.HasBatch ?? instances.Any(instance => instance.BatchInstance);
-        EnsureSceneBufferCapacity(scene,instances.Count);
+        EnsureSceneBufferCapacity(scene, instances.Count, retainedBatch: partial && scene.RetainedVersion is not null);
         var scratch = _transformScratch;
         _transformScratch = null;
         // This renderer owns the staging bytes. No additional view can reuse them
