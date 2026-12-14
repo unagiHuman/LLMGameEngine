@@ -91,7 +91,8 @@ public static partial class THREE
             if (captured.TryGetValue(material, out var existing)) return existing;
             CheckCookMaterial(material);
             material.CheckAlive();
-            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced, aoUv1: aoUv1);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras,
+                instanceColor: instanced, aoUv1: aoUv1, sceneFog: declaration[mainDraw].Scene!.fog is not null);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
             values.AddAuxiliarySamplers(uniforms);
@@ -130,6 +131,8 @@ public static partial class THREE
                     }
                 observedLifetimeRevision = lifetime;
             }
+            foreach (var (material, recipe) in billboardRecipes)
+                if (!material.Disposed) SyncBillboardFog(material, recipe, scene.fog);
             if (forwardRecipeOrder.Count == 0 && lights.Length == 0 && scene.fog is null && sceneLayers.Count == 1)
                 return acceptedForward.Lights.Length == 0 && environment == acceptedForward.Environment
                     ? acceptedForward : new(null, [], [], environment);
@@ -141,7 +144,7 @@ public static partial class THREE
                 if (root == scene) continue;
                 var (otherLights, otherMeshes) = root.ForwardNodes();
                 if (otherLights.Length != 0 || otherMeshes.Any(mesh => mesh.material is MeshLitMaterial) && lights.Length != 0 ||
-                    otherMeshes.Any(mesh => mesh.material is MeshColorMaterial { fog: true }) && root.fog?.Forward() != fog)
+                    otherMeshes.Any(mesh => mesh.material is MeshColorMaterial { fog: true } or BillboardMaterial { fog: true }) && root.fog?.Forward() != fog)
                     throw UnsupportedProperty("Distinct lighting or fog in WebGLRenderer.render scenes", "Share one lit Scene across its views. Independent unlit target scenes are supported.");
             }
 
@@ -162,6 +165,9 @@ public static partial class THREE
             {
                 var recipe = forwardRecipeOrder[i];
                 var standard = recipe.Standard!;
+                if (fog is not null && standard.UsesNativeGltf && standard.Material.fog && IsSceneMaterial(standard.Material))
+                    throw new RenderContractException("THREE_GLTF_FOG",
+                        $"'{recipe.Id}' requires a fog program. Cook with scene fog and an opaque glTF base-color material without vertex colors or extra maps, or explicitly set material.fog = false.");
                 var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity,
                     ReadMaterialEnvironment(standard, environment)), standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
@@ -177,6 +183,14 @@ public static partial class THREE
                 return acceptedForward;
             return new(sameLights ? acceptedForward.Lighting : BuildLights(),
                 sameLights ? acceptedForward.Lights : lightValues.ToArray(), nextMaterials, environment);
+        }
+
+        private bool IsSceneMaterial(Material material)
+        {
+            foreach (var root in sceneLayers.Keys)
+                foreach (var mesh in root.ForwardNodes().Meshes)
+                    if (mesh.material == material) return true;
+            return false;
         }
 
         private static bool HiddenLight(Light light, Scene scene)
@@ -372,7 +386,7 @@ public static partial class THREE
                 var values = acceptedForward.Materials[i].Uniforms;
                 if (submittedValues[i] == values) continue;
                 var recipe = forwardRecipeOrder[i];
-                if (recipe.Standard!.Imported is not null) continue;
+                if (recipe.Standard!.UsesNativeGltf) continue;
                 foreach (var (name, value) in recipe.Standard!.UniformValues(values)) setUniform(recipe.Id, name, value);
                 submittedValues[i] = values;
             }
@@ -380,7 +394,7 @@ public static partial class THREE
 
         private void SubmitForwardRaster(RenderSceneBuilder builder)
         {
-            bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
+            bool Changed(int index) => !forwardRecipeOrder[index].Standard!.UsesNativeGltf
                 ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
                     submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity ||
                     submittedMaterials[index].Uniforms.Environment != acceptedForward.Materials[index].Uniforms.Environment

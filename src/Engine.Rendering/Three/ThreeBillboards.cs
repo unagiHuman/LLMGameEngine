@@ -104,6 +104,7 @@ public static partial class THREE
         public Texture? map { get; init; }
         public Texture? alphaMap { get; init; }
         public bool sizeAttenuation { get; init; } = true;
+        public bool fog { get; init; } = true;
         public bool transparent { get; init; }
         public double opacity { get; init; } = 1;
         public double alphaTest { get; init; }
@@ -132,6 +133,7 @@ public static partial class THREE
                     parameters.transparent || parameters.blending is AdditiveBlending or MultiplyBlending or CustomBlending,
                     parameters.opacity, parameters.alphaTest, parameters.depthWrite, parameters.depthTest);
             side = DoubleSide;
+            fog = parameters.fog;
             InitializeBlend(parameters);
             resourceRegistration?.BillboardMaterials.Add(this);
         }
@@ -140,6 +142,7 @@ public static partial class THREE
         public Texture? map { get; set; }
         public Texture? alphaMap { get; set; }
         public bool sizeAttenuation { get; set; }
+        public bool fog { get; set; }
         public double alphaTest { get; set; }
         public bool depthWrite { get; set; }
         public bool depthTest { get; set; }
@@ -199,29 +202,35 @@ public static partial class THREE
             var points = material as PointsMaterial;
             bool hasColor = points?.vertexColors == true;
             bool hasMap = material.map is not null, hasAlphaMap = material.alphaMap is not null;
+            bool decodeMap = material.map is DataTexture { colorSpace: SRGBColorSpace };
             var uniforms = new Uniforms
             {
                 ["billboardColor"] = new(material.color),
                 ["billboardOpacity"] = new(material.opacity),
                 ["billboardCutoff"] = new(material.alphaTest),
-                ["billboardAttenuates"] = new(material.sizeAttenuation)
+                ["billboardAttenuates"] = new(material.sizeAttenuation),
+                ["billboardFog"] = new(new Vector4(1, 0, 1, 0)),
+                ["billboardFogColor"] = new(new Color())
             };
             if (hasMap) uniforms.Add("map", new(material.map));
             if (hasAlphaMap) uniforms.Add("alphaMap", new(material.alphaMap));
             if (points is not null) uniforms.Add("billboardSize", new(points.size));
             else uniforms.Add("billboardRotation", new(((SpriteMaterial)material).rotation));
             string pointColor = hasColor ? "attribute vec4 enginePointColor; varying vec4 pointTint;" : "";
-            string vertex = points is not null ? pointColor + """
+            const string depth = "varying float billboardDepth;";
+            string vertex = points is not null ? depth + pointColor + """
                 void main() {
                     vec4 p = modelViewMatrix * vec4(position, 1.0);
+                    billboardDepth = -p.z;
                     gl_Position = projectionMatrix * p;
                     gl_PointSize = billboardSize;
                     if (billboardAttenuates && projectionMatrix[2].w != 0.0)
                         gl_PointSize *= 0.5 * enginePointViewport.y / max(-p.z, 0.00001);
-                """ + (hasColor ? "pointTint = enginePointColor; }" : "}") : """
+                """ + (hasColor ? "pointTint = enginePointColor; }" : "}") : depth + """
                 varying vec2 vUv;
                 void main() {
                     vec4 p = viewMatrix * modelMatrix[3];
+                    billboardDepth = -p.z;
                     vec2 size = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
                     if (!billboardAttenuates && projectionMatrix[2].w != 0.0) size *= -p.z;
                     vec2 offset = (uv - modelMatrix[2].xy) * size;
@@ -233,12 +242,29 @@ public static partial class THREE
                 }
                 """;
             string uv = points is null ? "vUv" : "vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y)";
-            string fragment = (points is null ? "varying vec2 vUv;" : "") +
+            // Apply fog to the displayed RGB only. The renderer's chunk bindings keep
+            // texture views linear and compensate for the final screen conversion.
+            string fogColor = CompensateScreen ? "engineThreeColorChunk(billboardFogColor)" : "billboardFogColor";
+            string mapSample = !hasMap ? "" : !decodeMap ? $"rgba *= texture2D(map, {uv});" : $$"""
+                vec4 texel = texture2D(map, {{uv}});
+                vec3 decoded = mix(texel.rgb / 12.92, pow((max(texel.rgb, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), texel.rgb));
+                rgba *= vec4(decoded, texel.a);
+                """;
+            string fragment = depth + (points is null ? "varying vec2 vUv;" : "") +
                 (hasColor ? "varying vec4 pointTint;" : "") + "void main() { vec4 rgba = vec4(billboardColor, billboardOpacity);" +
-                (hasColor ? "rgba *= pointTint;" : "") + (hasMap ? $"rgba *= texture2D(map, {uv});" : "") +
+                (hasColor ? "rgba *= pointTint;" : "") + mapSample +
                 (hasAlphaMap ? $"rgba.a *= texture2D(alphaMap, {uv}).g;" : "") +
                 (material.alphaTest <= 0 ? "" : material.transparent ? "rgba.a *= step(billboardCutoff, rgba.a);" : "if (rgba.a < billboardCutoff) discard;") +
-                " gl_FragColor = rgba; }";
+                $$"""
+                    gl_FragColor = rgba;
+                    #include <tonemapping_fragment>
+                    #include <colorspace_fragment>
+                    float distanceFog = max(0.0, billboardDepth);
+                    float scaled = min(16.0, distanceFog * billboardFog.w);
+                    float amount = billboardFog.x == 0.0 ? smoothstep(billboardFog.y, billboardFog.z, distanceFog) : 1.0 - exp(-scaled * scaled);
+                    gl_FragColor.rgb = mix(gl_FragColor.rgb, {{fogColor}}, amount);
+                }
+                """;
             var shader = new ShaderMaterial(new()
             {
                 vertexShader = vertex, fragmentShader = fragment, uniforms = uniforms,
@@ -250,6 +276,7 @@ public static partial class THREE
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), shader)
             {
                 PointQuad = points is not null, PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras, Billboard = material,
+                DecodeBillboardMap = decodeMap,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, shader)
             };
@@ -257,7 +284,22 @@ public static partial class THREE
             if (points is not null) pointRecipes.Add(points, recipe);
             recipeOrder.Add(recipe);
             SyncBillboardMaterial(material, recipe);
+            SyncBillboardFog(material, recipe, declaration[mainDraw].Scene!.fog);
             return recipe;
+        }
+
+        private static void SyncBillboardFog(BillboardMaterial material, ThreeMaterialRecipe recipe, SceneFog? fog)
+        {
+            var values = recipe.Material.uniforms;
+            var settings = (Vector4)values["billboardFog"].rawValue!;
+            if (!material.fog || fog is null)
+            {
+                settings.set(1, 0, 1, 0);
+                return;
+            }
+            values["billboardFogColor"].rawValue = fog.color;
+            if (fog is Fog range) settings.set(0, range.near, range.far, 0);
+            else settings.set(1, 0, 1, ((FogExp2)fog).density);
         }
 
         private static void SyncBillboardMaterial(BillboardMaterial material, ThreeMaterialRecipe recipe)
@@ -266,13 +308,14 @@ public static partial class THREE
             var values = shader.uniforms;
             var points = material as PointsMaterial;
             if ((material.map is not null) != values.ContainsKey("map") ||
+                recipe.DecodeBillboardMap != (material.map is DataTexture { colorSpace: SRGBColorSpace }) ||
                 (material.alphaMap is not null) != values.ContainsKey("alphaMap") ||
                 points is not null && points.vertexColors != shader.vertexShader.Contains(PointColor, StringComparison.Ordinal) ||
                 (material.alphaTest > 0) != shader.fragmentShader.Contains("billboardCutoff", StringComparison.Ordinal) ||
                 material.transparent != shader.transparent || material.depthWrite != shader.depthWrite || material.depthTest != shader.depthTest ||
                 material.CaptureBlend() != shader.CaptureBlend())
                 throw new RenderContractException("THREE_BILLBOARD_LAYOUT",
-                    "Keep billboard map presence, vertexColors, alphaTest > 0, blend and depth layout fixed after Cook. Assign another cooked material to change layout.");
+                    "Keep billboard map presence and sRGB decoding, vertexColors, alphaTest > 0, blend and depth layout fixed after Cook. Assign another cooked material to change layout.");
             if (material.opacity is < 0 or > 1 || material.alphaTest is < 0 or > 1 || points is { size: < 0 })
                 throw new RenderContractException("THREE_BILLBOARD_VALUE", "Billboard opacity and alphaTest require [0,1], and size must be nonnegative.");
             values["billboardColor"].rawValue = material.color;
