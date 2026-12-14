@@ -7,6 +7,8 @@ internal static partial class Program
 {
     private static void CheckThreeTransforms()
     {
+        CheckThreeMixedValues();
+        CheckThreeMorphValues();
         CheckThreeExhibitMaterials();
         var renderer = new T.WebGLRenderer();
         var camera = new T.PerspectiveCamera();
@@ -94,5 +96,95 @@ internal static partial class Program
         b.matrix.fromArray(values);
         var written = Update();
         Check("three-transform-array", X(written, 1) == 5 && X(written, 0) == 500, "Typed array and detached parent.");
+    }
+
+    private static void CheckThreeMorphValues()
+    {
+        var renderer = new T.WebGLRenderer();
+        var camera = new T.PerspectiveCamera();
+        camera.position.z = 6;
+        var scene = new T.Scene();
+        var geometry = new T.BoxGeometry { morphTargetsRelative = true };
+        var target = new T.Float32BufferAttribute(new float[3 * geometry.getAttribute("position")!.count], 3);
+        geometry.morphAttributes.position = [target];
+        var mesh = new T.Mesh(geometry, new T.MeshBasicMaterial());
+        scene.add(mesh);
+        renderer.setAnimationLoop(() => renderer.render(scene, camera));
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("view", renderer.Setup(builder));
+        var binding = SceneBuilderBinding(new string('0', 64));
+        RenderGpuMorph Update()
+        {
+            renderer.Update(builder, 0, (_, _, _) => { });
+            var frame = builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+            return frame.OwnedScene.Meshes.Single(m => m.GpuMorph is not null).GpuMorph!;
+        }
+        var first = Update();
+        mesh.morphTargetInfluences[0] = .5;
+        var weighted = Update();
+        target.array[0] = .25f;
+        target.needsUpdate = true;
+        var replaced = Update();
+        Check("three-morph-values", first.SameBinding(weighted) &&
+            !first.WeightBytes.SequenceEqual(weighted.WeightBytes) && !weighted.SameBinding(replaced) &&
+            weighted.Deltas[0].X == 0 && replaced.Deltas[0].X == .25f,
+            "Weight edits share the immutable deltas, while a changed target rebuilds the binding.");
+    }
+
+    private static void CheckThreeMixedValues()
+    {
+        var renderer = new T.WebGLRenderer();
+        var camera = new T.PerspectiveCamera();
+        camera.position.z = 6;
+        var scene = new T.Scene();
+        var geometry = new T.BoxGeometry();
+        int vertices = geometry.getAttribute("position")!.count;
+        var weights = new float[vertices * 4];
+        for (int i = 0; i < vertices; i++) weights[i * 4] = 1;
+        geometry.setAttribute("skinIndex", new T.Uint16BufferAttribute(new int[weights.Length], 4));
+        geometry.setAttribute("skinWeight", new T.Float32BufferAttribute(weights, 4));
+        var skin = new T.SkinnedMesh(geometry, new T.MeshBasicMaterial());
+        var bone = new T.Bone();
+        skin.add(bone);
+        skin.bind(new T.Skeleton([bone]));
+        var copies = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 3);
+        scene.add(skin, copies);
+        renderer.setAnimationLoop(() => renderer.render(scene, camera));
+        var builder = new RenderSceneBuilder();
+        var binding = SceneBuilderBinding(new string('0', 64));
+        builder.AddCamera("view", renderer.Setup(builder));
+        RenderSceneFrame Frame() => builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+        void Update() => renderer.Update(builder, 0, (_, _, _) => { });
+        Update();
+        var first = Frame();
+        var revision = builder.Revision;
+        var subjects = builder.LastChange!.Subjects;
+        static RenderGpuSkinning Skin(RenderSceneFrame frame) =>
+            frame.OwnedScene.Meshes.Single(m => m.GpuSkinning is not null).GpuSkinning!;
+        static ForwardInstance[] Rows(RenderSceneFrame frame) =>
+            frame.OwnedScene.Instances.Where(r => r.BatchInstance).OrderBy(r => r.ObjectId).ToArray();
+        var before = Rows(first);
+        bone.position.y = .5;
+        skin.position.x = 1;
+        copies.setMatrixAt(0, new T.Matrix4().makeTranslation(2, 0, 0));
+        copies.instanceMatrix.array[16] = float.NaN;
+        copies.instanceMatrix.needsUpdate = true;
+        ExpectRetainedFailure("three-mixed-nan", "INSTANCE_INVALID", Update);
+        Check("three-mixed-rollback", builder.Revision == revision && ReferenceEquals(Frame(), first) &&
+            subjects.SequenceEqual(builder.LastChange!.Subjects) &&
+            Rows(builder.BuildFrame(binding, "view", shadowEnabled: false))[0].World.M41 == 0,
+            "The second matrix rejected the transform, palette and first row without changing registrations.");
+        copies.instanceMatrix.array[16] = 1;
+        copies.instanceMatrix.needsUpdate = true;
+        Update();
+        var next = Frame();
+        ForwardFrameValidation.Validate(next.ToForwardFrameInput());
+        var after = Rows(next);
+        Check("three-mixed-retry", builder.Revision == revision + 1 &&
+            Skin(first).SameBinding(Skin(next)) && !Skin(first).PaletteBytes.SequenceEqual(Skin(next).PaletteBytes) &&
+            next.OwnedScene.Instances.Single(r => !r.BatchInstance).World.M41 == 1 &&
+            before[0].World.M41 == 0 && after[0].World.M41 == 2 &&
+            ReferenceEquals(before[2], after[2]) && before[0].MotionIdentity == after[0].MotionIdentity,
+            "Retry publishes the previously rejected palette and pose once, sharing unchanged rows and skin binding.");
     }
 }

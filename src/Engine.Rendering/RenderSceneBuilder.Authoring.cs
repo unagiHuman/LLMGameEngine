@@ -64,8 +64,8 @@ public sealed partial class RenderSceneBuilder
     {
         ValidateHandle(geometry);
         ArgumentNullException.ThrowIfNull(pose);
-        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
-        var mesh = Find(meshes, geometry.Id, "mesh");
+        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id, valueEdit: true);
+        var mesh = FindDeformationMesh(geometry.Id);
         if (mesh.GpuSkinning is not { } original || !original.SameBinding(pose))
             throw new RenderContractException("GPU_SKIN_MESH_BINDING");
         var updated = mesh with { GpuSkinning = pose };
@@ -80,8 +80,8 @@ public sealed partial class RenderSceneBuilder
     {
         ValidateHandle(geometry);
         ArgumentNullException.ThrowIfNull(morph);
-        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id);
-        var mesh = Find(meshes, geometry.Id, "mesh");
+        BeginEdit(RenderSceneElementKind.Geometry, geometry.Id, valueEdit: true);
+        var mesh = FindDeformationMesh(geometry.Id);
         if (mesh.GpuMorph is not { } original || !original.SameBinding(morph))
             throw new RenderContractException("GPU_MORPH_MESH_BINDING");
         var updated = mesh with { GpuMorph = morph };
@@ -91,6 +91,10 @@ public sealed partial class RenderSceneBuilder
         Changed(RenderSceneChangeImpact.Values);
         return this;
     }
+
+    private ForwardMesh FindDeformationMesh(string id) =>
+        batchValueSource is { } source && !meshes.ContainsKey(id)
+            ? Find(source.meshes, id, "mesh") : Find(meshes, id, "mesh");
 
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
         => SetGeometryCore(id, value, retained: false);
@@ -281,9 +285,8 @@ public sealed partial class RenderSceneBuilder
         ArgumentNullException.ThrowIfNull(edit);
         if (transactionActive || staged) return EditFailure("SCENE_BUILDER_EDIT_REENTRANT", "Scene transactions cannot be nested.", expectedRevision);
         if (expectedRevision != Revision) return EditFailure("SCENE_BUILDER_REVISION_CONFLICT", "Expected Scene revision does not match.", expectedRevision);
-        // The Three batch writer changes only existing colors and attribute values.
-        // Stage those entries on demand and run the ordinary retained patch validation
-        // before replacing any registration. Other edit kinds need the full snapshot.
+        // Three has established that registration identities and the layout are stable.
+        // Read through to the owner, staging only changed rows and deformation bindings.
         bool sparse = batchValuesOnly && !verifyRetainedFrame && retainedSets.Count == 0 &&
             retainedFrame is { CanPatch: true } && retainedChanges is { Count: 0 };
         var scratch = sparse ? batchScratch ??= new() : null;
@@ -291,7 +294,7 @@ public sealed partial class RenderSceneBuilder
         {
             owner = owner, Revision = Revision, staged = true, retainedFrame = retainedFrame,
             batchScratch = scratch, retainedChanges = scratch!.Changes, editSubjects = scratch.Subjects,
-            generations = scratch.Generations, batchValueSource = this
+            batchValueSource = this
         } : CloneForEdit();
         transactionActive = true;
         try
@@ -307,6 +310,11 @@ public sealed partial class RenderSceneBuilder
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
             if (sparse)
             {
+                foreach (var (id, mesh) in candidate.meshes)
+                {
+                    meshValidationReceipts.Remove(meshes[id]);
+                    meshes[id] = mesh;
+                }
                 foreach (var (id, entry) in scratch!.Entries) instances[id] = entry;
                 retainedFrame = candidate.retainedFrame;
                 Revision = nextRevision;
@@ -385,10 +393,14 @@ public sealed partial class RenderSceneBuilder
         if (transactionActive || stagingClosed) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         if (Revision == long.MaxValue) throw new RenderContractException("SCENE_BUILDER_REVISION_BOUNDS");
     }
-    private void BeginEdit(RenderSceneElementKind? kind, string? id, BatchKey? batch = null)
+    private void BeginEdit(RenderSceneElementKind? kind, string? id, BatchKey? batch = null, bool valueEdit = false)
     {
         CheckEditScope();
-        if (batchValueSource is not null && batch is null) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+        if (batchValueSource is not null && batch is null)
+        {
+            if (!valueEdit) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+            batchScratch!.AttributesOnly = false;
+        }
         if (retainedChanges is not null) retainedSubject = (kind, id ?? "");
         diagnosticSubject = batch?.Path[0] ?? (kind is null ? id : kind + ":" + id);
         diagnosticExpected = diagnosticActual = null;
@@ -413,13 +425,13 @@ public sealed partial class RenderSceneBuilder
     private void Unregister(RenderSceneElementKind kind, string id)
     { generations.Remove((kind, id)); Changed(RenderSceneChangeImpact.Topology | (kind is RenderSceneElementKind.Geometry or RenderSceneElementKind.Material or RenderSceneElementKind.Texture ? RenderSceneChangeImpact.Resources : RenderSceneChangeImpact.None)); }
     private long Generation(RenderSceneElementKind kind, string id)
-    { Id(id); return generations.TryGetValue((kind, id), out var generation) ? generation : throw MissingReference(kind.ToString(), id); }
+    { Id(id); return (batchValueSource ?? this).generations.TryGetValue((kind, id), out var generation) ? generation : throw MissingReference(kind.ToString(), id); }
     private void ValidateHandle(RenderSceneHandle handle)
     {
         ArgumentNullException.ThrowIfNull(handle); diagnosticSubject = handle.Kind + ":" + handle.Id; diagnosticPath = [diagnosticSubject];
         diagnosticExpected = "A live handle from this Scene builder"; diagnosticActual = null;
         if (!ReferenceEquals(handle.Owner, owner)) { diagnosticActual = "Another Scene owner"; throw new RenderContractException("SCENE_BUILDER_HANDLE_OWNER"); }
-        if (!generations.TryGetValue((handle.Kind, handle.Id), out long generation) || generation != handle.Generation)
+        if (!(batchValueSource ?? this).generations.TryGetValue((handle.Kind, handle.Id), out long generation) || generation != handle.Generation)
         { diagnosticActual = "Removed or superseded registration"; throw new RenderContractException("SCENE_BUILDER_HANDLE_STALE"); }
     }
     private void Referenced(IEnumerable<string> references)

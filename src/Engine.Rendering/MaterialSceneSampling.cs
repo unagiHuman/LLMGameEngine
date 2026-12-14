@@ -10,6 +10,13 @@ internal static class MaterialSceneSampling
     internal const string TranslucentRequired = "MATERIAL_SCENE_READ_TRANSLUCENT_REQUIRED";
     internal const string ForwardSupport = "Opaque scene reads require a non-temporal Forward premultiplied surface. Use CompileTranslucentMaterial and GlslOutputs.TranslucentMaterial in GLSL, or BuildPremultipliedSurface in C#.";
     internal const int ColorBinding = 5;
+    internal const int VolumeSamplerBinding = 6;
+    internal const string VolumeScale = "threeVolumeScale";
+    internal const string VolumeBlur = "threeVolumeBlur";
+    internal const string VolumeBlurExpression =
+        "saturate(max(rough,0.0525)+max(spread.x,max(spread.y,spread.z)))*saturate(2.0*(ior-1.0))";
+    internal static bool UsesVolumeMips(ShaderProgram program) =>
+        MaterialShaderAuthoring.ReadsThreeVolume(program) && program.Parameters.Any(p => p.Kind == "input" && p.Name == VolumeScale);
     internal const int FrameBytes = 80;
 
     internal static bool IsResource(string kind) => kind is Color or Depth;

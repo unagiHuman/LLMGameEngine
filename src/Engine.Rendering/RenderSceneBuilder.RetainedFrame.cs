@@ -96,11 +96,11 @@ public sealed partial class RenderSceneBuilder
             {
                 int index = previous.Rows[key.Id];
                 var old = oldScene.Instances[index];
-                var edit = batchValueSource is null ? instances[key.Id] : batchScratch!.Entries[key.Id];
+                var edit = ValueRows[key.Id];
                 if (edit.CastShadow != old.CastShadow) return null;
-                // The private batch edit scope changes only tint and attributes.
-                // A color or layout change takes the ordinary complete row path.
-                if (batchValueSource is not null && rows is null && SameBatchLayout(old, edit) &&
+                // Only an attribute payload may bypass row resolution. In particular,
+                // a matrix and an attribute can change together on the same row.
+                if (batchValueSource is not null && batchScratch!.AttributesOnly && rows is null && SameBatchLayout(old, edit) &&
                     (attributeRows?.Count ?? oldScene.RetainedVersion!.AttributeRows?.Count ?? 0) < Math.Max(64, oldScene.Instances.Length / 8))
                 {
                     attributeRows ??= oldScene.RetainedVersion!.AttributeRows is { } prior ? new(prior) : [];
@@ -246,6 +246,13 @@ public sealed partial class RenderSceneBuilder
     {
         if (retainedFrame is not { } previous) return;
         candidate.Revision = revision;
+        if (candidate.batchValueSource is not null)
+        {
+            // A partial set of registrations can never stand in for a full rebuild.
+            if (candidate.TryPatchRetainedFrame(previous, previous.Frame.Binding) is null)
+                throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+            return;
+        }
         var options = previous.Options;
         candidate.BuildRetainedFrame(previous.Frame.Binding, options.CameraId, options.LightId,
             options.Profile, options.Shadows, options.Instanced, options.AuthorOrder);

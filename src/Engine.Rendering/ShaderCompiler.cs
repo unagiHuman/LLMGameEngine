@@ -768,6 +768,13 @@ internal static class ShaderValidation
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
             Node(node, previous, functions, resources, graphFunctions,
                 (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null);
+            // The physical and Three PBR envelopes are restored after the inner scene-read IR.
+            // ValidateSurface additionally requires both the volume marker and PBR factors for this input.
+            if (node.Operation == ShaderOperation.Sample2D && node.Name == MaterialSceneSampling.Color &&
+                previous[node.Arguments[1]].Operation == ShaderOperation.Native && MaterialSceneSampling.ReadsColor(program) &&
+                !(program.EntryPoint.Contains(MaterialShaderAuthoring.ThreeTransmissionMarker, StringComparison.Ordinal) &&
+                  program.Parameters.Any(p => p.Kind == "input" && p.Name == MaterialSceneSampling.VolumeScale)))
+                throw ShaderErrors.Fail("MATERIAL_SCENE_READ_LOD", "Only thick Three transmission accepts a relative blur.", node);
             if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
             { if (!symbols.Add(node.Name!)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.", node); parameters++; }
             previous.Add(node);
@@ -1095,7 +1102,11 @@ internal static class ShaderValidation
                     A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
                 if (MaterialSceneSampling.IsResource(resource.Kind))
                     Require(A(1) is { Operation: ShaderOperation.Constant, Values: [0f] }
-                        or { Operation: ShaderOperation.GlslGradientLod, Arguments.Length: 0 }, "MATERIAL_SCENE_READ_LOD");
+                        or { Operation: ShaderOperation.GlslGradientLod, Arguments.Length: 0 } ||
+                        resource.Kind == MaterialSceneSampling.Color && A(1) is
+                            { Operation: ShaderOperation.Native, Name: MaterialSceneSampling.VolumeBlur, Arguments.Length: 3 } &&
+                        functions[MaterialSceneSampling.VolumeBlur].Expression == MaterialSceneSampling.VolumeBlurExpression,
+                        "MATERIAL_SCENE_READ_LOD");
                 if (resource.Kind == "depth2D" || resource.Kind==RenderIdentitySampling.Kind || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
                     Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, resource.Kind == "depth2D" ? "SHADER_DEPTH_LOD" : "SHADER_SURFACE_LOD");
                 break;

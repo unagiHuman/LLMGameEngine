@@ -176,6 +176,18 @@ public static partial class THREE
                 FreezeCube();
                 FreezeSceneLayers();
                 Collect();
+                softSpotShadows = shadowMap.type == PCFSoftShadowMap &&
+                    declaration[mainDraw].Scene?.ForwardNodes().Lights.Any(light => light is SpotLight) == true;
+                // WebGL's default framebuffer blends the already converted fragments.
+                // Keep render targets and composer inputs in their original linear space.
+                if (CompensateScreen && (nodes.Any(pair => pair.Object is Mesh { material: BillboardMaterial { blending: AdditiveBlending, map: not null } }) ||
+                    createdResources?.BillboardMaterials.Any(m => !m.Disposed && m.blending == AdditiveBlending && m.map is not null) == true))
+                {
+                    if (ScreenBackground is not null || declaration.Any(d => d.Scene?.background is HDRTexture))
+                        throw new RenderContractException("THREE_ADDITIVE_BACKGROUND",
+                            "Mapped additive billboards on screen require a clear color or sky geometry. Use a render target for a texture background.");
+                    Display = Display with { BlendOnScreen = true };
+                }
                 foreach (var (node, _) in nodes)
                 {
                     if (node is Mesh registered)
@@ -437,7 +449,7 @@ public static partial class THREE
                 }
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
-            bool deformationChanged = deformations.Count != 0 && DeformationsChanged();
+            bool deformationChanged = CollectDeformations(out bool rebuildDeformation);
             bool batchChanged = !treeChanged && batches.Values.Any(entry => BatchChanged(entry,
                 BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
             topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
@@ -471,9 +483,10 @@ public static partial class THREE
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 pendingBatches.Clear();
                 Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwap = null;
-                bool batchValuesOnly = !geometryChanged && !deformationChanged && !swapBatchChanged &&
-                    poseUpdates.Count == 0 && !batches.Values.Any(entry => BatchStructureChanged(entry,
-                        BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
+                bool batchValuesOnly = !geometryChanged && !rebuildDeformation &&
+                    !poseUpdates.Any(pose => pose.Entry.CastShadow != CastShadow(pose.Entry)) &&
+                    (!batchChanged || batches.Values.All(entry => CanPatchBatch(entry, swap: false))) &&
+                    (!swapBatchChanged || swapBatches.Values.All(entry => CanPatchBatch(entry, swap: true)));
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -506,6 +519,8 @@ public static partial class THREE
                                     pair.Value, view, pair.Key.Material);
                     }
                 }, batchValuesOnly);
+                foreach (var (mesh, value) in pendingDeformations) deformations[mesh] = value;
+                pendingDeformations.Clear();
                 if (nextGeometry is not null) geometries = nextGeometry;
                 if (pendingBatches.Count != 0)
                 {

@@ -14,6 +14,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool _mayReadOpaqueColor,_mayReadOpaqueViewDepth,_mayUseSceneReadParameters;
     private bool _activeSceneReadColor,_activeSceneReadDepth,_activeTransmission;
     private bool _threeVolume;
+    private bool _threeVolumeMips;
     private readonly float[] _sceneReadParameters=new float[MaterialSceneSampling.FrameBytes/sizeof(float)];
     private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth,bool Transmission),CompiledRenderGraph>> _sceneReadGraphs=new();
     private static PushConstantRange SceneReadPushRange=>new(ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes);
@@ -26,6 +27,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var fragment=package.Fragment;
             _threeVolume |= MaterialShaderAuthoring.ReadsThreeVolume(fragment);
+            _threeVolumeMips |= MaterialSceneSampling.UsesVolumeMips(fragment);
             _mayReadOpaqueColor|=MaterialSceneSampling.ReadsColor(fragment);
             _mayReadOpaqueViewDepth|=MaterialSceneSampling.ReadsDepth(fragment);
             _mayUseSceneReadParameters|=MaterialSceneSampling.UsesFrame(fragment);
@@ -155,7 +157,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             if(color&&_opaqueColorCopy is null)
-                newColor=transmission && !_threeVolume ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
+                newColor=transmission && (!_threeVolume || _threeVolumeMips) ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
             if(depth&&_opaqueDepth is null)
                 newDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
             if(createPass)
@@ -201,6 +203,13 @@ public sealed unsafe partial class ForwardRenderer
             var write=new WriteDescriptorSet{SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=binding,
                 DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&info};
             _vk.UpdateDescriptorSets(_device,1,in write,0,null);
+            if (_threeVolumeMips && binding == MaterialSceneSampling.ColorBinding)
+            {
+                info.Sampler = _transmissionSampler;
+                write.DescriptorType = DescriptorType.Sampler;
+                write.DstBinding = MaterialSceneSampling.VolumeSamplerBinding;
+                _vk.UpdateDescriptorSets(_device,1,in write,0,null);
+            }
         }
     }
 
@@ -262,7 +271,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var copy=new ImageCopy{SrcSubresource=new(ImageAspectFlags.ColorBit,0,0,1),DstSubresource=new(ImageAspectFlags.ColorBit,0,0,1),Extent=new(_renderWidth,_renderHeight,1)};
         _vk.CmdCopyImage(_command,_color.Handle,ImageLayout.TransferSrcOptimal,_opaqueColorCopy!.Handle,ImageLayout.TransferDstOptimal,1,in copy);
-        if (_activeTransmission && !_threeVolume) RecordLinearMips(_opaqueColorCopy!);
+        if (_opaqueColorCopy.MipLevels > 1) RecordLinearMips(_opaqueColorCopy);
         // The graph names the opaque and composited versions separately. Restore their shared
         // attachment to the layout expected by the later LOAD pass after the transfer read.
         Apply(new("opaque-color-snapshot","opaque-color","transfer-read","color-read-write","transfer-source","color-attachment",
