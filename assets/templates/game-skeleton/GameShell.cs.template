@@ -34,6 +34,7 @@ public interface ISkeletonPresentationInput
 
 public interface ISkeletonThreeAssets
 {
+    string? ThreeDirectOutput => null;
     void SetThreeAssets(Engine.Three.ThreeAssetSnapshot assets);
     void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities) { }
 }
@@ -338,11 +339,15 @@ public sealed class GameShell : IDisposable
     public string Inspect()
     {
         using var stream = new MemoryStream(); using var writer = new Utf8JsonWriter(stream);
-        writer.WriteStartObject(); writer.WriteNumber("tick", Tick); Rules.Inspect(new(writer)); writer.WriteEndObject(); writer.Flush();
+        writer.WriteStartObject(); writer.WriteNumber("tick", Tick); Rules.Inspect(new(writer));
+        if (ThreeDirectOutput is { } decision) writer.WriteString("threeDirectOutput", decision);
+        writer.WriteEndObject(); writer.Flush();
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     private AuthorShaderComposition? authorComposition;
     private Engine.Three.ThreeAssetSnapshot? threeAssets;
+    internal string? ThreeDirectOutput => renderer?.ThreeDirectOutput ??
+        (PresentationInput as ISkeletonThreeAssets)?.ThreeDirectOutput;
 
     internal ISkeletonPresentationInput? PresentationInput =>
 #if SKELETON_DEV
@@ -714,7 +719,12 @@ public sealed class GameShell : IDisposable
 #endif
                 var camera = draw.Camera;
                 if (retained is ISkeletonThreeAssets three && shaderOwner.renderer is { } owner)
+                {
+                    if (three.ThreeDirectOutput == "direct" && owner.ThreeDirectOutput is null)
+                        throw new RenderContractException("THREE_DIRECT_OUTPUT_UNAVAILABLE",
+                            "Cook and run with the same ENGINE_RENDER_THREE_DIRECT_OUTPUT setting.");
                     three.SetThreeDeviceCapabilities(owner.Capabilities);
+                }
                 retained.UpdateScene(draw);
                 if (camera != draw.Camera) builder.SetCamera("main", draw.Camera);
             }

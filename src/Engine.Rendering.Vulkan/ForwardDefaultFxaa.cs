@@ -20,9 +20,10 @@ public sealed unsafe partial class ForwardRenderer
         const string expected="7675b4b85dbaf996f038955fc7859f716242fe4d41acc67b580dd9c73e930cf7";
         if(!string.Equals(asset.Sha256,expected,StringComparison.OrdinalIgnoreCase))
             throw new RenderContractException("FORWARD_FXAA_SHADER_UNSUPPORTED", "Use the matching fixed forward-fxaa.comp.spv product.");
-        _defaultFxaaOutput=Image(_renderWidth,_renderHeight,Format.R8G8B8A8Unorm,
-            ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.ColorAttachmentBit,
-            ImageAspectFlags.ColorBit,mutableSrgb:_overlayShaderPaths is not null);
+        if (_pipelineSettings is null)
+            _defaultFxaaOutput=Image(_renderWidth,_renderHeight,Format.R8G8B8A8Unorm,
+                ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.ColorAttachmentBit,
+                ImageAspectFlags.ColorBit,mutableSrgb:_overlayShaderPaths is not null);
         _defaultFxaaPacked=Buffer((ulong)_renderWidth*_renderHeight*4,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit);
         DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[2];
         bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);

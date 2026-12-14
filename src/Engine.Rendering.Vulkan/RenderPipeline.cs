@@ -741,6 +741,9 @@ public sealed unsafe partial class ForwardRenderer
         PlanLocalShadowDraws(input,instances);
         ProfileScenePhase(ref sceneProfile, "local-shadow-plan");
         var frameGraph = PrepareOpaqueSceneReads(input.Scene, instances, diagnostics, gpuOnly);
+        bool threeDirect = UseThreeDirectOutput(input, gpuOnly, publication is not null);
+        bool blitColor = threeDirect && _defaultFxaaShaderPath is null;
+        if (threeDirect) frameGraph = ThreePresentationGraph(frameGraph);
 #if SHADER_DEVELOPMENT_WORKER
         frameGraph = WithProductPacingOutputPack(frameGraph);
 #endif
@@ -795,7 +798,7 @@ public sealed unsafe partial class ForwardRenderer
             (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
             publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineSettings.OutputWidth &&
             sharedOutput.Connection.Height == _pipelineSettings.OutputHeight;
-        if (!directSharedOutput) EnsurePipelineOutput();
+        if (!directSharedOutput && !blitColor) EnsurePipelineOutput();
         if (_recordingGpuFrame is null) RetireDataTextureUploads();
         if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
         else
@@ -866,6 +869,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (_forwardCube is { Update: true } && !graph.Passes.Any(p => p.Id == "transparent-pass"))
                     RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
             }
+            else if (threeDirect && pass.Id == "forward-fxaa-pass") RecordDefaultFxaa();
             else if (pass.Id == "ui-pack-pass" && earlyOutput)
             {
                 var output = sharedSlot!.SharedOutputPack;
@@ -883,7 +887,10 @@ public sealed unsafe partial class ForwardRenderer
             else if(pass.Id=="output-copy-pass")
             {
                 if (directSharedOutput)
-                    RecordSharedGpuPublication(publication!.Value, default, 0, 0, ImageLayout.Undefined, packed: _pipelineBuffers["packed"]);
+                    RecordSharedGpuPublication(publication!.Value, default, 0, 0, ImageLayout.Undefined,
+                        packed: threeDirect ? _defaultFxaaPacked! : _pipelineBuffers["packed"]);
+                else if (threeDirect)
+                    CopyPackedOutput(_defaultFxaaPacked!, _pipelineOutput!.Handle, _pipelineOutput.Width, _pipelineOutput.Height);
                 else
                     CopyPipelineOutput();
             }
@@ -909,11 +916,16 @@ public sealed unsafe partial class ForwardRenderer
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
         if(input.Overlay is {Quads.Count:>0} imageUi)
         {
-            if(_recordingGpuFrame is null&&!_splitSharedRecording)Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
+            if(_recordingGpuFrame is null&&!_splitSharedRecording)Submit();
+            draws+=ExecuteUiOverlay(imageUi,blitColor?_color:_pipelineOutput!,
+                blitColor?ImageLayout.ColorAttachmentOptimal:gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,
+                gpuOnly?null:_pipelineReadback,publication);
         }
         else if(publication is {} sharedPublication)
         {
-            if (!directSharedOutput)
+            if (blitColor)
+                RecordSharedGpuPublication(sharedPublication, _color.Handle, _color.Width, _color.Height, ImageLayout.ColorAttachmentOptimal);
+            else if (!directSharedOutput)
                 RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
             if (sharedCommandIndex >= 0)
@@ -951,6 +963,7 @@ public sealed unsafe partial class ForwardRenderer
                 CommitColorView(view,input.Scene.Camera);_completedAppearance=appearance;_completedTaaAppearanceIdentity=taaIdentity;
                 if(UsesForwardTaa)_completedTaaViews=viewInput.Scene.Views;
                 if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses,appearanceHistory,appearanceTaaPreserved);
+                _threeTensorsPending=threeDirect;
                 _pipelineFrameAvailable=true;
                 _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
             };
@@ -970,6 +983,7 @@ public sealed unsafe partial class ForwardRenderer
                         ValidateGeometryResult();
                         CommitViewInspections();
                         CommitAcceptedFrame();
+                        _threeTensorsPending=threeDirect;
                         ClearScheduledTemporal();
                         ProfileMark("draw-fence-and-commit");
                         ProfileGpuPasses(graph,cpu,postQueries);PartitionFusedPostGpuTimings();_pipelineFrameAvailable=true;
@@ -995,6 +1009,7 @@ public sealed unsafe partial class ForwardRenderer
         else
         {
             CommitAcceptedFrame();
+            _threeTensorsPending=threeDirect;
         }
         ClearScheduledTemporal();ProfileMark("draw-submit-and-fence");if(gpuOnly){ProfileGpuPasses(graph,cpu,postQueries);PartitionFusedPostGpuTimings();}_pipelineFrameAvailable=true;byte[] bytes=gpuOnly?[]:ReadPipelineBuffer(_pipelineReadback!,checked(_pipelineSettings.OutputWidth*_pipelineSettings.OutputHeight*4));ForwardGpuTimestamp[] records=[];var timings=gpuOnly?Array.Empty<ForwardPassTiming>():PipelineTimings(graph,cpu,out records);var s=_pipelineSettings;
         _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
@@ -1221,12 +1236,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.TryGetValue(resource,out var source))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        EnsureThreeDisplayTensors();
         return ReadColorTensor(source,id);
     }
     // Candidate validation must include transient and packing buffers without exposing them as public retained resources.
     internal float[] ReadPipelineCandidateOutput(ColorPassDefinition pass,string? outputResource=null)
     {
         Own();if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        EnsureThreeDisplayTensors();
         string id=outputResource??PipelineCandidateOutputResource(pass);
         if(!PipelineCandidateOutputResources(pass).Contains(id,StringComparer.Ordinal))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(_inlineTransientValidationIds.Contains(id)){ValidateTransientFiniteOutputs();return [];}
@@ -1251,6 +1268,7 @@ public sealed unsafe partial class ForwardRenderer
     public void ValidatePipelineFiniteOutputs()
     {
         Own(); if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
+        EnsureThreeDisplayTensors();
         if (TryValidateOwnedPipelineFiniteOutputs(out var invalid))
         { if (invalid is not null) throw PipelineNonfiniteError(invalid); return; }
         long began = Stopwatch.GetTimestamp(), submitted = _submitted, mappedBytes = 0; int resources = 0; string? code = null;
@@ -1349,6 +1367,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ApplyPipelineBarrier(GraphBarrier b,ShadowTarget shadow,NativeBuffer? preparedUi=null)
     {
+        if (b.ResourceId == "fxaa-packed" && _defaultFxaaPacked is not null) { Apply(b, shadow); return; }
         // Three image uploads already transition the real sampled subresources in
         // RecordThreeImageCopies. Keep the logical DataTexture edge in graph receipts.
         if (_threeDataImages.Count != 0 &&

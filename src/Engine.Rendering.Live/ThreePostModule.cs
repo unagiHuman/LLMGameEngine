@@ -14,7 +14,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = THREE.CurrentDataBudget ??
         new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
-    public RenderMsaaSamples Msaa => (RenderMsaaSamples)(Draws[renderer.MainDrawIndex].Target?.samples ?? 0);
+    public RenderMsaaSamples Msaa => (RenderMsaaSamples)(Draws[renderer.MainDrawIndex].Target?.samples ?? renderer.ScreenSamples);
     public bool EnableFxaa => !renderer.HasComposer && Msaa == RenderMsaaSamples.Disabled && (renderer.Antialias ?? true);
     public RenderHdrColorFormat HdrColor => renderer.HasComposer ? RenderHdrColorFormat.Rgba16Float :
         Draws[renderer.MainDrawIndex].Target?.type switch
@@ -28,6 +28,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     {
         if (renderer.HasComposer) return ComposerOutput();
         if (Final.Material is not null) return ColorProgram(Final, ColorOutputEncoding.DisplaySrgb);
+        if (renderer.DirectScreen) return THREE.DirectPost();
         if (renderer.ScreenBackground is { } background)
         {
             if (background is THREE.DataTexture) background.CheckSampler("DataTexture background");

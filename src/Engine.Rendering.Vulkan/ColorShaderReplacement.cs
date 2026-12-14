@@ -204,6 +204,10 @@ public sealed unsafe partial class ForwardRenderer
         ColorShaderReplacementResult Unsupported(string code,string? pass=null)=>new(false,false,code,pass,_deviceGeneration,0,0,0,0,resources,Resources());
         var current=_pipelinePaths?.ColorPipeline;
         if(current is null)return Unsupported("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
+        // Direct output changes both the attachment and the material color contract.
+        // A post-only swap cannot change that contract. Request a private owner instead.
+        if (_threeDirectMode is not null || candidate.Passes.Any(p => p.Shader?.Program.EntryPoint == Engine.Three.THREE.DirectEntry))
+            return Unsupported("COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED");
         var inspection=ColorShaderReplacement.Compare(current,candidate);
 #if SHADER_DEVELOPMENT_WORKER
         if(!inspection.Compatible&&inspection.Code=="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")

@@ -30,6 +30,52 @@ public static partial class THREE
         private ShaderProgram? compensateClear;
         private readonly Dictionary<N.Vector4, N.Vector4> screenClears = new();
 
+        /// <summary>Cook declaration. The host also checks the concrete pipeline and frame before presenting.</summary>
+        public string DirectOutput { get; private set; } = "fallback:disabled";
+        internal bool DirectScreen => DirectOutput == "direct";
+
+        private void SelectDirectOutput()
+        {
+            if (ScreenSamples != 0 && (HasComposer || declaration[mainDraw].Target is not null))
+                throw new RenderContractException("THREE_SCREEN_SAMPLES", "Set samples on the main render target instead.");
+            var mode = DirectOutputMode();
+            if (mode == "0") return;
+            if (DirectOutputBlocker() is { } reason)
+            {
+                DirectOutput = DirectFallback(mode, reason);
+                return;
+            }
+            // Set before capturing *any* recipes, including swaps, billboards and retained batches.
+            Display = Display with { BlendOnScreen = true };
+            DirectOutput = "direct";
+        }
+
+        private string? DirectOutputBlocker()
+        {
+            static string? Blocker(MeshColorMaterial material) => material switch
+            {
+                MeshPhysicalMaterial { transmission: > 0 } => "transmission",
+                MeshStandardMaterial { Imported: { } imported } when imported is not
+                    { Blend: ForwardMaterialBlend.Opaque, AlphaCutoff: null, PbrMaps: null, VertexColors: false } => "native-gltf",
+                _ => null
+            };
+            foreach (var (node, _) in nodes)
+                if (node is Mesh { material: MeshColorMaterial material } && Blocker(material) is { } reason) return reason;
+            if (createdResources is { } resources)
+                foreach (var material in resources.ForwardMaterials)
+                    if (!material.Disposed && Blocker(material) is { } reason) return reason;
+            if (HasComposer) return "composer";
+            if (cookedCube is not null) return "cube-camera";
+            if (cookedTargets.Keys.Any(target => target.textures.Count > 1)) return "mrt";
+            if (usesOffscreenCameras) return "additional-view";
+            if (declaration[^1].Material is not null) return "final-quad";
+            if (declaration.Length != 1 || cookedTargets.Count != 0 || optionalColors.Length != 0) return "additional-pass";
+            if (ScreenBackground is not null || declaration[0].Scene?.background is HDRTexture) return "texture-background";
+            if (!Display.Srgb) return "linear-output";
+            if (ThreeGlslMath.CheckNonfinite) return "nonfinite-diagnostics";
+            return null;
+        }
+
         private ThreeDisplay DisplaySettings()
         {
             var tone = toneMapping switch
@@ -90,6 +136,33 @@ public static partial class THREE
             screenClears.Add(color, clear);
             return clear;
         }
+    }
+
+    internal static string DirectOutputMode() => Environment.GetEnvironmentVariable("ENGINE_RENDER_THREE_DIRECT_OUTPUT") switch
+    {
+        null or "" or "0" => "0",
+        "auto" => "auto",
+        "1" => "1",
+        _ => throw new RenderContractException("THREE_DIRECT_OUTPUT_MODE", "Use 0 (default), auto or 1 (required).")
+    };
+
+    internal static string DirectFallback(string mode, string reason) => mode == "1"
+        ? throw new RenderContractException("THREE_DIRECT_OUTPUT_UNAVAILABLE", reason)
+        : "fallback:" + reason;
+
+    // Keep a real identity post in the saved plan for diagnostic readbacks and late fallback.
+    // Verify its entire IR before omitting it. An author entry point alone cannot opt in.
+    internal const string DirectEntry = "threeDirectOutput";
+    internal static ShaderProgram DirectPost()
+    {
+        var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
+        var scene = GlslInputs.Post(graph).CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 xy) {
+                color = texture(iChannel0, vUv).rgba;
+            }
+            """);
+        return graph.Build(DirectEntry, GlslOutputs.Color(graph, scene, ColorOutputEncoding.DisplaySrgb));
     }
 
     internal readonly record struct ThreeDisplay(ToneMapOperator Tone, float Exposure, bool Srgb)

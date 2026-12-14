@@ -45,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
         + (UsesForwardSurfaceData ? _surfaceData!.Allocation : 0) + MultisampleAttachmentBytes;
 
     private CompiledRenderGraph DescribeMultisampling(CompiledRenderGraph graph) => Msaa==RenderMsaaSamples.Disabled ? graph :
-        graph with { Scope = graph.Scope + $" Vulkan Forward {(int)Msaa}x, HDR linear-average resolve, depth / object ID / surface sample zero." };
+        graph with { Scope = graph.Scope + $" Vulkan Forward {(int)Msaa}x, {(ThreeDirectOutput == "direct" ? "display RGBA8" : "HDR linear-average")} resolve, depth / object ID / surface sample zero." };
 
     private static RenderMsaaSamples SelectMsaa(RenderPipelineSettings? settings, ColorPipelinePlan? plan)
     {

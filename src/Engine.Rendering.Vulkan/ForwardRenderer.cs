@@ -317,6 +317,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
              plan?.Composition is { Profile.Target: not "windows" }))
             throw new RenderContractException("RENDER_HDR_COLOR_FORMAT_UNSUPPORTED", $"{hdrColor} main HDR requires Windows Vulkan Forward.");
         Msaa=SelectMsaa(settings,plan);
+        bool threeDirect = ConfigureThreeDirectOutput(plan, settings, pipelinePaths, model is not null);
+        if (threeDirect)
+        {
+            hdrColor = RenderHdrColorFormat.Rgba8Unorm;
+            if (plan!.Passes[^1].Kind == "fxaa")
+                _defaultFxaaShaderPath = Path.Combine(Path.GetDirectoryName(pipelinePaths!.EffectsCompute)!, "forward-fxaa.comp.spv");
+        }
         plan?.ValidateGlslScreenTarget(OperatingSystem.IsWindows() ? "windows" : "other", Msaa, plan.Deferred is not null);
         _ownedMsaaShaders=paths.OwnedMsaaShaders;
         _pipelineSettings=settings is not null && (settings.Msaa!=Msaa || settings.HdrColor!=hdrColor) ? settings with { Msaa=Msaa, HdrColor=hdrColor } : settings;
@@ -404,7 +411,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,HdrAttachmentUsage,ImageAspectFlags.ColorBit,mutableSrgb:settings is null&&_overlayShaderPaths is not null);
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,HdrAttachmentUsage,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);

@@ -19,6 +19,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     private RenderDeviceCapabilities? device;
     private THREE.WebGLRenderer? createdRenderer;
     private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
+    public string? ThreeDirectOutput => createdRenderer?.DirectOutput;
     private SceneDraw draw = null!;
 
     public void SetThreeAssets(ThreeAssetSnapshot snapshot)
