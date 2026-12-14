@@ -7,6 +7,7 @@ internal static partial class Program
 {
     private static void CheckThreeTransforms()
     {
+        CheckThreeExhibitMaterials();
         var renderer = new T.WebGLRenderer();
         var camera = new T.PerspectiveCamera();
         camera.position.z = 6;

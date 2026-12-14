@@ -68,6 +68,7 @@ public sealed class ForwardSceneLighting
         stream.ReadExactly(bytes);
         return bytes;
     });
+    internal static void PrepareRectLookup() => _ = RectLookup.Value;
     public IReadOnlyList<RenderRectAreaLight> RectAreaLights { get; }
     private int PunctualAndHemisphereCount => DirectLights.Count + (Hemisphere is null ? 0 : 1);
     public int Count => PunctualAndHemisphereCount + RectAreaLights.Count;

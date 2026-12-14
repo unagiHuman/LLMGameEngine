@@ -78,10 +78,11 @@ public static partial class THREE
         private readonly record struct MaterialValue(ThreeForwardMaterial.Values Uniforms, ForwardRasterState Raster, int Revision);
         private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials,
             ThreeEnvironment Environment = default);
-        private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot }
+        private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot, RectArea }
+        private readonly record struct Rectangle(N.Vector3 Right, N.Vector3 Up, float Width, float Height);
         private readonly record struct LightValue(LightModel Model, N.Vector3 Color, float Intensity, N.Vector3 Position,
             N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
-            ShadowValue? Shadow = null);
+            ShadowValue? Shadow = null, Rectangle Area = default);
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
             N.Vector3 Up, ShadowLens Lens, string Owner = "DirectionalLight", string Name = "");
 
@@ -91,7 +92,8 @@ public static partial class THREE
             if (captured.TryGetValue(material, out var existing)) return existing;
             CheckCookMaterial(material);
             material.CheckAlive();
-            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras, instanceColor: instanced, aoUv1: aoUv1);
+            var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras,
+                instanceColor: instanced, aoUv1: aoUv1, sceneFog: declaration[mainDraw].Scene!.fog is not null);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
             values.AddAuxiliarySamplers(uniforms);
@@ -130,6 +132,8 @@ public static partial class THREE
                     }
                 observedLifetimeRevision = lifetime;
             }
+            foreach (var (material, recipe) in billboardRecipes)
+                if (!material.Disposed) SyncBillboardFog(material, recipe, scene.fog);
             if (forwardRecipeOrder.Count == 0 && lights.Length == 0 && scene.fog is null && sceneLayers.Count == 1)
                 return acceptedForward.Lights.Length == 0 && environment == acceptedForward.Environment
                     ? acceptedForward : new(null, [], [], environment);
@@ -141,7 +145,7 @@ public static partial class THREE
                 if (root == scene) continue;
                 var (otherLights, otherMeshes) = root.ForwardNodes();
                 if (otherLights.Length != 0 || otherMeshes.Any(mesh => mesh.material is MeshLitMaterial) && lights.Length != 0 ||
-                    otherMeshes.Any(mesh => mesh.material is MeshColorMaterial { fog: true }) && root.fog?.Forward() != fog)
+                    otherMeshes.Any(mesh => mesh.material is MeshColorMaterial { fog: true } or BillboardMaterial { fog: true }) && root.fog?.Forward() != fog)
                     throw UnsupportedProperty("Distinct lighting or fog in WebGLRenderer.render scenes", "Share one lit Scene across its views. Independent unlit target scenes are supported.");
             }
 
@@ -162,6 +166,9 @@ public static partial class THREE
             {
                 var recipe = forwardRecipeOrder[i];
                 var standard = recipe.Standard!;
+                if (fog is not null && standard.UsesNativeGltf && standard.Material.fog && IsSceneMaterial(standard.Material))
+                    throw new RenderContractException("THREE_GLTF_FOG",
+                        $"'{recipe.Id}' requires a fog program. Cook with scene fog and an opaque glTF base-color material without vertex colors or extra maps, or explicitly set material.fog = false.");
                 var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity,
                     ReadMaterialEnvironment(standard, environment)), standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
@@ -177,6 +184,14 @@ public static partial class THREE
                 return acceptedForward;
             return new(sameLights ? acceptedForward.Lighting : BuildLights(),
                 sameLights ? acceptedForward.Lights : lightValues.ToArray(), nextMaterials, environment);
+        }
+
+        private bool IsSceneMaterial(Material material)
+        {
+            foreach (var root in sceneLayers.Keys)
+                foreach (var mesh in root.ForwardNodes().Meshes)
+                    if (mesh.material == material) return true;
+            return false;
         }
 
         private static bool HiddenLight(Light light, Scene scene)
@@ -214,7 +229,11 @@ public static partial class THREE
                 SpotLight s => new(LightModel.Spot, color, strength, position, TargetPosition(s.target) - position,
                     Falloff: new(ToFloat(s.distance), ToFloat(s.decay), ToFloat(s.penumbra)), Angle: ToFloat(s.angle),
                     Shadow: casts ? ReadLocalShadow(s.shadow, s.distance, "SpotLight", s.name) : null),
-                _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight or SpotLight.")
+                RectAreaLight rect => new(LightModel.RectArea, color, strength, position, default,
+                    Area: new(N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitX, rect.World)),
+                        N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitY, rect.World)),
+                        ToFloat(rect.width), ToFloat(rect.height))),
+                _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight, SpotLight or RectAreaLight.")
             };
         }
 
@@ -291,6 +310,7 @@ public static partial class THREE
         {
             if (lightValues.Count == 0) return null;
             List<RenderLight> direct = [];
+            List<RenderRectAreaLight>? rectangles = null;
             Dictionary<string, ForwardLightFalloff> falloff = new(StringComparer.Ordinal);
             Dictionary<string, ForwardLightShadow> shadows = new(StringComparer.Ordinal);
             List<string> shadowOwners = [];
@@ -320,6 +340,11 @@ public static partial class THREE
                             shadowOwners.Add(ShadowOwner("DirectionalLight", shadow.Name, i));
                             shadowLayers++;
                         }
+                        break;
+                    case LightModel.RectArea:
+                        var area = value.Area;
+                        (rectangles ??= []).Add(new(id, value.Position, area.Right, area.Up,
+                            area.Width, area.Height, value.Color, value.Intensity));
                         break;
                     case LightModel.Point:
                         direct.Add(RenderLight.Point(id, value.Position, value.Color, value.Intensity, value.Falloff.Distance > 0 ? value.Falloff.Distance : 1));
@@ -360,7 +385,7 @@ public static partial class THREE
             var skyGround = hemisphere is { } h
                 ? new RenderHemisphereLight(h.Color * h.Intensity + ambient, h.Ground * h.Intensity + ambient, direction: h.Direction)
                 : ambient == N.Vector3.Zero ? null : new RenderHemisphereLight(ambient, ambient);
-            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows);
+            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows, null, rectangles);
             result.ValidateBudget(budget);
             return result;
         }
@@ -372,7 +397,7 @@ public static partial class THREE
                 var values = acceptedForward.Materials[i].Uniforms;
                 if (submittedValues[i] == values) continue;
                 var recipe = forwardRecipeOrder[i];
-                if (recipe.Standard!.Imported is not null) continue;
+                if (recipe.Standard!.UsesNativeGltf) continue;
                 foreach (var (name, value) in recipe.Standard!.UniformValues(values)) setUniform(recipe.Id, name, value);
                 submittedValues[i] = values;
             }
@@ -380,7 +405,7 @@ public static partial class THREE
 
         private void SubmitForwardRaster(RenderSceneBuilder builder)
         {
-            bool Changed(int index) => forwardRecipeOrder[index].Standard!.Imported is null
+            bool Changed(int index) => !forwardRecipeOrder[index].Standard!.UsesNativeGltf
                 ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
                     submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity ||
                     submittedMaterials[index].Uniforms.Environment != acceptedForward.Materials[index].Uniforms.Environment

@@ -55,8 +55,8 @@ public sealed class Sky : THREE.Mesh
 
     // Single scattering in a plane-parallel atmosphere with exponential density.
     // Rayleigh: beta(lambda) = 8 pi^3 (n^2 - 1)^2 / (3 N lambda^4) * (6 + 3 rho) / (6 - 7 rho),
-    //   n = 1.0003, N = 2.545e25 m^-3, rho = 0.035, lambda = 680 / 550 / 440 nm.
-    // Mie (aerosols): beta = 0.434 c(T) pi (2 pi / lambda)^2 K(lambda), c(T) = (0.6544 T - 0.6510) 1e-16 (Junge exponent 4).
+    //   n = 1.0003, N = 2.545e25 m^-3, rho = 0.035, lambda = 680 / 550 / 450 nm.
+    // Mie (aerosols): beta = 0.434 c(T) pi (2 pi / lambda)^2 K(lambda), c(T) = 2e-18 T (Junge exponent 4).
     // Optical depth along a direction = beta * scale height * relative air mass m(z) = 1 / (cos z + 0.50572 (96.07995 - z)^-1.6364),
     //   z in degrees (Kasten and Young 1989).
     private const string FragmentShader = """
@@ -69,12 +69,10 @@ public sealed class Sky : THREE.Mesh
         varying vec3 vSkyView;
 
         const float PI = 3.141592653589793;
-        const vec3 RAYLEIGH_BETA = vec3(5.8045e-6, 1.35629e-5, 3.31126e-5);
-        const vec3 MIE_SPECTRAL = vec3(0.0079855, 0.0120643, 0.0185169);
-        const float RAYLEIGH_HEIGHT = 8000.0;
-        const float MIE_HEIGHT = 1200.0;
-        const float SUN_RADIANCE = 20.0;
-        const float SUN_DISC = 0.9999;
+        const vec3 RAYLEIGH_BETA = vec3(5.8045e-6, 1.35629e-5, 3.02659e-5);
+        const vec3 MIE_SPECTRAL = vec3(1.59711e-4, 2.41287e-4, 3.54061e-4);
+        const float RAYLEIGH_HEIGHT = 8400.0;
+        const float MIE_HEIGHT = 1250.0;
 
         void main() {
             vec3 view = normalize(vSkyView);
@@ -83,15 +81,13 @@ public sealed class Sky : THREE.Mesh
             float sunHeight = dot(sun, zenithAxis);
             float viewHeight = dot(view, zenithAxis);
 
-            vec3 betaR = RAYLEIGH_BETA * rayleigh;
-            vec3 betaM = MIE_SPECTRAL * max(0.6544 * turbidity - 0.6510, 0.0) * mieCoefficient;
+            vec3 betaR = RAYLEIGH_BETA * max(rayleigh, 0.0);
+            vec3 betaM = MIE_SPECTRAL * max(turbidity, 0.0) * max(mieCoefficient, 0.0);
 
-            // Sunlight reaching the scattering air is attenuated along about half the sun's slant path.
-            float sunCos = clamp(sunHeight, 0.0, 1.0);
-            float sunMass = 1.0 / (sunCos + 0.50572 * pow(max(96.07995 - acos(sunCos) * 57.29577951, 1e-3), -1.6364));
-            vec3 sunTransmittance = exp(-0.5 * (betaR * RAYLEIGH_HEIGHT + betaM * MIE_HEIGHT) * sunMass);
-            float sunFade = smoothstep(-0.12, 0.03, sunHeight);
-            vec3 sunLight = SUN_RADIANCE * sunFade * sunTransmittance;
+            // Use an elevation response for incident daylight. Attenuating all
+            // scattered light by the solar slant path erases blue at low sun.
+            float elevation = 0.5 * PI - acos(clamp(sunHeight, -1.0, 1.0));
+            float daylight = 1.0 - exp(-max(elevation + 0.04, 0.0) / 1.5);
 
             // Extinction along the view ray (below the horizon the ray stays at the horizon's air mass).
             float viewCos = clamp(viewHeight, 0.0, 1.0);
@@ -99,24 +95,25 @@ public sealed class Sky : THREE.Mesh
             vec3 opticalDepth = betaR * RAYLEIGH_HEIGHT * viewMass + betaM * MIE_HEIGHT * viewMass;
             vec3 extinction = exp(-opticalDepth);
 
-            float cosTheta = dot(view, sun);
-            float rayleighPhase = 3.0 / (16.0 * PI) * (1.0 + cosTheta * cosTheta);
+            float cosTheta = clamp(dot(view, sun), -1.0, 1.0);
+            float halfAngle2 = 0.5 + 0.5 * cosTheta;
+            float rayleighPhase = 3.0 / (16.0 * PI) * (1.0 + halfAngle2 * halfAngle2);
             float g = clamp(mieDirectionalG, 0.0, 0.999);
             float mieDenominator = max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4);
             float miePhase = (1.0 - g * g) / (4.0 * PI * mieDenominator * sqrt(mieDenominator));
 
             vec3 scatter = (betaR * rayleighPhase + betaM * miePhase) / max(betaR + betaM, vec3(1e-12));
-            vec3 radiance = sunLight * scatter * (1.0 - extinction);
-
-            // Faint light after sunset so the sky does not turn black at once.
-            radiance += vec3(0.0015, 0.0025, 0.005) * SUN_RADIANCE * smoothstep(-0.3, 0.0, sunHeight);
-
-            // The sun disc, dimmed and reddened by the view-path extinction.
-            float disc = smoothstep(SUN_DISC - 0.00004, SUN_DISC, cosTheta);
-            radiance += SUN_RADIANCE * 400.0 * sunFade * disc * extinction;
-
-            // Below the horizon: a darker haze toward the ground.
-            radiance *= mix(1.0, 0.35, smoothstep(0.0, -0.15, viewHeight));
+            // Split the forward lobe into transmitted and diffuse contributions.
+            // Bias the horizon toward transmitted light, without tinting the zenith.
+            vec3 flux = (1000.0 * daylight) * scatter;
+            vec3 diffuse = flux * (1.0 - extinction);
+            float horizon = pow(1.0 - clamp(sunHeight, 0.0, 1.0), 5.0);
+            vec3 gain = mix(vec3(1.0), sqrt(flux * extinction), horizon);
+            vec3 energy = diffuse * sqrt(diffuse) * gain;
+            float disc = smoothstep(0.9999567, 0.9999767, cosTheta);
+            energy += extinction * (0.1 + 19000.0 * daylight * disc);
+            // Compress the atmospheric dynamic range before renderer exposure.
+            vec3 radiance = pow(energy * 0.04 + vec3(0.0, 0.0003, 0.00075), vec3(1.0 / 2.4));
             gl_FragColor = vec4(radiance, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>

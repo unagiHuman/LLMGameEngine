@@ -9,8 +9,8 @@ public static partial class THREE
     {
         private IReadOnlyList<ThreeMaterialRecipe> ShaderRecipes()
         {
-            if (!recipeOrder.Any(recipe => recipe.Standard?.Imported is not null)) return recipeOrder.AsReadOnly();
-            var named = recipeOrder.Where(recipe => recipe.Standard?.Imported is null).ToArray();
+            if (!recipeOrder.Any(recipe => recipe.Standard?.UsesNativeGltf == true)) return recipeOrder.AsReadOnly();
+            var named = recipeOrder.Where(recipe => recipe.Standard?.UsesNativeGltf != true).ToArray();
             if (named.Length != 0) return named;
 
             // The skeleton named-material library requires a program. No draw

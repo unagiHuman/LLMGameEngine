@@ -13,10 +13,11 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage? _opaqueColorCopy;
     private bool _mayReadOpaqueColor,_mayReadOpaqueViewDepth,_mayUseSceneReadParameters;
     private bool _activeSceneReadColor,_activeSceneReadDepth,_activeTransmission;
+    private bool _threeVolume;
     private readonly float[] _sceneReadParameters=new float[MaterialSceneSampling.FrameBytes/sizeof(float)];
     private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth,bool Transmission),CompiledRenderGraph>> _sceneReadGraphs=new();
     private static PushConstantRange SceneReadPushRange=>new(ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes);
-    private int SceneReadExtraPasses => CanUseStandardTransmission ? 3 : _mayReadOpaqueColor ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
+    private int SceneReadExtraPasses => CanUseStandardTransmission || _threeVolume ? 3 : _mayReadOpaqueColor ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
 
     private void InitializeOpaqueSceneReads()
     {
@@ -24,6 +25,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var package in library.Programs.Values)
         {
             var fragment=package.Fragment;
+            _threeVolume |= MaterialShaderAuthoring.ReadsThreeVolume(fragment);
             _mayReadOpaqueColor|=MaterialSceneSampling.ReadsColor(fragment);
             _mayReadOpaqueViewDepth|=MaterialSceneSampling.ReadsDepth(fragment);
             _mayUseSceneReadParameters|=MaterialSceneSampling.UsesFrame(fragment);
@@ -103,6 +105,9 @@ public sealed unsafe partial class ForwardRenderer
             depth|=MaterialSceneSampling.ReadsDepth(program.Package.Fragment);
             parameters|=MaterialSceneSampling.UsesFrame(program.Package.Fragment);
         }
+        // Volume surfaces read the named shader's color snapshot but need the
+        // same private writable depth as standard transmission for self-occlusion.
+        if (_threeVolume && color) transmission = true;
         if(color||(depth&&!UsesOpaqueDepthPhase))
         {
             var variants=_sceneReadGraphs.GetOrCreateValue(graph);
@@ -150,10 +155,14 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             if(color&&_opaqueColorCopy is null)
-                newColor=transmission ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
+                newColor=transmission && !_threeVolume ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
             if(depth&&_opaqueDepth is null)
                 newDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
-            if(createPass)CreateTransparentLoadPass();
+            if(createPass)
+            {
+                if (_threeVolume) PrepareTransmissionDepthPhase();
+                else CreateTransparentLoadPass();
+            }
         }
         catch
         {
@@ -162,11 +171,12 @@ public sealed unsafe partial class ForwardRenderer
             if(newDepth is not null)Free(newDepth);
             throw;
         }
-        if(newColor is not null){if(!transmission)UpdateSceneImageBinding(newColor,MaterialSceneSampling.ColorBinding,ImageLayout.ShaderReadOnlyOptimal);_opaqueColorCopy=newColor;}
+        if(newColor is not null){if(!transmission || _threeVolume)UpdateSceneImageBinding(newColor,MaterialSceneSampling.ColorBinding,ImageLayout.ShaderReadOnlyOptimal);_opaqueColorCopy=newColor;}
         if(newDepth is not null){UpdateSceneImageBinding(newDepth,3,ImageLayout.DepthStencilReadOnlyOptimal);_opaqueDepth=newDepth;}
         if(!color&&_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
         if(!depth&&!UsesOpaqueDepthPhase&&_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
-        if(!color&&!depth&&!UsesTransparentLoadPass&&!_pbrPipelines.Keys.Any(key => key.Transmission))DestroyTransparentLoadPass();
+        // Keep the pass and its private depth attachment together across culling transitions.
+        if(!color&&!depth&&!UsesTransparentLoadPass&&!_threeVolume&&!_pbrPipelines.Keys.Any(key => key.Transmission))DestroyTransparentLoadPass();
         _activeSceneReadColor=color;
         _activeSceneReadDepth=depth;
         _activeTransmission=transmission;
@@ -252,7 +262,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var copy=new ImageCopy{SrcSubresource=new(ImageAspectFlags.ColorBit,0,0,1),DstSubresource=new(ImageAspectFlags.ColorBit,0,0,1),Extent=new(_renderWidth,_renderHeight,1)};
         _vk.CmdCopyImage(_command,_color.Handle,ImageLayout.TransferSrcOptimal,_opaqueColorCopy!.Handle,ImageLayout.TransferDstOptimal,1,in copy);
-        if (_activeTransmission) RecordLinearMips(_opaqueColorCopy!);
+        if (_activeTransmission && !_threeVolume) RecordLinearMips(_opaqueColorCopy!);
         // The graph names the opaque and composited versions separately. Restore their shared
         // attachment to the layout expected by the later LOAD pass after the transfer read.
         Apply(new("opaque-color-snapshot","opaque-color","transfer-read","color-read-write","transfer-source","color-attachment",
@@ -278,7 +288,7 @@ public sealed unsafe partial class ForwardRenderer
         _recordTransparentDrawProfile = ProfileDrawTimings && _gpuProfileActive && _gpuProfileDetailQueries.Handle != 0;
         try
         {
-            if (_activeTransmission) RecordTransmissionMaterials(input.Scene, target.Set, instances, ref draws);
+            if (_activeTransmission && !_threeVolume) RecordTransmissionMaterials(input.Scene, target.Set, instances, ref draws);
             if (input.Scene.Camera.ThreeRenderOrder)
                 RecordThreeOrderedTransparency(input, target.Set, instances, ref draws, ref instanceDraws);
             else

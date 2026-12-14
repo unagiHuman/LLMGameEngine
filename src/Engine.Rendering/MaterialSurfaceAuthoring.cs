@@ -20,6 +20,9 @@ public static partial class MaterialShaderAuthoring
             (p.Name is FlatNormalInput or ViewDepthInput or ViewNormalInput or FlatViewNormalInput or ViewDirectionInput or DeviceDepthInput
                 || CameraProjectionColumns.Contains(p.Name)));
     internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
+    internal static bool ReadsThreeVolume(ShaderProgram fragment) =>
+        fragment.SurfaceOutputs?.ThreePbrFactors is not null && fragment.EntryPoint.Contains(ThreeTransmissionMarker, StringComparison.Ordinal)
+        && MaterialSceneSampling.ReadsColor(fragment);
 
     /// <summary>Opaque unlit texture and base color, with neutral geometry data for other passes.</summary>
     public static ShaderProgram UnlitSurface(string entry = "engineUnlitMaterial")
@@ -421,7 +424,9 @@ public static partial class MaterialShaderAuthoring
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&(IsStraightAlpha(fragment)||HasUnmultipliedForwardOutput(fragment))?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
             string cutout = IsMasked(fragment) || IsThreeAlphaTest(fragment) ? " if(_engineAuthoredSurface.baseColor.w<" + MaskedCutoff(fragment, vertex) + ")discard;\n" : "";
-            if (hdr && threeTransmission)
+            // Thick glass already includes refracted opaque radiance. Only thin transmission
+            // lets the destination color through at the original screen position.
+            if (hdr && threeTransmission && !ReadsThreeVolume(fragment))
                 output = " float alpha=_engineAuthoredSurface.baseColor.w; float fresnel=lerp(max(f0.x,max(f0.y,f0.z)),1,pow(1-saturate(dot(n,view)),5));" +
                     " FragmentOutput o;o.color=float4(max(linear,0)*alpha,alpha*(1-_engineAuthoredSurface.threePbrFactors.y*(1-metallic)*(1-fresnel)));";
             if (hdr && alphaToCoverage) { cutout = ""; output = AlphaToCoverageOutput; }
