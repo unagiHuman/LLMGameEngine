@@ -98,6 +98,54 @@ internal static partial class Program
                 Check("retained-frame-vulkan-moved-byte-identical",
                     movedPixels.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
                     $"The accepted range and forced ordinary frame match, SHA-256={Hash(movedPixels)}.");
+
+                // Static coloured casters and an independently animated batch share the upload.
+                var mixed = new RenderSceneBuilder().AddRetainedMesh(mesh)
+                    .AddOpaqueMaterial("orange", new(.6f, .3f, .12f, 1))
+                    .AddInstances("fixed", "tile", "orange", worlds, 10, [Vector3.One, Vector3.UnitX])
+                    .AddInstances("moving", "tile", "orange", [Matrix4x4.Identity], 20, [Vector3.One], castShadow: false)
+                    .AddCamera("view", ForwardCamera.Patch with { ThreeRenderOrder = true });
+                RenderSceneFrame Current() => mixed.BuildRetainedFrame(binding, "view");
+                void Move(float x) => mixed.SetInstanceTransforms("moving", 0, [Matrix4x4.CreateTranslation(x, .25f, 0)]);
+                presenter.Present(Current(), "world");
+                Move(.1f);
+                presenter.Present(Current(), "world");
+                var baseCpu = renderer.InspectCpuPreparation();
+                var prior = Current();
+                var invalid = mixed.TryEdit(mixed.Revision, draft =>
+                {
+                    draft.SetInstanceTransforms("fixed", 0, [Matrix4x4.Identity]);
+                    draft.SetInstanceTransforms("moving", 0, [default]);
+                });
+                Check("retained-batch-invalid-keeps-frame", !invalid.Applied &&
+                    invalid.Diagnostics[0].Code == "INSTANCE_INVALID" && ReferenceEquals(prior, Current()),
+                    "A rejected second edit preserves the submitted rows.");
+                Move(-.1f);
+                presenter.Present(Current(), "world", captureDiagnostic: true);
+                var patchCpu = renderer.InspectCpuPreparation();
+                Check("retained-batch-single-upload", patchCpu.InstanceRowsPacked == baseCpu.InstanceRowsPacked + 1 &&
+                    patchCpu.InstanceUploadBytes == baseCpu.InstanceUploadBytes + 160,
+                    "Only the moving row is repacked and uploaded after rejection.");
+                presenter.Present(Current(), "world", captureDiagnostic: true);
+                var repeatCpu = renderer.InspectCpuPreparation();
+                Check("retained-batch-repeat", repeatCpu.InstanceRowsPacked == patchCpu.InstanceRowsPacked &&
+                    repeatCpu.InstanceUploadBytes == patchCpu.InstanceUploadBytes,
+                    "Presenting the same revision twice preserves the packed rows.");
+                void CompareFull(string name)
+                {
+                    var pixels = presenter.CaptureDiagnosticRgba();
+                    presenter.Present(mixed.BuildFrame(binding, "view"), "world", captureDiagnostic: true);
+                    Check(name, pixels.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+                        $"Matches full rebuild, SHA-256={Hash(pixels)}.");
+                }
+                CompareFull("retained-batch-retry-pixels");
+                presenter.Present(Current(), "world");
+                Move(.15f);
+                presenter.Present(Current(), "world");
+                Move(4);
+                presenter.Present(Current(), "world", captureDiagnostic: true);
+                CompareFull("retained-batch-visibility-change");
+                CheckRetainedSkinSubmission(renderer, presenter, binding);
             }
             finally { presenter.Dispose(); renderer.Dispose(); }
             Check("retained-instance-vulkan-reclaimed",
@@ -109,5 +157,42 @@ internal static partial class Program
             return 0;
         }
         finally { renderer.Dispose(); NativeDemo.Destroy(window); }
+    }
+
+    private static void CheckRetainedSkinSubmission(ForwardRenderer renderer, ForwardWindowPresenter presenter,
+        ForwardBinding binding)
+    {
+        var tile = ForwardGeometry.Quad("animated", .2f);
+        var skin = new RenderGpuSkinning(tile.Vertices.Select(v =>
+            new SkinVertex(v.Position, v.Normal, v.Uv, [0, 0, 0, 0], [1, 0, 0, 0])).ToArray(),
+            [Matrix4x4.Identity], [Matrix4x4.Identity]);
+        var scene = new RenderSceneBuilder().AddMesh(tile with { GpuSkinning = skin })
+            .AddOpaqueMaterial("animatedColor", new(.1f, .5f, .4f, 1))
+            .AddInstance("actor", "animated", "animatedColor", Matrix4x4.Identity, 1)
+            .AddCamera("view", ForwardCamera.Patch);
+        var pose = scene.GetGeometry("animated");
+        var initial = scene.BuildRetainedFrame(binding, "view");
+        var before = renderer.InspectSplitShared();
+        presenter.BeginPresent(initial, "world");
+        var pending = renderer.InspectSplitShared();
+        scene.SetGpuSkinningPose(pose, skin.WithPose([Matrix4x4.CreateTranslation(.35f, 0, 0)]));
+        var moved = scene.BuildRetainedFrame(binding, "view");
+        presenter.EndPresent(captureDiagnostic: true);
+        var original = presenter.CaptureDiagnosticRgba();
+        Check("retained-skin-split", pending.Pending && pending.Submissions == before.Submissions + 1,
+            "The validated skin draw remains pending during the next pose edit.");
+        scene.SetGpuSkinningPose(pose, skin.WithPose([Matrix4x4.CreateScale(0)]));
+        bool rejected = false;
+        try { presenter.BeginPresent(scene.BuildRetainedFrame(binding, "view"), "world"); }
+        catch (RenderContractException error) when (error.Code == "GPU_SKIN_POSE_INVALID") { rejected = true; }
+        Check("retained-skin-invalid", rejected && !renderer.InspectSplitShared().Pending && !presenter.PresentPending,
+            "A singular pose fails before publication.");
+        presenter.BeginPresent(moved, "world");
+        presenter.EndPresent(captureDiagnostic: true);
+        var retry = presenter.CaptureDiagnosticRgba();
+        presenter.Present(moved, "world", captureDiagnostic: true);
+        Check("retained-skin-retry", !original.AsSpan().SequenceEqual(retry) &&
+            retry.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+            $"Retry matches synchronous rendering, SHA-256={Hash(retry)}.");
     }
 }

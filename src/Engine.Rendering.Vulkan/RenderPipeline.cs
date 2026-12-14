@@ -53,7 +53,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<ForwardInstance> _pipelineInstances=[];
     private readonly HashSet<uint> _pipelineUsedIds=[];
     private sealed record PipelineInstanceSelection(ForwardScene Scene, float[] Displacement, bool HasBatch,
-        bool HasInstanceValues, bool HasLodCrossfade, object Order, int[]? TransformSlots = null);
+        bool HasInstanceValues, bool HasLodCrossfade, object Order, int[]? TransformSlots = null,
+        System.Runtime.CompilerServices.ConditionalWeakTable<ShadowTarget, ShadowBatchRanges>? BatchCasters = null);
     private PipelineInstanceSelection? _pipelineInstanceSelection;
     private double[] _pipelineCpuTimings=[];
     private sealed record EffectStep(string Id,string Input,string Output,uint Mode,FsrcnnLayer? Layer=null,ColorPassDefinition? Custom=null);
@@ -463,11 +464,11 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineFrameCapture CapturePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly=false)
         =>ExecutePipelineCore(input,diagnostics,gpuOnly,true)!;
     private PipelineFrameCapture? ExecutePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication=null,RenderSceneFrame.RenderInput? preparedFrame=null,
-        PreparedSharedViewFrame? sharedPreparation=null)
+        PreparedSharedViewFrame? sharedPreparation=null, bool splitAfterSkin = false)
     {
         Own();
         var command = _command;
-        try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame,sharedPreparation);}
+        try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame,sharedPreparation,splitAfterSkin);}
         catch{AbortComputeReuse();if(_deferredFramePendingSubmission>0&&_submitted>=_deferredFramePendingSubmission&&!_poisoned)Poison("Deferred frame failed after QueueSubmit; owner must be recreated");if(publication is {} shared)PoisonSubmittedSharedPublication(shared);throw;}
         finally
         {
@@ -514,7 +515,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private PipelineFrameCapture? ExecutePipelineCoreImplementation(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication,RenderSceneFrame.RenderInput? preparedFrame,
-        PreparedSharedViewFrame? sharedPreparation)
+        PreparedSharedViewFrame? sharedPreparation, bool splitAfterSkin)
     {
         Own();if(_pipelineSettings is null)throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
         bool preparedSource=!_legacyCpuPreparation&&IsDeferred;
@@ -653,6 +654,14 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(!resetMotion)PrepareGpuSkinning(input,motionFrame,motionTable);
         PrepareCpuDeformationMotion(input,motionFrame,motionTable);
+        // Skin dispatch, its fence and finite validation require the completed
+        // owner. Only the subsequent draw may overlap the next scene edit.
+        // EndDrawSharedGpuFrame commits the pose after the draw fence as usual.
+        if (splitAfterSkin)
+        {
+            _pendingSharedFrame = new() { Publication = publication!.Value };
+            _splitSharedRecording = true;
+        }
         ProfileMark("pipeline-motion-prepare");
         PreparedDeferredFrame? deferredFrame=null;
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);

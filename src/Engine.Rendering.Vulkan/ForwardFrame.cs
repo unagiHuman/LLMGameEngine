@@ -291,12 +291,12 @@ public sealed unsafe partial class ForwardRenderer
         PrepareAttributeUploads(scene, instances, shareWithViews, selection, attributeLayouts ?? SceneAttributeLayouts(scene));
         bool partial = selection?.HasBatch ?? instances.Any(instance => instance.BatchInstance);
         EnsureSceneBufferCapacity(scene,instances.Count);
-        var scratch = _transformScratchVersion;
-        _transformScratchVersion = null;
+        var scratch = _transformScratch;
+        _transformScratch = null;
         // This renderer owns the staging bytes. No additional view can reuse them
         // between these writes. Never issue a packing/asset receipt for mutable scratch.
         if (!shareWithViews && !HasAdditionalViews(scene.Views) && _activeAttributeOffsets.Length == 0 &&
-            selection?.TransformSlots is { } slots && scene.RetainedVersion is { TransformsOnly: true } delta &&
+            selection?.TransformSlots is { } slots && scene.RetainedVersion is { } delta &&
             ReferenceEquals(delta.LayoutRows, scene.Instances)
 #if SHADER_DEVELOPMENT_WORKER
             && !_developmentBorrowedBuffers.Contains(_instances)
@@ -304,24 +304,50 @@ public sealed unsafe partial class ForwardRenderer
             )
         {
             var staging = _instanceBytes.AsSpan(0, instances.Count * 160);
-            if (ReferenceEquals(scratch, delta.Previous) && scratch is not null)
+            _retainedInstancePacking = null;
+            _uploadedInstancePayload = null;
+            if (scratch is not null && (ReferenceEquals(scratch.Version, delta.Previous) ||
+                ReferenceEquals(scratch.Version, delta.Identity)) &&
+                ReferenceEquals(scratch.Slots, slots) && ReferenceEquals(scratch.Staging, _instanceBytes) &&
+                ReferenceEquals(scratch.Buffer, _instances) && _recordingGpuFrame is null &&
+                SamePackingMaterials(scratch.Materials, scene.Materials))
             {
-                foreach (int index in delta.RowChanges)
-                    PackForwardInstance(scene, scene.Instances[index], staging.Slice(slots[index] * 160, 160));
+                if (ReferenceEquals(scratch.Version, delta.Identity))
+                {
+                    _transformScratch = scratch;
+                    _cpuInstancePackReuses++;
+                    _cpuInstanceUploadReuses++;
+                    return null;
+                }
+                // Only the synchronous owner can rely on the last write to this
+                // buffer. Coalesce adjacent destination slots in source order.
+                for (int i = 0; i < delta.RowChanges.Length;)
+                {
+                    int first = slots[delta.RowChanges[i]];
+                    int end = first;
+                    do
+                    {
+                        int index = delta.RowChanges[i++];
+                        PackForwardInstance(scene, scene.Instances[index], staging.Slice(end++ * 160, 160));
+                    }
+                    while (i < delta.RowChanges.Length && slots[delta.RowChanges[i]] == end);
+                    int length = (end - first) * 160;
+                    Write(_instances, staging.Slice(first * 160, length), (ulong)(first * 160));
+                    _cpuInstanceUploads++;
+                    _cpuInstanceUploadBytes += length;
+                }
                 _cpuInstanceRowsPacked += delta.RowChanges.Length;
             }
             else
             {
                 PackForwardInstances(scene, instances, staging);
                 _cpuInstanceRowsPacked += instances.Count;
+                Write(_instances, staging);
+                _cpuInstanceUploads++;
+                _cpuInstanceUploadBytes += staging.Length;
             }
-            _retainedInstancePacking = null;
-            _uploadedInstancePayload = null;
-            Write(_instances, staging);
             _cpuInstancePacks++;
-            _cpuInstanceUploads++;
-            _cpuInstanceUploadBytes += staging.Length;
-            _transformScratchVersion = delta.Identity;
+            if (_recordingGpuFrame is null) _transformScratch = new(delta.Identity, slots, _instances, _instanceBytes, scene.Materials);
             return null;
         }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
@@ -523,6 +549,9 @@ public sealed unsafe partial class ForwardRenderer
         int statistics = !RecordingLocalFrame || sortedDraws is null ? BeginDraws() : -1;
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained =
             input.Scene.HasRetainedInstances ? new(ReferenceEqualityComparer.Instance) : null;
+        var batches = input.Instanced && layered is null && ReferenceEquals(instances, _pipelineInstances)
+            ? _pipelineInstanceSelection?.BatchCasters?.GetOrCreateValue(target) : null;
+        batches?.SelectProjection(projection);
         for (int i = 0; i < instances.Count; i++)
         {
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
@@ -537,6 +566,11 @@ public sealed unsafe partial class ForwardRenderer
             bool mirrored = UsesMirroredFaces(material, instances[i]);
             int count = 1;
             if (input.Instanced && instances[i].BatchInstance)
+            {
+                var mesh = input.Scene.Meshes[instances[i].ShadowMeshIndex];
+                var batchPackage = batches is null ? null : _materials[material.Id].Program?.Package ?? _defaultMaterialPackage;
+                int known = batches?.Count(i, mesh, material, batchPackage) ?? 1;
+                count = known;
                 while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
                     instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
                     instances[i + count].RetainedShadow == instances[i].RetainedShadow &&
@@ -544,6 +578,8 @@ public sealed unsafe partial class ForwardRenderer
                     (layered is null || (layered.ShadowLayersOf(instances[i + count]) & layerMask) != 0) &&
                     (projection is not { } batchView || !OutsideShadowMap(input.Scene, instances[i + count], batchView, retained)))
                     count++;
+                if (count > known) batches?.Remember(i, count, mesh, material, batchPackage);
+            }
             if (sortedDraws is not null)
                 sortedDraws.Add(new(i, count, mirrored, _materials[material.Id].Program?.Id ?? "", instances[i].RetainedShadow));
             else
@@ -1054,8 +1090,12 @@ public sealed unsafe partial class ForwardRenderer
             }
             return;
         }
-        bool hasRenderOrder = HasForwardRenderOrder(input.Scene, blend);
         bool namedAuthorOrder = _materialProgramLibrary is { IsAuthorComposition: true };
+        // Ordinary opaque and additive draws share the same order predicate.
+        var additive = blend == ForwardMaterialBlend.Additive && !input.Scene.Camera.ThreeRenderOrder
+            ? TransparentCandidates(input.Scene, instances) : null;
+        bool hasRenderOrder = additive?.Ordered ?? (blend == ForwardMaterialBlend.Premultiplied && namedAuthorOrder ||
+            HasForwardRenderOrder(input.Scene, blend));
         if (blend == ForwardMaterialBlend.Premultiplied && (namedAuthorOrder || hasRenderOrder))
         {
             RecordOrderedPremultipliedMaterials(input, target, instances, namedAuthorOrder, ref draws, ref instanceDraws);
@@ -1075,7 +1115,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (hasRenderOrder)
         {
-            foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
+            IEnumerable<int> candidates = additive?.TransparentOffsets ?? Enumerable.Range(0, ForwardGeometryVisibleCount);
+            foreach (int index in candidates
                 .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
                     input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
                 .OrderBy(i => instances[i].RenderOrder))
@@ -1182,8 +1223,11 @@ public sealed unsafe partial class ForwardRenderer
         _premultipliedOffsets.Clear();
         _transparentBatchDeclarations.Clear();
         _orderedPremultiplied.Clear();
-        for (int i = 0; i < ForwardGeometryVisibleCount; i++)
+        var offsets = TransparentCandidates(scene, instances)?.TransparentOffsets;
+        int candidateCount = offsets?.Length ?? ForwardGeometryVisibleCount;
+        for (int row = 0; row < candidateCount; row++)
         {
+            int i = offsets is null ? row : offsets[row];
             var instance = instances[i];
             var material = scene.Materials[instance.MaterialIndex];
             if (material.Blend == ForwardMaterialBlend.Premultiplied &&
@@ -1198,9 +1242,14 @@ public sealed unsafe partial class ForwardRenderer
         uint previousObjectId = 0;
         TransparentInstanceBatch? previousBatch = null;
         var source = namedAuthorOrder ? (IReadOnlyList<ForwardInstance>)scene.Instances : instances;
-        int sourceCount = namedAuthorOrder ? source.Count : ForwardGeometryVisibleCount;
-        for (int i = 0; i < sourceCount; i++)
+        bool retainedOrder = namedAuthorOrder && offsets is not null && scene.RetainedVersion is { } version &&
+            ReferenceEquals(version.LayoutRows, scene.Instances);
+        ReadOnlySpan<int> blended = retainedOrder
+            ? scene.RetainedVersion!.Layout.BlendedRows(scene.Instances, scene.Materials) : [];
+        int sourceCount = retainedOrder ? blended.Length : namedAuthorOrder ? source.Count : candidateCount;
+        for (int row = 0; row < sourceCount; row++)
         {
+            int i = retainedOrder ? blended[row] : !namedAuthorOrder && offsets is not null ? offsets[row] : row;
             var instance = source[i];
             if (!_premultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
             float order = instance.RenderOrder;
