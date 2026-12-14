@@ -66,6 +66,14 @@ function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
     return $diagnostic
 }
 function Format-Update($result) {
+    foreach($look in $result.look){
+        $reason=if($look.reason -eq 'changed'){'changed'}
+            elseif(!$look.iterationsAgo){'first look'}
+            elseif($look.iterationsAgo -eq 1){'shown last iteration'}
+            else{"last shown $($look.iterationsAgo) iterations ago"}
+        "Look: view $($look.view) ($reason) $($look.path)"
+    }
+    if($result.look){"Check the whole frame as a photo. Look for unnatural shapes, colors, repeating patterns, edges or floating objects."}
     $change=$result.nativeChange
     if($change.status -eq 'changed'){
         $pair=$change.pair
@@ -152,10 +160,8 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
         }
     }
 }
-function Get-NativeChange([string]$current,[string]$previous) {
+function Get-NativeChange([string]$current,[string]$previous,$rows) {
     if(!$previous -or ![IO.File]::Exists((Join-Path $previous 'captures.tsv'))){return @{status='no-previous'}}
-    . (Join-Path $PSScriptRoot 'capture-review.ps1')
-    $rows=@(Get-CaptureReviewRows $current)
     $prior=@(Get-CaptureReviewRows $previous -SkipMissing)
     if($rows.Count -ne $prior.Count){return @{status='no-previous'}}
     $best=0L
@@ -181,6 +187,37 @@ function Get-NativeChange([string]$current,[string]$previous) {
     }
     $change.pair=$winner.SaveChangePair($original,(Join-Path $current 'before-after.png'))
     return $change
+}
+function Get-IterationLooks($rows,$change) {
+    # The client lock covers this session-wide history, including changes of layout or view subset.
+    $path=Join-Path $control 'last-shown.json'
+    $history=if([IO.File]::Exists($path)){[IO.File]::ReadAllText($path) | ConvertFrom-Json -AsHashtable}
+        else{@{iteration=0;shown=@{}}}
+    $history.iteration++
+    $looks=@()
+    if($change.status -eq 'changed'){
+        $looks+=@{view=$change.view;tick=$change.tick;path=$change.path;reason='changed'}
+    }
+    # An unseen view ranks before any shown view. Keep capture order for ties and repeated ticks.
+    while($looks.Count -lt 2){
+        $next=$null
+        foreach($row in $rows){
+            if($row.view -in $looks.view){continue}
+            if(!$next -or [long]$history.shown[$row.view] -lt [long]$history.shown[$next.view]){$next=$row}
+        }
+        if(!$next){break}
+        $png=$next.path
+        if([IO.Path]::GetExtension($png) -ine '.png'){
+            $png=[IO.Path]::ChangeExtension($png,'.png')
+            [CaptureImage]::Open($next.path).Save($png)
+        }
+        $last=$history.shown[$next.view]
+        $looks+=@{view=$next.view;tick=$next.tick;path=$png;reason='rotation'
+            iterationsAgo=if($last){$history.iteration-$last}}
+    }
+    foreach($look in $looks){$history.shown[$look.view]=$history.iteration}
+    Write-Atomic $path ($history | ConvertTo-Json -Compress)
+    return $looks
 }
 function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
     # Client-side views of the capture: a downscaled grid of every captured view, its difference from the
@@ -209,7 +246,10 @@ function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
                 $lastCapture=Join-Path $control "last-capture-$layoutHash.txt"
                 if($nativeDetail){
                     $prior=if([IO.File]::Exists($lastCapture)){[IO.File]::ReadAllText($lastCapture)}
-                    $result.nativeChange=Get-NativeChange $result.capture $prior
+                    . (Join-Path $PSScriptRoot 'capture-review.ps1')
+                    $rows=@(Get-CaptureReviewRows $result.capture)
+                    $result.nativeChange=Get-NativeChange $result.capture $prior $rows
+                    $result.look=@(Get-IterationLooks $rows $result.nativeChange)
                 }
                 Write-Atomic $lastCapture $result.capture
             }
