@@ -21,10 +21,9 @@ In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLS
 
 ## Review loop
 
-- The first run captures views 1–9. After a change, open the first two paths at 100% to see the most changed view and its before/after crop. The reduced sheet gives context.
-- For a faster check, use `iterate -View 4`. Add `-Crop '4:x,y,w,h'` for a specific area.
-- Make small, targeted edits so each update stays fast.
-- Compare the image with what the subject looks like in reality: color, shape, edges and transparency. Fix the largest visible difference first.
+- Open both `Look` PNGs at 100%. Of views 1–9, see the most changed and the least recently shown. Both rotate if nothing changed.
+- Scan each frame as a photo. Check shapes, colors, repeated patterns, edges and floating objects. Then check the before/after crop and sheet.
+- Make small edits. Use `iterate -View 4` for speed. Add `-Crop '4:x,y,w,h'` for a specific area.
 - Build the product, NativeAOT and `--stats` measurements once, at delivery.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
