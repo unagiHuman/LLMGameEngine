@@ -214,13 +214,30 @@ public static partial class THREE
         {
             internal RenderGpuSkinning? Skinning { get; set; }
             internal N.Matrix4x4[]? Pose { get; set; }
-            internal N.Matrix4x4[]? NextPose { get; set; }
             internal RenderGpuMorph? Morph { get; set; }
+            // The target arrays are mutable independently of geometry.Revision. A
+            // weight-only edit may reuse the binding only while all targets match.
+            private readonly (BufferAttribute Source, int Version)[]? positions = Capture(Source.morphAttributes.position);
+            private readonly (BufferAttribute Source, int Version)[]? normals = Capture(Source.morphAttributes.normal);
+
+            private static (BufferAttribute, int)[]? Capture(BufferAttribute[]? targets) =>
+                targets?.Select(attribute => (attribute, attribute?.Version ?? -1)).ToArray();
+
+            private static bool Matches((BufferAttribute Source, int Version)[]? prior, BufferAttribute[]? current)
+            {
+                if (prior is null || current is null) return prior is null && current is null;
+                if (prior.Length != current.Length) return false;
+                for (int i = 0; i < prior.Length; i++)
+                    if (prior[i].Source != current[i] || prior[i].Version != (current[i]?.Version ?? -1)) return false;
+                return true;
+            }
+
             internal bool Changed(Mesh mesh)
             {
                 var g = mesh.geometry;
                 return !ReferenceEquals(Source, g) || Revision != g.Revision || Position != g.PositionVersion || Normal != g.NormalVersion ||
-                    Uv != g.UvVersion || Skin != (mesh as SkinnedMesh)?.SkinRevision ||
+                    Uv != g.UvVersion || Skin != ((mesh as SkinnedMesh)?.SkinRevision ?? 0) ||
+                    !Matches(positions, g.morphAttributes.position) || !Matches(normals, g.morphAttributes.normal) ||
                     SkinIndexVersion != (g.getAttribute("skinIndex")?.Version ?? -1) || SkinWeightVersion != (g.getAttribute("skinWeight")?.Version ?? -1);
             }
         }
@@ -341,63 +358,58 @@ public static partial class THREE
             return id;
         }
 
-        private bool DeformationsChanged()
+        private readonly List<(Mesh Mesh, Deformation Value)> pendingDeformations = [];
+
+        // Keep the last accepted palettes and weights until the entire edit succeeds.
+        // An invalid instance later in the same edit must not suppress a pose retry.
+        private bool CollectDeformations(out bool rebuild)
         {
-            bool changed = false;
+            pendingDeformations.Clear();
+            rebuild = false;
             foreach (var (mesh, entry) in deformations)
-                changed |= entry.Changed(mesh) | PendingPose(mesh, entry) | PendingWeights(mesh, entry);
-            return changed;
-        }
-
-        private static bool PendingPose(Mesh mesh, Deformation entry)
-        {
-            entry.NextPose = null;
-            if (entry.Skinning is null || mesh is not SkinnedMesh { skeleton: not null } skinned) return false;
-            var (_, pose) = skinned.Palette();
-            if (entry.Pose is { } current && current.AsSpan().SequenceEqual(pose)) return false;
-            entry.NextPose = pose;
-            return true;
-        }
-
-        private static bool PendingWeights(Mesh mesh, Deformation entry)
-        {
-            if (entry.Morph is not { } morph) return false;
-            var current = morph.WithWeights(Weights(mesh));
-            return !ReferenceEquals(current, morph);
+            {
+                if (entry.Changed(mesh))
+                {
+                    rebuild = true;
+                    pendingDeformations.Add((mesh, entry));
+                    continue;
+                }
+                var pose = entry.Pose;
+                if (entry.Skinning is not null && mesh is SkinnedMesh { skeleton: not null } skinned)
+                {
+                    var (_, palette) = skinned.Palette();
+                    if (pose is null || !pose.AsSpan().SequenceEqual(palette)) pose = palette;
+                }
+                var morph = entry.Morph?.WithWeights(Weights(mesh));
+                if (pose != entry.Pose || !ReferenceEquals(morph, entry.Morph))
+                    pendingDeformations.Add((mesh, entry with { Pose = pose, Morph = morph }));
+            }
+            return pendingDeformations.Count != 0;
         }
 
         /// <summary>Upload the current bone palettes and morph weights; rebuild a mesh whose source changed.</summary>
         private void ApplyDeformations(RenderSceneBuilder candidate)
         {
-            var next = new Dictionary<Mesh, Deformation>(deformations);
-            foreach (var (mesh, entry) in deformations)
+            for (int i = 0; i < pendingDeformations.Count; i++)
             {
+                var (mesh, entry) = pendingDeformations[i];
+                var prior = deformations[mesh];
                 if (entry.Changed(mesh))
                 {
                     var rebuilt = CreateDeformation(mesh, entry.Id, out var forward);
                     candidate.SetGeometry(entry.Id, forward);
-                    next[mesh] = rebuilt;
+                    pendingDeformations[i] = (mesh, rebuilt);
                     continue;
                 }
                 var handle = candidate.GetGeometry(entry.Id);
-                if (entry.Skinning is { } skin && entry.NextPose is { } pose)
+                if (entry.Skinning is { } skin && entry.Pose is { } pose && pose != prior.Pose)
                 {
                     entry.Skinning = skin.WithPose(pose);
-                    entry.Pose = pose;
-                    entry.NextPose = null;
                     candidate.SetGpuSkinningPose(handle, entry.Skinning);
                 }
-                if (entry.Morph is { } morph)
-                {
-                    var weighted = morph.WithWeights(Weights(mesh));
-                    if (!ReferenceEquals(weighted, morph))
-                    {
-                        entry.Morph = weighted;
-                        candidate.SetGpuMorphWeights(handle, weighted);
-                    }
-                }
+                if (entry.Morph is { } morph && !ReferenceEquals(morph, prior.Morph))
+                    candidate.SetGpuMorphWeights(handle, morph);
             }
-            deformations = next;
         }
     }
 }

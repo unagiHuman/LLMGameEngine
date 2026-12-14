@@ -22,7 +22,7 @@ public sealed partial class RenderSceneBuilder
         for (int i = 0; i < worlds.Length; i++)
         {
             string row = id + "/" + (firstRow + i).ToString("D10", CultureInfo.InvariantCulture);
-            if (!instances.TryGetValue(row, out var instance) || !instance.Batch)
+            if (!(batchValueSource ?? this).instances.TryGetValue(row, out var instance) || !instance.Batch)
                 throw new RenderContractException("SCENE_BUILDER_REFERENCE",
                     $"'{row}' is missing or was not registered by AddInstances. Use an AddInstances collection ID and a range within its registered rows.");
             SetTransform(row, worlds[i]);
@@ -116,9 +116,9 @@ public sealed partial class RenderSceneBuilder
 
     internal void SetTransparentInstanceBatch(string id, TransparentInstanceBatch batch)
     {
-        BeginEdit(RenderSceneElementKind.Instance, id);
-        var entry = Find(instances, id, "instance");
-        instances[id] = entry with { TransparentBatch = batch };
+        BeginEdit(RenderSceneElementKind.Instance, id, valueEdit: true);
+        var entry = FindValueRow(id);
+        ValueRows[id] = entry with { TransparentBatch = batch };
         Changed(RenderSceneChangeImpact.Values);
     }
 

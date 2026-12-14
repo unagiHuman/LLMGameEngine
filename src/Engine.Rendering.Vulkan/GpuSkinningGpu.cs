@@ -63,14 +63,17 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (_geometryStreams.ContainsKey(mesh.Id) || scene.GpuGrassWindTick is not null || scene.LodCrossfadeEnabled)
                 throw new RenderContractException("GPU_SKIN_GEOMETRY_CONFLICT", mesh.Id);
+            // Only deformation motion constrains the draws. A palette update alone
+            // does not need to search the instance table for each skinned mesh.
+            if (motion is null) continue;
             int meshIndex = Array.IndexOf(scene.Meshes, mesh);
             var draws = scene.Instances.Where(instance => instance.MeshIndex == meshIndex).ToArray();
             // Every Forward draw reads the deformed vertices at binding 0, so material programs see the moved mesh.
             // The motion route still needs the standard deformation-motion vertex layout.
-            if (motion is not null && draws.Any(draw => scene.Materials[draw.MaterialIndex].ProgramBinding is not null))
+            if (draws.Any(draw => scene.Materials[draw.MaterialIndex].ProgramBinding is not null))
                 throw new RenderContractException("GPU_SKIN_MATERIAL_PROGRAM_UNSUPPORTED", mesh.Id);
-            if (motion is not null && (draws.Length != 1 || draws[0].World != Matrix4x4.Identity ||
-                scene.Materials[draws[0].MaterialIndex].Blend != ForwardMaterialBlend.Opaque))
+            if (draws.Length != 1 || draws[0].World != Matrix4x4.Identity ||
+                scene.Materials[draws[0].MaterialIndex].Blend != ForwardMaterialBlend.Opaque)
                 throw new RenderContractException("GPU_SKIN_MOTION_INSTANCE", "Motion requires one opaque identity-world instance per skin.");
         }
         EnsureGpuSkinPipeline();

@@ -108,6 +108,20 @@ internal static partial class Program
         Check("retained-sparse-full-patch", Phase(batch.BuildRetainedFrame(binding, "main")) == 1 && Phase(middle) == .75f,
             "A later transform edit materializes all pending attributes and leaves the old version intact.");
 
+        var mixed = batch.TryEdit(batch.Revision, edit =>
+        {
+            const string id = "rows/0000000001";
+            edit.SetThreeBatchValues(id, Vector3.One, [new("phase", ShaderValueType.Float, new(.25f, 0, 0, 0))]);
+            edit.SetInstanceTransforms("rows", 1, [Matrix4x4.CreateTranslation(.5f, 0, 0)]);
+            edit.SetThreeRenderOrder(id, 3);
+            edit.SetThreeReceiveShadow(id, false);
+        }, batchValuesOnly: true);
+        var mixedFrame = batch.BuildRetainedFrame(binding, "main");
+        var row = mixedFrame.ToForwardFrameInput().Scene.Instances[1];
+        Check("retained-mixed-row", mixed.Applied && Phase(mixedFrame) == .25f && row.World.M41 == .5f &&
+            row.RenderOrder == 3 && !row.ReceiveShadow && Phase(latest) == 1,
+            "Values accumulate on one private row even when the attribute layout and color are unchanged.");
+
         long oneAttribute = RenderSceneBudget.InputBytes(changed.Scene);
         var limited = new RenderSceneBuilder(new RenderBudgetPolicy(inputBytes: oneAttribute))
             .AddMesh(ForwardGeometry.Quad("mesh")).AddOpaqueMaterial("material", Vector4.One)

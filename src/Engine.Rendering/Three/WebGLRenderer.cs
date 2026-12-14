@@ -437,7 +437,7 @@ public static partial class THREE
                 }
             }
             bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
-            bool deformationChanged = deformations.Count != 0 && DeformationsChanged();
+            bool deformationChanged = CollectDeformations(out bool rebuildDeformation);
             bool batchChanged = !treeChanged && batches.Values.Any(entry => BatchChanged(entry,
                 BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
             topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
@@ -471,9 +471,10 @@ public static partial class THREE
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 pendingBatches.Clear();
                 Dictionary<(Mesh Mesh, Material Material), Batch>? nextSwap = null;
-                bool batchValuesOnly = !geometryChanged && !deformationChanged && !swapBatchChanged &&
-                    poseUpdates.Count == 0 && !batches.Values.Any(entry => BatchStructureChanged(entry,
-                        BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
+                bool batchValuesOnly = !geometryChanged && !rebuildDeformation &&
+                    !poseUpdates.Any(pose => pose.Entry.CastShadow != CastShadow(pose.Entry)) &&
+                    (!batchChanged || batches.Values.All(entry => CanPatchBatch(entry, swap: false))) &&
+                    (!swapBatchChanged || swapBatches.Values.All(entry => CanPatchBatch(entry, swap: true)));
                 ApplyEdit(builder, candidate =>
                 {
                     if (geometryChanged)
@@ -506,6 +507,8 @@ public static partial class THREE
                                     pair.Value, view, pair.Key.Material);
                     }
                 }, batchValuesOnly);
+                foreach (var (mesh, value) in pendingDeformations) deformations[mesh] = value;
+                pendingDeformations.Clear();
                 if (nextGeometry is not null) geometries = nextGeometry;
                 if (pendingBatches.Count != 0)
                 {
