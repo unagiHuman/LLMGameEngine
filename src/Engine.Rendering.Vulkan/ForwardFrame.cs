@@ -1455,6 +1455,10 @@ public sealed unsafe partial class ForwardRenderer
             bindings.Add(new("transmission-depth", "same-view-transmission-depth", PostShaderPackage.Hash(Encoding.UTF8.GetBytes(_depthFormat+":"+transmissionDepth.Width+":"+transmissionDepth.Height)),
                 transmissionDepth.Handle.Handle, transmissionDepth.View.Handle, 0, 0, (ulong)transmissionDepth.Width*transmissionDepth.Height*DepthBytes));
         if(_opaqueColorCopy is{} colorCopy)bindings.Add(new("opaque-color-copy","same-view-opaque-color-snapshot",PostShaderPackage.Hash(Encoding.UTF8.GetBytes(colorCopy.Format+":"+colorCopy.Width+":"+colorCopy.Height+(colorCopy.MipLevels > 1 ? ":"+colorCopy.MipLevels : ""))),colorCopy.Handle.Handle,colorCopy.View.Handle,0,0,HdrImageBytes(colorCopy)));
+        if (_volumeView?.Raster is { } resolved)
+            bindings.Add(new(VolumeBackground, "four-sample-refraction", PostShaderPackage.Hash(Encoding.UTF8.GetBytes(
+                $"{resolved.Format}:{resolved.Width}:{resolved.Height}:{resolved.MipLevels}")), resolved.Handle.Handle,
+                resolved.View.Handle, 0, 0, HdrImageBytes(resolved)));
         return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)

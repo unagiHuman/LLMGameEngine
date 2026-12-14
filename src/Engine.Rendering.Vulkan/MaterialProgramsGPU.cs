@@ -752,7 +752,7 @@ public sealed unsafe partial class ForwardRenderer
             var environment = _sceneEnvironment is { } fallback
                 ? EffectiveMaterialEnvironmentSet(fallback, materialEnvironment) : throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 3, 1, in environment, 0, null);
-            float* draw = stackalloc float[4] { environmentIntensity, 0, 0, -1 };
+            float* draw = stackalloc float[4] { environmentIntensity, _recordingVolume ? 1 : 0, 0, -1 };
             _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
         }
         if(!shadow&&_mayUseSceneReadParameters&&program is not null&&MaterialSceneSampling.UsesFrame(program.Package.Fragment))
@@ -837,7 +837,7 @@ public sealed unsafe partial class ForwardRenderer
         var passes=new List<GraphPass>();
         foreach(var pass in graph.Passes)
         {
-            if(pass.Id is not("forward-pass" or "transparent-pass")){passes.Add(pass);continue;}
+            if(pass.Id is not("forward-pass" or "transparent-pass" or VolumeBackground)){passes.Add(pass);continue;}
             if(pass.Id=="forward-pass")foreach(var map in maps.Where(m=>!graph.Passes.Any(p=>p.Id==ShadowPass(m.Definition,m.Index))))passes.Add(new(ShadowPass(map.Definition,map.Index),"Public directional shadow: "+map.Definition.Id+" / "+ShadowMapId(map.Definition,map.Index),[new(ShadowResource(map.Definition,map.Index),"depth-write")],["shadow-pass"],"ForwardRenderer.RecordDirectionalShadow",_shadow.Sha256));
             passes.Add(pass with{Accesses=pass.Accesses.Append(new GraphAccess("material-inputs","sampled-read")).Concat(maps.Select(m=>new GraphAccess(ShadowResource(m.Definition,m.Index),"sampled-read"))).ToArray(),After=pass.After.Concat(maps.Select(m=>ShadowPass(m.Definition,m.Index))).ToArray()});
         }

@@ -56,10 +56,25 @@ public static partial class THREE
             var blur = g.Call<ShaderFloat>(MaterialSceneSampling.VolumeBlur, MapSource,
                 ShaderValue.From(surface.Roughness), ShaderValue.From(ior), ShaderValue.From(spread));
             var incident = g.Rgb(g.Sample(g.MaterialOpaqueColor(), uv, blur, MapSource));
+            // Split-sum fit, as in ScreenReflectionComposition. The reflection
+            // sees the unscaled surface roughness, even for an IOR close to one.
+            g.EnsureNative(new("threeVolumeDfg", ShaderValueType.Float, ShaderSemantic.None,
+                [new("c", ShaderValueType.Float), new("r", ShaderValueType.Float)],
+                "1.04 * ((1-r)*min(exp2(-9.28*c),(1-r)*(1-r)) + .0425 - .0275*r)",
+                [ShaderStage.Fragment], ["float32"]));
+            g.EnsureNative(new("threeVolumeRoughness", ShaderValueType.Float, ShaderSemantic.None,
+                [new("rough", ShaderValueType.Float), new("spread", ShaderValueType.Float3)],
+                MaterialSceneSampling.VolumeRoughnessExpression, [ShaderStage.Fragment], ["float32"]));
+            var rough = g.Call<ShaderFloat>("threeVolumeRoughness", MapSource,
+                ShaderValue.From(surface.Roughness), ShaderValue.From(spread));
+            var dfg = g.Call<ShaderFloat>("threeVolumeDfg", MapSource, ShaderValue.From(cosine), ShaderValue.From(rough));
             g.EnsureNative(new("threeVolumeWeight", ShaderValueType.Float3, ShaderSemantic.None,
-                [new("c", ShaderValueType.Float), new("ior", ShaderValueType.Float), new("spec", ShaderValueType.Float4)],
-                "(1.0 - spec.rgb*spec.a*pow((ior-1.0)/(ior+1.0),2.0))*(1.0-pow(1.0-c,5.0))", [ShaderStage.Fragment], ["float32"]));
-            var weight = g.Call<ShaderFloat3>("threeVolumeWeight", MapSource, ShaderValue.From(cosine), ShaderValue.From(ior), ShaderValue.From(specular));
+                [new("r", ShaderValueType.Float), new("d", ShaderValueType.Float), new("ior", ShaderValueType.Float),
+                    new("spec", ShaderValueType.Float4), new("baseRgb", ShaderValueType.Float3, ShaderSemantic.LinearColor), new("metal", ShaderValueType.Float)],
+                "1 - (1.04-.572*r-d)*lerp(spec.rgb*spec.a*pow((ior-1)/(ior+1),2.0),baseRgb,metal) - (d+.022*r-.04)*lerp(spec.a,1.0,metal)",
+                [ShaderStage.Fragment], ["float32"]));
+            var weight = g.Call<ShaderFloat3>("threeVolumeWeight", MapSource, ShaderValue.From(rough), ShaderValue.From(dfg),
+                ShaderValue.From(ior), ShaderValue.From(specular), ShaderValue.From(g.Rgb(surface.BaseColor)), ShaderValue.From(surface.Metallic));
             var factor = g.Multiply(transmission, g.Subtract(g.Constant(1f), surface.Metallic));
             var through = g.Multiply(g.Multiply(incident, g.Rgb(surface.BaseColor)), g.Scale(weight, factor));
             return surface with { Emission = g.Add(surface.Emission, through) };

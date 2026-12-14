@@ -17,6 +17,7 @@ public static partial class THREE
         private readonly ThreeDisplay? display;
         private readonly bool perView;
         private readonly bool softSpotShadows;
+        internal bool VolumeBackground { get; set; }
         private readonly bool instanceColor;
         internal MeshColorMaterial Material { get; }
         internal Texture? EnvironmentMap => (Material as MeshStandardMaterial)?.envMap;
@@ -272,7 +273,13 @@ public static partial class THREE
             // Transparent entry names already include the blend and lighting prefixes.
             // Reuse the short stem for the soft receiver to stay inside the identifier limit.
             string stem = transparent ? "shade" : recipe.Id;
-            if (lit && softSpotShadows) stem = MaterialShaderAuthoring.ThreeSoftSpotMarker + (transparent ? "" : recipe.Id);
+            if (Material is MeshPhysicalMaterial && Imported is null)
+                stem = (softSpotShadows ? MaterialShaderAuthoring.ThreeSoftPhysicalMarker : MaterialShaderAuthoring.ThreePhysicalMarker)
+                    + (transparent ? "" : recipe.Id);
+            else if (lit && softSpotShadows)
+                stem = MaterialShaderAuthoring.ThreeSoftSpotMarker + (transparent ? "" : recipe.Id);
+            if (VolumeBackground && !transparent && standard)
+                stem = MaterialShaderAuthoring.ThreeBackdropMarker + stem;
             string entry = stem + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transmissionVariant) entry = MaterialShaderAuthoring.ThreeTransmissionMarker + entry;
