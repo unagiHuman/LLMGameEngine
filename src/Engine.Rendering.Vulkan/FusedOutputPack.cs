@@ -20,9 +20,15 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool CanPackAtNativeSize(SpirvAsset effects, string input)
     {
-        if (!_gpuPresentation || ScaledSpatial ||
-            Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK") != "1" ||
-            !SupportsStandardOutputPack(effects.Sha256)) return false;
+        if (!_gpuPresentation || ScaledSpatial || !SupportsStandardOutputPack(effects.Sha256)) return false;
+
+        // A final Three screen or composer output already contains display pixels
+        // at the output extent. Avoid a second bilinear sample (and its coordinate
+        // rounding) and a full-size RGBA32F write. Keep any later FXAA pass intact.
+        var choice = Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK");
+        bool directScreen = _pipelinePaths!.ColorPipeline?.Passes.LastOrDefault()?.Shader?.Program is
+            { EntryPoint: "threeScreenOutput" or "threeComposerOutput", ColorOutputEncoding: ColorOutputEncoding.DisplaySrgb };
+        if (choice is null ? !directScreen : choice != "1") return false;
 
         var settings = _pipelineSettings!;
         var extent = (settings.RenderWidth, settings.RenderHeight);

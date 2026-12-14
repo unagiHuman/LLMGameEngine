@@ -145,6 +145,26 @@ internal static partial class Program
                 Move(4);
                 presenter.Present(Current(), "world", captureDiagnostic: true);
                 CompareFull("retained-batch-visibility-change");
+
+                Move(-.1f);
+                var rig = ForwardGeometry.Quad("rig", .1f);
+                mixed.AddMesh(rig with { GpuSkinning = TileSkin(rig) })
+                    .AddInstance("rig", "rig", "orange", Matrix4x4.Identity, 30);
+                presenter.Present(Current(), "world");
+                Move(.15f);
+                presenter.Present(Current(), "world");
+                var beforeSlots = renderer.InspectCpuPreparation();
+                Move(.2f);
+                presenter.BeginPresent(Current(), "world");
+                Move(.25f);
+                presenter.BeginPresent(Current(), "world");
+                presenter.EndPresent(captureDiagnostic: true);
+                var afterSlots = renderer.InspectCpuPreparation();
+                Check("retained-batch-slot-uploads",
+                    afterSlots.InstanceRowsPacked == beforeSlots.InstanceRowsPacked + 2 &&
+                    afterSlots.InstanceUploadBytes == beforeSlots.InstanceUploadBytes + 320,
+                    "Two queued updates each upload a private copy of just the changed row.");
+                CompareFull("retained-batch-slot-pixels");
                 CheckRetainedSkinSubmission(renderer, presenter, binding);
             }
             finally { presenter.Dispose(); renderer.Dispose(); }
@@ -159,13 +179,16 @@ internal static partial class Program
         finally { renderer.Dispose(); NativeDemo.Destroy(window); }
     }
 
+    private static RenderGpuSkinning TileSkin(ForwardMesh tile) =>
+        new(tile.Vertices.Select(v =>
+            new SkinVertex(v.Position, v.Normal, v.Uv, [0, 0, 0, 0], [1, 0, 0, 0])).ToArray(),
+            [Matrix4x4.Identity], [Matrix4x4.Identity]);
+
     private static void CheckRetainedSkinSubmission(ForwardRenderer renderer, ForwardWindowPresenter presenter,
         ForwardBinding binding)
     {
         var tile = ForwardGeometry.Quad("animated", .2f);
-        var skin = new RenderGpuSkinning(tile.Vertices.Select(v =>
-            new SkinVertex(v.Position, v.Normal, v.Uv, [0, 0, 0, 0], [1, 0, 0, 0])).ToArray(),
-            [Matrix4x4.Identity], [Matrix4x4.Identity]);
+        var skin = TileSkin(tile);
         var scene = new RenderSceneBuilder().AddMesh(tile with { GpuSkinning = skin })
             .AddOpaqueMaterial("animatedColor", new(.1f, .5f, .4f, 1))
             .AddInstance("actor", "animated", "animatedColor", Matrix4x4.Identity, 1)
@@ -181,14 +204,36 @@ internal static partial class Program
         var original = presenter.CaptureDiagnosticRgba();
         Check("retained-skin-split", pending.Pending && pending.Submissions == before.Submissions + 1,
             "The validated skin draw remains pending during the next pose edit.");
+        long submitted = presenter.InspectFramePacing().SubmittedFrames;
+        presenter.BeginPresent(initial, "world");
+        presenter.BeginPresent(initial, "world");
+        var pacing = presenter.InspectFramePacing();
+        presenter.EndPresent(captureDiagnostic: true);
+        Check("retained-skin-shared", pacing.SubmittedFrames == submitted + 2 && pacing.PeakPendingFrames == 2 &&
+            renderer.InspectGpuSkinning() is { Meshes: 1, PaletteUploadBytes: 0 } &&
+            original.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+            "Two local frames read one validated pose without uploading another palette.");
+        presenter.BeginPresent(initial, "world");
+        presenter.BeginPresent(initial, "world");
         scene.SetGpuSkinningPose(pose, skin.WithPose([Matrix4x4.CreateScale(0)]));
         bool rejected = false;
         try { presenter.BeginPresent(scene.BuildRetainedFrame(binding, "view"), "world"); }
         catch (RenderContractException error) when (error.Code == "GPU_SKIN_POSE_INVALID") { rejected = true; }
         Check("retained-skin-invalid", rejected && !renderer.InspectSplitShared().Pending && !presenter.PresentPending,
             "A singular pose fails before publication.");
+        presenter.BeginPresent(initial, "world");
+        presenter.EndPresent(captureDiagnostic: true);
+        Check("retained-skin-restore", renderer.InspectGpuSkinning() is { PaletteUploadBytes: > 0 } &&
+            original.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+            "After a rejected dispatch the old pose is recomputed before its vertices are used again.");
+        submitted = presenter.InspectFramePacing().SubmittedFrames;
+        presenter.BeginPresent(initial, "world");
+        presenter.BeginPresent(initial, "world");
         presenter.BeginPresent(moved, "world");
         presenter.EndPresent(captureDiagnostic: true);
+        Check("retained-skin-pose-change", presenter.InspectFramePacing().SubmittedFrames == submitted + 2 &&
+            renderer.InspectGpuSkinning() is { PaletteUploadBytes: > 0 },
+            "A changed pose waits for both readers and validates its new palette before drawing.");
         var retry = presenter.CaptureDiagnosticRgba();
         presenter.Present(moved, "world", captureDiagnostic: true);
         Check("retained-skin-retry", !original.AsSpan().SequenceEqual(retry) &&

@@ -52,7 +52,7 @@ public sealed unsafe partial class ForwardRenderer
         uint limit=cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D;
         if(width>limit||height>limit)throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={limit}、cube={cube}");
     }
-    private void EnsureSceneBufferCapacity(ForwardScene scene,int count)
+    private void EnsureSceneBufferCapacity(ForwardScene scene, int count, bool retainedBatch = false)
     {
         int bytes=checked(count*160);
         if ((ulong)bytes <= _instances.Bytes)
@@ -66,7 +66,9 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         bool borrowed = _developmentDonor is not null && _developmentBorrowedBuffers.Contains(_instances);
 #endif
-        var role = _gpuProfileLocalInstanceRows && _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
+        // Retained batches usually update only a few rows, but shadow and color draws
+        // fetch the entire visible range. Prefer coherent device-local memory on growth.
+        var role = (retainedBatch || _gpuProfileLocalInstanceRows) && _gpuPresentation && !IsDeferred && _recordingGpuFrame is null
             ? BufferMemoryRole.PreferLocalMapped : BufferMemoryRole.CpuMapped;
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit,role);
         try
