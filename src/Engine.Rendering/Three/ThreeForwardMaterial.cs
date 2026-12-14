@@ -12,6 +12,7 @@ public static partial class THREE
         private readonly bool straightOutput;
         private readonly bool flat;
         private readonly bool mapped;
+        private readonly bool srgbDataMap;
         private readonly bool wireframe;
         private readonly ThreeDisplay? display;
         private readonly bool perView;
@@ -19,10 +20,18 @@ public static partial class THREE
         internal MeshColorMaterial Material { get; }
         internal Texture? EnvironmentMap => (Material as MeshStandardMaterial)?.envMap;
         internal ForwardMaterial? Imported => (Material as MeshStandardMaterial)?.Imported;
+        // Native glTF PBR draws have no per-material fog uniforms. When fog is
+        // requested, the base-only subset can keep its original texture and sampler
+        // on the named surface. Never drop a map or vertex color to use that path.
+        private readonly bool importedFog;
+        internal bool UsesNativeGltf => Imported is not null && !importedFog;
 
-        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false, bool aoUv1 = false)
+        internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false, bool aoUv1 = false,
+            bool sceneFog = false)
         {
             Material = material;
+            importedFog = sceneFog && material.fog && Imported is
+                { Blend: ForwardMaterialBlend.Opaque, AlphaCutoff: null, PbrMaps: null, VertexColors: false };
             transparent = material.UsesTranslucentProgram;
             var blend = material.CaptureBlend();
             if (blend is not null && Imported is not null)
@@ -30,6 +39,7 @@ public static partial class THREE
             straightOutput = blend is not null && !material.premultipliedAlpha;
             flat = material is MeshLitMaterial { flatShading: true };
             mapped = material.map is not null;
+            srgbDataMap = material.map is DataTexture { colorSpace: SRGBColorSpace };
             wireframe = material.wireframe;
             this.display = display;
             this.perView = perView;
@@ -41,6 +51,9 @@ public static partial class THREE
             if (transmissionVariant && blend is not null)
                 throw UnsupportedProperty("MeshPhysicalMaterial.transmission with explicit blending", "Use the normal premultiplied transmission composition.");
             mapSlots = Imported is null ? ReadAuxiliarySlots() : [];
+            // The compact map path samples numeric data as-is. Use the same RGB
+            // transfer function and layout key as a Physical material for tagged data.
+            ExpandedMapProgram = srgbDataMap && !UsesMaterialAdditions;
             cookedDataLayouts = CookDataMapLayouts();
         }
 
@@ -58,6 +71,8 @@ public static partial class THREE
         {
             var material = Material;
             if (material is MeshStandardMaterial standard) standard.CheckImportedSlots();
+            if (srgbDataMap != (material.map is DataTexture { colorSpace: SRGBColorSpace }))
+                throw new RenderContractException("THREE_MATERIAL_VARIANT", "Material.map changed its DataTexture sRGB decoding after Cook.");
             CheckAdvancedMaterial(sampler);
             if (material.wireframe != wireframe)
                 throw UnsupportedProperty(material.GetType().Name + ".wireframe changed after Cook",
@@ -99,6 +114,12 @@ public static partial class THREE
 
         internal ForwardMaterial Forward(string id, ForwardRasterState raster, Values values = default)
         {
+            if (importedFog)
+                return Imported! with
+                {
+                    Id = id, RasterState = raster, BaseColorLinear = N.Vector4.One, Metallic = 0, Roughness = 1,
+                    EnvironmentIntensity = values.EnvironmentIntensity, MaterialEnvironment = values.Environment
+                };
             if (Imported is { } imported)
                 return imported with
                 {
@@ -187,7 +208,9 @@ public static partial class THREE
             if (instanceColor)
                 tint = g.Multiply(tint, g.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
             var rgba = tint;
-            if (mapped && advanced)
+            if (importedFog)
+                rgba = g.Multiply(tint, g.Input<ShaderFloat4>("sampled", ShaderSemantic.LinearColor));
+            else if (mapped && advanced)
             {
                 var texel = SampleMap(recipe, g, "map", Material.map!, color: true).Texel;
                 rgba = g.Multiply(tint, texel);

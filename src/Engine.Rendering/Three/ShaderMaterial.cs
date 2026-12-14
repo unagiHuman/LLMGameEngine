@@ -456,6 +456,7 @@ public static partial class THREE
         internal InstancedMesh? Instanced { get; init; }
         internal bool PointQuad { get; init; }
         internal BillboardMaterial? Billboard { get; init; }
+        internal bool DecodeBillboardMap { get; init; }
         internal bool PerViewCamera { get; init; }
         /// <summary>A per-view camera of this Cook has an off-center perspective (filmOffset / setViewOffset).</summary>
         internal bool OffCenterCamera { get; init; }

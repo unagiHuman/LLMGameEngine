@@ -11,6 +11,7 @@ internal static partial class Program
     {
         CheckAuthorUniformSnapshots();
         CheckThreeTransforms();
+        CheckThreeMaterialColors();
         var binding = SceneBuilderBinding(new string('0', 64));
         var scene = new RenderSceneBuilder()
             .AddMesh(ForwardGeometry.Quad("mesh"))
