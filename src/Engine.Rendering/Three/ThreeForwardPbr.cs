@@ -19,7 +19,7 @@ public static partial class THREE
         private static readonly string[] StandardMaps = ["roughnessMap", "metalnessMap", "normalMap", "emissiveMap", "aoMap"];
         private static readonly string[] PhysicalMaps = ["clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap", "sheenColorMap",
             "sheenRoughnessMap", "transmissionMap", "specularIntensityMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap"];
-        private readonly bool alphaTestVariant, transmissionVariant, aoUv1;
+        private readonly bool alphaTestVariant, transmissionVariant, volumeVariant, aoUv1;
         private readonly string[] mapSlots;
         private Dictionary<string, ThreeImageLayout>? cookedDataLayouts;
         internal bool UsesSecondaryUv => aoUv1;
@@ -110,7 +110,10 @@ public static partial class THREE
             }
             if (Material is MeshPhysicalMaterial p)
             {
-                Reject(p.thickness != 0, "thickness");
+                if (p.thickness != 0 && Range(p.thickness, "thickness") == 0) throw Invalid("thickness");
+                Reject(!transmissionVariant && p.thickness != 0, "thickness without transmission");
+                if (volumeVariant != (p.thickness > 0))
+                    throw new RenderContractException("THREE_MATERIAL_VARIANT", "Changing between thin transmission and positive thickness requires a cooked material variant.");
                 Reject(p.thicknessMap is not null, "thicknessMap");
                 Reject(!double.IsPositiveInfinity(p.attenuationDistance), "attenuationDistance");
                 Reject(p.attenuationColor?.value != N.Vector3.One, "attenuationColor");
@@ -180,7 +183,7 @@ public static partial class THREE
         {
             if (!UsesMaterialAdditions && !ExpandedMapProgram) return null;
             var baseLayout = map is DataTexture dataMap ? (dataMap.type, dataMap.format, DataMapLayout(dataMap)).ToString() : map?.colorSpace;
-            return $"{alphaTestVariant}/{transmissionVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
+            return $"{alphaTestVariant}/{transmissionVariant}/{volumeVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
             {
                 var texture = Map(slot)!;
                 return (slot, texture.GetType(), texture.colorSpace, texture.Layout,
@@ -196,7 +199,8 @@ public static partial class THREE
             if (material is not MeshPhysicalMaterial p) return new(maps, default, default, default, default, default);
             if (p.iridescenceThicknessRange is not [double minimum, double maximum] || minimum < 0 || maximum < minimum)
                 throw Invalid("iridescenceThicknessRange");
-            var coat = new N.Vector4(Range(p.clearcoat, "clearcoat", 1), Range(p.clearcoatRoughness, "clearcoatRoughness", 1), 0, 0);
+            var coat = new N.Vector4(Range(p.clearcoat, "clearcoat", 1), Range(p.clearcoatRoughness, "clearcoatRoughness", 1),
+                volumeVariant ? Range(p.thickness, "thickness") : 0, 0);
             var film = new N.Vector4(Range(p.iridescence, "iridescence", 1), Ior(p.iridescenceIOR, "iridescenceIOR"),
                 Range(minimum, "iridescenceThicknessRange"), Range(maximum, "iridescenceThicknessRange"));
             var specular = new N.Vector4(CheckedColor(p.specularColor, "specularColor"), Range(p.specularIntensity, "specularIntensity", 1));
@@ -262,6 +266,12 @@ public static partial class THREE
             var thickness = HasMap("iridescenceThicknessMap") ? g.Lerp(g.Component(film, 2), filmMaximum, Multiplier("iridescenceThicknessMap", 1)) : filmMaximum;
             bool samplesTransmission = transmissionVariant || HasMap("transmissionMap");
             var transmission = samplesTransmission ? g.Saturate(g.Multiply(g.Component(optics, 1), Multiplier("transmissionMap", 0))) : g.Constant(0f);
+            Rgba? volumeSpecular = null;
+            if (volumeVariant)
+            {
+                volumeSpecular = ModulateColor(specular, "specularColorMap", "specularIntensityMap");
+                surface = AddRefractedLight(g, surface, g.Component(optics, 0), g.Component(coat, 2), transmission, volumeSpecular.Value);
+            }
             return surface with
             {
                 ThreePbrFactors = HasMap("aoMap") || samplesTransmission ? g.Vector2(occlusion, transmission) : null,
@@ -270,7 +280,7 @@ public static partial class THREE
                         g.Saturate(g.Multiply(g.Component(coat, 1), Multiplier("clearcoatRoughnessMap", 1))), g.Constant(0f), g.Constant(0f)),
                     coatNormal,
                     g.Vector4(g.Saturate(g.Multiply(g.Component(film, 0), Multiplier("iridescenceMap", 0))), g.Component(film, 1), thickness, g.Constant(0f)),
-                    ModulateColor(specular, "specularColorMap", "specularIntensityMap"), g.Component(optics, 0),
+                    volumeSpecular ?? ModulateColor(specular, "specularColorMap", "specularIntensityMap"), g.Component(optics, 0),
                     ModulateColor(sheen, "sheenColorMap", "sheenRoughnessMap"))
             };
 

@@ -49,6 +49,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateTransmissionScene(ForwardScene scene)
     {
+        if (_threeVolume && (scene.Views is not null || IsDeferred || UsesForwardSurfaceData || UsesOpaqueDepthPhase ||
+            _mayReadOpaqueViewDepth || Msaa != RenderMsaaSamples.Disabled || _usesMotion || UsesStencil || UsesSortedAlphaLayer ||
+            UsesPremultipliedLayer))
+            throw new RenderContractException("THREE_VOLUME_TARGET",
+                "Positive thickness requires single-view HDR Forward without MSAA, temporal guides, stencil, separate layers or opaque depth reads.");
         if (!scene.Materials.Any(material => material.PbrMaps?.UsesTransmission == true)) return;
         if (!CanUseStandardTransmission || scene.Views is not null)
             throw new RenderContractException("MATERIAL_TRANSMISSION_TARGET",
