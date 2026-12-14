@@ -145,7 +145,6 @@ public sealed unsafe partial class ForwardRenderer
     // trial. Give that trial private storage and keep the accepted bytes intact.
     private void DetachDevelopmentDataTexture(DataTextureGpu texture)
     {
-        const ImageUsageFlags textureUsage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit;
         var usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit;
         if ((texture.Declaration.Usage & RenderBufferUsage.VertexRead) != 0) usage |= BufferUsageFlags.VertexBufferBit;
         var previousBuffer = texture.Destination;
@@ -157,7 +156,8 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var source in texture.Images.Values)
             {
                 var image = source.Image;
-                replacements.Add((source, Image(image.Width, image.Height, image.Format, textureUsage, image.Aspect, image.MipLevels)));
+                replacements.Add((source, Image(image.Width, image.Height, image.Format, ThreeImageUsage(source.GenerateMips),
+                    image.Aspect, image.MipLevels, memoryKind: RenderMemoryKind.AuthorTextures)));
             }
         }
         catch

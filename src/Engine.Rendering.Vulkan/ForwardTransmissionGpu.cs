@@ -105,12 +105,13 @@ public sealed unsafe partial class ForwardRenderer
         target.OpaqueColor = image;
     }
 
-    private void RecordTransmissionMips(NativeImage image)
+    // Single-layer color image. All levels enter and leave in TransferDstOptimal.
+    private void RecordLinearMips(NativeImage image)
     {
         int width = (int)image.Width, height = (int)image.Height;
         for (uint level = 1; level < image.MipLevels; level++)
         {
-            TransitionTransmissionMip(image, level - 1, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal,
+            TransitionBlitMip(image, level - 1, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal,
                 AccessFlags.TransferWriteBit, AccessFlags.TransferReadBit);
             int nextWidth = Math.Max(1, width / 2), nextHeight = Math.Max(1, height / 2);
             var blit = new ImageBlit
@@ -122,14 +123,14 @@ public sealed unsafe partial class ForwardRenderer
             blit.DstOffsets[1] = new(nextWidth, nextHeight, 1);
             _vk.CmdBlitImage(_command, image.Handle, ImageLayout.TransferSrcOptimal, image.Handle,
                 ImageLayout.TransferDstOptimal, 1, &blit, Filter.Linear);
-            TransitionTransmissionMip(image, level - 1, ImageLayout.TransferSrcOptimal, ImageLayout.TransferDstOptimal,
+            TransitionBlitMip(image, level - 1, ImageLayout.TransferSrcOptimal, ImageLayout.TransferDstOptimal,
                 AccessFlags.TransferReadBit, AccessFlags.TransferWriteBit);
             width = nextWidth;
             height = nextHeight;
         }
     }
 
-    private void TransitionTransmissionMip(NativeImage image, uint level, ImageLayout before, ImageLayout after,
+    private void TransitionBlitMip(NativeImage image, uint level, ImageLayout before, ImageLayout after,
         AccessFlags source, AccessFlags destination)
     {
         var barrier = new ImageMemoryBarrier

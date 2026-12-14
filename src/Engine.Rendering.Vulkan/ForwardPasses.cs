@@ -77,11 +77,11 @@ public sealed unsafe partial class ForwardRenderer
         ShaderModule vs=default,fs=default;Pipeline pipeline=default;
         var sourceFragment = fragment;
         bool multisampledForward=!resolveGuides&&(pass.Handle==_forwardPass.Handle||(_transparentPass.Handle!=0&&pass.Handle==_transparentPass.Handle));
-        // A covered sample can lie inside a primitive whose pixel center is outside.
-        // Evaluate all smooth material varyings at a covered interpolation location.
+        // Three offscreen passes keep the shader's interpolation decorations.
+        // Forcing centroid there changes derivatives at partially covered pixels.
         var samples = rasterState.Resolve.Enabled ? rasterState.Resolve.Samples :
             multisampledForward ? ForwardSampleCount : SampleCountFlags.Count1Bit;
-        if (samples != SampleCountFlags.Count1Bit && !ui && !sceneBackground)
+        if (!rasterState.Resolve.Enabled && samples != SampleCountFlags.Count1Bit && !ui && !sceneBackground)
             fragment = fragment?.WithCentroidInputs();
         bool colorExperiment = rasterState.DepthPhase == ColorDepthPhase.Disabled && _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
             !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&

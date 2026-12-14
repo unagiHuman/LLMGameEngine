@@ -123,6 +123,36 @@ internal static partial class Program
         Check("three-view-samples", draws[renderer.MainDrawIndex].Target is null &&
             renderer.SceneViews()?.Views is [{ Msaa: RenderMsaaSamples.Four, RetainDepth: true }],
             "An intermediate scene keeps its samples and depth independently of the main pass.");
+        Check("three-view-default-clear", renderer.SceneViews()!.Views[0].Camera.ClearColor == Vector4.UnitW &&
+            draws[renderer.MainDrawIndex].ClearColor is null, "Offscreen black does not override the main camera.");
+        var custom = new THREE.WebGLRenderer();
+        custom.setAnimationLoop(() =>
+        {
+            custom.setRenderTarget(target);
+            custom.setClearColor(0xff0000, .5);
+            custom.clear();
+            custom.setClearColor(0x00ff00);
+            custom.render(scene, camera);
+            custom.setRenderTarget(null);
+            custom.render(scene, camera);
+        });
+        custom.CaptureDraws();
+        Check("three-view-explicit-clear", custom.SceneViews()!.Views[0].Camera.ClearColor == new Vector4(1, 0, 0, .5f),
+            "An explicit clear retains the color and alpha at clear time.");
+
+        var sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 4 };
+        const uint nvidia = 0x10de;
+        Check("three-view-lod-scope", ForwardRenderer.ThreeMipBias(0, sampler) == 0 &&
+            ForwardRenderer.ThreeMipBias(nvidia, sampler with { Anisotropy = 1 }) == 0 &&
+            ForwardRenderer.ThreeMipBias(nvidia, sampler with { MipFilter = TextureMipFilter.None }) == 0 &&
+            ForwardRenderer.ThreeMipBias(nvidia, sampler with { MinFilter = TextureFilter.Nearest }) == 0,
+            "Only anisotropic trilinear NVIDIA Three images need midpoint alignment.");
+        foreach (var (ratio, slope) in new[] { (2, 1.5f), (4, 1.75f), (8, 2f), (16, 2f) })
+        {
+            float bias = ForwardRenderer.ThreeMipBias(nvidia, sampler with { Anisotropy = ratio });
+            Check($"three-view-lod-{ratio}", MathF.Abs((.5f + bias) * slope - .5f) < 1e-6f,
+                "Alternating black and white mips should give mid-gray at half LOD.");
+        }
         foreach (var options in new THREE.WebGLRenderTargetOptions[]
             { new() { samples = 3 }, new() { samples = 4, count = 2, depthTexture = new THREE.DepthTexture(64, 64) } })
         {
