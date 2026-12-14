@@ -103,7 +103,7 @@ public sealed unsafe partial class ForwardRenderer
         if (ordered is not null)
             foreach (var range in ordered)
                 Add(range.Offset, range.Count);
-        else if (scene.Camera.ThreeRenderOrder && PrepareOpaqueDrawRanges(input, instances) is { } ranges)
+        else if (PrepareOpaqueDrawRanges(input, instances, threeDepth: true) is { } ranges)
             foreach (var range in ranges)
                 Add(range.Offset, range.Count);
         else if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))

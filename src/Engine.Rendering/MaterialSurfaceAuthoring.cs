@@ -301,9 +301,11 @@ public static partial class MaterialShaderAuthoring
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         if (localShadows && fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal) && HasOutputFog(fragment))
             (surface, sceneLights) = ApplyThreeSoftSpot(surface, sceneLights);
+        if (UsesThreePhysicalLighting(fragment))
+            sceneLights = ThreePhysicalLights(sceneLights, rectArea);
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
-        string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
-        return surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
+        string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical, fragment);
+        return surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical, fragment), StringComparison.Ordinal);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
@@ -423,6 +425,9 @@ public static partial class MaterialShaderAuthoring
                         : forwardLight.Replace("i.world,engineHdrPlane)", "i.world,engineHdrPlane,_engineAuthoredSurface.threePbrFactors.x)", StringComparison.Ordinal);
                 if (threeTransmission)
                     forwardLight = forwardLight.Replace("specular.w, coat, 1, sheen", "specular.w, coat, 1 - _engineAuthoredSurface.threePbrFactors.y, sheen", StringComparison.Ordinal);
+                if (UsesThreePhysicalLighting(fragment))
+                    forwardLight = Once(forwardLight, "_engineAuthoredSurface.emission * coatTransmission(coat, view)",
+                        "_engineAuthoredSurface.emission * coatTransmission(coat, view) * (sceneEnvironment.lighting.x == 0 ? 1 - .157 * max(sheen.r, max(sheen.g, sheen.b)) : 1)");
                 source = source[..start] + forwardLight + source[end..];
             }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
@@ -494,7 +499,7 @@ public static partial class MaterialShaderAuthoring
                     return $"[[vk::location({location})]] float4 raster{index}:SV_Target{location};";
                 })));
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
-        string view = fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
+        string view = UsesThreeBackdrop(fragment) || fragment.Parameters.Any(p => p.Kind == "input" && p.Name is ViewNormalInput or FlatViewNormalInput or ViewDirectionInput)
             ? MaterialViewHelpers + "\n" : "";
         if (HasOutputFog(fragment)) view += (HasSrgbOutputFog(fragment) ? OutputSrgbFogSource : OutputFogSource) + "\n";
         if (displayFog is { } fog) view += fog.BuildSource() + "\n";
@@ -513,7 +518,7 @@ public static partial class MaterialShaderAuthoring
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
             if (lit) hdr = Once(hdr, "#define visibility(position)",
-                LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical) + "\n" + (classicHelpers is null ? "" : classicHelpers + "\n") + "#define visibility(position)");
+                LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical, fragment) + "\n" + (classicHelpers is null ? "" : classicHelpers + "\n") + "#define visibility(position)");
             result+=Body(hdr,true);
         }
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
@@ -559,11 +564,14 @@ public static partial class MaterialShaderAuthoring
             specular.w, coat, 1, sheen, physical) + _engineAuthoredSurface.emission * coatTransmission(coat, view)
         """;
 
-    private static string LitEnvironmentSource(string source, bool physical) => physical
-        ? "#define ENGINE_STANDARD_PHYSICAL 1\n#define ENGINE_STANDARD_EXTRAS 1\n#define ENGINE_STANDARD_SHEEN 1\n"
+    private static string LitEnvironmentSource(string source, bool physical, ShaderProgram fragment)
+    {
+        if (UsesThreeBackdrop(fragment)) source = ThreeBackdropLighting(source);
+        if (!physical) return source;
+        return "#define ENGINE_STANDARD_PHYSICAL 1\n#define ENGINE_STANDARD_EXTRAS 1\n#define ENGINE_STANDARD_SHEEN 1\n"
             + source.Replace("#include \"forward-physical-extras.slang\"",
-                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang"), StringComparison.Ordinal)
-        : source;
+                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang"), StringComparison.Ordinal);
+    }
 
     private static readonly Lazy<string> GlslLitEnvironmentSource = new(() =>
         "#define ENGINE_SCENE_ENVIRONMENT_SET 3\n#define ENGINE_GLSL_LIT_SURFACE 1\n" +

@@ -16,7 +16,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool _viewRenderPass2;
     private readonly Dictionary<ViewResolve, RenderPass> _multisampleViewPasses = [];
     private readonly Dictionary<ViewResolve, Pipeline> _multisampleViewBackgrounds = [];
-    private ViewResolve RecordingViewResolve => _recordingRenderView?.Resolve ?? default;
+    private ViewResolve RecordingViewResolve => _recordingVolume ? _volumeView!.Resolve : _recordingRenderView?.Resolve ?? default;
 
     private static ViewResolve ViewResolveFor(RenderViewKey key)
         => new(key.DepthOnly ? Format.Undefined : key.Format switch
@@ -26,7 +26,8 @@ public sealed unsafe partial class ForwardRenderer
             _ => Format.R32G32B32A32Sfloat
         }, (SampleCountFlags)key.Msaa, key.RetainDepth);
 
-    private void CreateMultisampleViewImages(RenderViewTarget target, RenderViewTarget? retained, bool recoverable = false)
+    private void CreateMultisampleViewImages(RenderViewTarget target, RenderViewTarget? retained, bool recoverable = false,
+        bool volume = false)
     {
         var key = target.Key;
         var resolve = target.Resolve = ViewResolveFor(key);
@@ -65,7 +66,8 @@ public sealed unsafe partial class ForwardRenderer
         if (resolve.HasColor)
         {
             target.MultisampleColor = Allocate(retained?.MultisampleColor, resolve.Color, MultisampleColorUsage, ImageAspectFlags.ColorBit, resolve.Samples);
-            target.Raster = Allocate(retained?.Raster, resolve.Color, sampledColor, ImageAspectFlags.ColorBit, SampleCountFlags.Count1Bit);
+            target.Raster = volume ? CreateTransmissionSnapshot(resolve.Color)
+                : Allocate(retained?.Raster, resolve.Color, sampledColor, ImageAspectFlags.ColorBit, SampleCountFlags.Count1Bit);
         }
     }
 
@@ -77,7 +79,7 @@ public sealed unsafe partial class ForwardRenderer
         uint count = 0;
         if (resolve.HasColor) images[count++] = target.MultisampleColor!.View;
         images[count++] = target.MultisampleDepth!.View;
-        if (resolve.HasColor) images[count++] = target.Raster!.View;
+        if (resolve.HasColor) images[count++] = target.Raster!.AttachmentView;
         if (resolve.Depth) images[count++] = target.Depth!.View;
         var framebuffer = new FramebufferCreateInfo
         {

@@ -371,7 +371,8 @@ public static partial class THREE
                 throw new RenderContractException("THREE_GEOMETRY_POSITION", "LatheGeometry: every profile point must be finite.");
             int around = Segments(segments, 1), count = profile.Length;
             float start = ToFloat(phiStart), length = Math.Clamp(ToFloat(phiLength), 0, MathF.Tau);
-            // Profile normals: right of the travel direction in the (radius, height) plane, averaged at inner points.
+            // Rotate the centered profile tangent. Keep edge lengths until the
+            // sum is normalized so a short lip cannot tilt the entire side wall.
             var profileNormal = new N.Vector2[count];
             for (int j = 0; j < count; j++)
             {
@@ -402,7 +403,7 @@ public static partial class THREE
             b.Apply(this);
         }
 
-        private static N.Vector2 Right(N.Vector2 d) => d.LengthSquared() > 0 ? N.Vector2.Normalize(new(d.Y, -d.X)) : N.Vector2.Zero;
+        private static N.Vector2 Right(N.Vector2 d) => new(d.Y, -d.X);
     }
 
     /// <summary>A round tube of the given radius around a 3D curve, with frames carried along without twisting.</summary>

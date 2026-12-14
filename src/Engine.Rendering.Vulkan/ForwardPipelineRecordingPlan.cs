@@ -11,12 +11,15 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineRecordingPlan? _pipelineRecordingPlan;
     private (RenderViews? Views, GraphPass[] Passes, RenderPipelineShaderPaths Paths)? _validatedPostViewInputs;
     private readonly record struct OpaqueDrawRange(int Offset, int Count);
-    private sealed class OpaqueDrawPlan(ForwardScene scene, bool instanced, int visible, OpaqueDrawRange[] draws)
+    private sealed class OpaqueDrawPlan(ForwardScene scene, bool instanced, int visible, OpaqueDrawRange[] draws,
+        bool threeDepth, bool ordered)
     {
         internal ForwardScene Scene = scene;
         internal readonly bool Instanced = instanced;
         internal readonly int Visible = visible;
         internal readonly OpaqueDrawRange[] Draws = draws;
+        internal readonly bool ThreeDepth = threeDepth;
+        internal readonly bool Ordered = ordered;
         internal int[]? TransparentOffsets;
         internal Dictionary<uint, int>? Declarations;
     }
@@ -55,7 +58,35 @@ public sealed unsafe partial class ForwardRenderer
     private object? DrawSelectionOrder(List<ForwardInstance> instances)
         => _recordingRenderView is { } view
             ? ReferenceEquals(view.Visible, instances) ? view.Selection?.Order : null
-            : ReferenceEquals(_pipelineInstances, instances) ? _pipelineInstanceSelection?.Order : null;
+            : ReferenceEquals(_pipelineInstances, instances)
+                ? _pipelineInstanceSelection?.TransformSlots ?? _pipelineInstanceSelection?.Order : null;
+
+    private bool SameOpaqueRanges(ForwardScene previous, ForwardScene scene)
+    {
+        // In the ordinary queue even a translucent priority can enable ordered
+        // opaque draws. Keep that predicate unchanged, including for batches.
+        if (!scene.Camera.ThreeRenderOrder && !ReferenceEquals(previous.Materials, scene.Materials))
+            for (int i = 0; i < scene.Materials.Length; i++)
+                if (previous.Materials[i].AuthorOrderedPremultiplied != scene.Materials[i].AuthorOrderedPremultiplied)
+                    return false;
+        if (SameSelectionRows(previous, scene)) return true;
+        // The slots key survives only a successful in-place visibility update.
+        // Transparent priorities and depths are sorted again in the current frame.
+        if (ConsecutiveRetainedDelta(previous, scene) is not { } delta ||
+            !ReferenceEquals(previous.RetainedVersion!.Layout, delta.Layout)) return false;
+        foreach (int index in delta.RowChanges)
+        {
+            var before = previous.Instances[index];
+            var after = scene.Instances[index];
+            var material = scene.Materials[after.MaterialIndex];
+            if (before.MaterialIndex != after.MaterialIndex || before.MeshIndex != after.MeshIndex ||
+                before.BatchInstance != after.BatchInstance || before.ReceiveShadow != after.ReceiveShadow ||
+                material.Blend == ForwardMaterialBlend.Opaque && before.RenderOrder != after.RenderOrder ||
+                !scene.Camera.ThreeRenderOrder && (before.RenderOrder == 0) != (after.RenderOrder == 0) ||
+                UsesMirroredFaces(material, before) != UsesMirroredFaces(material, after)) return false;
+        }
+        return true;
+    }
 
     // Only consume a plan checked for this exact raster above the transparent queue.
     // Depth sorting and the per-draw state still use the current camera and materials.
@@ -69,7 +100,8 @@ public sealed unsafe partial class ForwardRenderer
         return plan;
     }
 
-    private OpaqueDrawRange[]? PrepareOpaqueDrawRanges(ForwardFrameInput input, List<ForwardInstance> instances)
+    private OpaqueDrawRange[]? PrepareOpaqueDrawRanges(ForwardFrameInput input, List<ForwardInstance> instances,
+        bool threeDepth = false)
     {
         if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
             _gpuProfileActive && _profileColorExperiment == "front-to-back") return null;
@@ -81,8 +113,9 @@ public sealed unsafe partial class ForwardRenderer
         int visible = ForwardGeometryVisibleCount;
         var scene = input.Scene;
         if (_opaqueDrawPlans.TryGetValue(order, out var prior) && prior.Visible == visible &&
-            prior.Instanced == input.Instanced && SameSelectionRows(prior.Scene, scene) &&
-            prior.Scene.Camera.ThreeRenderOrder == scene.Camera.ThreeRenderOrder && SameViewMaterials(prior.Scene, scene, raster: true))
+            prior.Instanced == input.Instanced && prior.ThreeDepth == threeDepth &&
+            prior.Scene.Camera.ThreeRenderOrder == scene.Camera.ThreeRenderOrder &&
+            SameViewMaterials(prior.Scene, scene, raster: true) && SameOpaqueRanges(prior.Scene, scene))
         {
             prior.Scene = scene;
             return prior.Draws;
@@ -95,9 +128,10 @@ public sealed unsafe partial class ForwardRenderer
         }
 
         var ranges = new List<OpaqueDrawRange>();
-        if (HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque))
+        bool ordered = HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque);
+        if (ordered)
         {
-            if (scene.Camera.ThreeRenderOrder)
+            if (scene.Camera.ThreeRenderOrder || threeDepth)
                 ranges = ThreeOrderedOpaqueRanges(input, instances);
             else
                 foreach (int index in Enumerable.Range(0, visible).Where(IsOpaque).OrderBy(i => instances[i].RenderOrder))
@@ -114,7 +148,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var result = ranges.ToArray();
         _opaqueDrawPlans.Remove(order);
-        _opaqueDrawPlans.Add(order, new(scene, input.Instanced, visible, result));
+        _opaqueDrawPlans.Add(order, new(scene, input.Instanced, visible, result, threeDepth, ordered));
         return result;
     }
 }

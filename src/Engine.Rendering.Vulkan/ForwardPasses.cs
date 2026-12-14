@@ -7,10 +7,11 @@ public sealed unsafe partial class ForwardRenderer
 {
     private void CreateLayouts()
     {
-        DescriptorSetLayoutBinding* frame=stackalloc DescriptorSetLayoutBinding[7];frame[0]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit);frame[1]=new(1,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);frame[2]=new(2,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);frame[3]=new(3,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);frame[4]=new(4,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
+        DescriptorSetLayoutBinding* frame=stackalloc DescriptorSetLayoutBinding[8];frame[0]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit);frame[1]=new(1,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);frame[2]=new(2,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);frame[3]=new(3,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);frame[4]=new(4,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
         uint frameBindings=UsesTransparentTemporal?5u:UsesOpaqueDepthPhase||_mayReadOpaqueViewDepth?4u:3u;
         if(_mayReadOpaqueColor)frame[frameBindings++]=new(MaterialSceneSampling.ColorBinding,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         if(_threeVolumeMips)frame[frameBindings++]=new(MaterialSceneSampling.VolumeSamplerBinding,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);
+        if(_mayResolveVolume)frame[frameBindings++]=new(MaterialSceneSampling.ResolvedVolumeBinding,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=frameBindings,PBindings=frame};Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _frameLayout),"CreateFrameLayout");Created();
         DescriptorSetLayoutBinding* material=stackalloc DescriptorSetLayoutBinding[2];material[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);material[1]=new(1,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);
         create.BindingCount=2;create.PBindings=material;Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _materialLayout),"CreateMaterialLayout");Created();
@@ -22,6 +23,7 @@ public sealed unsafe partial class ForwardRenderer
         var sampler=new SamplerCreateInfo{SType=StructureType.SamplerCreateInfo,MagFilter=Filter.Nearest,MinFilter=Filter.Nearest,MipmapMode=SamplerMipmapMode.Nearest,AddressModeU=SamplerAddressMode.ClampToEdge,AddressModeV=SamplerAddressMode.ClampToEdge,AddressModeW=SamplerAddressMode.ClampToEdge};Check(_vk.CreateSampler(_device,in sampler,null,out _sampler),"CreateSampler");Created();
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.UniformBuffer,UsesTransparentTemporal?4u:2u);sizes[1]=new(DescriptorType.SampledImage,(UsesOpaqueDepthPhase||_mayReadOpaqueViewDepth?4u:2u)+(_mayReadOpaqueColor?2u:0u));sizes[2]=new(DescriptorType.Sampler,2);
         if (_threeVolumeMips) sizes[2].DescriptorCount += 2;
+        if (_mayResolveVolume) sizes[1].DescriptorCount += 2;
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=2,PoolSizeCount=3,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out _framePool),"CreateFramePool");Created();
     }
     private void CreatePasses()

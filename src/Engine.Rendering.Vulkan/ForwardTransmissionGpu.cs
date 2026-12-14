@@ -65,14 +65,16 @@ public sealed unsafe partial class ForwardRenderer
                 "The transmission phase supports opaque and transmissive queues and derives depth writes from the material blend mode.");
     }
 
-    private NativeImage CreateTransmissionSnapshot()
+    private NativeImage CreateTransmissionSnapshot(Format? resolveFormat = null)
     {
-        const ImageUsageFlags usage = ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit;
+        var format = resolveFormat ?? _color.Format;
+        var usage = ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit;
+        if (resolveFormat.HasValue) usage |= ImageUsageFlags.ColorAttachmentBit;
         const FormatFeatureFlags required = FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit |
             FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.SampledImageFilterLinearBit;
         uint mips = (uint)BitOperations.Log2(Math.Max(_renderWidth, _renderHeight)) + 1;
-        _vk.GetPhysicalDeviceFormatProperties(_physical, _color.Format, out var features);
-        var result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, _color.Format, ImageType.Type2D,
+        _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var features);
+        var result = _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
             ImageTiling.Optimal, usage, 0, out var limits);
         if (result != Result.Success || (features.OptimalTilingFeatures & required) != required ||
             limits.MaxMipLevels < mips || limits.MaxExtent.Width < _renderWidth || limits.MaxExtent.Height < _renderHeight)
@@ -90,7 +92,7 @@ public sealed unsafe partial class ForwardRenderer
             CandidateCheck(_vk.CreateSampler(_device, in sampler, null, out _transmissionSampler), "CreateTransmissionSampler");
             Created();
         }
-        return Image(_renderWidth, _renderHeight, _color.Format, usage, ImageAspectFlags.ColorBit, mips);
+        return Image(_renderWidth, _renderHeight, format, usage, ImageAspectFlags.ColorBit, mips);
     }
 
     private void BindTransmissionSnapshot(PbrTarget target)
