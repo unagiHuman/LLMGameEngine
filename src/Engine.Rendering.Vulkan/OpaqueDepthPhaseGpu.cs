@@ -252,7 +252,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var copy=new ImageCopy{SrcSubresource=new(ImageAspectFlags.ColorBit,0,0,1),DstSubresource=new(ImageAspectFlags.ColorBit,0,0,1),Extent=new(_renderWidth,_renderHeight,1)};
         _vk.CmdCopyImage(_command,_color.Handle,ImageLayout.TransferSrcOptimal,_opaqueColorCopy!.Handle,ImageLayout.TransferDstOptimal,1,in copy);
-        if (_activeTransmission) RecordTransmissionMips(_opaqueColorCopy!);
+        if (_activeTransmission) RecordLinearMips(_opaqueColorCopy!);
         // The graph names the opaque and composited versions separately. Restore their shared
         // attachment to the layout expected by the later LOAD pass after the transfer read.
         Apply(new("opaque-color-snapshot","opaque-color","transfer-read","color-read-write","transfer-source","color-attachment",
