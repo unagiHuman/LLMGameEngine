@@ -216,6 +216,7 @@ public sealed unsafe partial class ForwardRenderer
         catch (Exception error)
         {
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
+            _transformScratch = null;
             _uploadedRigidMotion = null;
             _uploadedAttributeStorage = [];
             foreach(var material in _materials.Values)material.ValueDigest=null;
