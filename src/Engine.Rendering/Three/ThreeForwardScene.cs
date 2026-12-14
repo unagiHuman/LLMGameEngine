@@ -78,10 +78,11 @@ public static partial class THREE
         private readonly record struct MaterialValue(ThreeForwardMaterial.Values Uniforms, ForwardRasterState Raster, int Revision);
         private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials,
             ThreeEnvironment Environment = default);
-        private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot }
+        private enum LightModel { Ambient, Hemisphere, Directional, Point, Spot, RectArea }
+        private readonly record struct Rectangle(N.Vector3 Right, N.Vector3 Up, float Width, float Height);
         private readonly record struct LightValue(LightModel Model, N.Vector3 Color, float Intensity, N.Vector3 Position,
             N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
-            ShadowValue? Shadow = null);
+            ShadowValue? Shadow = null, Rectangle Area = default);
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
             N.Vector3 Up, ShadowLens Lens, string Owner = "DirectionalLight", string Name = "");
 
@@ -214,7 +215,11 @@ public static partial class THREE
                 SpotLight s => new(LightModel.Spot, color, strength, position, TargetPosition(s.target) - position,
                     Falloff: new(ToFloat(s.distance), ToFloat(s.decay), ToFloat(s.penumbra)), Angle: ToFloat(s.angle),
                     Shadow: casts ? ReadLocalShadow(s.shadow, s.distance, "SpotLight", s.name) : null),
-                _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight or SpotLight.")
+                RectAreaLight rect => new(LightModel.RectArea, color, strength, position, default,
+                    Area: new(N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitX, rect.World)),
+                        N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitY, rect.World)),
+                        ToFloat(rect.width), ToFloat(rect.height))),
+                _ => throw UnsupportedProperty(light.GetType().Name, "Use AmbientLight, HemisphereLight, DirectionalLight, PointLight, SpotLight or RectAreaLight.")
             };
         }
 
@@ -291,6 +296,7 @@ public static partial class THREE
         {
             if (lightValues.Count == 0) return null;
             List<RenderLight> direct = [];
+            List<RenderRectAreaLight>? rectangles = null;
             Dictionary<string, ForwardLightFalloff> falloff = new(StringComparer.Ordinal);
             Dictionary<string, ForwardLightShadow> shadows = new(StringComparer.Ordinal);
             List<string> shadowOwners = [];
@@ -320,6 +326,11 @@ public static partial class THREE
                             shadowOwners.Add(ShadowOwner("DirectionalLight", shadow.Name, i));
                             shadowLayers++;
                         }
+                        break;
+                    case LightModel.RectArea:
+                        var area = value.Area;
+                        (rectangles ??= []).Add(new(id, value.Position, area.Right, area.Up,
+                            area.Width, area.Height, value.Color, value.Intensity));
                         break;
                     case LightModel.Point:
                         direct.Add(RenderLight.Point(id, value.Position, value.Color, value.Intensity, value.Falloff.Distance > 0 ? value.Falloff.Distance : 1));
@@ -360,7 +371,7 @@ public static partial class THREE
             var skyGround = hemisphere is { } h
                 ? new RenderHemisphereLight(h.Color * h.Intensity + ambient, h.Ground * h.Intensity + ambient, direction: h.Direction)
                 : ambient == N.Vector3.Zero ? null : new RenderHemisphereLight(ambient, ambient);
-            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows);
+            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows, null, rectangles);
             result.ValidateBudget(budget);
             return result;
         }

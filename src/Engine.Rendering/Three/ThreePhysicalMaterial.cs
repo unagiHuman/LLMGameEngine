@@ -28,6 +28,8 @@ public static partial class THREE
         public Texture? specularColorMap { get; init; }
         public Texture? iridescenceMap { get; init; }
         public Texture? iridescenceThicknessMap { get; init; }
+        /// <summary>Positive world-space length selects screen-space refraction of opaque color.
+        /// Requires positive transmission and single-view HDR Forward without MSAA or temporal guides.</summary>
         public double thickness { get; init; }
         public Texture? thicknessMap { get; init; }
         public double attenuationDistance { get; init; } = double.PositiveInfinity;

@@ -41,6 +41,14 @@ public static partial class THREE
         public PointLightShadow shadow { get; } = new();
     }
 
+    /// <summary>One-sided emitter facing local -Z. Width and height are independent of object scale.</summary>
+    public sealed class RectAreaLight(Color? color = null, double intensity = 1, double width = 10, double height = 10)
+        : Light(color, intensity)
+    {
+        public double width { get; set; } = width;
+        public double height { get; set; } = height;
+    }
+
     public sealed class SpotLight : Light
     {
         public SpotLight(Color? color = null, double intensity = 1, double distance = 0,

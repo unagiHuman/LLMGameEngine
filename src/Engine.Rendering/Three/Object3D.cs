@@ -53,6 +53,7 @@ public static partial class THREE
         public bool isDirectionalLight => this is DirectionalLight;
         public bool isPointLight => this is PointLight;
         public bool isSpotLight => this is SpotLight;
+        public bool isRectAreaLight => this is RectAreaLight;
         internal void InvalidateDraw()
         {
             if (transforms is not null) transforms.DrawChanged = true;
@@ -237,7 +238,7 @@ public static partial class THREE
         public void lookAt(Vector3 target)
         {
             RefreshAncestors();
-            var z = isCamera ? World.Translation - target.value : target.value - World.Translation;
+            var z = isCamera || isRectAreaLight ? World.Translation - target.value : target.value - World.Translation;
             z = z.LengthSquared() == 0 ? N.Vector3.UnitZ : N.Vector3.Normalize(z);
             var x = N.Vector3.Cross(up.value, z);
             if (x.LengthSquared() < 1e-12f)

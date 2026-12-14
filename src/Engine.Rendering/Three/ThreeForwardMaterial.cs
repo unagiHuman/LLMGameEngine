@@ -37,6 +37,7 @@ public static partial class THREE
             this.aoUv1 = aoUv1;
             alphaTestVariant = Imported is null && material.alphaTest > 0;
             transmissionVariant = material is MeshPhysicalMaterial { transmission: > 0 };
+            volumeVariant = transmissionVariant && material is MeshPhysicalMaterial { thickness: > 0 };
             if (transmissionVariant && blend is not null)
                 throw UnsupportedProperty("MeshPhysicalMaterial.transmission with explicit blending", "Use the normal premultiplied transmission composition.");
             mapSlots = Imported is null ? ReadAuxiliarySlots() : [];
@@ -88,7 +89,7 @@ public static partial class THREE
                 Wireframe = wireframe,
                 DepthCompare = ForwardDepthCompare.LessOrEqual,
                 DepthTest = material.depthTest ? null : false,
-                DepthWrite = !transmissionVariant && material.depthWrite,
+                DepthWrite = (!transmissionVariant || volumeVariant) && material.depthWrite,
                 PolygonOffset = material.polygonOffset ? new ForwardPolygonOffset(
                     Finite(material.polygonOffsetFactor, "polygonOffsetFactor"), Finite(material.polygonOffsetUnits, "polygonOffsetUnits")) : null,
                 ColorBlend = material.CaptureBlend(),
