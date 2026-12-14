@@ -16,9 +16,9 @@ public sealed unsafe partial class ForwardRenderer
     private bool _threeVolume;
     private bool _threeVolumeMips;
     private readonly float[] _sceneReadParameters=new float[MaterialSceneSampling.FrameBytes/sizeof(float)];
-    private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth,bool Transmission),CompiledRenderGraph>> _sceneReadGraphs=new();
+    private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth,bool Transmission,bool Volume),CompiledRenderGraph>> _sceneReadGraphs=new();
     private static PushConstantRange SceneReadPushRange=>new(ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes);
-    private int SceneReadExtraPasses => CanUseStandardTransmission || _threeVolume ? 3 : _mayReadOpaqueColor ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
+    private int SceneReadExtraPasses => _mayResolveVolume ? 4 : CanUseStandardTransmission || _threeVolume ? 3 : _mayReadOpaqueColor ? (UsesOpaqueDepthPhase ? 1 : 2) : _mayReadOpaqueViewDepth && !UsesOpaqueDepthPhase ? 2 : 0;
 
     private void InitializeOpaqueSceneReads()
     {
@@ -28,6 +28,7 @@ public sealed unsafe partial class ForwardRenderer
             var fragment=package.Fragment;
             _threeVolume |= MaterialShaderAuthoring.ReadsThreeVolume(fragment);
             _threeVolumeMips |= MaterialSceneSampling.UsesVolumeMips(fragment);
+            _mayResolveVolume |= MaterialSceneSampling.UsesResolvedVolume(fragment);
             _mayReadOpaqueColor|=MaterialSceneSampling.ReadsColor(fragment);
             _mayReadOpaqueViewDepth|=MaterialSceneSampling.ReadsDepth(fragment);
             _mayUseSceneReadParameters|=MaterialSceneSampling.UsesFrame(fragment);
@@ -98,25 +99,26 @@ public sealed unsafe partial class ForwardRenderer
         bool transmission = _transmissionDepth is not null &&
             Enumerable.Range(0, ForwardGeometryVisibleCount).Any(index => scene.Materials[instances[index].MaterialIndex].PbrMaps?.UsesTransmission == true);
         if(!transmission&&!_activeTransmission&&!_mayReadOpaqueColor&&!_mayReadOpaqueViewDepth&&!_mayUseSceneReadParameters)return graph;
-        bool color=transmission,depth=false,parameters=false;
+        bool color=transmission,depth=false,parameters=false,volume=false;
         for(int i=0;i<ForwardGeometryVisibleCount;i++)
         {
             var material=scene.Materials[instances[i].MaterialIndex];
             if(material.Blend!=ForwardMaterialBlend.Premultiplied||_materials[material.Id].Program is not {} program)continue;
-            color|=MaterialSceneSampling.ReadsColor(program.Package.Fragment);
+            if (MaterialSceneSampling.UsesResolvedVolume(program.Package.Fragment)) volume = true;
+            else color|=MaterialSceneSampling.ReadsColor(program.Package.Fragment);
             depth|=MaterialSceneSampling.ReadsDepth(program.Package.Fragment);
             parameters|=MaterialSceneSampling.UsesFrame(program.Package.Fragment);
         }
         // Volume surfaces read the named shader's color snapshot but need the
         // same private writable depth as standard transmission for self-occlusion.
-        if (_threeVolume && color) transmission = true;
-        if(color||(depth&&!UsesOpaqueDepthPhase))
+        if (_threeVolume && (color || volume)) transmission = true;
+        if(color||volume||(depth&&!UsesOpaqueDepthPhase))
         {
             var variants=_sceneReadGraphs.GetOrCreateValue(graph);
-            var key=(Color:color, Depth:depth&&!UsesOpaqueDepthPhase, Transmission:transmission);
+            var key=(Color:color, Depth:depth&&!UsesOpaqueDepthPhase, Transmission:transmission, Volume:volume);
             if(!variants.TryGetValue(key,out var variant))
             {
-                variant=BuildPipelineGraph(diagnostics,gpuOnly,key.Color,key.Depth,key.Transmission);
+                variant=BuildPipelineGraph(diagnostics,gpuOnly,key.Color,key.Depth,key.Transmission,key.Volume);
                 variant=AddGeometrySourceGraphInputs(AddMaterialProgramGraphInputs(variant));
                 variants.Add(key,variant);
             }
@@ -142,24 +144,26 @@ public sealed unsafe partial class ForwardRenderer
             }
             Vector(_sceneReadParameters,16,new(1f/_renderWidth,1f/_renderHeight,0,0));
         }
-        UpdateOpaqueSceneSnapshots(color,depth,transmission);
+        UpdateOpaqueSceneSnapshots(color,depth,transmission,volume);
         return graph;
     }
 
-    private void UpdateOpaqueSceneSnapshots(bool color,bool depth,bool transmission)
+    private void UpdateOpaqueSceneSnapshots(bool color,bool depth,bool transmission,bool volume)
     {
-        if(color==_activeSceneReadColor&&depth==_activeSceneReadDepth&&transmission==_activeTransmission)return;
+        if(color==(_opaqueColorCopy is not null)&&volume==(_volumeView is not null)&&depth==_activeSceneReadDepth&&transmission==_activeTransmission)return;
         // Frame descriptors and snapshot images are shared by the graphics queue. Retire all prior
         // submissions before changing a binding or freeing one of the optional images.
         DrainBeforeSceneSnapshotChange();
         NativeImage? newColor=null,newDepth=null;
-        bool createPass=(color||depth)&&_transparentPass.Handle==0;
+        RenderViewTarget? newVolume = null;
+        bool createPass=(color||depth||volume)&&_transparentPass.Handle==0;
         try
         {
             if(color&&_opaqueColorCopy is null)
                 newColor=transmission && (!_threeVolume || _threeVolumeMips) ? CreateTransmissionSnapshot() : CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
             if(depth&&_opaqueDepth is null)
                 newDepth=CreateSceneSnapshot(_mainDepthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+            if (volume && _volumeView is null) newVolume = CreateVolumeView();
             if(createPass)
             {
                 if (_threeVolume) PrepareTransmissionDepthPhase();
@@ -171,15 +175,22 @@ public sealed unsafe partial class ForwardRenderer
             if(createPass)DestroyTransparentLoadPass();
             if(newColor is not null)Free(newColor);
             if(newDepth is not null)Free(newDepth);
+            if (newVolume is not null) DestroyRenderViewTarget(newVolume);
             throw;
         }
         if(newColor is not null){if(!transmission || _threeVolume)UpdateSceneImageBinding(newColor,MaterialSceneSampling.ColorBinding,ImageLayout.ShaderReadOnlyOptimal);_opaqueColorCopy=newColor;}
         if(newDepth is not null){UpdateSceneImageBinding(newDepth,3,ImageLayout.DepthStencilReadOnlyOptimal);_opaqueDepth=newDepth;}
+        if (newVolume is not null)
+        {
+            UpdateSceneImageBinding(newVolume.Raster!, MaterialSceneSampling.ResolvedVolumeBinding, ImageLayout.ShaderReadOnlyOptimal);
+            _volumeView = newVolume;
+        }
+        if (!volume) DestroyVolumeView();
         if(!color&&_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
         if(!depth&&!UsesOpaqueDepthPhase&&_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
         // Keep the pass and its private depth attachment together across culling transitions.
         if(!color&&!depth&&!UsesTransparentLoadPass&&!_threeVolume&&!_pbrPipelines.Keys.Any(key => key.Transmission))DestroyTransparentLoadPass();
-        _activeSceneReadColor=color;
+        _activeSceneReadColor=color||volume;
         _activeSceneReadDepth=depth;
         _activeTransmission=transmission;
     }
@@ -203,7 +214,7 @@ public sealed unsafe partial class ForwardRenderer
             var write=new WriteDescriptorSet{SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=binding,
                 DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&info};
             _vk.UpdateDescriptorSets(_device,1,in write,0,null);
-            if (_threeVolumeMips && binding == MaterialSceneSampling.ColorBinding)
+            if (_threeVolumeMips && binding is MaterialSceneSampling.ColorBinding or MaterialSceneSampling.ResolvedVolumeBinding)
             {
                 info.Sampler = _transmissionSampler;
                 write.DescriptorType = DescriptorType.Sampler;
@@ -213,16 +224,16 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth,bool transmission)
+    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth,bool transmission,bool volume)
     {
         bool copyDepth=UsesOpaqueDepthPhase||readDepth;
-        if(!copyDepth&&!readColor&&!UsesMultisampledTransparentPass)return;
+        if(!copyDepth&&!readColor&&!volume&&!UsesMultisampledTransparentPass)return;
         int index=passes.FindIndex(p=>p.Id=="forward-pass");if(index<0)throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_FORWARD_REQUIRED");
         var opaque=passes[index];int color=resources.FindIndex(r=>r.Id=="color");
         // These are two ordered versions of the same owned attachment, not public resource aliasing.
         resources[color]=resources[color] with{Imported=true,InitialAccess="color-write"};
         resources.Add(new("opaque-color","color",MainHdrGraphFormat,false,null));
-        string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":readColor
+        string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":readColor||volume
             ?"Linear HDR opaque GGX before Color snapshot":"Linear HDR opaque GGX before multisample transparency";
         passes[index]=opaque with{Label=label,Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
         var reads=opaque.Accesses.Where(a=>a.ResourceId is not("color" or "depth" or "objectId" or "surface-data")).ToList();
@@ -230,7 +241,16 @@ public sealed unsafe partial class ForwardRenderer
         if (transmission) reads.Add(new("transmission-depth", "depth-write"));
         else reads.Add(new("depth","sampled-read"));
         var after=new List<string>(2);
-        if(!copyDepth&&!readColor)after.Add("forward-pass");
+        if(!copyDepth&&!readColor&&!volume)after.Add("forward-pass");
+        if (volume)
+        {
+            resources.Add(new(VolumeBackground, "color", "RGBA16_SFLOAT", false, null));
+            var inputs = opaque.Accesses.Where(a => a.ResourceId is not ("color" or "depth" or "objectId" or "surface-data"));
+            passes.Insert(++index, new(VolumeBackground, "4x MSAA linear HDR refraction background and mip chain",
+                [.. inputs, new(VolumeBackground, "color-write")], ["forward-pass"], "ForwardRenderer.RecordVolumeView", ""));
+            reads.Add(new(VolumeBackground, "sampled-read"));
+            after.Add(VolumeBackground);
+        }
         if(copyDepth)
         {
             resources.Add(new("opaque-depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null));

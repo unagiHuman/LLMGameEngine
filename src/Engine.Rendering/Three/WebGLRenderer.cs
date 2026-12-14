@@ -269,6 +269,7 @@ public static partial class THREE
 
         private void ShareMaterialPrograms()
         {
+            bool volume = forwardRecipeOrder.Any(r => r.Standard?.Material is MeshPhysicalMaterial { transmission: > 0, thickness: > 0 });
             // Material IDs keep independent values and textures. For stock shaders,
             // fog and shadow/side selection are uniforms, instance flags or Cook variants.
             var forwardPrograms = new Dictionary<ThreeForwardMaterial.ProgramShape, ThreeMaterialRecipe>();
@@ -280,6 +281,7 @@ public static partial class THREE
                 var material = recipe.Material;
                 if (recipe.Standard is { } standard)
                 {
+                    standard.VolumeBackground = volume;
                     if (standard.Imported is not null) continue;
                     var map = material.Samplers.TryGetValue("map", out var texture) ? sources[texture] : null;
                     var shape = standard.Shape(map);

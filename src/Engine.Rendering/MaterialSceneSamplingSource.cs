@@ -38,7 +38,7 @@ public static partial class MaterialShaderAuthoring
                 }
                 """);
         if (MaterialSceneSampling.UsesVolumeMips(program))
-            source.AppendLine(VolumeSampling);
+            source.AppendLine(VolumeSampling(MaterialSceneSampling.UsesResolvedVolume(program)));
         else if(MaterialSceneSampling.ReadsColor(program))
             source.AppendLine($$"""
                 [[vk::binding({{MaterialSceneSampling.ColorBinding}},0)]] Texture2D<float4> _engineOpaqueColor;
@@ -62,8 +62,8 @@ public static partial class MaterialShaderAuthoring
 
     // Group the four cubic B-spline weights per axis into two linear-filter pairs.
     // Use each level's actual extent, including odd dimensions and the 1x1 tail.
-    private static readonly string VolumeSampling = $$"""
-        [[vk::binding({{MaterialSceneSampling.ColorBinding}},0)]] Texture2D<float4> _engineOpaqueColor;
+    private static string VolumeSampling(bool resolved) => $$"""
+        [[vk::binding({{(resolved ? MaterialSceneSampling.ResolvedVolumeBinding : MaterialSceneSampling.ColorBinding)}},0)]] Texture2D<float4> _engineOpaqueColor;
         [[vk::binding({{MaterialSceneSampling.VolumeSamplerBinding}},0)]] SamplerState _engineVolumeSampler;
         float4 _engineVolumeLevel(float2 uv, uint level)
         {
@@ -111,7 +111,8 @@ public static partial class MaterialShaderAuthoring
             }
             if(MaterialSceneSampling.ReadsColor(program))
             {
-                var type=Check("_engineOpaqueColor",MaterialSceneSampling.ColorBinding);
+                var type=Check("_engineOpaqueColor",MaterialSceneSampling.UsesResolvedVolume(program)
+                    ? MaterialSceneSampling.ResolvedVolumeBinding : MaterialSceneSampling.ColorBinding);
                 var result=type.GetProperty("resultType");
                 var sizes=type.GetProperty("sizes");
                 if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!="texture2D"||

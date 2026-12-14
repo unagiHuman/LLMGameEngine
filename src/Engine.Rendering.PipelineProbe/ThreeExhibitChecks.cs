@@ -31,6 +31,16 @@ internal static partial class Program
             thick.Nodes[read.Arguments[1]].Name == MaterialSceneSampling.VolumeBlur &&
             programs.Count(MaterialSceneSampling.UsesVolumeMips) == 1,
             "The refracted read retains the mapped roughness and IOR dependency. Thin glass has no snapshot.");
+        var restored = ShaderJson.Read(thick.CanonicalJson);
+        Check("three-volume-resolve", MaterialSceneSampling.UsesResolvedVolume(restored) &&
+            programs.Count(MaterialSceneSampling.UsesResolvedVolume) == 1 &&
+            restored.Nodes.Any(n => n.Name == "threeVolumeDfg") &&
+            MaterialSceneSampling.ResolvedVolumeBinding != MaterialSceneSampling.ColorBinding,
+            "Thick glass selects its own multisampled background and split-sum reflection after IR round-trip.");
+        var profile = new T.LatheGeometry([new(1, 0), new(1, 3), new(5, 3)], 8);
+        var normal = profile.attributes.normal!;
+        Check("three-lathe-profile", Math.Abs(normal.getY(1) + .8) < 1e-6 && Math.Abs(normal.getZ(1) - .6) < 1e-6,
+            "The slope of a profile with unequal adjacent edges follows its centered tangent.");
         var builder = new RenderSceneBuilder();
         builder.AddCamera("view", renderer.Setup(builder));
         void Update() => renderer.Update(builder, 0, (_, _, _) => { });
@@ -63,6 +73,9 @@ internal static partial class Program
         glass.thickness = 0;
         Reject("three-volume-variant", "THREE_MATERIAL_VARIANT");
         glass.thickness = .36;
+        glass.attenuationDistance = 2;
+        Reject("three-volume-attenuation", "THREE_MATERIAL_PARAMETER");
+        glass.attenuationDistance = double.PositiveInfinity;
         Update();
 
         var soft = new T.WebGLRenderer();
@@ -77,6 +90,12 @@ internal static partial class Program
         room.add(light, new T.Mesh(new T.PlaneGeometry(), cloth));
         soft.setAnimationLoop(() => soft.render(room, camera));
         var receiver = soft.CapturePrograms().Single().Cook().Fragment;
+        var lights = MaterialShaderAuthoring.ThreePhysicalLights(
+            MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang"), rectArea: true);
+        Check("three-physical-irradiance", MaterialShaderAuthoring.UsesThreePhysicalLighting(receiver) &&
+            lights.Contains("source.w == 3 && noIbl", StringComparison.Ordinal) &&
+            lights.Contains("forwardRectAreaContribution(base * ((1 - metalness) * diffuseScale)", StringComparison.Ordinal),
+            "The Three light variant separates sky irradiance from IBL and scales the area light diffuse term by transmission.");
         var setup = new RenderSceneBuilder();
         setup.AddCamera("soft", soft.Setup(setup));
         soft.Update(setup, 0, (_, _, _) => { });
