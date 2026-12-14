@@ -39,17 +39,60 @@ public sealed unsafe partial class ForwardRenderer
     private QueryPool _gpuSkinQueries;
     private NativeBuffer? _gpuSkinInvalid;
     private GpuSkinningObservation? _gpuSkinObservation;
+    private bool _gpuSkinOutputsValid;
 
     public GpuSkinningObservation? InspectGpuSkinning() { Own(); return _gpuSkinObservation; }
+
+    // Local slots may read the same validated vertex buffers concurrently. The retained
+    // mesh owns its immutable pose and bind streams. A new pose, replacement or removal
+    // must first drain every reader and pass the ordinary synchronous GPU checks.
+    private bool CanShareLocalGeometry(ForwardScene scene)
+    {
+        if (_gpuSkins.Count == 0)
+            return !Array.Exists(scene.Meshes, mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion);
+        if (!_gpuSkinOutputsValid || scene.RetainedVersion is null || _usesMotion || UsesForwardTaa ||
+            scene.GpuGrassWindTick is not null || scene.LodCrossfadeEnabled)
+            return false;
+        // A split draw still pending at admission is completed by the presenter
+        // before local recording. Recheck the accepted pose at that point.
+        bool pending = _pendingSharedFrame is { Completed: false };
+        int matched = 0;
+        foreach (var mesh in scene.Meshes)
+        {
+            if (mesh.FixedTopologyMotion) return false;
+            if (!mesh.UsesGpuDeformation) continue;
+            if (!_gpuSkins.TryGetValue(mesh.Id, out var target) ||
+                !_meshes.TryGetValue(mesh.Id, out var native) || !ReferenceEquals(target.Mesh, native) ||
+                !ReferenceEquals(native.OwnedSource, mesh) || target.MeshHash != native.Hash ||
+                !ReferenceEquals(target.Current, mesh.GpuSkinning) ||
+                !ReferenceEquals(target.CurrentMorph, mesh.GpuMorph) || target.PreviousValid ||
+                !pending && (!ReferenceEquals(target.Completed, target.Current) ||
+                    !ReferenceEquals(target.CompletedMorph, target.CurrentMorph)))
+                return false;
+            matched++;
+        }
+        return matched == _gpuSkins.Count;
+    }
 
     private void PrepareGpuSkinning(ForwardFrameInput input, RenderMotionFrame? motion = null, RenderMotionTable? table = null)
     {
         var scene = input.Scene;
         _gpuSkinObservation = null;
         if (_gpuSkins.Count == 0 && !Array.Exists(scene.Meshes, mesh => mesh.UsesGpuDeformation)) return;
+        if (RecordingLocalFrame && motion is null && CanShareLocalGeometry(scene))
+        {
+            _gpuSkinObservation = new(_gpuSkins.Count, 0, 0, null)
+            {
+                MorphMeshes = _gpuSkins.Values.Count(target => target.CurrentMorph is not null)
+            };
+            return;
+        }
         var meshes = scene.Meshes.Where(mesh => mesh.UsesGpuDeformation).ToArray();
         if (_recordingGpuFrame is not null || _splitSharedRecording)
             throw new RenderContractException("GPU_SKIN_COMPLETED_OWNER_REQUIRED");
+        // A rejected dispatch can overwrite the buffers even though Completed still
+        // identifies the previous pose. Only a successful readback restores the proof.
+        _gpuSkinOutputsValid = false;
         foreach (string id in _gpuSkins.Keys.Where(id => !meshes.Any(mesh => mesh.Id == id)).ToArray())
         {
             DestroyGpuSkinTarget(_gpuSkins[id]);
@@ -140,6 +183,7 @@ public sealed unsafe partial class ForwardRenderer
         Submit();
         if (BitConverter.ToUInt32(ReadPipelineBuffer(_gpuSkinInvalid!, 4)) != 0)
             throw new RenderContractException("GPU_SKIN_POSE_INVALID", "GPU deformation produced a singular transform, invalid normal or nonfinite vertex.");
+        _gpuSkinOutputsValid = true;
         _gpuSkinObservation = new(meshes.Length, previousPoses, uploaded, ReadGpuSkinTiming())
         {
             MorphMeshes = morphMeshes,

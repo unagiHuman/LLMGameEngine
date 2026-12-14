@@ -150,7 +150,19 @@ public sealed class ForwardWindowPresenter : IDisposable
         if (renderer.TryCreateLocalFrameSlots())
         {
             if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
-            if (localFrames.Count < 2) return Submit() || BudgetFallback(out fallback);
+            if (localFrames.Count < 2)
+            {
+                if (!Submit()) return BudgetFallback(out fallback);
+                // A pose change must wait for all readers of the current vertex buffers.
+                // Show the older frame after submitting its successor so that the next
+                // pose update encounters at most one outstanding draw.
+                if (localFrames.Count == 2 && renderer.HasLocalDeformation)
+                {
+                    var ready = TakeLocalFrame("skin-frame-present", sequence);
+                    renderer.AcknowledgeLocalFrameRelease(presenter.PresentBeforeNextLocalFrame(ready));
+                }
+                return true;
+            }
             var previous = TakeLocalFrame("local-slot-reuse", checked(sequence + 1));
             if (presenter.IsImmediate)
             {

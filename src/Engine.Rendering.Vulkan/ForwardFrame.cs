@@ -309,7 +309,7 @@ public sealed unsafe partial class ForwardRenderer
             if (scratch is not null && (ReferenceEquals(scratch.Version, delta.Previous) ||
                 ReferenceEquals(scratch.Version, delta.Identity)) &&
                 ReferenceEquals(scratch.Slots, slots) && ReferenceEquals(scratch.Staging, _instanceBytes) &&
-                ReferenceEquals(scratch.Buffer, _instances) && _recordingGpuFrame is null &&
+                ReferenceEquals(scratch.Buffer, _instances) && (_recordingGpuFrame is null || RecordingLocalFrame) &&
                 SamePackingMaterials(scratch.Materials, scene.Materials))
             {
                 if (ReferenceEquals(scratch.Version, delta.Identity))
@@ -319,8 +319,9 @@ public sealed unsafe partial class ForwardRenderer
                     _cpuInstanceUploadReuses++;
                     return null;
                 }
-                // Only the synchronous owner can rely on the last write to this
-                // buffer. Coalesce adjacent destination slots in source order.
+                // Local slots snapshot each range at Write and copy it on the same
+                // queue after the previous draw. A rejected recording invalidates
+                // the scratch receipt in SubmitGpuFrame.
                 for (int i = 0; i < delta.RowChanges.Length;)
                 {
                     int first = slots[delta.RowChanges[i]];
@@ -347,7 +348,8 @@ public sealed unsafe partial class ForwardRenderer
                 _cpuInstanceUploadBytes += staging.Length;
             }
             _cpuInstancePacks++;
-            if (_recordingGpuFrame is null) _transformScratch = new(delta.Identity, slots, _instances, _instanceBytes, scene.Materials);
+            if (_recordingGpuFrame is null || RecordingLocalFrame)
+                _transformScratch = new(delta.Identity, slots, _instances, _instanceBytes, scene.Materials);
             return null;
         }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);

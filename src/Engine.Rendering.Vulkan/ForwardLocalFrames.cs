@@ -17,6 +17,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string, (long Count, long Ticks, long Requested, long Waited)> _localFenceWaits = new(StringComparer.Ordinal);
     private bool RecordingLocalFrame => _recordingGpuFrame?.Local == true;
     private bool HasLocalSlots => _gpuFrames.Count != 0 && _gpuFrames[0].Local;
+    internal bool HasLocalDeformation => _gpuSkins.Count != 0;
 
     internal string? LocalFrameFallback(RenderSceneFrame frame)
     {
@@ -31,7 +32,7 @@ public sealed unsafe partial class ForwardRenderer
             if (Reject("frames-in-flight-synchronous-renderer")) return "frames-in-flight-synchronous-renderer";
         if (_gpuProfileEnabled && _gpuFrameTimingDirectory is null && Reject("frames-in-flight-full-profile"))
             return "frames-in-flight-full-profile";
-        if ((HasGeneratedGeometry || scene.Meshes.Any(mesh => mesh.UsesGpuDeformation || mesh.FixedTopologyMotion)) &&
+        if ((HasGeneratedGeometry || !CanShareLocalGeometry(scene)) &&
             Reject("frames-in-flight-geometry-validation"))
             return "frames-in-flight-geometry-validation";
         if (_inlineTransientValidationIds.Count != 0 && Reject("frames-in-flight-inline-validation"))
