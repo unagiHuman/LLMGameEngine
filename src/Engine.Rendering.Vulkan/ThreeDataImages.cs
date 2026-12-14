@@ -11,7 +11,11 @@ public sealed unsafe partial class ForwardRenderer
         internal NativeImage Image = image;
         internal readonly BufferImageCopy[] Copies = copies;
         internal readonly int UploadBytes = uploadBytes;
+        internal bool GenerateMips => Image.MipLevels > Copies.Length;
     }
+
+    private static ImageUsageFlags ThreeImageUsage(bool generateMips) =>
+        ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | (generateMips ? ImageUsageFlags.TransferSrcBit : 0);
 
     private sealed record ThreeDataImageBinding(ThreeDataImage Storage, Sampler Sampler);
     private readonly Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImageBinding> _threeDataImages = new();
@@ -73,8 +77,25 @@ public sealed unsafe partial class ForwardRenderer
             if ((declaration.Format == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.R16Float))
                 throw new RenderContractException("THREE_IMAGE_FORMAT", $"Upload and sample formats disagree for '{resource}'.");
             _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
+            int width = declaration.Extent.Width, height = declaration.Extent.Height;
+            uint levels = declaration.MipFilter == TextureMipFilter.None ? 1u :
+                1u + (uint)System.Numerics.BitOperations.Log2((uint)Math.Max(width, height));
+            // WebGL generates each byte mip from the preceding stored level.
+            // The numeric buffer's float pyramid has not been rounded to that format.
+            bool generateMips = levels > 1 && layout.Storage is ThreeImageStorage.Rgba8 or ThreeImageStorage.Srgb8 or ThreeImageStorage.R8;
+            var usage = ThreeImageUsage(generateMips);
             var required = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
             if (layout.Sampler.UsesLinear) required |= FormatFeatureFlags.SampledImageFilterLinearBit;
+            if (generateMips)
+            {
+                required |= FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.BlitSrcBit |
+                    FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageFilterLinearBit;
+                if (_vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D, ImageTiling.Optimal,
+                        usage, 0, out var limits) != Result.Success || limits.MaxMipLevels < levels ||
+                    limits.MaxExtent.Width < width || limits.MaxExtent.Height < height)
+                    throw new RenderContractException("THREE_IMAGE_MIP_FORMAT",
+                        $"'{resource}' requires linear mip generation for {width}x{height} {format} with {levels} levels.");
+            }
             if ((properties.OptimalTilingFeatures & required) != required)
                 throw new RenderContractException("THREE_IMAGE_FORMAT", $"'{resource}' requires {format} with {required}.");
             ValidateTextureAnisotropy(layout.Sampler, resource);
@@ -83,15 +104,14 @@ public sealed unsafe partial class ForwardRenderer
             if (!texture.Images.TryGetValue(key, out var storage))
             {
                 var copies = new List<BufferImageCopy>();
-                int width = declaration.Extent.Width, height = declaration.Extent.Height;
                 int bytes = 0;
-                for (int level = 0; ; level++)
+                uint uploadLevels = generateMips ? 1u : levels;
+                for (uint level = 0; level < uploadLevels; level++)
                 {
                     bytes = checked((bytes + 3) & ~3);
-                    copies.Add(new() { BufferOffset = (ulong)bytes, ImageSubresource = new(ImageAspectFlags.ColorBit, (uint)level, 0, 1),
+                    copies.Add(new() { BufferOffset = (ulong)bytes, ImageSubresource = new(ImageAspectFlags.ColorBit, level, 0, 1),
                         ImageExtent = new((uint)width, (uint)height, 1) });
                     bytes = checked(bytes + width * height * stride);
-                    if (declaration.MipFilter == TextureMipFilter.None || width == 1 && height == 1) break;
                     width = Math.Max(1, width / 2);
                     height = Math.Max(1, height / 2);
                 }
@@ -101,16 +121,29 @@ public sealed unsafe partial class ForwardRenderer
                     _developmentBorrowedImages.Add(previous)) retained = previous;
 #endif
                 var image = retained ?? Image((uint)declaration.Extent.Width, (uint)declaration.Extent.Height, format,
-                    ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit, ImageAspectFlags.ColorBit, (uint)copies.Count);
+                    usage, ImageAspectFlags.ColorBit, levels, memoryKind: RenderMemoryKind.AuthorTextures);
                 texture.Images.Add(key, storage = new(image, copies.ToArray(), bytes));
                 if (retained is null) texture.SubmittedGeneration = 0;
             }
-            var sampler = CreateImageSampler(layout.Sampler, storage.Copies.Length, layout.Sampler.MipFilter != TextureMipFilter.None);
+            var sampler = CreateImageSampler(layout.Sampler, (int)levels, layout.Sampler.MipFilter != TextureMipFilter.None,
+                mipLodBias: ThreeMipBias(DeviceInfo.VendorId, layout.Sampler));
             _threeDataImages.Add((resource, layout), new(storage, sampler));
         }
 #if SHADER_DEVELOPMENT_WORKER
         foreach (var texture in _dataTextures) texture.BorrowedFrom = null;
 #endif
+    }
+
+    // With alternating black/white levels, NVIDIA Vulkan starts its anisotropic
+    // transition at integer LOD. ANGLE/D3D11 centers the same ramp at n + 0.5.
+    // Move its midpoint, preserving the requested footprint and mip range.
+    internal static float ThreeMipBias(uint vendorId, TextureSampler sampler)
+    {
+        if (vendorId != 0x10de || sampler.MinFilter != TextureFilter.Linear || sampler.MagFilter != TextureFilter.Linear ||
+            sampler.MipFilter != TextureMipFilter.Linear || sampler.Anisotropy <= 1)
+            return 0;
+        float slope = sampler.Anisotropy switch { < 4 => 1.5f, < 8 => 1.75f, _ => 2f };
+        return 0.5f / slope - 0.5f;
     }
 
     private DescriptorImageInfo ThreeImageDescriptor(string resource, ThreeImageSampler layout)
@@ -141,6 +174,7 @@ public sealed unsafe partial class ForwardRenderer
                 PipelineStageFlags.TransferBit, first ? 0 : AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit);
             fixed (BufferImageCopy* copies = image.Copies)
                 _vk.CmdCopyBufferToImage(_command, upload.Handle, image.Image.Handle, ImageLayout.TransferDstOptimal, (uint)image.Copies.Length, copies);
+            if (image.GenerateMips) RecordLinearMips(image.Image);
             Transition(image.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
                 PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
         }
