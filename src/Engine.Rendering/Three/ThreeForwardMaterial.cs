@@ -16,6 +16,7 @@ public static partial class THREE
         private readonly bool wireframe;
         private readonly ThreeDisplay? display;
         private readonly bool perView;
+        private readonly bool softSpotShadows;
         private readonly bool instanceColor;
         internal MeshColorMaterial Material { get; }
         internal Texture? EnvironmentMap => (Material as MeshStandardMaterial)?.envMap;
@@ -27,10 +28,10 @@ public static partial class THREE
         internal bool UsesNativeGltf => Imported is not null && !importedFog;
 
         internal ThreeForwardMaterial(MeshColorMaterial material, ThreeDisplay? display, bool perView, bool instanceColor = false, bool aoUv1 = false,
-            bool sceneFog = false)
+            bool sceneFog = false, bool softSpotShadows = false)
         {
             Material = material;
-            importedFog = sceneFog && material.fog && Imported is
+            importedFog = (sceneFog && material.fog || display is { BlendOnScreen: true }) && Imported is
                 { Blend: ForwardMaterialBlend.Opaque, AlphaCutoff: null, PbrMaps: null, VertexColors: false };
             transparent = material.UsesTranslucentProgram;
             var blend = material.CaptureBlend();
@@ -43,11 +44,15 @@ public static partial class THREE
             wireframe = material.wireframe;
             this.display = display;
             this.perView = perView;
+            this.softSpotShadows = softSpotShadows;
             this.instanceColor = instanceColor;
             this.aoUv1 = aoUv1;
             alphaTestVariant = Imported is null && material.alphaTest > 0;
             transmissionVariant = material is MeshPhysicalMaterial { transmission: > 0 };
             volumeVariant = transmissionVariant && material is MeshPhysicalMaterial { thickness: > 0 };
+            if (display is { BlendOnScreen: true } && (UsesNativeGltf || transmissionVariant))
+                throw new RenderContractException("THREE_ADDITIVE_LINEAR_MATERIAL",
+                    "Screen blending of mapped additive billboards requires display-aware materials. Render transmission or glTF with extra maps to a linear target first.");
             if (transmissionVariant && blend is not null)
                 throw UnsupportedProperty("MeshPhysicalMaterial.transmission with explicit blending", "Use the normal premultiplied transmission composition.");
             mapSlots = Imported is null ? ReadAuxiliarySlots() : [];
@@ -264,7 +269,11 @@ public static partial class THREE
             }
             _ = g.Uniform<ShaderFloat3>(MaterialShaderAuthoring.OutputFogColor);
             _ = g.Uniform<ShaderFloat4>(MaterialShaderAuthoring.OutputFogSettings);
-            string entry = (transparent ? "shade" : recipe.Id) + (display is { } output
+            // Transparent entry names already include the blend and lighting prefixes.
+            // Reuse the short stem for the soft receiver to stay inside the identifier limit.
+            string stem = transparent ? "shade" : recipe.Id;
+            if (lit && softSpotShadows) stem = MaterialShaderAuthoring.ThreeSoftSpotMarker + (transparent ? "" : recipe.Id);
+            string entry = stem + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transmissionVariant) entry = MaterialShaderAuthoring.ThreeTransmissionMarker + entry;
             if (alphaTestVariant)

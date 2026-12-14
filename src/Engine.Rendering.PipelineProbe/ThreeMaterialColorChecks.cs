@@ -30,6 +30,18 @@ internal static partial class Program
             programs[3].InitialUniforms["billboardFog"] is [1, 0, 1, 0],
             "Points use the scene density and the sprite can opt out.");
 
+        var direct = new T.WebGLRenderer { toneMapping = T.ACESFilmicToneMapping };
+        var motes = new T.PointsMaterial(new() { map = srgb, blending = T.AdditiveBlending, depthWrite = false });
+        var dusk = new T.Scene { fog = scene.fog };
+        dusk.add(new T.Mesh(quad, new T.MeshStandardMaterial()),
+            new T.Points(new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(new float[3], 3)), motes));
+        direct.setAnimationLoop(() => direct.render(dusk, camera));
+        var layers = direct.CapturePrograms().Select(r => r.Cook()).ToArray();
+        Check("three-additive-display", !renderer.Display.BlendOnScreen && direct.Display.BlendOnScreen &&
+            ThreeForwardFog.Read(layers[0].Fragment.EntryPoint)?.Display == direct.Display &&
+            layers[1].InitialUniforms["billboardFog"] is [1, 0, 1, .125f],
+            "An additive map uses the same display transfer for the opaque destination and the fogged source.");
+
         var builder = new RenderSceneBuilder();
         builder.AddCamera("view", renderer.Setup(builder));
         void Update() => renderer.Update(builder, 0, (_, _, _) => { });

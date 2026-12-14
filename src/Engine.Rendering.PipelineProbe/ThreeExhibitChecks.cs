@@ -26,6 +26,11 @@ internal static partial class Program
         Check("three-volume-ir", programs.Length == 2 && !MaterialSceneSampling.UsesFrame(thick) &&
             ShaderJson.Read(thick.CanonicalJson).IrSha256 == thick.IrSha256,
             "Only positive thickness reads opaque HDR color, with one environment push block.");
+        var read = thick.Nodes.Single(n => n.Name == MaterialSceneSampling.Color);
+        Check("three-volume-mips", MaterialSceneSampling.UsesVolumeMips(thick) &&
+            thick.Nodes[read.Arguments[1]].Name == MaterialSceneSampling.VolumeBlur &&
+            programs.Count(MaterialSceneSampling.UsesVolumeMips) == 1,
+            "The refracted read retains the mapped roughness and IOR dependency. Thin glass has no snapshot.");
         var builder = new RenderSceneBuilder();
         builder.AddCamera("view", renderer.Setup(builder));
         void Update() => renderer.Update(builder, 0, (_, _, _) => { });
@@ -59,5 +64,26 @@ internal static partial class Program
         Reject("three-volume-variant", "THREE_MATERIAL_VARIANT");
         glass.thickness = .36;
         Update();
+
+        var soft = new T.WebGLRenderer();
+        soft.shadowMap.enabled = true;
+        soft.shadowMap.type = T.PCFSoftShadowMap;
+        var cloth = new T.MeshPhysicalMaterial(new() { sheen = 1, side = T.DoubleSide });
+        var light = new T.SpotLight(0xffffff, 1) { castShadow = true };
+        light.position.set(0, 4, 1);
+        light.shadow.bias = -.00025;
+        light.shadow.normalBias = .012;
+        var room = new T.Scene();
+        room.add(light, new T.Mesh(new T.PlaneGeometry(), cloth));
+        soft.setAnimationLoop(() => soft.render(room, camera));
+        var receiver = soft.CapturePrograms().Single().Cook().Fragment;
+        var setup = new RenderSceneBuilder();
+        setup.AddCamera("soft", soft.Setup(setup));
+        soft.Update(setup, 0, (_, _, _) => { });
+        var shadow = soft.SceneLighting!.LocalShadows.Values.Single();
+        Check("three-soft-spot", receiver.EntryPoint.Contains(MaterialShaderAuthoring.ThreeSoftSpotMarker, StringComparison.Ordinal)
+            && shadow.Bias == -.00025f && shadow.NormalBias == .012f &&
+            programs.All(p => !p.EntryPoint.Contains(MaterialShaderAuthoring.ThreeSoftSpotMarker, StringComparison.Ordinal)),
+            "Spot depth bias and world-space normal offset reach the soft receiver independently.");
     }
 }

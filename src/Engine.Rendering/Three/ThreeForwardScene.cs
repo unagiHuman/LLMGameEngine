@@ -74,6 +74,7 @@ public static partial class THREE
         private ThreeForwardMaterial.Values?[] submittedValues = [];
         private MaterialValue[] submittedMaterials = [];
         private int observedLifetimeRevision;
+        private bool softSpotShadows;
 
         private readonly record struct MaterialValue(ThreeForwardMaterial.Values Uniforms, ForwardRasterState Raster, int Revision);
         private sealed record ForwardFrame(ForwardSceneLighting? Lighting, LightValue[] Lights, MaterialValue[] Materials,
@@ -93,7 +94,8 @@ public static partial class THREE
             CheckCookMaterial(material);
             material.CheckAlive();
             var values = new ThreeForwardMaterial(material, CompensateScreen ? Display : null, usesOffscreenCameras,
-                instanceColor: instanced, aoUv1: aoUv1, sceneFog: declaration[mainDraw].Scene!.fog is not null);
+                instanceColor: instanced, aoUv1: aoUv1, sceneFog: declaration[mainDraw].Scene!.fog is not null,
+                softSpotShadows: softSpotShadows);
             Uniforms uniforms = new();
             if (values.Imported is null && material.map is { } map) uniforms.Add("map", new(map));
             values.AddAuxiliarySamplers(uniforms);
@@ -253,6 +255,9 @@ public static partial class THREE
         {
             if (shadow is SpotLightShadow { focus: not 1 })
                 throw UnsupportedProperty("SpotLight.shadow.focus other than 1", "Keep focus = 1; the spot shadow covers the full cone.");
+            if (shadow is SpotLightShadow && softSpotShadows != (shadowMap.type == PCFSoftShadowMap))
+                throw new RenderContractException("THREE_SPOT_SHADOW_VARIANT",
+                    "Switching spot shadows to or from PCFSoftShadowMap requires cooking the matching receiver.");
             float near = ToFloat(shadow.camera.near), far = distance > 0 ? ToFloat(distance) : ToFloat(shadow.camera.far);
             if (!(near > 0 && far > near) || !float.IsFinite(far))
                 throw new RenderContractException("THREE_SHADOW_CAMERA", $"{owner} '{name}' shadow requires 0 < shadow.camera.near < far (far = distance when distance > 0).");
