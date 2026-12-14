@@ -260,8 +260,8 @@ public sealed unsafe partial class ForwardRenderer
         return requests.ToArray();
     }
 
-    // The unique requests of the last prepared scene. A request reads only the row (checked by
-    // SamePipelineRows), the material id/blend/raster state, the mesh tangents and the additional
+    // The unique requests of the last prepared scene. A request reads only the row,
+    // the material id/blend/raster state, the mesh tangents and the additional
     // view membership, so equal inputs give the same ordered requests. Variants are still prepared.
     // Only an owned (borrowed, immutable) snapshot is remembered; caller arrays may change in place.
     private sealed record RasterRequestMemo(ForwardScene Scene, bool CapturesCube, bool SeparateSamples,
@@ -272,7 +272,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (_fullFrameValidation || _legacyCpuPreparation || _rasterRequestMemo is not { } memo ||
             memo.CapturesCube != capturesCube || memo.SeparateSamples != separateSamples ||
-            !ReferenceEquals(memo.Scene.Meshes, scene.Meshes) || memo.Scene.Materials.Length != scene.Materials.Length)
+            memo.Scene.Materials.Length != scene.Materials.Length ||
+            !ReferenceEquals(memo.Scene.Meshes, scene.Meshes) && !SameTangentInputs(memo.Scene, scene))
             return null;
         if (!ReferenceEquals(memo.Scene.Materials, scene.Materials))
             for (int index = 0; index < scene.Materials.Length; index++)
@@ -283,8 +284,17 @@ public sealed unsafe partial class ForwardRenderer
                     before.RasterState != after.RasterState)) return null;
             }
         if ((memo.Scene.Views is null) != (scene.Views is null) ||
-            memo.Scene.Views is { } oldViews && !SameAdditionalViewMembership(oldViews, scene.Views!) ||
-            !SamePipelineRows(memo.Scene, scene, raster: true)) return null;
+            memo.Scene.Views is { } oldViews && !SameAdditionalViewMembership(oldViews, scene.Views!)) return null;
+        if (!ReferenceEquals(memo.Scene.Instances, scene.Instances))
+        {
+            if (ConsecutiveRetainedDelta(memo.Scene, scene) is not { } delta ||
+                !ReferenceEquals(memo.Scene.RetainedVersion!.Layout, delta.Layout)) return null;
+            // A new bone palette or transparent sort priority need not change
+            // the ordered requests. Compare the actual keys, including winding.
+            foreach (int i in delta.RowChanges)
+                if (RasterRequest(memo.Scene, memo.Scene.Instances[i], separateSamples, capturesCube) !=
+                    RasterRequest(scene, scene.Instances[i], separateSamples, capturesCube)) return null;
+        }
         return memo.Requests;
     }
 

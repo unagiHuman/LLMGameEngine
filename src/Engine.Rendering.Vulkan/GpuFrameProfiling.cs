@@ -325,9 +325,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         // A submitted split frame owns its shared slot until EndDrawSharedGpuFrame commits it.
         if(_pendingSharedFrame is not null)throw new RenderContractException("GPU_SHARED_SPLIT_PENDING","End the submitted frame before drawing the next one.");
-        // GPU skinning has its own completed-owner contract, including when retiring old skin targets.
         SharedGpuPublication? publication=null;
-        bool split=SplitSharedEligible && _gpuSkins.Count==0 && !Array.Exists(input.Scene.Meshes,mesh=>mesh.UsesGpuDeformation);
+        bool split = SplitSharedEligible;
+        bool skin = split && (_gpuSkins.Count != 0 || Array.Exists(input.Scene.Meshes, mesh => mesh.UsesGpuDeformation));
+        if (skin && (preparedFrame?.BorrowsSnapshot != true || input.Scene.RetainedVersion is null)) split = false;
         if (_splitSharedRequested && !split)
             _sharedPreparationSkip = SplitSharedEligible ? "gpu-deformation" : "synchronous-renderer";
         _gpuProfileActive=_gpuProfileEnabled || _measureWindowDraw;
@@ -358,8 +359,9 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // Reject busy/unacknowledged/old-sequence connections before any Draw or History mutation.
                 publication=ReserveSharedGpuPublication(sequence);frame=publication.Value.Frame;
-                if(split){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
-                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame,sharedPreparation);
+                if(split && !skin){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
+                _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame,sharedPreparation,
+                    splitAfterSkin: split && skin);
                 // A split frame returns submitted; EndDrawSharedGpuFrame or the next owner call completes and commits it.
                 if(split)
                 {

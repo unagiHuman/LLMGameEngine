@@ -5,6 +5,33 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
+    // A selection carries these spans across in-place updates only while every
+    // batched caster stays in the same slot with the same row. The first row
+    // still passes the normal tests. Resume the scan at the old end since a
+    // neighbouring draw may now join the batch.
+    private sealed class ShadowBatchRanges
+    {
+        private readonly record struct Range(int Count, ForwardMesh Mesh, ForwardRasterState Raster,
+            bool Displaced, MaterialShaderPackage? Package);
+        private readonly Dictionary<int, Range> ranges = [];
+        private System.Numerics.Matrix4x4? projection;
+
+        internal void SelectProjection(System.Numerics.Matrix4x4? next)
+        {
+            if (projection is not { } a || next is not { } b || !PreparedRenderWorld.SameProjection(a, b))
+                ranges.Clear();
+            projection = next;
+        }
+
+        internal int Count(int first, ForwardMesh mesh, ForwardMaterial material, MaterialShaderPackage? package)
+            => ranges.TryGetValue(first, out var range) && ReferenceEquals(mesh, range.Mesh) &&
+                range.Raster == material.RasterState && range.Displaced == material.CullWithVertexDisplacement &&
+                ReferenceEquals(package, range.Package) ? range.Count : 1;
+
+        internal void Remember(int first, int count, ForwardMesh mesh, ForwardMaterial material, MaterialShaderPackage? package)
+            => ranges[first] = new(count, mesh, material.RasterState, material.CullWithVertexDisplacement, package);
+    }
+
     private readonly record struct ShadowDrawRange(int First, int Count, bool Mirrored, string Program,
         BoundRetainedShadowCaster? RetainedShadow, int PackedFirst = -1);
     private readonly bool _profileMergeShadowInstances = GpuProfileOutput.DirectoryPath is not null &&

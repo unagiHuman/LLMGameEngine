@@ -106,18 +106,36 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record RetainedInstancePacking(ForwardScene Scene, object Order, InstancePackingSnapshot Snapshot);
     private RetainedInstancePacking? _retainedInstancePacking;
     private byte[]? _uploadedInstancePayload;
-    private object? _transformScratchVersion;
+    private sealed record TransformScratch(object Version, int[] Slots, NativeBuffer Buffer, byte[] Staging,
+        ForwardMaterial[] Materials);
+    private TransformScratch? _transformScratch;
 
     private PipelineInstanceSelection? TryMoveMainSelection(PipelineInstanceSelection previous, ForwardScene next, float[] displacement)
     {
-        if (_legacyCpuPreparation || previous.HasBatch || previous.HasLodCrossfade || previous.HasInstanceValues ||
-            HasAdditionalViews(next.Views) || !ReferenceEquals(previous.Scene.Meshes, next.Meshes) ||
+        if (_legacyCpuPreparation || previous.HasLodCrossfade || HasAdditionalViews(next.Views) ||
             !SamePackingMaterials(previous.Scene.Materials, next.Materials) ||
-            ConsecutiveRetainedDelta(previous.Scene, next) is not { TransformsOnly: true } delta ||
+            ConsecutiveRetainedDelta(previous.Scene, next) is not { } delta ||
             !ReferenceEquals(previous.Scene.RetainedVersion!.Layout, delta.Layout) ||
             !SameViewLayers(previous.Scene.Views, next.Views) ||
             !previous.Displacement.AsSpan().SequenceEqual(displacement) ||
             !PreparedRenderWorld.SameProjection(previous.Scene.Camera.ViewProjection, next.Camera.ViewProjection)) return null;
+
+        // Retained patches include every user of a replaced mesh in RowChanges.
+        // The visible sort key is (material, mesh, object), independent of the
+        // later Three queue sort. Keep the selection flags exact as well.
+        var casters = previous.BatchCasters;
+        if (!delta.TransformsOnly)
+            foreach (int index in delta.RowChanges)
+            {
+                var before = previous.Scene.Instances[index];
+                var after = next.Instances[index];
+                if (before.BatchInstance && (before.CastShadow || after.CastShadow)) casters = null;
+                if (before.ObjectId != after.ObjectId || before.MaterialIndex != after.MaterialIndex ||
+                    before.MeshIndex != after.MeshIndex || before.BatchInstance != after.BatchInstance ||
+                    before.InstanceColor.HasValue != after.InstanceColor.HasValue ||
+                    (before.InstanceAttributes is null) != (after.InstanceAttributes is null) ||
+                    after.LodCrossfade is not null || after.RetainedGeometry is not null) return null;
+            }
 
         var slots = previous.TransformSlots;
         if (slots is null)
@@ -126,7 +144,8 @@ public sealed unsafe partial class ForwardRenderer
             for (int i = 0; i < _pipelineInstances.Count; ++i)
                 slots[delta.Layout.Objects[_pipelineInstances[i].ObjectId]] = i;
         }
-        var selection = previous with { Scene = next, Order = new object(), TransformSlots = slots };
+        var selection = previous with { Scene = next, Order = new object(), TransformSlots = slots,
+            BatchCasters = previous.HasBatch ? casters ?? new() : null };
         return _prepared.TryMoveInPlace(next, delta.RowChanges, slots, _pipelineInstances, displacement, MeshClipBounds)
             ? selection : null;
     }
@@ -301,7 +320,7 @@ public sealed unsafe partial class ForwardRenderer
         _acceptedSharedPreparation = null;
         _pipelineInstanceSelection = null;
         _retainedInstancePacking = null;
-        _transformScratchVersion = null;
+        _transformScratch = null;
         _profilePreviousPreparationScene = null;
         _prepared.ClearSelection();
         _nextSharedCull?.ClearSelection();
