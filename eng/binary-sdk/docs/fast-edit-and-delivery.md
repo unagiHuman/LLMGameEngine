@@ -16,7 +16,9 @@ After saving an edit, run `dev-game.ps1 iterate`. It starts a Windows skeleton s
 & "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
 ~~~
 
-The first run shows a sheet. With matching views, ticks and layout, check the first two paths at 100%. They show the view with the largest sum of absolute RGB differences and its most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. Identical pixels are reported explicitly. Use `-Json` for `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
+Open the two `Look` PNGs at 100%. Scan each whole frame as a photo for unnatural shapes, colors, repeating patterns, edges or floating objects. These images come from the same capture. With matching views, ticks and layout, the view with the largest sum of absolute RGB differences comes first. The other view is the one shown least recently in this session. Unseen views come first, with ties in capture order. On the first run or with no pixel changes, both views rotate this way. Only captured views participate, so `-View 2` gives one path.
+
+Below the paths, check the most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. The sheet and its diff give context. Use `-Json` for `look` and `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
 
 Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. Use a fresh session path after stopping. `-FixedTick` and `-PresentMode Immediate` configure a new session.
 
