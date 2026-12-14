@@ -314,6 +314,13 @@ public static partial class THREE
         private static int BatchCount(Mesh mesh) => mesh is InstancedMesh instanced
             ? instanced.count : mesh.geometry is InstancedBufferGeometry geometry ? geometry.ActiveCount : 0;
 
+        // A different active count can grow, collapse or retire rows. A cast change
+        // needs the full shadow validation, and culling changes re-register the batch.
+        private bool CanPatchBatch(Batch entry, bool swap) =>
+            !entry.CheckStableCount && !selectingInitialView && entry.Geometry == entry.Mesh.geometry &&
+            BatchCount(entry.Mesh) == entry.Drawn && entry.FrustumCulled == entry.Mesh.frustumCulled &&
+            entry.CastShadow == (!swap && BatchCastShadow(entry.Mesh));
+
         private Batch ApplyBatch(RenderSceneBuilder builder, Mesh mesh, string geometry, ThreeMaterialRecipe recipe,
             Batch? previous, N.Matrix4x4 view, Material? swap = null)
         {

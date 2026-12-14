@@ -299,12 +299,14 @@ public sealed partial class RenderSceneBuilder
     {
         if (ValidatesRetainedCandidate && (retainedFrame is not { CanPatch: true } || retainedChanges?.Count != 0))
             return ApplyRetainedEdit(candidate => candidate.SetTransform(id, world));
-        BeginEdit(RenderSceneElementKind.Instance, id);
-        Id(id); Transform(world, id, instances.TryGetValue(id, out var known) ? known.ObjectId : null);
-        var instance = Find(instances, id, "instance");
+        BeginEdit(RenderSceneElementKind.Instance, id, valueEdit: true);
+        Id(id);
+        var instance = ValueRow(id);
+        Transform(world, id, instance?.ObjectId);
+        if (instance is null) throw MissingReference("instance", id);
         if (retainedFrame is not null && Bits(instance.World, world)) return this;
         ValidateRetainedTransform(id, world);
-        instances[id] = instance with { World = world };
+        ValueRows[id] = instance with { World = world };
         Changed(RenderSceneChangeImpact.Values);
         return this;
     }
