@@ -198,7 +198,9 @@ Create a leaf atlas with `THREE.document.createElement("canvas")` and `canvas.ge
 Use `Engine.Three.Addons.Water` with a tangent-space `waterNormals` texture set to repeat on S and T. For Water2-style flow or Refractor-style distortion, write a ShaderMaterial that samples a flow texture and an earlier color target. These two addons are unavailable.
 
 ## River water
-<!-- Search terms: realistic water; flow field; foam advection; river foam; depth composite -->
+<!-- Search terms: realistic water; flow field; foam advection; river foam; depth composite; cyan water; water color -->
+
+For realistic water, combine flow, foam advection and depth compositing. If the shallows look too cyan, compare the same patch of gravel with and without depth tinting. Keep reflections and exposure fixed. Try a neutral scattering color, then restore it and try equal absorption rates for red, green and blue. A cyan scattering color and faster red absorption reinforce each other.
 
 The [river foam example](../examples/three-river-foam/README.md) teaches additive blending and instancing. For a realistic river, build the water in three steps.
 
