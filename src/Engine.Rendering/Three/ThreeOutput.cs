@@ -53,7 +53,7 @@ public static partial class THREE
 
         private void CheckDisplaySettings()
         {
-            if (DisplaySettings() != Display)
+            if (DisplaySettings() != (Display with { BlendOnScreen = false }))
                 throw new RenderContractException("THREE_DISPLAY_LAYOUT_CHANGED",
                     "Set WebGLRenderer toneMapping, toneMappingExposure and outputColorSpace in Create(), then Cook the scene.");
         }
@@ -75,13 +75,15 @@ public static partial class THREE
 
         private N.Vector4 ScreenClear(N.Vector4 color)
         {
-            if (Display.Tone == ToneMapOperator.None) return color;
+            if (Display.BlendOnScreen ? !Display.Srgb : Display.Tone == ToneMapOperator.None) return color;
             if (screenClears.TryGetValue(color, out var previous)) return previous;
             if (compensateClear is null)
             {
                 var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
                 var input = graph.Input<ShaderFloat4>("clear");
-                compensateClear = graph.Build("threeScreenClear", graph.Compose(Display.UndoTone(graph, graph.Rgb(input)), graph.Component(input, 3)));
+                var rgb = graph.Rgb(input);
+                var clearRgb = Display.BlendOnScreen ? Display.Encode(graph, rgb) : Display.UndoTone(graph, rgb);
+                compensateClear = graph.Build("threeScreenClear", graph.Compose(clearRgb, graph.Component(input, 3)));
             }
             var clear = ShaderEvaluator.Evaluate(compensateClear, new Dictionary<string, N.Vector4> { ["clear"] = color });
             if (screenClears.Count == 16) screenClears.Clear();
@@ -92,6 +94,7 @@ public static partial class THREE
 
     internal readonly record struct ThreeDisplay(ToneMapOperator Tone, float Exposure, bool Srgb)
     {
+        internal bool BlendOnScreen { get; init; }
         internal static ThreeDisplay Default => new(ToneMapOperator.None, 1, true);
         internal Rgb ApplyTone(ShaderGraphBuilder b, Rgb rgb) => RenderToneMapping.MapDisplayLinear(b, rgb, Tone, Exposure);
         internal Rgb UndoTone(ShaderGraphBuilder b, Rgb rgb) => RenderToneMapping.UndoDisplayLinear(b, rgb, Tone, Exposure);
@@ -121,7 +124,7 @@ public static partial class THREE
         }
 
         internal Rgba FinishScreen(ShaderGraphBuilder graph, Rgba rgba)
-            => graph.Compose(Encode(graph, ApplyTone(graph, graph.Rgb(rgba))), graph.Component(rgba, 3));
+            => BlendOnScreen ? rgba : graph.Compose(Encode(graph, ApplyTone(graph, graph.Rgb(rgba))), graph.Component(rgba, 3));
 
         internal void BindChunks(ShaderGraphBuilder graph, ShaderGlslCompiler compiler, bool toneMapped)
         {
@@ -139,7 +142,7 @@ public static partial class THREE
                 var chunk = compiler.ThreeColorChunk!;
                 compiler.ThreeColorChunk = (name, rgb) => graph.Select(Screen(), chunk(name, rgb), rgb);
             }
-            if (!Srgb && Tone == ToneMapOperator.None) return;
+            if (BlendOnScreen || !Srgb && Tone == ToneMapOperator.None) return;
             var display = this;
             compiler.ThreeMaterialOutput = rgba =>
             {

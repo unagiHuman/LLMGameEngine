@@ -22,11 +22,12 @@ public static partial class THREE
             g.EnsureNative(new("threeVolumeExit", ShaderValueType.Float3, ShaderSemantic.None,
                 [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition), new("n", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
                     new("v", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("c", ShaderValueType.Float),
-                    new("eta", ShaderValueType.Float), new("distance", ShaderValueType.Float)],
-                "p + distance * ((eta*c - sqrt(max(0.0, 1.0-eta*eta*(1.0-c*c))))*normalize(n) - eta*v)",
+                    new("eta", ShaderValueType.Float), new("distance", ShaderValueType.Float), new("scale", ShaderValueType.Float3)],
+                "p + scale * distance * ((eta*c - sqrt(max(0.0, 1.0-eta*eta*(1.0-c*c))))*normalize(n) - eta*v)",
                 [ShaderStage.Fragment], ["float32"]));
             var exit = g.Call<ShaderFloat3>("threeVolumeExit", MapSource, ShaderValue.From(world), ShaderValue.From(surface.Normal),
-                ShaderValue.From(view), ShaderValue.From(cosine), ShaderValue.From(g.Divide(g.Constant(1f), ior)), ShaderValue.From(thickness));
+                ShaderValue.From(view), ShaderValue.From(cosine), ShaderValue.From(g.Divide(g.Constant(1f), ior)), ShaderValue.From(thickness),
+                ShaderValue.From(g.Input<ShaderFloat3>(MaterialSceneSampling.VolumeScale)));
             Rgba Column(int i) => g.ReuseInput<ShaderFloat4>(MaterialShaderAuthoring.CameraProjectionColumns[i], ShaderSemantic.None);
             Rgba Project(ShaderExpr<ShaderFloat3> point)
             {
@@ -44,7 +45,17 @@ public static partial class THREE
                 [new("p", ShaderValueType.Float4), new("start", ShaderValueType.Float4)],
                 "saturate(0.5 + 0.5*(p.w > 1e-6 ? p.xy/p.w : start.xy/max(start.w,1e-6)))", [ShaderStage.Fragment], ["float32"]));
             var uv = g.Call<ShaderFloat2>("threeVolumeUv", MapSource, ShaderValue.From(Project(exit)), ShaderValue.From(Project(entry)));
-            var incident = g.Rgb(g.Sample(g.MaterialOpaqueColor(), uv, g.Constant(0f), MapSource));
+            // The material supplies the relative blur. Only the active snapshot knows its width.
+            var geometric = g.Input<ShaderFloat3>(MaterialShaderAuthoring.ViewNormalInput);
+            g.EnsureNative(new("threeNormalSpread", ShaderValueType.Float3, ShaderSemantic.None,
+                [new("n", ShaderValueType.Float3)], "max(abs(ddx(n)),abs(ddy(n)))", [ShaderStage.Fragment], ["float32"]));
+            var spread = g.Call<ShaderFloat3>("threeNormalSpread", MapSource, ShaderValue.From(geometric));
+            g.EnsureNative(new(MaterialSceneSampling.VolumeBlur, ShaderValueType.Float, ShaderSemantic.None,
+                [new("rough", ShaderValueType.Float), new("ior", ShaderValueType.Float), new("spread", ShaderValueType.Float3)],
+                MaterialSceneSampling.VolumeBlurExpression, [ShaderStage.Fragment], ["float32"]));
+            var blur = g.Call<ShaderFloat>(MaterialSceneSampling.VolumeBlur, MapSource,
+                ShaderValue.From(surface.Roughness), ShaderValue.From(ior), ShaderValue.From(spread));
+            var incident = g.Rgb(g.Sample(g.MaterialOpaqueColor(), uv, blur, MapSource));
             g.EnsureNative(new("threeVolumeWeight", ShaderValueType.Float3, ShaderSemantic.None,
                 [new("c", ShaderValueType.Float), new("ior", ShaderValueType.Float), new("spec", ShaderValueType.Float4)],
                 "(1.0 - spec.rgb*spec.a*pow((ior-1.0)/(ior+1.0),2.0))*(1.0-pow(1.0-c,5.0))", [ShaderStage.Fragment], ["float32"]));

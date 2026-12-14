@@ -176,6 +176,18 @@ public static partial class THREE
                 FreezeCube();
                 FreezeSceneLayers();
                 Collect();
+                softSpotShadows = shadowMap.type == PCFSoftShadowMap &&
+                    declaration[mainDraw].Scene?.ForwardNodes().Lights.Any(light => light is SpotLight) == true;
+                // WebGL's default framebuffer blends the already converted fragments.
+                // Keep render targets and composer inputs in their original linear space.
+                if (CompensateScreen && (nodes.Any(pair => pair.Object is Mesh { material: BillboardMaterial { blending: AdditiveBlending, map: not null } }) ||
+                    createdResources?.BillboardMaterials.Any(m => !m.Disposed && m.blending == AdditiveBlending && m.map is not null) == true))
+                {
+                    if (ScreenBackground is not null || declaration.Any(d => d.Scene?.background is HDRTexture))
+                        throw new RenderContractException("THREE_ADDITIVE_BACKGROUND",
+                            "Mapped additive billboards on screen require a clear color or sky geometry. Use a render target for a texture background.");
+                    Display = Display with { BlendOnScreen = true };
+                }
                 foreach (var (node, _) in nodes)
                 {
                     if (node is Mesh registered)

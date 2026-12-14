@@ -70,7 +70,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.GetPhysicalDeviceProperties(_physical, out var properties);
             // The map set shares the fragment stage with frame, base texture and environment bindings.
             uint mapDescriptors = 9 + ForwardPbrMaps.ExtraMapCount;
-            uint samplers = mapDescriptors + 3;
+            uint samplers = mapDescriptors + 3 + (_threeVolumeMips ? 1u : 0u);
             uint images = mapDescriptors + 6 + (_mayReadOpaqueViewDepth ? 1u : 0u) + (_mayReadOpaqueColor ? 1u : 0u);
             var limits = properties.Limits;
             if (samplers > limits.MaxPerStageDescriptorSamplers || samplers > limits.MaxDescriptorSetSamplers ||

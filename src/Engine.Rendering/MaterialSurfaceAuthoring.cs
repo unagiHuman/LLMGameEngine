@@ -87,6 +87,8 @@ public static partial class MaterialShaderAuthoring
                 "uv"=>p.Kind=="input"&&p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 "metallic" or "roughness"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
+                MaterialSceneSampling.VolumeScale when p.Kind == "input" => ReadsThreeVolume(fragment) &&
+                    p.Type == ShaderValueType.Float3 && p.Semantic == ShaderSemantic.None,
                 FlatNormalInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
                 ViewDepthInput or DeviceDepthInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 ViewNormalInput or FlatViewNormalInput or ViewDirectionInput=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.None,
@@ -297,6 +299,8 @@ public static partial class MaterialShaderAuthoring
             _ => GlslLitLegacySceneLightsSource.Value
         };
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
+        if (localShadows && fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal) && HasOutputFog(fragment))
+            (surface, sceneLights) = ApplyThreeSoftSpot(surface, sceneLights);
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical);
         return surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical), StringComparison.Ordinal);
@@ -325,6 +329,7 @@ public static partial class MaterialShaderAuthoring
             _ when p.Kind == "input" && Array.IndexOf(CameraProjectionColumns, p.Name) is var column && column >= 0
                 => $"frame.viewRows[{column}]",
             "surfaceObserver"=>"frame.eyeExposure.xyz",
+            MaterialSceneSampling.VolumeScale when p.Kind == "input" => "i.volumeScale",
             FrontFacingInput=>"_engineFrontFacing",
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
@@ -472,6 +477,12 @@ public static partial class MaterialShaderAuthoring
         if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         forward=GlslVertexForwardSource(forward,fragment,vertex);
         forward=MaterialAttributeInputs.VertexSource(forward, vertex, fragment);
+        if (MaterialSceneSampling.UsesVolumeMips(fragment))
+        {
+            int location = ShaderGlslVaryings.FirstLocation + fragment.GlslVaryingData.Length + 1;
+            forward = Once(forward, "struct VertexOutput {", $"struct VertexOutput {{ [[vk::location({location})]] nointerpolation float3 volumeScale:TEXCOORD18;");
+            forward = Once(forward, "o.material=i.material;", "o.material=i.material;o.volumeScale=float3(length(i.m0.xyz),length(i.m1.xyz),length(i.m2.xyz));");
+        }
         forward=ThreeRasterSource(forward,fragment,vertex);
         forward=Body(forward,false);
         if (raster is not null)

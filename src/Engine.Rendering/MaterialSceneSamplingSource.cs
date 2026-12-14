@@ -37,7 +37,9 @@ public static partial class MaterialShaderAuthoring
                     return float4(_engineFragmentViewDepth(relative.xyz/relative.w),0,0,1);
                 }
                 """);
-        if(MaterialSceneSampling.ReadsColor(program))
+        if (MaterialSceneSampling.UsesVolumeMips(program))
+            source.AppendLine(VolumeSampling);
+        else if(MaterialSceneSampling.ReadsColor(program))
             source.AppendLine($$"""
                 [[vk::binding({{MaterialSceneSampling.ColorBinding}},0)]] Texture2D<float4> _engineOpaqueColor;
                 float4 _engineSample_opaqueColor(float2 uv,float lod)
@@ -57,6 +59,39 @@ public static partial class MaterialShaderAuthoring
                 """);
         return source.ToString();
     }
+
+    // Group the four cubic B-spline weights per axis into two linear-filter pairs.
+    // Use each level's actual extent, including odd dimensions and the 1x1 tail.
+    private static readonly string VolumeSampling = $$"""
+        [[vk::binding({{MaterialSceneSampling.ColorBinding}},0)]] Texture2D<float4> _engineOpaqueColor;
+        [[vk::binding({{MaterialSceneSampling.VolumeSamplerBinding}},0)]] SamplerState _engineVolumeSampler;
+        float4 _engineVolumeLevel(float2 uv, uint level)
+        {
+            uint w,h,count;
+            _engineOpaqueColor.GetDimensions(level,w,h,count);
+            float2 size = float2(w,h);
+            float2 pixel = uv*size - .5;
+            float2 f = frac(pixel), r = 1-f;
+            float2 left = r*r*r / 6, right = f*f*f / 6;
+            float2 pair = 1.0/6 + f*(.5 + f*(.5 - f/3));
+            float2 center = floor(pixel)+.5;
+            float2 a = (center - left/(1-pair))/size;
+            float2 b = (center + 1 + right/pair)/size;
+            float4 top = lerp(_engineOpaqueColor.SampleLevel(_engineVolumeSampler,a,level),
+                _engineOpaqueColor.SampleLevel(_engineVolumeSampler,float2(b.x,a.y),level),pair.x);
+            float4 bottom = lerp(_engineOpaqueColor.SampleLevel(_engineVolumeSampler,float2(a.x,b.y),level),
+                _engineOpaqueColor.SampleLevel(_engineVolumeSampler,b,level),pair.x);
+            return lerp(top,bottom,pair.y);
+        }
+        float4 _engineSample_opaqueColor(float2 uv,float blur)
+        {
+            if (!_engineSurfaceFinite(uv) || !isfinite(blur)) { _engineSurfaceInvalid=true; return float4(0); }
+            uint width,height,count;
+            _engineOpaqueColor.GetDimensions(0,width,height,count);
+            float level = min(log2(float(width))*saturate(blur),float(count-1));
+            return lerp(_engineVolumeLevel(uv,uint(floor(level))),_engineVolumeLevel(uv,uint(ceil(level))),frac(level));
+        }
+        """;
 
     private static string ValidateSceneReadReflection(string json,ShaderProgram program)
     {
@@ -85,6 +120,9 @@ public static partial class MaterialShaderAuthoring
                     sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)
                     throw new RenderContractException(code,"_engineOpaqueColor");
             }
+            bool volume = MaterialSceneSampling.UsesVolumeMips(program);
+            if (volume && Check("_engineVolumeSampler", MaterialSceneSampling.VolumeSamplerBinding).GetProperty("kind").GetString() != "samplerState")
+                throw new RenderContractException(code, "_engineVolumeSampler");
             if(MaterialSceneSampling.UsesFrame(program))
             {
                 var push=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="_engineSceneFrame");
@@ -108,7 +146,8 @@ public static partial class MaterialShaderAuthoring
             {
                 writer.WriteStartObject();writer.WriteStartArray("parameters");
                 foreach(var p in parameters.EnumerateArray())
-                    if(p.GetProperty("name").GetString() is not("_engineOpaqueColor" or "_engineSceneFrame"))p.WriteTo(writer);
+                    if(p.GetProperty("name").GetString() is not("_engineOpaqueColor" or "_engineSceneFrame") &&
+                        !(volume && p.GetProperty("name").GetString() == "_engineVolumeSampler"))p.WriteTo(writer);
                 writer.WriteEndArray();writer.WriteEndObject();
             }
             return Encoding.UTF8.GetString(filtered.ToArray());

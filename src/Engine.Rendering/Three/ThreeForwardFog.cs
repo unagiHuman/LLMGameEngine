@@ -13,9 +13,10 @@ internal readonly record struct ThreeForwardFog(THREE.ThreeDisplay Display, bool
     // Forward material variants. This lets material IR rebuild without the scene factory.
     internal static string EntrySuffix(THREE.ThreeDisplay display, bool perView)
     {
-        if (!perView && display.Tone == ToneMapOperator.None)
+        if (!perView && !display.BlendOnScreen && display.Tone == ToneMapOperator.None)
             return display.Srgb ? MaterialShaderAuthoring.OutputSrgbFogSuffix : MaterialShaderAuthoring.OutputFogSuffix;
-        return FormattableString.Invariant($"{Marker}{(int)display.Tone}{(display.Srgb ? 's' : 'l')}{(perView ? 'v' : 'm')}{BitConverter.SingleToUInt32Bits(display.Exposure):X8}");
+        char mode = display.BlendOnScreen ? (perView ? 'V' : 'M') : (perView ? 'v' : 'm');
+        return FormattableString.Invariant($"{Marker}{(int)display.Tone}{(display.Srgb ? 's' : 'l')}{mode}{BitConverter.SingleToUInt32Bits(display.Exposure):X8}");
     }
 
     internal static bool HasEntry(string entry)
@@ -29,11 +30,12 @@ internal readonly record struct ThreeForwardFog(THREE.ThreeDisplay Display, bool
         int tone = settings[0] - '0';
         if (settings[0] is < '0' or > '9' ||
             !Enum.IsDefined((ToneMapOperator)tone) || (ToneMapOperator)tone == ToneMapOperator.AcesFilmic ||
-            settings[1] is not ('s' or 'l') || settings[2] is not ('v' or 'm') ||
+            settings[1] is not ('s' or 'l') || settings[2] is not ('v' or 'm' or 'V' or 'M') ||
             !uint.TryParse(settings[3..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint bits) ||
             BitConverter.UInt32BitsToSingle(bits) is not (>= .0001f and <= 10000f))
             throw new RenderContractException("THREE_DISPLAY_LAYOUT_CHANGED", "Invalid cooked Forward display fog settings.");
-        return new(new((ToneMapOperator)tone, BitConverter.UInt32BitsToSingle(bits), settings[1] == 's'), settings[2] == 'v');
+        return new(new((ToneMapOperator)tone, BitConverter.UInt32BitsToSingle(bits), settings[1] == 's')
+            { BlendOnScreen = settings[2] is 'V' or 'M' }, settings[2] is 'v' or 'V');
     }
 
     internal const string ApplyFunction = "_engineApplyThreeDisplayFog";
@@ -46,7 +48,7 @@ internal readonly record struct ThreeForwardFog(THREE.ThreeDisplay Display, bool
         var amount = graph.Input<ShaderFloat>("amount");
         var sceneDisplay = Display.Encode(graph, Display.ApplyTone(graph, rgb));
         var mixed = graph.Lerp(sceneDisplay, Display.Encode(graph, fog), amount);
-        var compensated = Display.UndoTone(graph, Display.Decode(graph, mixed));
+        var compensated = Display.BlendOnScreen ? mixed : Display.UndoTone(graph, Display.Decode(graph, mixed));
         var output = graph.Compose(compensated, graph.Constant(1f));
         graph.NoteGlslOutput(output);
         var program = graph.Build(Function, output);
@@ -63,7 +65,7 @@ internal readonly record struct ThreeForwardFog(THREE.ThreeDisplay Display, bool
                 float depth = max(dot(frame.eyeExposure.xyz - world, normalize(frame.viewDirectionOrtho.xyz)), 0);
                 float scaled = min(depth * settings.w, 16);
                 float amount = settings.x == 0 ? smoothstep(settings.y, settings.z, depth) : 1 - exp(-scaled * scaled);
-                if (amount == 0) return color;
+                {{(Display.BlendOnScreen ? "" : "if (amount == 0) return color;")}}
                 return {{Function}}(color, fog, amount).rgb;
             }
             """;
