@@ -188,6 +188,7 @@ public static partial class THREE
                             "Mapped additive billboards on screen require a clear color or sky geometry. Use a render target for a texture background.");
                     Display = Display with { BlendOnScreen = true };
                 }
+                SelectDirectOutput();
                 foreach (var (node, _) in nodes)
                 {
                     if (node is Mesh registered)

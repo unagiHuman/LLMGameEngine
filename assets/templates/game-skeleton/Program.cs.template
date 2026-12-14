@@ -1818,6 +1818,8 @@ while (window.IsOpen)
 EndProductTiming(restoreView: false);
 #endif
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
+if (productStats is not null && game.ThreeDirectOutput is { } decision)
+    Console.WriteLine("threeDirectOutput=" + decision);
 string actualPresentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode;
 var releaseFramePacing = releaseSeconds > 0 ? synchronous?.InspectFramePacing() : null;
 var productFramePacing = productStats is not null ? synchronous?.InspectFramePacing() : null;

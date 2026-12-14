@@ -109,6 +109,8 @@ public static partial class THREE
     public sealed class WebGLRendererParameters
     {
         public bool antialias { get; init; }
+        /// <summary>Explicit desktop screen MSAA (2, 4 or 8) with antialias enabled. Zero keeps FXAA.</summary>
+        public int samples { get; init; }
     }
 
     public sealed partial class WebGLRenderer
@@ -122,11 +124,16 @@ public static partial class THREE
         public WebGLRenderer(WebGLRendererParameters parameters)
         {
             Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
+            if (parameters.samples != 0 && (!parameters.antialias || parameters.samples is not (2 or 4 or 8)))
+                throw new Engine.Rendering.RenderContractException("THREE_SCREEN_SAMPLES",
+                    "Use antialias = true with 2, 4 or 8 samples, or omit samples for FXAA.");
+            ScreenSamples = parameters.samples;
             lastCreatedRenderer = this;
         }
 
         /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
         public bool? Antialias { get; }
+        internal int ScreenSamples { get; }
 
         public void setSize(double width, double height)
         {

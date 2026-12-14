@@ -239,7 +239,7 @@ public sealed unsafe partial class ForwardRenderer
             else
             {
                 commandIndex = RecordSharedPreparationCommands(input, out upload);
-                if (commandIndex >= 0) RecordSharedOutputPack(_sharedPreparationCommands[commandIndex]!, input);
+                if (commandIndex >= 0 && _threeDirectMode is null) RecordSharedOutputPack(_sharedPreparationCommands[commandIndex]!, input);
             }
             profile?.Mark("early-commands");
             long ended = started == 0 ? 0 : Stopwatch.GetTimestamp();
