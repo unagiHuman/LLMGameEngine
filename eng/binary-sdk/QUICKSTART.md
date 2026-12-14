@@ -15,9 +15,17 @@ First write the same scene and draw calls in the same order as you would in Thre
 - In `Create()`, construct materials, textures, targets and passes. Cook fixes the GLSL, uniform types, texture layouts and draw dependencies from the first frame. Include each intended pass on that frame.
 - In the loop, move objects and cameras, update numeric uniform values, and mark edited data and instance attributes with `needsUpdate = true`. For feedback, keep the same target pair and swap their roles. Rebuild after changing the pass order or shader interface.
 
-For realistic water, start with [flow, previous-frame foam and depth compositing](docs/threejs-differences.md#river-water). [three-river-foam](examples/three-river-foam/README.md) demonstrates additive blending and instancing.
+For realistic water, start with [flow, previous-frame foam and depth compositing](docs/threejs-differences.md#river-water). [Skeleton stream techniques](examples/skeleton-stream-techniques/README.md) combines all three with reflections, caustics and light shafts. [three-river-foam](examples/three-river-foam/README.md) and [three-targets](examples/three-targets/README.md) demonstrate APIs. Their colors and shapes are not a look reference.
 
 Use PowerShell 7. Point `$sdk` at the extracted SDK directory. Save a C# or GLSL edit and run `dev-game.ps1 iterate` to apply it and capture a sheet from the running game.
+
+## Review loop
+
+- While you adjust the look, capture only the view you are changing, for example `iterate -View 4`. Open its full-resolution PNG, or a `-Crop '4:x,y,w,h'` crop at 100%. The nine-view sheet is reduced and hides patterns one or two pixels wide.
+- Use `iterate` without `-View` for an overall check after a group of edits.
+- Make each change as a small, targeted replacement. Do not rewrite a whole file. Then each turn of the loop applies and captures in seconds.
+- Compare the image with what the subject looks like in reality: color, shape, edges and transparency. Fix the largest visible difference first.
+- Build the product, NativeAOT and `--stats` measurements once, at delivery.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
 
