@@ -31,10 +31,11 @@ public sealed class ImageAsset
 
     internal static long ValidateExtent(long width, long height, RenderBudgetPolicy? deviceBudget)
     {
-        int limit = deviceBudget is null ? MaximumDimension : MaximumBudgetedDimension;
+        int limit = deviceBudget is null ? MaximumDimension : Array.MaxLength / 4;
         if (width < 1 || height < 1 || width > limit || height > limit)
             throw new AssetImportException("IMAGE_EXTENT", "$", $"{width}x{height}; accepted extent is 1..{limit} per axis.");
         long bytes = width * height * 4;
+        if (bytes > Array.MaxLength) throw new AssetImportException("IMAGE_EXTENT", "$", $"RGBA requires {bytes} bytes.");
         try { deviceBudget?.ValidateInput(bytes); }
         catch (RenderContractException error) { throw new AssetImportException(error.Code, "$", error.Message); }
         return bytes;
@@ -69,7 +70,7 @@ public static class ImageAssetCooker
         => Cook(encoded, decoder, null);
     public static ImageAsset Cook(ReadOnlySpan<byte> encoded, IAssetImageDecoder? decoder, RenderBudgetPolicy? deviceBudget)
     {
-        if (encoded.Length is < 8 or > AssetInput.MaximumSourceBytes) throw new AssetImportException("IMAGE_SOURCE_BUDGET", "$");
+        if (encoded.Length < 8 || encoded.Length > (deviceBudget?.InputBytes ?? AssetInput.MaximumSourceBytes)) throw new AssetImportException("IMAGE_SOURCE_BUDGET", "$");
         if (!encoded[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
             && !(encoded[0] == 255 && encoded[1] == 216 && encoded[2] == 255)) throw new AssetImportException("IMAGE_FORMAT", "$", "Expected PNG or JPEG.");
         var image = (decoder ?? WindowsImageDecoder.Instance).Decode(encoded, deviceBudget);

@@ -17,7 +17,7 @@ public static partial class RenderSceneDocumentJson
     private static RenderSceneDocument ParseCore(string json,RenderBudgetPolicy? budget,bool allowViews=false)
     {
         ArgumentNullException.ThrowIfNull(json);
-        if (Encoding.UTF8.GetByteCount(json) > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
+        if (Encoding.UTF8.GetByteCount(json) > (budget?.InputBytes ?? RenderSceneDocument.MaximumJsonUtf8Bytes)) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
         try
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
@@ -359,6 +359,7 @@ public static partial class RenderSceneDocumentJson
                 writer.WriteStartObject();
                 writer.WriteString("id", id);
                 writer.WriteNumber("mapSize", shadow.MapSize);
+                if (shadow.MapHeight != shadow.MapSize) writer.WriteNumber("mapHeight", shadow.MapHeight);
                 writer.WriteNumber("bias", shadow.Bias);
                 writer.WriteNumber("normalBias", shadow.NormalBias);
                 writer.WriteNumber("radius", shadow.Radius);
@@ -395,6 +396,8 @@ public static partial class RenderSceneDocumentJson
         foreach (var shadow in Array(root, "localShadows", 0, budget is null ? ForwardSceneLighting.MaximumLocalShadows : (int)Math.Min(16_777_216, budget.InputBytes / 64)))
         {
             string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
+            bool rectangular = shadow.TryGetProperty("mapHeight", out var height);
+            if (rectangular) fields = [.. fields, "mapHeight"];
             bool filtered = shadow.TryGetProperty("filter", out _);
             bool directional = shadow.TryGetProperty("directionalProjection", out _);
             bool postCompatible = shadow.TryGetProperty("postCompatiblePcf", out var postPcf);
@@ -409,6 +412,7 @@ public static partial class RenderSceneDocumentJson
             shadows.Add(Text(shadow, "id"), new(shadow.GetProperty("mapSize").GetInt32(), Number(shadow, "bias"),
                 Number(shadow, "normalBias"), Number(shadow, "radius"), Number(shadow, "near"), Number(shadow, "far"))
             {
+                HeightOverride = rectangular ? height.GetInt32() : null,
                 Filter = filtered ? EnumValue<ForwardLocalShadowFilter>(shadow, "filter") : ForwardLocalShadowFilter.Legacy,
                 DirectionalProjection = directional ? MatrixValue(shadow, "directionalProjection") : null,
                 PostCompatiblePcf = postCompatible && postPcf.GetBoolean(),

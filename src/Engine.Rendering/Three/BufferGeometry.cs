@@ -203,6 +203,35 @@ public static partial class THREE
             importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
         }
 
+        internal void AttachImportedMorph(ThreeGltfMorph morph)
+        {
+            int count = importedMesh!.Vertices.Length;
+            var positions = new BufferAttribute[morph.Names.Length];
+            var normals = new BufferAttribute[positions.Length];
+            for (int t = 0; t < positions.Length; t++)
+            {
+                var p = new Float32BufferAttribute(new float[count * 3], 3) { name = morph.Names[t] };
+                var n = new Float32BufferAttribute(new float[count * 3], 3) { name = morph.Names[t] };
+                for (int i = 0; i < count; i++)
+                {
+                    int offset = (t * count + i) * 3;
+                    var dp = morph.Deltas[offset];
+                    var dn = morph.Deltas[offset + 1];
+                    p.setXYZ(i, dp.X, dp.Y, dp.Z);
+                    n.setXYZ(i, dn.X, dn.Y, dn.Z);
+                }
+                positions[t] = p;
+                normals[t] = n;
+            }
+            morphTargetsRelative = true;
+            morphAttributes.position = positions;
+            morphAttributes.normal = normals;
+            ImportedMorph = morph;
+            importedVersions = (Revision, PositionVersion, NormalVersion, UvVersion);
+        }
+
+        internal ThreeGltfMorph? ImportedMorph { get; private set; }
+
         /// <summary>GLTFLoader: add the cooked joints and weights of a skinned primitive to its imported geometry.</summary>
         internal void AttachImportedSkin(IReadOnlyList<SkinVertex> vertices)
         {

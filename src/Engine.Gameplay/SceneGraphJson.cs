@@ -7,6 +7,7 @@ namespace Engine.Gameplay;
 public sealed partial class SceneGraph
 {
     public string ToJson() => SceneGraphJson.Write(this, null);
+    public static SceneGraph FromJson(string json, long inputBytes) => SceneGraphJson.Read(json, false, inputBytes).Graph;
     public static SceneGraph FromJson(string json) => SceneGraphJson.Read(json, false).Graph;
 }
 
@@ -41,19 +42,21 @@ internal static class SceneGraphJson
             }
             writer.WriteEndArray(); writer.WriteEndObject();
         }
-        if (stream.Length > MaximumJsonBytes) throw new GameException("SCENE_JSON_BUDGET");
+        if (stream.Length > (graph.InputBudget ?? MaximumJsonBytes)) throw new GameException("SCENE_JSON_BUDGET");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
-    internal static (SceneGraph Graph, string? Root) Read(string json, bool prefab)
+    internal static (SceneGraph Graph, string? Root) Read(string json, bool prefab, long? inputBytes = null)
     {
-        if (json is null || Encoding.UTF8.GetByteCount(json) > MaximumJsonBytes) throw new GameException("SCENE_JSON_BUDGET");
+        var result = inputBytes is long bytes ? new SceneGraph(bytes) : new SceneGraph();
+        int jsonLimit = (int)Math.Min(inputBytes ?? MaximumJsonBytes, Array.MaxLength);
+        if (json is null || Encoding.UTF8.GetByteCount(json) > jsonLimit) throw new GameException("SCENE_JSON_BUDGET");
         try
         {
-            using var document = GameFormat.ParseStrict(Encoding.UTF8.GetBytes(json), MaximumJsonBytes); var root = document.RootElement;
+            using var document = GameFormat.ParseStrict(Encoding.UTF8.GetBytes(json), jsonLimit); var root = document.RootElement;
             Fields(root, prefab ? ["schemaVersion", "format", "rootId", "nodes"] : ["schemaVersion", "format", "nodes"]);
             if (root.GetProperty("schemaVersion").GetInt32() != 1 || Text(root, "format") != (prefab ? "scene-prefab-v1" : "scene-graph-v1")) throw new GameException("SCENE_JSON_SCHEMA");
             var array = root.GetProperty("nodes");
-            if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > SceneGraph.MaximumNodes) throw new GameException("SCENE_NODE_CAPACITY");
+            if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > result.NodeLimit) throw new GameException("SCENE_NODE_CAPACITY");
             var nodes = new List<SceneNodeDefinition>();
             foreach (var node in array.EnumerateArray())
             {
@@ -73,7 +76,7 @@ internal static class SceneGraphJson
                 var parent = node.GetProperty("parentId");
                 nodes.Add(new(Text(node, "id"), parent.ValueKind == JsonValueKind.Null ? null : parent.GetString(), transform, Text(node, "name"), values));
             }
-            var result = new SceneGraph(); result.AddNodes(nodes); return (result, prefab ? Text(root, "rootId") : null);
+            result.AddNodes(nodes); return (result, prefab ? Text(root, "rootId") : null);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException)
         { throw new GameException("SCENE_JSON_SCHEMA"); }

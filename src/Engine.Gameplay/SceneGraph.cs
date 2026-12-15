@@ -8,6 +8,16 @@ public sealed partial class SceneGraph
 {
     public const int MaximumNodes = 4096, MaximumComponentsPerNode = 16;
     public const int MaximumOwnedUtf8Bytes = 16 * 1024 * 1024;
+    internal long? InputBudget { get; }
+    internal int NodeLimit => InputBudget is long bytes ? (int)Math.Min(Array.MaxLength, bytes / 64) : MaximumNodes;
+
+    public SceneGraph() { }
+    public SceneGraph(long inputBytes)
+    {
+        if (inputBytes < 1) throw new GameException("SCENE_OWNED_BUDGET");
+        InputBudget = inputBytes;
+    }
+
     private Dictionary<string, SceneNodeDefinition> nodes = new(StringComparer.Ordinal);
     private Dictionary<string, Matrix4x4> worlds = new(StringComparer.Ordinal);
     private bool mutating;
@@ -47,13 +57,13 @@ public sealed partial class SceneGraph
     public void AddNodes(IEnumerable<SceneNodeDefinition> definitions) => Change(candidate =>
     {
         ArgumentNullException.ThrowIfNull(definitions);
-        foreach (var definition in definitions.Take(MaximumNodes + 1))
+        foreach (var definition in definitions.Take(NodeLimit + 1))
         {
             if (definition is null) throw new GameException("SCENE_NODE_NULL");
             ValidateId(definition.Id);
             if (!candidate.TryAdd(definition.Id, definition with { Components = definition.Components?.ToArray() }))
                 throw new GameException("SCENE_NODE_DUPLICATE");
-            if (candidate.Count > MaximumNodes) throw new GameException("SCENE_NODE_CAPACITY");
+            if (candidate.Count > NodeLimit) throw new GameException("SCENE_NODE_CAPACITY");
         }
     });
     public void SetLocalTransform(string id, Matrix4x4 value) => Change(candidate =>
@@ -137,9 +147,9 @@ public sealed partial class SceneGraph
             matrix.M31,matrix.M32,matrix.M33,matrix.M34,matrix.M41,matrix.M42,matrix.M43,matrix.M44];
         foreach (float value in values) if (!float.IsFinite(value)) throw new GameException("SCENE_TRANSFORM_NONFINITE");
     }
-    private static Dictionary<string, Matrix4x4> Validate(Dictionary<string, SceneNodeDefinition> candidate)
+    private Dictionary<string, Matrix4x4> Validate(Dictionary<string, SceneNodeDefinition> candidate)
     {
-        if (candidate.Count > MaximumNodes) throw new GameException("SCENE_NODE_CAPACITY");
+        if (candidate.Count > NodeLimit) throw new GameException("SCENE_NODE_CAPACITY");
         long bytes = 0;
         foreach (var node in candidate.Values)
         {
@@ -156,7 +166,7 @@ public sealed partial class SceneGraph
                 foreach (var target in component.References.Values)
                     if (!candidate.ContainsKey(target)) throw new GameException("SCENE_REFERENCE_UNRESOLVED");
             }
-            if (bytes > MaximumOwnedUtf8Bytes) throw new GameException("SCENE_OWNED_BUDGET");
+            if (bytes > (InputBudget ?? MaximumOwnedUtf8Bytes)) throw new GameException("SCENE_OWNED_BUDGET");
         }
         var children = candidate.Values.Where(n => n.ParentId is not null).ToLookup(n => n.ParentId!, StringComparer.Ordinal);
         var result = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);

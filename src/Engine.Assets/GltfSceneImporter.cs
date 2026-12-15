@@ -83,6 +83,10 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     private bool includeAnimation;
     private RenderBudgetPolicy? skinBudget;
     private long skinBytes;
+    private RenderBudgetPolicy? sourceBudget;
+    private int Capacity(int legacy, long bytes) => sourceBudget is null ? legacy :
+        (int)Math.Min(System.Array.MaxLength, sourceLimit / bytes);
+    private SceneGraph NewGraph() => sourceBudget is null ? new() : new(sourceLimit);
 
     internal GltfSceneAsset Read(string hash, GltfImportOptions options)
     {
@@ -101,22 +105,23 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
             }
         }
         includeAnimation = options.IncludeSkinsAndAnimations;
+        sourceBudget = options.SourceBudget;
         skinBudget = options.SkinDeviceBudget;
         morphBudget = options.MorphDeviceBudget;
         if (!includeAnimation && (Array(root, "skins", 256).Length != 0 || Array(root, "animations", 256).Length != 0))
             Fail("GLTF_ANIMATION_UNSUPPORTED", "$", "Rig/clip import is the G5 stage; animated content cannot silently become static.");
-        ReadBuffers(); views = Array(root, "bufferViews", 4096); accessors = Array(root, "accessors", 4096);
+        ReadBuffers(); views = Array(root, "bufferViews", Capacity(4096, 16)); accessors = Array(root, "accessors", Capacity(4096, 16));
         for (int i = 0; i < views.Length; i++) _ = View(i);
         textures = ReadTextures(); var materials = ReadMaterials();
         var (primitives, meshPrimitives) = ReadMeshes(ref materials);
         var (graph, placements, selected) = ReadHierarchy(meshPrimitives, primitives, options);
         var skins = includeAnimation ? ReadSkins(graph, placements, primitives) : [];
         var clips = includeAnimation ? ReadAnimations(meshPrimitives, primitives) : [];
-        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray(), morphBudget);
+        return new(hash, selected, graph, dependencies.ToArray(), primitives, materials, textures, placements, skins, clips, skinBudget, diagnostics.ToArray(), morphBudget, sourceBudget?.InputBytes);
     }
     private void ReadBuffers()
     {
-        var declarations = Array(root, "buffers", 256); buffers = new byte[declarations.Length][];
+        var declarations = Array(root, "buffers", Capacity(256, 16)); buffers = new byte[declarations.Length][];
         for (int i = 0; i < declarations.Length; i++)
         {
             int size = Integer(declarations[i], "byteLength", 1, (int)Math.Min(sourceLimit, System.Array.MaxLength));
