@@ -34,6 +34,65 @@ function Assert-DistributionProductIdentity([string]$ProductDirectory,[string]$E
     return $actual
 }
 
+function Get-DistributionVideoController {
+    try {
+        $controllers=@(Get-CimInstance Win32_VideoController -ErrorAction Stop)
+        if($controllers.Count){return $controllers}
+    }catch{
+        # A restricted account may read device properties but have no WMI access.
+        if(-not $IsWindows){throw}
+    }
+    # Require the same three fields for every present Display class device.
+    # Never substitute just a model name, a default driver or a partially enumerated list.
+    if(-not ('DistributionDisplayDevices' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class DistributionDisplayDevices {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Key { public Guid fmtid; public uint pid; }
+    const string Display = "{4d36e968-e325-11ce-bfc1-08002be10318}";
+    const uint PresentClass = 0x100 | 0x200;
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern uint CM_Get_Device_ID_List_Size(out uint size, string filter, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern uint CM_Get_Device_ID_List(string filter, [Out] char[] ids, uint size, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern uint CM_Locate_DevNode(out uint dev, string id, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern uint CM_Get_DevNode_Property(uint dev, ref Key key, out uint type, [Out] byte[] data, ref uint size, uint flags);
+    static void Check(uint status) {
+        if(status != 0) throw new InvalidOperationException("Display identity unavailable (CM " + status + ")");
+    }
+    public static string[] Ids() {
+        Check(CM_Get_Device_ID_List_Size(out uint size, Display, PresentClass));
+        char[] ids = new char[size];
+        Check(CM_Get_Device_ID_List(Display, ids, size, PresentClass));
+        return new string(ids).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+    public static string Read(string id, string format, uint property) {
+        Check(CM_Locate_DevNode(out uint dev, id, 0));
+        var key = new Key { fmtid = new Guid(format), pid = property };
+        uint size = 4096;
+        var bytes = new byte[size];
+        Check(CM_Get_DevNode_Property(dev, ref key, out uint type, bytes, ref size, 0));
+        if(type != 18 || (size & 1) != 0) throw new InvalidOperationException("Invalid display property");
+        return Encoding.Unicode.GetString(bytes, 0, (int)size).TrimEnd('\0');
+    }
+}
+'@
+    }
+    foreach($id in [DistributionDisplayDevices]::Ids()){
+        [pscustomobject]@{
+            Name=[DistributionDisplayDevices]::Read($id,'a45c254e-df1c-4efd-8020-67d146a850e0',2)
+            DriverVersion=[DistributionDisplayDevices]::Read($id,'a8b865dd-2e3d-4094-ad97-e593a70c75d6',3)
+            # Win32_VideoController returns the case-insensitive instance ID in uppercase.
+            PNPDeviceID=$id.ToUpperInvariant()
+        }
+    }
+}
+
 # Unreadable inputs disable reuse and never grant it.
 function Get-FullValidationKey([string]$Product,[string]$Adapter) {
     try {
@@ -63,7 +122,7 @@ function Get-FullValidationKey([string]$Product,[string]$Adapter) {
                 $path=$context.($item[1]);$expected=$context.($item[2]);if($path){$actual=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant();if($actual -cne $expected){throw "standard $($item[0]) changed"};$inputs[$item[0]]=$actual}elseif($expected){throw "standard $($item[0]) missing"}
             }
         }
-        $devices=@(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object {
+        $devices=@(Get-DistributionVideoController | ForEach-Object {
             if(-not $_.Name -or -not $_.DriverVersion -or -not $_.PNPDeviceID){throw 'GPU identity incomplete'}
             [pscustomobject][ordered]@{name=[string]$_.Name;driverVersion=[string]$_.DriverVersion;pnpDeviceId=[string]$_.PNPDeviceID}
         } | Sort-Object -Property name,driverVersion,pnpDeviceId -CaseSensitive)
