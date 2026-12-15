@@ -411,7 +411,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         File.WriteAllText(Path.Combine(output, "ir-manifest.json"), generated.ManifestJson, new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(output, "diagnostics.json"), generated.DiagnosticsJson, new UTF8Encoding(false));
         File.WriteAllText(sourcePath, source, new UTF8Encoding(false)); string compiler = verifiedCompiler;
-        Compile(compiler, sourcePath, binary, "authoredMain", program.FullscreenFragment ? "fragment" : "compute", Path.Combine(output, "compiler.log"), cancellation,
+        bool fragment = program.FullscreenFragment && !(kind == RenderShaderKind.Color && ColorShaderAuthoring.DispatchDisplayFilter(program));
+        Compile(compiler, sourcePath, binary, "authoredMain", fragment ? "fragment" : "compute", Path.Combine(output, "compiler.log"), cancellation,
             (log, line) =>
             {
                 var diagnostic=generated.CompilerDiagnostic(log,line);

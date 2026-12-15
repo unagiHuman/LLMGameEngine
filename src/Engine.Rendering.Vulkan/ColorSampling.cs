@@ -126,7 +126,7 @@ public sealed unsafe partial class ForwardRenderer
     private DescriptorSetLayout ColorDescriptorLayout(EffectStep step)
     {
         if (step.Custom is null || step.Custom.Samples.Count == 0 && step.Custom.ComputePair is null &&
-            step.Custom.Shader?.Program.FullscreenFragment != true) return _effectDescriptorLayout;
+            step.Custom.Shader?.UsesFragmentStage != true) return _effectDescriptorLayout;
         var program = step.Custom.Shader!.Program;
         var resources=program.Resources;
         Func<string>? threeInputs = program.UsesThreeNumericPolicy || resources.Any(resource => resource.ThreeSampler is not null)
@@ -153,7 +153,7 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = standard - (int)samplerCount; i < standard; i++)
             bindings[i] = new((uint)i, DescriptorType.Sampler, 1, ShaderStageFlags.ComputeBit);
         for(int extra=0;extra<extras;extra++)bindings[standard+extra]=new((uint)ComputeShaderAuthoring.AdditionalOutputBinding(extra),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
-        var stage = program.FullscreenFragment ? ShaderStageFlags.FragmentBit : ShaderStageFlags.ComputeBit;
+        var stage = step.Custom.Shader.UsesFragmentStage ? ShaderStageFlags.FragmentBit : ShaderStageFlags.ComputeBit;
         for (int slot = 0; slot < count; slot++) bindings[slot].StageFlags = stage;
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
         Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl,threeInputs),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);

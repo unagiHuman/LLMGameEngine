@@ -103,6 +103,36 @@ public static partial class ColorShaderAuthoring
         !UsesView(program) && program.Resources.Any(r => r.ThreeSampler is { IsTarget: true }) &&
         !program.Parameters.Any(p => p.Name is "color" or "auxColor");
 
+    // A depth filter revisits a neighborhood for each output pixel. Dispatch
+    // these display-only filters in 8x8 tiles when no raster footprint is needed.
+    // Keep the fullscreen IR, image samplers and vector stores identical.
+    internal static bool DispatchDisplayFilter(ShaderProgram program)
+    {
+        if (!program.FullscreenFragment || !CanPackDisplay(program) || program.UsesGlslFragmentDerivatives)
+            return false;
+        string? depth = null;
+        foreach (var resource in program.ResourceData)
+        {
+            if (resource.ThreeSampler is not null) continue;
+            if (resource.Kind != "depth2D" || depth is not null) return false;
+            depth = resource.Name;
+        }
+        if (depth is null) return false;
+        int depthReads = 0, colorReads = 0;
+        foreach (var node in program.NodeData)
+        {
+            if (node.Operation is ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or
+                ShaderOperation.TextureFootprintLod or ShaderOperation.SampleImageImplicit or ShaderOperation.ThreeDepthCompare)
+                return false;
+            if (node.Operation != ShaderOperation.Sample2D) continue;
+            if (node.Name == depth) depthReads++;
+            else colorReads++;
+        }
+        // Use a static cost heuristic. Color-heavy composites with just a
+        // few depth taps measured faster on the existing fragment path.
+        return depthReads > 1 && depthReads > colorReads;
+    }
+
     // This target is already four contiguous 32-bit words per pixel.
     // One vector store keeps adjacent raster lanes on adjacent RGBA pixels.
     internal static bool VectorOutput(ShaderProgram program) =>
@@ -149,7 +179,7 @@ public static partial class ColorShaderAuthoring
     public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
         =>Wrap(program,generated,LegacyScalarBufferSampling);
     internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false,bool legacyPack=false,
-        bool legacyFragment=false)
+        bool legacyFragment=false, bool legacyDisplayFragment=false)
     {
         Validate(program);
         if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || ComputeShaderAuthoring.WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
@@ -170,6 +200,7 @@ public static partial class ColorShaderAuthoring
         bool vectorOutput = VectorOutput(program);
         bool attachment = !legacyFragment && program.FullscreenFragment && program.UsesThreeGpuMath &&
             program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear;
+        bool fragment = program.FullscreenFragment && (legacyDisplayFragment || !DispatchDisplayFilter(program));
         string fragmentEntry = attachment
             ? FragmentEntry.Replace("void authoredMain(float4 position:SV_Position)", ColorAttachmentEntry)
             : FragmentEntry;
@@ -184,7 +215,7 @@ public static partial class ColorShaderAuthoring
             "[[vk::binding(4,0)]] StructuredBuffer<float> auxValues;") + "\n" + UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
-        """ + "\n" + (pack && !legacyPack ? DisplayImageBinding : "") + (program.FullscreenFragment ? fragmentEntry : """
+        """ + "\n" + (pack && !legacyPack ? DisplayImageBinding : "") + (fragment ? fragmentEntry : """
         [shader("compute")]
         [numthreads(8,8,1)]
         void authoredMain(uint3 tid:SV_DispatchThreadID)

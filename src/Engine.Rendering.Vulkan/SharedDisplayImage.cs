@@ -85,7 +85,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateSharedGpuPublication(target);
         var slot = target.Slot;
-        var stage = step.Custom!.Shader!.Program.FullscreenFragment
+        var stage = step.Custom!.Shader!.UsesFragmentStage
             ? PipelineStageFlags.FragmentShaderBit : PipelineStageFlags.ComputeShaderBit;
         SharedGpuNative.Barrier(_vk, _command, slot.Image,
             slot.Initialized ? ImageLayout.General : ImageLayout.Undefined, ImageLayout.General,
