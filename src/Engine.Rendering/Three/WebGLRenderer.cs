@@ -413,6 +413,7 @@ public static partial class THREE
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
 
             if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
+            initialViewPasses = false;
             var render = commands[mainDraw];
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
             if (treeChanged) Collect();

@@ -251,8 +251,8 @@ public sealed partial class ColorPipelineBuilder
                 s is not { Kind: "depth2D", DepthProducer: null }
                 && s.ForwardShadowLightId is null)
                 throw new RenderContractException("GLSL_SCREEN_TARGET_SAMPLE", "A GlslScreenTarget can read main depth, a named Forward sun, and numerical textures: " + r.Name + ".");
-            if (glsl && !screen && s.Kind != "storageBuffer")
-                throw new RenderContractException("GLSL_PASS_SAMPLE_RESOURCE", "GLSL prepasses require a numerical target, data texture or own previous frame: " + r.Name + ".");
+            if (glsl && !screen && s.Kind != "storageBuffer" && !RenderViews.IsPostSamplerLayout(s.Asset))
+                throw new RenderContractException("GLSL_PASS_SAMPLE_RESOURCE", "GLSL prepasses require a numerical target, data texture, previous frame or earlier Forward view: " + r.Name + ".");
             if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||pair.OtherResources().Contains(b.ResourceId,StringComparer.Ordinal)))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");if(glsl&&!output.PostRasterGlsl)OwnBuffer(b,RenderBufferUsage.StorageRead);else ReadBuffer(b,RenderBufferUsage.StorageRead);}
             OwnSurface(s);
             if(s.Producer is {} c)Own(c);if(s.DepthProducer is {} d&&d.Owner!=this||s.HistoryHandle is {} h&&h.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");

@@ -756,9 +756,19 @@ A Three material or post pass exceeded a Vulkan descriptor limit on the selected
 
 Remove or combine the named inputs in that program. If splitting the work into passes, budget the intermediate target as well. The scene input budget, native allocation budget and heap limits are checked separately.
 
+## Three render targets
+
+| Diagnostic | What to check |
+|---|---|
+| `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
+| `THREE_TARGET_RASTER_SAMPLER` | Clamp both axes of a scene target. Use `generateMipmaps` with a mip `minFilter` and match its within-level filter to `magFilter`. |
+| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked dimensions of mipmapped offscreen views and numerical targets. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
+| `RENDER_VIEW_POST_SAMPLE`, `RENDER_VIEW_POST_ORDER`, `RENDER_VIEW_READ_ORDER` | Bind a matching view plane and filter. Draw the producing camera before the numerical reader. A shadow caster or earlier view cannot consume a field that still needs that draw. |
+| `THREE_TARGET_FEEDBACK`, `THREE_SAMPLER_ORDER` | Sample a distinct target after its producer. Use separate destinations for each adjacent pair of reads and writes. |
+
 ## THREE_DEPTH_PREPASS_SKIPPED
 
-With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
+New binary skeletons use `Off`. With `Main` selected in `skeleton-depth-prepass.txt`, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
 
 ## THREE_INSTANCED_MESH_SPLIT
 

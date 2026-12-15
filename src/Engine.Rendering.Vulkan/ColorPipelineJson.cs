@@ -86,7 +86,7 @@ public static class ColorPipelineJson
                     int width=b.GetProperty("width").GetInt32(),height=b.GetProperty("height").GetInt32();
                     int layerRows=ReadLayerRows(b,version),sliceHeight=ReadSliceHeight(b,version);
                     bool orderedPost = b.TryGetProperty("postRasterGlsl", out var postRaster) && postRaster.GetBoolean();
-                    if (orderedPost && (mipFilter != TextureMipFilter.None || layerRows != 0 || sliceHeight != 0 ||
+                    if (orderedPost && (layerRows != 0 || sliceHeight != 0 ||
                         lifetime != RenderResourceLifetime.FrameTransient || format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float) ||
                         b.TryGetProperty("dataTexture", out _)))
                         throw new RenderContractException("GLSL_TARGET_LAYOUT");
@@ -102,7 +102,7 @@ public static class ColorPipelineJson
                         buffer.MipFilter = mipFilter;
                         buffer.PostRasterGlsl = orderedPost;
                         buffer.IsDeclaredGlslTarget = orderedPost || numericLayout.IsExtended;
-                        if (mipFilter != TextureMipFilter.None)
+                        if (mipFilter != TextureMipFilter.None && width > 0)
                             builder.SceneScaleBudget?.ValidateInput(NumericTextureStorage.Bytes(width,height,format,mipFilter));
                         buffers.Add(id, buffer);
                         continue;

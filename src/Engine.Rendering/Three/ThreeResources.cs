@@ -99,7 +99,7 @@ public static partial class THREE
             if (first.Kind == SourceKind.NumericTarget && texture is RenderTargetTexture numeric)
             {
                 for (int j = Math.Min(reader, draws.Count) - 1; j >= 0; j--)
-                    if (draws[j].Target == numeric.Target)
+                    if (draws[j].Target == numeric.Target && !draws[j].LoadsTarget)
                         return first with { Id = AttachmentId(draws[j].Id, numeric.Location) };
                 return first;
             }
@@ -148,13 +148,17 @@ public static partial class THREE
                 }
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
-                if (kind == SourceKind.ColorPass && (target.type == HalfFloatType ||
+                // A resolved view with mips is copied into a numerical field. Its
+                // depth plane still uses the original view and its own sampler.
+                bool mipView = kind == SourceKind.View && !target.DepthOnly && target.texture.generateMipmaps;
+                if (kind == SourceKind.ColorPass && (target.type == HalfFloatType || target.texture.generateMipmaps ||
                     (draw.Layout!.Value.Width, draw.Layout.Value.Height) != viewport))
                     postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
                 if (!target.DepthOnly)
                     foreach (var color in target.textures)
                         sources.Add(color, new(AttachmentId(draw.Id, color.Location),
-                            color.Location != 0 && kind == SourceKind.Main ? SourceKind.RasterAttachment : kind, color, RenderViewPlane.Color));
+                            color.Location != 0 && kind == SourceKind.Main ? SourceKind.RasterAttachment :
+                            mipView ? SourceKind.NumericTarget : kind, color, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
@@ -192,18 +196,15 @@ public static partial class THREE
             cubeMaterialInputs = cubeReaders.ToArray();
 
             var postReaders = new List<RenderViewPostInput>();
-            bool hasRaster = false;
+            AddMipViewReaders(declaration, mainDraw, postReaders);
             for (int i = 0; i < declaration.Length; i++)
             {
                 var draw = declaration[i];
-                hasRaster |= draw.Scene is not null;
                 if (draw.Material is not { } material) continue;
                 if (!material.UsesFullscreenVertex() || material.UsesTranslucentProgram)
                     throw ThreeContract.Unsupported(draw.Label + " FullScreenQuad.material",
                         "Use the fullscreen built-in vertex shader and an opaque fragmentShader.");
                 bool numerical = draw.Target is { } target && sources[target.texture].Kind == SourceKind.NumericTarget;
-                if (numerical && hasRaster)
-                    throw ThreeContract.Unsupported(draw.Label + " numeric target order", "Draw fixed-size fullscreen targets before scene cameras.");
                 foreach (var name in material.SamplerNames)
                 {
                     var texture = PassTexture(draw, name);
@@ -223,9 +224,9 @@ public static partial class THREE
                         { Hint = numerical && source.Kind == SourceKind.NumericTarget
                             ? "Write to another WebGLRenderTarget and read this one, or swap two targets each frame ([prev, dst] = [dst, prev])."
                             : "Draw the target before reading it in the same frame." };
-                    if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget))
+                    if (numerical && source.Kind is not (SourceKind.Data or SourceKind.NumericTarget or SourceKind.View))
                         throw ThreeContract.Unsupported($"{draw.Id}/{name} numerical target sample",
-                            "Render numerical targets before the scene and read only DataTexture or an earlier numerical target.");
+                            "Read a DataTexture, a numerical target or an earlier offscreen scene view.");
                     if (source.Kind == SourceKind.View)
                         postReaders.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
                         {
@@ -249,6 +250,16 @@ public static partial class THREE
                 foreach (var image in resources.Images) _ = RequireSource(image, "TextureLoader");
             }
             if (ScreenBackground is { } background) _ = RequireSource(background, "Scene.background");
+        }
+
+        private static void AddMipViewReaders(ThreeDraw[] draws, int main, List<RenderViewPostInput> readers)
+        {
+            for (int i = 0; i < main; i++)
+            {
+                var draw = draws[i];
+                if (draw.Scene is null || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.generateMipmaps: true }) continue;
+                readers.Add(new(draw.Id, "resolvedColor", draw.Id) { Filter = TextureFilter.Nearest });
+            }
         }
 
         private void FreezeTargetColorUsage()
@@ -283,7 +294,9 @@ public static partial class THREE
             {
                 var target = draw.Target!;
                 string reason;
-                if (target.DepthOnly)
+                if (target.texture.generateMipmaps && !target.DepthOnly)
+                    reason = "kept (mip generation)";
+                else if (target.DepthOnly)
                     reason = "omitted (explicit depthOnly)";
                 else if (direct.TryGetValue(target, out string? reader))
                     reason = $"kept (color sampler '{reader}')";
@@ -342,7 +355,7 @@ public static partial class THREE
                         $"Sampler '{name}' needs a recorded MRT producer. Render all attachments before sampling textures[i].");
                 if (target.format == RedFormat || target.texture.generateMipmaps)
                     throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
-                        "Record RedFormat or mipmapped targets as fullscreen draws before the first scene render.");
+                        "Record the producer during Cook. Use RedFormat on a numerical fullscreen draw before the main camera.");
                 if (texture is DepthTexture depth)
                 {
                     if (depth != cooked.Layout.Depth || depth.Layout != cooked.Layout.DepthSampler)

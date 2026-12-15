@@ -10,4 +10,4 @@ Windows Vulkan Forward の骨組みに `GameRules.cs` と `AuthorShaders` の2�
 
 起動前に `M2_RENDER_LEVEL=2` を設定すると各軸の 1/4 で比較できます。`M2_FIXED_DITHER=1` は等倍・4ステップ・画素固定のディザで比較するモードです。
 
-画面連動ターゲットはフレーム内で一時使用します。GLSL の固定サイズの先行描画、ジオメトリ、材質、History の入力には使えません。Compute に渡せる入力は主深度、名前付き Forward 太陽影、数値テクスチャです。WebGPU、Deferred、MSAA は `GLSL_SCREEN_TARGET_UNSUPPORTED` で拒否されます。
+画面連動ターゲットはフレーム内で一時使用します。GLSL の固定サイズの先行描画、ジオメトリ、材質、History の入力には使えません。Compute に渡せる入力は主深度、名前付き Forward 太陽影、数値テクスチャです。Windows Vulkan Forward の主色は MSAA 解決後に使えます。WebGPU、Deferred は `GLSL_SCREEN_TARGET_UNSUPPORTED` で拒否されます。

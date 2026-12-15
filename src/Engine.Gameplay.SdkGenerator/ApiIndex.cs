@@ -224,7 +224,7 @@ internal static class ApiIndex
         new(["Engine.Rendering.RenderSceneFrame", "Engine.Rendering.ForwardFrameInput", "Engine.Rendering.Vulkan.ShaderDevelopmentCooker"],
             ["WithDepthPrepass", "CookColorDepthCoverage", "depth prepass", "skeleton-depth-prepass.txt", "SKELETON_DEPTH_PREPASS", "FORWARD_DEPTH_PREPASS_FALLBACK"],
             "docs/render-performance.md#main-view-depth-prepass",
-            "New binary game skeletons select Main in skeleton-depth-prepass.txt. Select Off to disable the prepass. Existing skeletons without the file use Off. Custom hosts can use WithDepthPrepass and cook the coverage fragment for authored cutouts."),
+            "New game-skeleton and game-three projects select Off in skeleton-depth-prepass.txt. Select Main to cook coverage and enable the depth prepass. Existing skeletons without the file use Off. Custom hosts can use WithDepthPrepass and cook the coverage fragment for authored cutouts."),
         new(["Engine.Rendering.ForwardMesh", "Engine.Rendering.Vulkan.ForwardRenderer", "Engine.Rendering.Vulkan.GpuProfileMemory"],
             ["PipelineMemoryObservation", "static mesh memory placement", "device local geometry", "vertex index VRAM", "geometry host fallback"],
             "docs/render-performance.md#static-mesh-memory",

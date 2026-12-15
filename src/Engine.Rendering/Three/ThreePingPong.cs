@@ -120,10 +120,11 @@ public static partial class THREE
                 pingPongQuads.Add(material);
                 i = end - 1;
             }
-            var seen = new HashSet<WebGLRenderTarget>();
+            // Distinct materials can seed a → b → a without previous-frame feedback.
+            var seen = new HashSet<(WebGLRenderTarget, ShaderMaterial)>();
             foreach (var draw in declaration.Take(mainDraw))
-                if (draw.Material != null && !seen.Add(draw.Target!) && !iterations.Any(chain => chain.Includes(draw.Target)))
-                    throw new RenderContractException("THREE_TARGET_SWAP", $"{draw.Id}: to write a numerical target again, alternate two targets and read the opposite one at each step.");
+                if (draw.Material is { } shader && !seen.Add((draw.Target!, shader)) && !iterations.Any(chain => chain.Includes(draw.Target)))
+                    throw new RenderContractException("THREE_TARGET_SWAP", $"{draw.Id}: to write the same numerical target with the same material again, alternate two targets and read the opposite one at each step.");
         }
 
         private void DetectPingPongs()
@@ -199,6 +200,7 @@ public static partial class THREE
                         continue;
                     }
                     if (!sources.TryGetValue(original, out var source) || source.Kind != SourceKind.NumericTarget || value != original) continue;
+                    source = LatestWrite(declaration, i, original, source);
                     int producer = original is RenderTargetTexture { Location: > 0 } extra
                         ? Array.FindIndex(declaration, pass => pass.Target == extra.Target)
                         : Array.FindIndex(declaration, pass => pass.Id == source.Id);

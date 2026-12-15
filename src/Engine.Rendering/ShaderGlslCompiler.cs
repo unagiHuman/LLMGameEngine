@@ -2182,7 +2182,7 @@ public sealed partial class ShaderGlslCompiler
                     var dy = footprint is null ? graph.FragmentDerivativeY(uv, at) : math.As<ShaderFloat2>(footprint.Dy, at);
                     return new("vec4", ShaderGlslArithmetic.From(imageSampling.SampleWithGradients(imageUv, dx, dy)));
                 }
-                if (resource.ThreeTarget) uv = graph.ToThreeTargetUv(uv, at);
+                if (resource.ThreeTarget) uv = graph.ThreeSampleUv(resource, uv, at);
                 bool image = resource.Binding.Kind == "texture2D";
                 if (image && name != "textureLod" && !(post || passEntry || vertexEntry))
                 {
@@ -2204,6 +2204,8 @@ public sealed partial class ShaderGlslCompiler
                 {
                     if (!image && resource.Binding.NumericTexture.MipFilter == TextureMipFilter.None)
                         diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                    else if ((post || passEntry) && graph.ThreeMipTargets?.Contains(resource.Binding.Name) == true)
+                        lod = graph.ThreeFullscreenLod(resource, uv, passEntry, at);
                     else if (post || passEntry || vertexEntry)
                         diagnostics.Add(new("SHADER_GLSL_IMPLICIT_LOD_STAGE","warning",
                             "Implicit LOD is unavailable in this stage. This sample uses LOD 0.",Source:at,Hint:"Use textureLod for an explicit LOD."));

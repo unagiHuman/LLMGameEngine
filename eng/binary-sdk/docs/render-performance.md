@@ -197,7 +197,7 @@ Call `RenderSceneFrame.WithColorShadowPcfRadiusLimit(radius)` or set `ForwardFra
 
 ### Main-view depth prepass
 
-New binary game skeletons generate `skeleton-depth-prepass.txt` with `Main` to Cook coverage fragments and use the prepass. Set the file to `Off` to disable it. Existing skeletons and products without the file use `Off`. Rebuild or restart the development session after changing the setting. A custom host can set `ShaderDevelopmentCooker.CookColorDepthCoverage` and use `RenderSceneFrame.WithDepthPrepass()` or `ForwardFrameInput.DepthPrepass`.
+New `game-skeleton` and `game-three` projects generate `skeleton-depth-prepass.txt` with `Off`. Set the file to `Main` to Cook coverage fragments and use the prepass. Existing skeletons and products without the file use `Off`. Rebuild or restart the development session after changing the setting. A custom host can set `ShaderDevelopmentCooker.CookColorDepthCoverage` and use `RenderSceneFrame.WithDepthPrepass()` or `ForwardFrameInput.DepthPrepass`.
 
 Opaque geometry writes depth first. Authored HDR cutouts use the color vertex program and a reduced fragment that preserves the authored alpha, discard, centroid UV and alpha-to-coverage equation. The color pass uses equal depth with depth writes disabled. The renderer falls back to the original opaque pass when the queue contains unsupported depth, color-write or stencil state, a standard alpha cutoff, an authored fragment depth, or a cutout without a compatible coverage product. The first material fallback per renderer reports `FORWARD_DEPTH_PREPASS_FALLBACK` with the material and reason. Check coplanar surfaces and MSAA edges in production scenes.
 

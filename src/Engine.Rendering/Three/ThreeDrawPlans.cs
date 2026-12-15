@@ -41,6 +41,10 @@ public static partial class THREE
         {
             cookDraws = declaration;
             cookMain = mainDraw;
+            // CapturePrograms executes the initial callback on the CPU. A one-time
+            // view → numerical bake still needs its first submission to the GPU.
+            initialViewPasses = cookDraws.Take(cookMain).SkipWhile(draw => draw.Scene is null)
+                .Any(draw => draw.Material is not null);
             intermediatePasses = cookDraws.Skip(cookMain + 1).SkipLast(1).Select(draw => draw.Id)
                 .Concat(optionalColors.Select(variant => variant.Id)).ToArray();
             var materials = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads)
@@ -110,6 +114,8 @@ public static partial class THREE
                 $"{detail} has no remaining Cook declaration. cook 時のフレーム（時刻 0、初期の視点）で、その描画を一度呼んでおく。要らないフレームでは呼ばずに飛ばせばよい");
         }
 
+        private bool initialViewPasses;
+
         private void KeepSkippedTargets()
         {
             if (commands.Count == cookDraws.Length) return;
@@ -122,7 +128,9 @@ public static partial class THREE
                 var draw = cookDraws[i];
                 if (draw.Target is not { } target || draw.LoadsTarget || i == cookMain) continue;
                 var layout = TargetLayout.Capture(target);
-                commands.Insert(next++, draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
+                commands.Insert(next++, initialViewPasses && i < cookMain
+                    ? draw with { Layout = layout }
+                    : draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
             }
         }
 
@@ -386,7 +394,11 @@ public static partial class THREE
                 var target = draw.Target!;
                 var layout = draw.Layout!.Value;
                 bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), (RenderMsaaSamples)target.samples, limit - bytes);
-                if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View)
+                if (target.texture.generateMipmaps && (layout.Width != cookedTargets[target].Layout.Width ||
+                    layout.Height != cookedTargets[target].Layout.Height))
+                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Mipmapped offscreen views keep their cooked field dimensions.");
+                if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View &&
+                    !(source.Kind == SourceKind.NumericTarget && target.texture.generateMipmaps && source.Id == draw.Id))
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
                 viewTargets.Add(draw.Id);
                 _ = PerViewCamera(draw);
@@ -418,6 +430,7 @@ public static partial class THREE
                         { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
                     }
             var postInputs = new List<RenderViewPostInput>();
+            AddMipViewReaders(draws, main, postInputs);
             foreach (var draw in draws)
                 if (draw.Material is { } material)
                     foreach (var (name, original) in material.Samplers)
@@ -488,12 +501,12 @@ public static partial class THREE
             while (expected < cookMain && cookDraws[expected].Material is null) expected++;
             if (expected < cookMain) throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "A cooked numerical fullscreen pass is missing.");
 
-            if (postTargets.Count != 0)
+            if (postTargets.Count != 0 || draws[main].Target?.texture.generateMipmaps == true)
             {
                 // Storage-buffer layout is part of the cooked sampler ABI.
                 // Resizing its declared extent does not change the shader or its producer.
                 if (draws.Length - main != cookDraws.Length - cookMain)
-                    throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked fullscreen pass chain when using reduced or HalfFloat targets.");
+                    throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked fullscreen pass chain when using reduced, HalfFloat or mipmapped targets.");
                 for (int i = main + 1; i < draws.Length; i++)
                 {
                     var draw = draws[i];
@@ -518,8 +531,6 @@ public static partial class THREE
                 if (draw.Target is { } target)
                 {
                     pass = draw.Id;
-                    if (target.texture.generateMipmaps)
-                        throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Use the cooked intermediate pass order, with each slot once and no mipmaps.");
                     active.Add(pass);
                 }
                 foreach (var (name, original) in material.Samplers)
