@@ -746,7 +746,7 @@ Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/REA
 
 ## THREE_DATA_BUDGET
 
-Three Cook uses the available device-local Vulkan heap to set the scene input and Canvas limits. `DEVICE_BUDGET_INPUT` and `THREE_CANVAS_SIZE` identify the required bytes and current cap. Reduce the texture data or set `skeleton-three-data-budget.txt` to a higher whole MiB value within the reported device cap, then rebuild or restart. The native resource budget remains in force.
+Three Cook uses the available bytes of the largest device-local heap for scene input, Canvas and native memory. `DEVICE_BUDGET_INPUT`, `THREE_TEXTURE_BUDGET` and `THREE_CANVAS_SIZE` report the requested resource and bytes. Check the image dimension or layer limit, free memory or remove a lower `skeleton-three-data-budget.txt` limit and rebuild or restart. Runtime allocation checks still account for active owners and upload staging.
 
 `THREE_BILLBOARD_*` and `THREE_POINT_*` report a `Points` or `Sprite` material that was not cooked in `Create()`, a changed cooked layout, or a point attribute without one item per position. `THREE_RAYCAST_*` names the unsupported target, camera or range. `THREE_GEOMETRY_DISPOSED`, `THREE_TEXTURE_DISPOSED` and `THREE_TARGET_DISPOSED` report a disposed resource that is still drawn. `THREE_OVERLAY_CLEAR` reports `clearColor()` after a draw or `clearDepth()` before a target or fullscreen draw; `THREE_OVERLAY_ORDER`, `THREE_OVERLAY_POST` and `THREE_OVERLAY_BACKGROUND` report a screen overlay that is not the last screen draw, follows fullscreen passes or has a background; `TARGET_RENDER_OVERLAY_PIPELINE` reports an overlay with MSAA, TAA or a separate transparent pass. `THREE_CANVAS_FONT` reports a `ctx.font` that is not `[italic] [bold|100-900] <size>px|pt|em <family>`; `THREE_CANVAS_GLYPH` names a character outside the bundled Lato Regular; `THREE_CANVAS_TEXT_ALIGN` and `THREE_CANVAS_TEXT_BASELINE` report other values. See `threejs-differences.md`.
 
@@ -756,9 +756,19 @@ A Three material or post pass exceeded a Vulkan descriptor limit on the selected
 
 Remove or combine the named inputs in that program. If splitting the work into passes, budget the intermediate target as well. The scene input budget, native allocation budget and heap limits are checked separately.
 
+## Three render targets
+
+| Diagnostic | What to check |
+|---|---|
+| `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
+| `THREE_TARGET_RASTER_SAMPLER` | Clamp both axes of a scene target. Use `generateMipmaps` with a mip `minFilter` and match its within-level filter to `magFilter`. |
+| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked dimensions of mipmapped offscreen views and numerical targets. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
+| `RENDER_VIEW_POST_SAMPLE`, `RENDER_VIEW_POST_ORDER`, `RENDER_VIEW_READ_ORDER` | Bind a matching view plane and filter. Draw the producing camera before the numerical reader. A shadow caster or earlier view cannot consume a field that still needs that draw. |
+| `THREE_TARGET_FEEDBACK`, `THREE_SAMPLER_ORDER` | Sample a distinct target after its producer. Use separate destinations for each adjacent pair of reads and writes. |
+
 ## THREE_DEPTH_PREPASS_SKIPPED
 
-With the Three main depth prepass enabled, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
+New binary skeletons use `Off`. With `Main` selected in `skeleton-depth-prepass.txt`, this informational line gives the material or ordered pass and the reason it uses the normal draw. Examples include custom depth writes, an incompatible cutout coverage shader and explicit ordered draws into one target. Eligible draws elsewhere in the opaque queue still use the prepass. The ordinary Forward path continues to report `FORWARD_DEPTH_PREPASS_FALLBACK` when its whole queue requires normal drawing.
 
 ## THREE_INSTANCED_MESH_SPLIT
 
@@ -1044,7 +1054,7 @@ The GLSL parser or lowering pass rejected the indicated syntax, numeric signatur
 
 `THREE_SHADER_GLSL` identifies the material by `material.name` or by its C# construction site. `SHADER_GLSL_CONTROL_IR` can identify the output and the region that owns its value. For a local used after the region, declare the variable before the branch or loop and assign it within the region. `SHADER_GLSL_CONTROL_EAGER` identifies a branch that still evaluates both paths. In a Three cutout material, the location and reason refer to the color pass. `SHADER_GLSL_DISCARD_DEFERRED` identifies color shading that needs a derivative or an implicit mip footprint the compiler cannot move ahead of the final cutout. Move that calculation before `discard`, or use `textureGrad` with gradients computed before `discard` or `textureLod`. Shadow coverage keeps its separate cutout checks.
 
-`THREE_SHADER_UNIFORM_ARRAY_LENGTH` identifies the uniform and the declared and supplied sizes. Use a C# array with the declared length, between 1 and 256 elements (64 for `Matrix4[]`); split larger tables or move them to a `DataTexture`. `THREE_SHADER_DEFINE` identifies an invalid define key or a multiline replacement. With `THREE_SHADER_DEFINES_CHANGED`, apply the new definitions in the scene declaration and run a development update or Cook. For `SHADER_GLSL_INCLUDE`, check the chunk name in the diagnostic. Three supports the definitions listed under [Defines and chunks](threejs-differences.md).
+`THREE_SHADER_UNIFORM_ARRAY_LENGTH` identifies the uniform and the declared and supplied sizes. Use a C# array with the declared length, within the GPU uniform buffer range (16 bytes per scalar or vector, 64 per `Matrix4`); split larger tables or move them to a `DataTexture`. `THREE_SHADER_DEFINE` identifies an invalid define key or a multiline replacement. With `THREE_SHADER_DEFINES_CHANGED`, apply the new definitions in the scene declaration and run a development update or Cook. For `SHADER_GLSL_INCLUDE`, check the chunk name in the diagnostic. Three supports the definitions listed under [Defines and chunks](threejs-differences.md).
 
 `GAME_DEV_THREE_ASSET_TIER3` indicates a change to the scene's glTF/HDR inputs or their contents. If a loaded file changed, the development log includes its path. The new process prepares its own cooked scene before taking over.
 
@@ -1107,7 +1117,7 @@ The Shader compiler or package check found a missing tool, invalid product, unsu
 
 Fix: Read the first Cook diagnostic, use the pinned SDK and matching target, and trim the named nodes or resources when a budget is exceeded. Regenerate the shader and keep the binary and reflection from one Cook.
 
-For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the requested entries or bytes, the limit and the largest completed package. `SHADER_PRODUCT_BUDGET` identifies the material or pass and the generated file's size and limit. Set `material.name` to make that location easier to find. Share GLSL with different uniforms to reduce entry count, or simplify or split a large shader. Cook on a Vulkan adapter with more available device memory to increase a smaller automatic budget. The existing per-shader IR limit also applies.
+For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the required cache bytes and available device memory. The cache has no separate entry quota on a Forward device. `SHADER_PRODUCT_BUDGET` names the program, file size and applicable shader limit. Give the material a name to locate it. The saved shader IR contract still applies.
 
 API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
 

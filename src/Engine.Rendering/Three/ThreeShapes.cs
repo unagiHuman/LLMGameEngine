@@ -26,7 +26,7 @@ public static partial class THREE
 
         internal void Apply(BufferGeometry geometry)
         {
-            RenderDeclarationBudget.Check(checked((long)Count * 32 + (long)Index.Count * 4));
+            RenderDeclarationBudget.Check(checked((long)Count * 32 + (long)Index.Count * 4), InputLimit);
             geometry.setAttribute("position", new Float32BufferAttribute(Position.ToArray(), 3));
             geometry.setAttribute("normal", new Float32BufferAttribute(Normal.ToArray(), 3));
             geometry.setAttribute("uv", new Float32BufferAttribute(Uv.ToArray(), 2));
@@ -280,7 +280,7 @@ public static partial class THREE
             float r = ToFloat(radius);
             int divisions = checked(Math.Max(0, FloorToInt(detail)) + 1);
             long count = checked(indices.Count / 3 * 3L * divisions * divisions);
-            RenderDeclarationBudget.Check(checked(count * 32));
+            RenderDeclarationBudget.Check(checked(count * 32), InputLimit);
             var position = new float[checked((int)(count * 3))];
             var uv = new float[checked((int)(count * 2))];
             int row = 0;

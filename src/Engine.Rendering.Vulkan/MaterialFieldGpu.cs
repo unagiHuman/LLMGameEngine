@@ -174,7 +174,32 @@ public sealed unsafe partial class ForwardRenderer
             if(accesses.Length!=pass.Accesses.Length)passes[index]=pass with{Accesses=accesses};
         }
         var prepasses=passes.Where(pass=>IsSourcePrepass(pass.Id)).ToArray();
-        passes.RemoveAll(pass=>IsSourcePrepass(pass.Id));passes.InsertRange(0,prepasses);
+        passes.RemoveAll(pass=>IsSourcePrepass(pass.Id));
+        var deferredFields = _pipelinePaths.ColorPipeline.ViewDependentResources;
+        if (deferredFields.Count == 0)
+        {
+            passes.InsertRange(0, prepasses);
+            return;
+        }
+
+        // These dispatches consume offscreen Forward draws. Keep them in dependency
+        // order, after shadow publication and before the main camera reads their fields.
+        int forward = passes.FindIndex(pass => pass.Id == "forward-pass");
+        if (forward < 0) throw new RenderContractException("RENDER_VIEW_POST_ORDER", "View inputs require Forward.");
+        bool NeedsView(GraphPass pass) => pass.Accesses.Any(a => a.Access == "compute-write" && deferredFields.Contains(a.ResourceId));
+        var pending = prepasses.Where(NeedsView).ToArray();
+        var shadow = passes.First(pass => pass.Id == "shadow-pass");
+        // The library lists every potential caster, including materials on
+        // non-casting objects. RecordShadow checks the actual caster before use.
+        passes[passes.IndexOf(shadow)] = shadow with
+        {
+            Accesses = shadow.Accesses.Where(a => !deferredFields.Contains(a.ResourceId)).ToArray()
+        };
+        for (int i = 0; i < pending.Length; i++)
+            if (_pipelinePaths.ColorPipeline.ViewReaderPasses.Contains(pending[i].Id))
+                pending[i] = pending[i] with { Accesses = [..pending[i].Accesses, new("shadow", "sampled-read")] };
+        passes.InsertRange(forward, pending);
+        passes.InsertRange(0, prepasses.Where(pass => !NeedsView(pass)));
     }
 
     private static bool FragmentReadsField(MaterialShaderPackage package,string name)

@@ -52,7 +52,8 @@ public sealed class ForwardSceneLighting
 {
     private readonly Vector4[] parameters;
     public RenderLighting DirectLights { get; }
-    public RenderHemisphereLight? Hemisphere { get; }
+    public RenderHemisphereLight? Hemisphere => Hemispheres.Count == 0 ? null : Hemispheres[0];
+    public IReadOnlyList<RenderHemisphereLight> Hemispheres { get; }
     public IReadOnlyDictionary<string, ForwardLightFalloff> Falloff { get; }
     public const int MaximumLocalShadows = 4;
     public IReadOnlyDictionary<string, ForwardLightShadow> LocalShadows { get; }
@@ -70,7 +71,7 @@ public sealed class ForwardSceneLighting
     });
     internal static void PrepareRectLookup() => _ = RectLookup.Value;
     public IReadOnlyList<RenderRectAreaLight> RectAreaLights { get; }
-    private int PunctualAndHemisphereCount => DirectLights.Count + (Hemisphere is null ? 0 : 1);
+    private int PunctualAndHemisphereCount => DirectLights.Count + Hemispheres.Count;
     public int Count => PunctualAndHemisphereCount + RectAreaLights.Count;
     internal ReadOnlySpan<byte> BufferData => MemoryMarshal.AsBytes(parameters.AsSpan());
 
@@ -89,13 +90,20 @@ public sealed class ForwardSceneLighting
     public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
         IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows,
         IReadOnlyDictionary<string, Texture2DAsset>? spotCookies, IEnumerable<RenderRectAreaLight>? rectAreaLights)
+        : this(directLights, falloff, localShadows, spotCookies, rectAreaLights, hemisphere is null ? [] : [hemisphere]) { }
+
+    internal ForwardSceneLighting(RenderLighting directLights, IReadOnlyDictionary<string, ForwardLightFalloff>? falloff,
+        IReadOnlyDictionary<string, ForwardLightShadow>? localShadows, IReadOnlyDictionary<string, Texture2DAsset>? spotCookies,
+        IEnumerable<RenderRectAreaLight>? rectAreaLights, RenderHemisphereLight[] hemispheres)
     {
         ArgumentNullException.ThrowIfNull(directLights);
         DirectLights = directLights;
-        Hemisphere = hemisphere;
-        var rectangles = rectAreaLights?.Take(MaximumRectAreaLights + 1).ToArray() ?? [];
-        if (rectangles.Length > MaximumRectAreaLights)
-            throw new RenderContractException("FORWARD_RECT_AREA_CAPACITY", $"At most {MaximumRectAreaLights} rectangle lights per scene.");
+        Hemispheres = Array.AsReadOnly(hemispheres);
+        int rectangleLimit = directLights.DeviceBudget is { } budget
+            ? (int)Math.Min(16_777_216, budget.InputBytes / 64) : MaximumRectAreaLights;
+        var rectangles = rectAreaLights?.Take(rectangleLimit + 1).ToArray() ?? [];
+        if (rectangles.Length > rectangleLimit)
+            throw new RenderContractException("FORWARD_RECT_AREA_CAPACITY", $"At most {rectangleLimit} rectangle lights per scene.");
         if (rectangles.Any(light => light is null)) throw new RenderContractException("FORWARD_RECT_AREA_VALUE");
         RectAreaLights = System.Array.AsReadOnly(rectangles.OrderBy(light => light.Id, StringComparer.Ordinal).ToArray());
         if (Count > (directLights.DeviceBudget is null ? RenderLighting.MaximumLights : 16_777_216))
@@ -117,7 +125,7 @@ public sealed class ForwardSceneLighting
             }
         }
         Falloff = new ReadOnlyDictionary<string, ForwardLightFalloff>(values);
-        if (localShadows?.Count > MaximumLocalShadows)
+        if (directLights.DeviceBudget is null && localShadows?.Count > MaximumLocalShadows)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_CAPACITY", $"At most {MaximumLocalShadows} lights may share the Forward shadow array.");
         var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
         if (localShadows is not null)
@@ -126,7 +134,7 @@ public sealed class ForwardSceneLighting
                 if (localShadows.TryGetValue(light.Id, out var value))
                 {
                     if (value is null) throw new RenderContractException("FORWARD_LOCAL_SHADOW_PROJECTION", $"Light '{light.Id}' requires shadow settings.");
-                    value.Validate(light);
+                    value.Validate(light, directLights.DeviceBudget is not null);
                     shadows.Add(light.Id, value);
                 }
             if (shadows.Count != localShadows.Count)
@@ -184,7 +192,7 @@ public sealed class ForwardSceneLighting
             if (cookie is not null)
                 cookieOffset = PackCookie(cookieOffset, cookie, light, shadows.GetValueOrDefault(light.Id));
         }
-        if (hemisphere is not null)
+        foreach (var hemisphere in Hemispheres)
         {
             parameters[offset] = new(hemisphere.GroundColor * hemisphere.Intensity, 3);
             parameters[offset + 1] = new(hemisphere.Direction, 0);

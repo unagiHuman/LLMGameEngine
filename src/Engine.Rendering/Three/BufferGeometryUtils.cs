@@ -26,7 +26,7 @@ public static class BufferGeometryUtils
             elementCount = checked(elementCount + (geometry.index?.Count ?? geometry.attributes.position.count));
         }
         int customComponents = first.VertexAttributes.Sum(pair => pair.Value.itemSize);
-        RenderDeclarationBudget.Check(checked((64L + 8L * customComponents) * vertexCount + 8L * elementCount + (useGroups ? 32L * geometries.Count : 0)));
+        RenderDeclarationBudget.Check(checked((64L + 8L * customComponents) * vertexCount + 8L * elementCount + (useGroups ? 32L * geometries.Count : 0)), InputLimit);
 
         var result = new BufferGeometry();
         foreach (var (name, attribute) in first.AttributeInputs)
@@ -74,7 +74,7 @@ public static class BufferGeometryUtils
         var custom = geometry.VertexAttributes.Select(pair => pair.Value).ToArray();
         var source = geometry.index;
         int elements = source?.Count ?? position.count;
-        RenderDeclarationBudget.Check(checked(8L * elements + (176L + 8L * custom.Sum(a => a.itemSize)) * Math.Min(position.count, elements)));
+        RenderDeclarationBudget.Check(checked(8L * elements + (176L + 8L * custom.Sum(a => a.itemSize)) * Math.Min(position.count, elements)), InputLimit);
         var index = new int[elements];
         var unique = new Dictionary<VertexKey, int>();
         var collisions = new Dictionary<VertexKey, List<int>>();

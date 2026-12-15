@@ -74,20 +74,29 @@ public static partial class THREE
     [ThreadStatic] private static bool inAnimationCallback;
     [ThreadStatic] private static CreatedResources? resourceRegistration;
     [ThreadStatic] internal static Engine.Rendering.RenderBudgetPolicy? CurrentDataBudget;
+    // Only the Cook thread has physical limits during declaration. Playback checks the
+    // packed buffers and actual images on the device that owns them.
+    internal sealed record CookLimits(uint Texture, uint Volume, uint Layers, uint UniformBytes, uint Attributes);
+    [ThreadStatic] internal static CookLimits? CurrentLimits;
+    internal static long InputLimit => CurrentDataBudget?.InputBytes ?? Engine.Rendering.RenderBudgetPolicy.DefaultInputBytes;
     internal const string DataBudgetHint =
-        "Reduce the Three scene's texture data, or set skeleton-three-data-budget.txt to a higher whole MiB value within the device limit and rebuild or restart.";
+        "Reduce input, free device memory, or remove a lower skeleton-three-data-budget.txt limit and rebuild or restart.";
 
-    internal static DataBudgetScope UseDataBudget(Engine.Rendering.RenderBudgetPolicy? budget) => new(budget);
+    internal static DataBudgetScope UseDataBudget(Engine.Rendering.RenderBudgetPolicy? budget, CookLimits? limits = null)
+        => new(budget, limits ?? CurrentLimits);
 
     internal readonly struct DataBudgetScope : IDisposable
     {
         private readonly Engine.Rendering.RenderBudgetPolicy? previous;
-        internal DataBudgetScope(Engine.Rendering.RenderBudgetPolicy? budget)
+        private readonly CookLimits? previousLimits;
+        internal DataBudgetScope(Engine.Rendering.RenderBudgetPolicy? budget, CookLimits? limits)
         {
+            previousLimits = CurrentLimits;
+            CurrentLimits = limits;
             previous = CurrentDataBudget;
             CurrentDataBudget = budget;
         }
-        public void Dispose() => CurrentDataBudget = previous;
+        public void Dispose() => (CurrentDataBudget, CurrentLimits) = (previous, previousLimits);
     }
 
     private sealed class CreatedResources

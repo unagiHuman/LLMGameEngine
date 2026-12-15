@@ -54,9 +54,13 @@ internal static partial class ShaderGlslSyntax
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "iFrame", "iMouse" };
     internal const int MaximumArrayLength = 16;
-    /// <summary>A uniform array is bound element by element as 16-byte uniform slots of the material
-    /// parameter buffer, so its bound counts slots (4 KiB), not the cost of local array copies.</summary>
-    internal const int MaximumUniformArraySlots = 256;
+    internal static int TokenLimit => Three.THREE.CurrentDataBudget is { } budget
+        ? (int)Math.Min(Array.MaxLength, budget.NativeBytes / System.Runtime.CompilerServices.Unsafe.SizeOf<Token>())
+        : 65536;
+    // The complete linked block, including non-array parameters, is checked by Vulkan.
+    internal static int MaximumUniformArraySlots => Three.THREE.CurrentLimits is { } limits
+        ? (int)(limits.UniformBytes / 16)
+        : Three.THREE.CurrentDataBudget is { } policy ? (int)Math.Min(int.MaxValue / 16, policy.InputBytes / 16) : 256;
     internal static int MaximumUniformArrayLength(string elementType) => MaximumUniformArraySlots / (elementType switch
     {
         "mat4" => 4, "mat3" => 3, "mat2" => 2, _ => 1
@@ -80,7 +84,8 @@ internal static partial class ShaderGlslSyntax
     internal static Unit Parse(string source, string file,bool vertex=false,bool linkedMaterial=false,bool three=false)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
-        if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
+        long characters = Three.THREE.CurrentDataBudget?.NativeBytes / sizeof(char) ?? 65536;
+        if (source.Length > characters) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), $"GLSL source exceeds {characters} characters.");
         var tokens = Lex(source, file, vertex, three: three);
         return new Parser(tokens, vertex || linkedMaterial, three).Parse() with
         {
@@ -109,7 +114,7 @@ internal static partial class ShaderGlslSyntax
                 expanding.Remove(token.Text);
             }
             else tokens.Add(token);
-            if(tokens.Count>65536)throw Error("SHADER_GLSL_SYNTAX",token,"Expanded GLSL exceeds the token budget.");
+            if(tokens.Count>TokenLimit)throw Error("SHADER_GLSL_SYNTAX",token,"Expanded GLSL exceeds the token budget.");
         }
         while(p<source.Length)
         {

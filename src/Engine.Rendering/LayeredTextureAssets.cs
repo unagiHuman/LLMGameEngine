@@ -36,10 +36,13 @@ internal sealed class ShaderGlslVolumeLayout
     internal bool RepeatZ { get; init; }
     private readonly float[][] values;
 
-    internal ShaderGlslVolumeLayout(int width, int height, int depth, bool volume, IReadOnlyList<float[]> mipLevels, TextureFilter filter)
+    internal ShaderGlslVolumeLayout(int width, int height, int depth, bool volume, IReadOnlyList<float[]> mipLevels, TextureFilter filter,
+        RenderBudgetPolicy? threeBudget = null)
     {
         ArgumentNullException.ThrowIfNull(mipLevels);
-        if (width is < 1 or > 512 || height is < 1 or > 512 || depth is < 1 or > 512 || !Enum.IsDefined(filter))
+        // Three's LayeredData already checked volume axes and array layers separately.
+        if (width < 1 || height < 1 || depth < 1 || !Enum.IsDefined(filter) ||
+            threeBudget is null && (width > 512 || height > 512 || depth > 512))
             throw new RenderContractException("GLSL_LAYERED_TEXTURE_SHAPE", "Use positive dimensions up to 512 and a nearest or linear filter.");
         int maximum = System.Numerics.BitOperations.Log2((uint)Math.Max(Math.Max(width, height), volume ? depth : 1)) + 1;
         if (mipLevels.Count < 1 || mipLevels.Count > maximum)
@@ -58,8 +61,10 @@ internal sealed class ShaderGlslVolumeLayout
             Levels[index] = new(levelWidth, levelHeight, levelDepth, row);
             row = checked(row + levelHeight * levelDepth);
         }
-        if (16L * width * row > 128L * 1024 * 1024)
-            throw new RenderContractException("GLSL_LAYERED_TEXTURE_BYTES", "One packed layered asset can use at most 128 MiB before its render profile budget.");
+        long limit = Math.Min(threeBudget?.InputBytes ?? (128L << 20), Array.MaxLength * 4L);
+        if (16L * width * row > limit)
+            throw new RenderContractException("GLSL_LAYERED_TEXTURE_BYTES",
+                $"Packed layered texture needs {16L * width * row} bytes, limit {limit} bytes.");
         for (int index = 0; index < Levels.Length; index++) values[index] = mipLevels[index].ToArray();
         Rows = row;
     }

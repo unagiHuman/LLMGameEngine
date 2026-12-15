@@ -300,18 +300,15 @@ public static partial class THREE
                 if (draw.Scene is not null && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_RASTER",
                         $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
-                if (draw.Scene is not null && (target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
+                if (draw.Scene is not null && target.texture.wrapS != ClampToEdgeWrapping)
                     throw new RenderContractException("THREE_TARGET_RASTER_SAMPLER",
-                        $"{draw.Label}: scene targets support clamp without mipmaps. Use a fullscreen numerical target before the first scene render for mipmaps or repeat.");
+                        $"{draw.Label}: scene targets require clamp wrapping. Use a fullscreen numerical target for repeat.");
                 if (draw.Scene is not null && !draw.FullscreenCopy && !target.depthBuffer)
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
-                        "Scene targets require depthBuffer and clamp sampling without mipmaps.");
+                        "Scene targets require depthBuffer and clamp sampling.");
                 if (i > main && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_COLOR_PASS",
                         $"{draw.Label}: RedFormat belongs to a fullscreen numerical target before the first scene render.");
-                if (i > main && target.texture.generateMipmaps)
-                    throw new RenderContractException("THREE_TARGET_COLOR_PASS_SAMPLER",
-                        $"{draw.Label}: mipmaps require a fullscreen numerical target before the first scene render.");
                 if (target.depthTexture is { } depth)
                 {
                     if (i > main || draw.Scene is null)
@@ -323,8 +320,7 @@ public static partial class THREE
             return (main, ends, additionalCameras);
         }
 
-        /// <summary>a → b → a: a fullscreen pass after the main draw writes a color target a second time.
-        /// The engine gives the new write its own attachment; later readers see the latest write.</summary>
+        /// <summary>a → b → a: each fullscreen write has its own slot. Readers see the latest write.</summary>
         private static void CheckRewrite(ThreeDraw[] draws, int first, int index, int main)
         {
             var draw = draws[index];
@@ -335,10 +331,11 @@ public static partial class THREE
                 // DetectIterations proves the complete alternating chain before any pass is published.
                 return;
             }
-            if (draw.Scene is not null || first < main || index <= main)
+            bool numerical = index < main && draws[first].Material is not null && target.textures.Count == 1;
+            if (draw.Scene is not null || !numerical && (first < main || index <= main))
                 throw new RenderContractException("THREE_TARGET_LOAD",
-                    $"Draw {index + 1} ({draw.Label}) writes a target already drawn this frame. Only a FullScreenQuad after the main " +
-                    "scene draw may write a target again, and only the main scene target or a fullscreen pass target. " +
+                    $"Draw {index + 1} ({draw.Label}) writes a target already drawn this frame. Keep repeated FullScreenQuad writes " +
+                    "on the same side of the main draw, or overwrite its color in a post pass. " +
                     "To resume a scene, set autoClear = false and keep the same camera and target layout.");
             if (target.depthTexture is not null)
                 throw new RenderContractException("THREE_TARGET_LOAD",

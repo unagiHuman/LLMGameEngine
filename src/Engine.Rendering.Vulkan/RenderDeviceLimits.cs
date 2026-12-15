@@ -127,7 +127,7 @@ public sealed unsafe partial class ForwardRenderer
 
     // Cook runs before Forward has a logical device. Use the same default Forward
     // adapter selection, without allocating render resources or creating a queue.
-    internal static (string Name, RenderDeviceMemory Memory)? ProbeForwardCookMemory()
+    internal static (string Name, RenderDeviceMemory Memory, RenderDeviceLimits Limits)? ProbeForwardCookMemory()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
                 var properties = selection.Properties;
                 string name = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)properties.DeviceName) ?? "Vulkan";
                 bool memoryBudgetSupported = SharedGpuNative.DeviceExtensions(vk, selection.Device).Contains("VK_EXT_memory_budget");
-                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported));
+                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported), RenderDeviceLimits.From(properties.Limits));
             }
             finally { vk.DestroyInstance(instance, null); }
         }

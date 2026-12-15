@@ -89,6 +89,8 @@ public static partial class ColorShaderAuthoring
             if (postImage >= 0)
             {
                 string sampler = PostImageSampling.Sampler(resource.Name);
+                if (program.UsesBufferExtent && program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.BufferExtent && node.Name == resource.Name))
+                    text.AppendLine($"float2 _engineBufferExtent_{resource.Name}(){{return float2(uniformValues[{m}],uniformValues[{m+1}]);}}");
                 if (depthCompare)
                 {
                     text.Append(ThreeDepthCompareSampling.Source(resource.Name, v, sampler,

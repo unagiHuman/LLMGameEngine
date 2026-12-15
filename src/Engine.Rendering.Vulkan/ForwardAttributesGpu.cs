@@ -75,6 +75,9 @@ public sealed unsafe partial class ForwardRenderer
             if (layout is null)
             {
                 var inputs = MaterialAttributeInputs.For(package.Vertex);
+                if (inputs.Length > _deviceLimits.MaxVertexInputAttributes)
+                    throw new RenderContractException("MATERIAL_ATTRIBUTE_CAPACITY",
+                        $"Material '{material.Id}' needs {inputs.Length} named attributes, maxVertexInputAttributes={_deviceLimits.MaxVertexInputAttributes}.");
                 layout = new(inputs.Where(attribute => !attribute.PerInstance).ToArray(),
                     inputs.Where(attribute => attribute.PerInstance).ToArray(), color);
                 _attributeLayouts.Add(package, layout);
@@ -461,6 +464,8 @@ public sealed unsafe partial class ForwardRenderer
         {
             var instance = scene.Instances[index];
             if (layouts[instance.MaterialIndex] is not { Instance.Length: > 0 } layout) continue;
+            if (layout.Instance.Length > row.Length)
+                row = new Vector4[layout.Instance.Length];
             var values = row[..layout.Instance.Length];
             for (int i = 0; i < values.Length; i++)
                 values[i] = ResolveInstanceAttribute(scene, instance, scene.Meshes[instance.MeshIndex],

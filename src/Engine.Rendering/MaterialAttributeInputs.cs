@@ -57,7 +57,11 @@ internal static class MaterialAttributeInputs
         var attributes = For(vertex);
         int vertexCount = attributes.Count(a => !a.PerInstance);
         int instanceCount = attributes.Length - vertexCount;
-        if (vertexCount > ForwardMesh.MaximumVertexAttributes || instanceCount > ForwardInstance.MaximumInstanceAttributes)
+        if (Three.THREE.CurrentLimits is { } limits && attributes.Length > limits.Attributes)
+            throw new RenderContractException("THREE_ATTRIBUTE_CAPACITY",
+                $"Program '{vertex.EntryPoint}' uses {attributes.Length} named attributes, maxVertexInputAttributes={limits.Attributes}.");
+        if (vertex.Capacity != ShaderCapacity.DeviceBudget &&
+            (vertexCount > ForwardMesh.MaximumVertexAttributes || instanceCount > ForwardInstance.MaximumInstanceAttributes))
             throw new RenderContractException("MATERIAL_ATTRIBUTE_CAPACITY",
                 $"Material program requests {vertexCount} vertex and {instanceCount} instance attributes; maximum is four of each.");
         if (ReadFragmentColor(fragment) && fragment.GlslVaryingData.Length == ShaderGlslVaryings.MaximumCount)

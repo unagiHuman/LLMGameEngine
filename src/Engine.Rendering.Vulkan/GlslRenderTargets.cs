@@ -83,11 +83,15 @@ public sealed partial class ColorPipelineBuilder
     }
 
     // A post-raster GLSL pass can also use a fixed destination or match a floor-divided viewport.
-    internal RenderStorageBuffer GlslPostTarget(string id, RenderBufferExtent extent, RenderBufferFormat format)
+    internal RenderStorageBuffer GlslPostTarget(string id, RenderBufferExtent extent, RenderBufferFormat format,
+        TextureMipFilter mipFilter = TextureMipFilter.None)
     {
         var output = DeclareStorageBuffer(id, extent with { RoundRenderLevelDown = extent.Width == 0 },
             RenderBufferUsage.All, RenderResourceLifetime.FrameTransient, format, numericTexture: true);
         output.PostRasterGlsl = output.IsDeclaredGlslTarget = true;
+        output.MipFilter = mipFilter;
+        if (mipFilter != TextureMipFilter.None && extent.Width > 0)
+            deviceBudget?.ValidateInput(NumericTextureStorage.Bytes(extent.Width, extent.Height, format, mipFilter));
         RequireGlslTargetLayout(output);
         return output;
     }
@@ -193,13 +197,15 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlySet<string> GlslPrepassIds => glslPrepassIds;
     internal bool UsesGlslPasses => glslPrepassIds.Count != 0 || UsesGlslScreenPasses;
     internal bool UsesGlslScreenPasses { get; private set; }
+    internal HashSet<string> ViewReaderPasses { get; } = new(StringComparer.Ordinal);
+    internal HashSet<string> ViewDependentResources { get; } = new(StringComparer.Ordinal);
     internal bool UsesOrderedGlslPostPasses => buffers.Any(buffer => buffer.PostRasterGlsl);
 
     internal void ValidateGlslScreenTarget(string target, RenderMsaaSamples msaa, bool deferred)
     {
-        if (UsesGlslScreenPasses && (target != "windows" || deferred || msaa != RenderMsaaSamples.Disabled))
+        if (UsesGlslScreenPasses && (target != "windows" || deferred))
             throw new RenderContractException("GLSL_SCREEN_TARGET_UNSUPPORTED",
-                "GlslScreenTarget requires Windows Vulkan Forward without MSAA. Current target: " + target
+                "GlslScreenTarget requires Windows Vulkan Forward. Current target: " + target
                 + (deferred ? " Deferred" : " Forward") + ", MSAA " + msaa + ".");
     }
 
@@ -236,6 +242,13 @@ public sealed partial class ColorPipelinePlan
             foreach (var (sampleName, sample) in pass.Samples.DistinctBy(binding => binding.Value.Resource))
             {
                 string resource = sample.Resource;
+                if (!screen && RenderViews.IsPostSamplerLayout(sample.Asset))
+                {
+                    if (pass.UpdateMode != RenderComputeUpdateMode.EveryFrame)
+                        throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE", pass.Id + "/" + sampleName);
+                    ViewReaderPasses.Add(pass.Id);
+                    continue; // RenderViews binds this slot and publishes its attachment before the dispatch.
+                }
                 if (screen && (sample is { Kind: "depth2D", DepthProducer: null } || sample.ForwardShadowLightId is not null))
                     continue; // The final render graph owns dependencies on main depth and the Forward shadow maps.
                 if (sample.HistoryHandle is {} history)
@@ -269,7 +282,13 @@ public sealed partial class ColorPipelinePlan
         var graph = RenderGraphCompiler.Compile(new(graphResources.Values.ToArray(), graphPasses.ToArray()),
             capacity, BudgetPolicy.InputBytes, allowForwardReads:true);
         var byId = shaders.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        return (graph.Passes.Select(p => byId[p.Id]).Concat(definitions.Where(p => !byId.ContainsKey(p.Id))).ToArray(), prepasses);
+        var sorted = graph.Passes.Select(p => byId[p.Id]).ToArray();
+        if (ViewReaderPasses.Count != 0)
+            foreach (var pass in sorted)
+                if (prepasses.Contains(pass.Id) && (ViewReaderPasses.Contains(pass.Id) ||
+                    pass.Samples.Values.Any(sample => ViewDependentResources.Contains(sample.Resource))))
+                    ViewDependentResources.UnionWith(pass.OutputResources);
+        return (sorted.Concat(definitions.Where(p => !byId.ContainsKey(p.Id))).ToArray(), prepasses);
     }
 
     private static bool IsOwnedStepChain(ColorPassDefinition[] shaders, ColorPassDefinition first, string sampler,

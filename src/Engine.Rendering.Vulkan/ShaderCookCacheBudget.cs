@@ -16,12 +16,12 @@ public sealed record ShaderCookCacheBudget
     internal bool IsThreeScene { get; init; }
     internal bool HasThreeDevice { get; init; }
     internal string? ThreeDeviceSummary { get; init; }
+    internal RenderDeviceLimits? ThreeLimits { get; init; }
     internal ulong ThreeAvailableBytes { get; init; }
 
     /// <summary>Select a bounded Cook budget for a game-three scene from the default Forward Vulkan adapter.</summary>
     public static ShaderCookCacheBudget ForThreeScene()
     {
-        const int mib = 1024 * 1024;
         var adapter = ForwardRenderer.ProbeForwardCookMemory();
         if (adapter is null)
         {
@@ -39,19 +39,17 @@ public sealed record ShaderCookCacheBudget
             available = Math.Max(available, limit - Math.Min(heap.ProcessUsage ?? 0, limit));
         }
 
-        // Reserve the rest for rendering, reload overlap, and other processes. Charge
-        // two MiB per entry for the count limit; the byte limit also covers larger entries.
-        long memory = (long)Math.Min(512UL * mib, available / 16);
-        if (memory < mib)
+        // Charge the actual bytes of all entries. Programs still validate their own IR.
+        long memory = (long)Math.Min(available, long.MaxValue - 65536UL);
+        if (memory < 20) // SPIR-V header
             throw new RenderContractException("DEVICE_BUDGET_NO_HEADROOM",
-                $"Three shader Cook on {adapter.Value.Name}: {available} device-local bytes available; at least {16L * mib} required.");
-        int file = (int)Math.Min(2 * mib, memory / 32);
-        int entries = (int)Math.Max(1, memory / (2 * mib));
-        return new(file, Math.Min(32L * mib, memory), memory, Compatibility.PersistentBytes,
-            entries, Compatibility.PersistentEntries)
+                $"Three shader Cook on {adapter.Value.Name}: {available} device-local bytes available; SPIR-V header requires 20 bytes.");
+        return new((int)Math.Min(Array.MaxLength, memory), memory, memory, memory + 65536,
+            int.MaxValue, int.MaxValue - 1)
         {
             IsThreeScene = true,
             HasThreeDevice = true,
+            ThreeLimits = adapter.Value.Limits,
             ThreeAvailableBytes = available,
             ThreeDeviceSummary = $"{adapter.Value.Name}: {available} device-local bytes available " +
                 $"({(adapter.Value.Memory.HasMemoryBudget ? "VK_EXT_memory_budget" : "heap size")})."

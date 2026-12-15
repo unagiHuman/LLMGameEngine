@@ -37,7 +37,9 @@ public static partial class THREE
         // Removed geometry slots are reused so add/remove churn replaces renderer meshes instead of adding new ids.
         private readonly Queue<string> freeGeometryIds = new();
         private List<string>? retiredGeometryIds;
-        private RenderBudgetPolicy budget = RenderBudgetPolicy.Compatibility;
+        private RenderBudgetPolicy budget = CurrentDataBudget ?? RenderBudgetPolicy.Compatibility;
+        private DataBudgetScope UseSceneBudget() =>
+            UseDataBudget(ReferenceEquals(budget, RenderBudgetPolicy.Compatibility) ? CurrentDataBudget : budget);
         private Dictionary<Mesh, float>? renderOrders;
         private bool hasNamedVertexAttributes;
 
@@ -105,6 +107,7 @@ public static partial class THREE
 
         private void Advance(double milliseconds)
         {
+            using var declarationBudget = UseSceneBudget();
             if (animation is not null)
             {
                 commands.Clear();
@@ -148,6 +151,8 @@ public static partial class THREE
         {
             if (!frozen)
             {
+                // A product repeats shader declarations after the factory scope has closed.
+                using var declarationBudget = UseSceneBudget();
                 recipes.Clear();
                 recipeOrder.Clear();
                 forwardRecipes.Clear();
@@ -408,6 +413,7 @@ public static partial class THREE
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
 
             if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
+            initialViewPasses = false;
             var render = commands[mainDraw];
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
             if (treeChanged) Collect();

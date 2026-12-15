@@ -482,7 +482,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
                     var source = (SourceRequest)request;
                     Interlocked.Increment(ref requestProgress);
-                    using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget);
+                    using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget,
+                        cacheBudget?.ThreeLimits is { } limits ? new(limits.MaxImageDimension2D, limits.MaxImageDimension3D,
+                            limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes) : null);
                     var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);

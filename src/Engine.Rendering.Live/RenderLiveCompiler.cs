@@ -105,15 +105,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            int total = 0;
-            var input = CurrentSourcePaths().Select(path =>
-            {
-                var source = ReadSource(path);
-                total = checked(total + source.Bytes.Length);
-                if (total > MaximumTotalSourceBytes)
-                    throw new SourceException("LIVE_SOURCE_TOTAL_SIZE", path, "All source files together must be at most 16MiB.");
-                return source;
-            }).ToArray();
+            var input = ReadSources();
             return StringComparer.Ordinal.Equals(SourceHash(input), expected);
         }
     }
@@ -131,15 +123,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
             double inputMilliseconds = 0;
             try
             {
-                int totalSourceBytes=0;
-                var input = CurrentSourcePaths().Select(path=>
-                {
-                    var source=ReadSource(path);
-                    totalSourceBytes=checked(totalSourceBytes+source.Bytes.Length);
-                    if(totalSourceBytes>MaximumTotalSourceBytes)
-                        throw new SourceException("LIVE_SOURCE_TOTAL_SIZE",path,"All source files together must be at most 16MiB.");
-                    return source;
-                }).ToArray();
+                var input = ReadSources();
                 sourceSha256 = SourceHash(input);
                 string? rawSha256 = null;
                 if (RequireStableSourceRead)
@@ -288,13 +272,28 @@ public sealed partial class RenderLiveCompiler : IDisposable
         }
     }
 
+    private SourceInput[] ReadSources()
+    {
+        long total = 0;
+        return CurrentSourcePaths().Select(path =>
+        {
+            var source = ReadSource(path);
+            total = checked(total + source.Bytes.Length);
+            if (SharedSceneEntryFile is null && total > MaximumTotalSourceBytes)
+                throw new SourceException("LIVE_SOURCE_TOTAL_SIZE", path, "All source files together must be at most 16MiB.");
+            return source;
+        }).ToArray();
+    }
+
     private SourceInput ReadSource(string path)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                 RequireStableSourceRead ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete);
-            if (stream.Length > MaximumSourceBytes) throw new SourceException("LIVE_SOURCE_SIZE", path, "Each source file must be at most 1MiB.");
+            if (stream.Length > Array.MaxLength)
+                throw new SourceException("LIVE_SOURCE_SIZE", path, $"Source needs {stream.Length} bytes, managed array limit {Array.MaxLength}.");
+            if (SharedSceneEntryFile is null && stream.Length > MaximumSourceBytes) throw new SourceException("LIVE_SOURCE_SIZE", path, "Each source file must be at most 1MiB.");
             byte[] bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
             if (stream.ReadByte() != -1) throw new SourceException("LIVE_SOURCE_CHANGED", path, "The source grew during its bounded read; retry the saved version.");
             var textBytes = bytes.AsSpan();

@@ -559,6 +559,19 @@ public sealed unsafe partial class ForwardRenderer
             if (!instances[i].CastShadow || input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission == true) continue;
             if (layered is not null && (layered.ShadowLayersOf(instances[i]) & layerMask) == 0) { layerExcluded++; continue; }
             var material = input.Scene.Materials[instances[i].ShadowMaterialIndex];
+            if (_pipelinePaths?.ColorPipeline?.ViewDependentResources is { Count: > 0 } pending &&
+                DeclaredMaterialBinding(material) is { } binding)
+            {
+                foreach (var (name, field) in binding.Fields)
+                {
+                    if (!pending.Contains(field.ResourceId)) continue;
+                    var caster = _materialProgramLibrary!.Package(binding.ProgramId);
+                    if (VertexReadsField(caster, name) ||
+                        caster.Manifest.MaskedShadowVersion == 1 && FragmentReadsField(caster, name))
+                        throw new RenderContractException("RENDER_VIEW_POST_ORDER",
+                            $"Shadow caster {material.Id}/{name} needs {field.ResourceId} before its producing view.");
+                }
+            }
             if (projection is { } view && OutsideShadowMap(input.Scene, instances[i], view, retained))
             {
                 culled++;

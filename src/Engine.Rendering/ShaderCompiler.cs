@@ -742,6 +742,8 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.");
         }
         var previous = new List<ShaderNode>(); int parameters = 0;
+        var postImages = program.Stage == ShaderStage.Compute && program.UsesBufferExtent
+            ? PostImageSampling.Names(program) : [];
         foreach (ShaderNode node in program.NodeData)
         {
             if (PostImageSampling.IsNative(node) && (program.Stage != ShaderStage.Compute || RenderGBufferSampling.RequiresGBuffer(program)))
@@ -767,7 +769,8 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
             Node(node, previous, functions, resources, graphFunctions,
-                (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null);
+                (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null,
+                postImageExtent: node.Operation == ShaderOperation.BufferExtent && postImages.Contains(node.Name));
             // The physical and Three PBR envelopes are restored after the inner scene-read IR.
             // ValidateSurface additionally requires both the volume marker and PBR factors for this input.
             if (node.Operation == ShaderOperation.Sample2D && node.Name == MaterialSceneSampling.Color &&
@@ -920,7 +923,7 @@ internal static class ShaderValidation
 
     internal static void Node(ShaderNode node, IReadOnlyList<ShaderNode> previous, IReadOnlyDictionary<string, ShaderNativeFunction> functions,
         IReadOnlyDictionary<string, ShaderResourceBinding>? resources = null, IReadOnlyDictionary<string, ShaderGraphFunction>? graphFunctions = null,
-        bool threeRaster = false)
+        bool threeRaster = false, bool postImageExtent = false)
     {
         if (!Enum.IsDefined(node.Operation) || !Enum.IsDefined(node.Type) || !Enum.IsDefined(node.Semantic)) throw ShaderErrors.Fail("SHADER_ENUM", "A node contains an unknown operation, type or semantic.", node);
         if (node.Source is null || node.Source.File is not { Length: > 0 and <= 4096 } || node.Source.Symbol is not { Length: <= 4096 } || node.Source.Line < 0 || node.Source.Column < 0)
@@ -1027,7 +1030,7 @@ internal static class ShaderValidation
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
             case ShaderOperation.BufferExtent:
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
-                    &&(extentResource.Kind=="storageBuffer" || threeRaster && extentResource.Kind=="texture2D")
+                    &&(extentResource.Kind=="storageBuffer" || (threeRaster || postImageExtent) && extentResource.Kind=="texture2D")
                     &&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Count(resources![node.Name!].HasTexelLevel ? 1 : 0);
                 if (node.Arguments.Length == 1)

@@ -294,6 +294,13 @@ public sealed unsafe partial class ForwardRenderer
                 if (views?.PostInputs.Any(input => "user-" + input.PassId == pass.Id &&
                     input.SampleName == ForwardSelectionOutline.SampleName && input.Plane == RenderViewPlane.Depth) != true)
                     throw new RenderContractException("FORWARD_OUTLINE_VIEW_REQUIRED", "Attach the selected-object Forward depth view.");
+        var early = _pipelinePaths?.ColorPipeline?.ViewReaderPasses;
+        if (early is { Count: > 0 })
+            foreach (var id in early)
+                foreach (var (name, sample) in _effectSteps.Single(step => step.Id == id).Custom!.Samples)
+                    if (RenderViews.IsPostSamplerLayout(sample.Asset) &&
+                        views?.PostInputs.Any(input => "user-" + input.PassId == id && input.SampleName == name) != true)
+                        throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", $"{id}/{name} needs a producing Forward view.");
         if (views is null || views.PostInputs.Count == 0) return;
         int forward = Array.FindIndex(graph.Passes, pass => pass.Id == "forward-pass");
         foreach (var input in views.PostInputs)
@@ -304,7 +311,7 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", $"{input.PassId}/{input.SampleName} requires a matching RenderViewInput.");
             RenderViews.ValidateDepthFilter(step!.Shader!.Program, input.SampleName, input.Plane, input.Filter);
             int reader = Array.FindIndex(graph.Passes, pass => pass.Id == passId);
-            if (forward < 0 || reader <= forward)
+            if (forward < 0 || reader < 0 || reader == forward || (reader < forward) != (early?.Contains(passId) == true))
                 throw new RenderContractException("RENDER_VIEW_POST_ORDER", input.PassId);
         }
     }
@@ -1260,12 +1267,48 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void RecordRenderViews(ref int draws, ref int instanceDraws)
+    private void RecordViewProducers(RenderViews views, CompiledRenderGraph graph, int passIndex,
+        ref int boundary, ref int draws, ref int instanceDraws)
+    {
+        string id = graph.Passes[passIndex].Id;
+        int end = boundary;
+        foreach (var input in views.PostInputs)
+            if (!input.UseFallback && "user-" + input.PassId == id)
+                end = Math.Max(end, _renderViewTargets.FindIndex(view => view.Key.Id == input.ViewId) + 1);
+        if (end == boundary) return;
+
+        // A view cannot read a field produced by its own consumer or a later dispatch.
+        var pending = graph.Passes.Skip(passIndex).TakeWhile(pass => pass.Id != "forward-pass")
+            .SelectMany(pass => pass.Accesses).Where(access => access.Access == "compute-write")
+            .Select(access => access.ResourceId).ToHashSet(StringComparer.Ordinal);
+        for (int i = boundary; i < end; i++)
+        {
+            var target = _renderViewTargets[i];
+            if (target.Hold && target.Initialized) continue;
+            foreach (var instance in target.Visible)
+            {
+                var material = target.Input!.Scene.Materials[instance.MaterialIndex];
+                if (DeclaredMaterialBinding(material) is not { } binding) continue;
+                foreach (var (name, field) in binding.Fields)
+                    if (pending.Contains(field.ResourceId))
+                        throw new RenderContractException("RENDER_VIEW_READ_ORDER",
+                            $"{target.Key.Id} reads {field.ResourceId} via {material.Id}/{name} before its producer.");
+            }
+        }
+        // Earlier numerical fields can be read by this view before the graph's main Forward barrier.
+        var visible = new MemoryBarrier { SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit,
+            PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 1, in visible, 0, null, 0, null);
+        RecordRenderViews(ref boundary, end, ref draws, ref instanceDraws);
+    }
+
+    private void RecordRenderViews(ref int boundary, int end, ref int draws, ref int instanceDraws)
     {
         const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
-        int boundary = 0;
-        foreach (var target in _renderViewTargets)
+        while (boundary < end)
         {
+            var target = _renderViewTargets[boundary];
             RecordCubeAt(boundary++, ref draws, ref instanceDraws);
             if (target.Hold && target.Initialized) continue;
             string? profileId = _gpuProfileActive ? "view-offscreen-" + target.Key.Id : null;
@@ -1315,7 +1358,6 @@ public sealed unsafe partial class ForwardRenderer
             EndGpuProfileDetail(publicationTiming);
             EndGpuProfileDetail(viewTiming);
         }
-        RecordCubeAt(boundary, ref draws, ref instanceDraws);
     }
 
     private void RecordRenderViewRaster(RenderViewTarget target, ref int draws, ref int instanceDraws)

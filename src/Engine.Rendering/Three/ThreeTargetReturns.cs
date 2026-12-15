@@ -20,9 +20,10 @@ public static partial class THREE
             {
                 int first = commands.FindIndex(draw => draw.Scene != null);
                 int last = commands.FindLastIndex(draw => draw.Scene != null);
+                // Only resuming a partially drawn attachment needs the raster restore path.
+                // Interleaved numerical quads otherwise stay compute passes with their own ABI.
                 int i = first + 1;
-                while (i <= last && commands[i].Scene != null &&
-                    (!commands[i].LoadsTarget || commands[i - 1].Target == commands[i].Target)) i++;
+                while (i <= last && (!commands[i].LoadsTarget || commands[i - 1].Target == commands[i].Target)) i++;
                 if (i > last) return;
                 returnSteps = BuildReturnSteps(first, last);
             }

@@ -413,7 +413,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
-            instance.ValidateInstanceValues();
+            instance.ValidateInstanceValues(DeviceBudget is not null);
             if (!float.IsFinite(instance.RenderOrder))
                 throw new RenderContractException("INSTANCE_RENDER_ORDER", $"Instance '{instance.SourceEntityId}' requires a finite RenderOrder.");
             Matrix4x4 inverse=default;
