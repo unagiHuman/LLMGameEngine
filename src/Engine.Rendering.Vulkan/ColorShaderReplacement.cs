@@ -132,6 +132,7 @@ public static class ColorShaderReplacement
 #endif
                 return Reject("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
             if(before.Shader.Manifest.BindingAbi!=after.Shader.Manifest.BindingAbi
+                || before.Shader.HasDisplayImage != after.Shader.HasDisplayImage
                 || ColorShaderAuthoring.CanPackDisplay(before.Shader.Program) != ColorShaderAuthoring.CanPackDisplay(after.Shader.Program)
                 || !PostImageSampling.Names(before.Shader.Program).SequenceEqual(PostImageSampling.Names(after.Shader.Program))
                 ||!before.Shader.Program.Parameters.SequenceEqual(after.Shader.Program.Parameters)
@@ -456,6 +457,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,effect.Id==id?pipeline:custom?_colorPipelines[effect.Id]:
                     effect.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,effectLayout,0,1,in set,0,null);
+                if (effect.Custom?.Shader?.HasDisplayImage == true) BindDisplayImage(effectLayout, null);
                 _vk.CmdPushConstants(_command,effectLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
                 BudgetDispatch(_command,(parameters.OutWidth+7)/8,(parameters.OutHeight+7)/8,1);
             }

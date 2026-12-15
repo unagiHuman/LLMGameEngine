@@ -339,6 +339,7 @@ public sealed unsafe partial class ForwardRenderer
                 var layout=custom?_colorLayouts.GetValueOrDefault(step.Id,_effectLayout):_effectLayout;var set=effectSets[step.Id];
                 _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,step.Id==inventory.PassId?pipeline:custom?_colorPipelines[step.Id]:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);
+                if (step.Custom?.Shader?.HasDisplayImage == true) BindDisplayImage(layout, null);
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
                 BudgetDispatch(_command,(parameters.OutWidth+7)/8,(parameters.OutHeight+7)/8,1);
             }
