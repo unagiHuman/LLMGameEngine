@@ -21,7 +21,7 @@ internal readonly record struct ThreeImageSampler(TextureSampler Sampler, ThreeI
         var min = texture.minFilter is THREE.LinearFilter or THREE.LinearMipmapNearestFilter or THREE.LinearMipmapLinearFilter
             ? TextureFilter.Linear : TextureFilter.Nearest;
         var mag = texture.magFilter == THREE.LinearFilter ? TextureFilter.Linear : TextureFilter.Nearest;
-        var mip = !texture.generateMipmaps ? TextureMipFilter.None : texture.minFilter switch
+        var mip = !texture.HasMipmaps ? TextureMipFilter.None : texture.minFilter switch
         {
             THREE.LinearMipmapNearestFilter or THREE.NearestMipmapNearestFilter => TextureMipFilter.Nearest,
             THREE.LinearMipmapLinearFilter or THREE.NearestMipmapLinearFilter => TextureMipFilter.Linear,
@@ -87,14 +87,14 @@ public sealed partial class ShaderGraphBuilder
         }
     }
 
-    internal ShaderSampled2D ThreeTargetImage(string name, THREE.RenderTargetTexture texture, bool color = false)
+    internal ShaderSampled2D ThreeTargetImage(string name, THREE.RenderTargetTexture texture, bool color = false, bool history = false)
     {
         bool half = texture.Target.type == THREE.HalfFloatType;
         var storage = color ? ThreeImageStorage.ColorTarget :
             half ? ThreeImageStorage.TargetHalf : ThreeImageStorage.TargetFloat;
         return Resource(name, color ? "colorBuffer" : "storageBuffer", ShaderValueType.Float4,
             color ? ShaderSemantic.LinearColor : ShaderSemantic.None,
-            color ? default : new(half, texture.SamplingMip), ThreeImageSampler.For(texture) with { Storage = storage });
+            color ? default : new(half, history ? TextureMipFilter.None : texture.SamplingMip), ThreeImageSampler.For(texture) with { Storage = storage });
     }
 
     internal ShaderSampled2D ThreeUploadedImage(string name, THREE.Texture texture)

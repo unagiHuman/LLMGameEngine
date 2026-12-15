@@ -54,13 +54,13 @@ public static partial class THREE
         {
             foreach (var draw in draws)
                 if (draw.Target is { textures.Count: > 1 } target &&
-                    !cookDraws.Any(original => original.Target == target && original.Material == draw.Material))
+                    !cookDraws.Any(original => CanonTarget(original.Target) == CanonTarget(target) && original.Material == draw.Material))
                     throw new RenderContractException("THREE_TARGET_MRT_VIEW",
                         "Keep the cooked MRT producer. Use a single-output target for optional fullscreen passes.");
             foreach (var (shader, name, texture) in samplerSlots)
             {
                 var current = shader.SamplerValue(name);
-                if (current != texture && (texture is RenderTargetTexture { Target.textures.Count: > 1 } ||
+                if (CanonTexture(current) != CanonTexture(texture) && (texture is RenderTargetTexture { Target.textures.Count: > 1 } ||
                     current is RenderTargetTexture { Target.textures.Count: > 1 }))
                     throw new RenderContractException("THREE_TARGET_MRT_SAMPLER",
                         $"Keep the cooked attachment for '{name}'. Bind textures[i] to separate uniforms and select in the shader.");
@@ -83,7 +83,7 @@ public static partial class THREE
                     draw.Material != null && i >= mainDraw)
                     throw new RenderContractException("THREE_TARGET_MRT_FORMAT",
                         $"{draw.Id}: use RGBAFormat. Draw FullScreenQuad MRT before scene draws, or render MRT in the main scene.");
-                if (draw.Scene is not null && (i < mainDraw || usesOffscreenCameras || cookedCube != null))
+                if (draw.Scene is not null && draw.AttachmentGroup is null && (i < mainDraw || usesOffscreenCameras || cookedCube != null))
                     throw new RenderContractException("THREE_TARGET_MRT_VIEW",
                         "Draw raster MRT in one opaque main scene without additional views or cube capture. Read its textures in a following FullScreenQuad.");
             }
@@ -93,6 +93,12 @@ public static partial class THREE
             {
                 var names = recipe.Material.OutputNames;
                 if (names.Length == 0) continue;
+                if (expected == 1 && declaration.Any(d => d.AttachmentGroup != null && d.Target!.textures.Count == names.Length))
+                {
+                    if (recipe.Material.UsesTranslucentProgram)
+                        throw new RenderContractException("THREE_TARGET_MRT_MATERIAL", "Use an opaque shader for multiple color outputs.");
+                    continue;
+                }
                 if (names.Length != expected) throw OutputCount(recipe.Id, expected, recipe.Material);
                 if (recipe.Material.UsesTranslucentProgram || RasterNames.Length != 0 && !RasterNames.Skip(1).SequenceEqual(names.Skip(1)))
                     throw new RenderContractException("THREE_TARGET_MRT_MATERIAL",

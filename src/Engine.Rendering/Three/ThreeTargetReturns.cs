@@ -11,23 +11,198 @@ public static partial class THREE
         // attachment being written. The first layer on return restores both color and device
         // depth from the same pixel. The normal view graph owns, budgets and orders the images.
         private sealed record ReturnStep(ThreeDraw Original, WebGLRenderTarget? Version, Scene? Restore,
-            Scene? Copy, PerspectiveCamera? CopyCamera, int LoadsFrom);
+            Scene? Copy, PerspectiveCamera? CopyCamera, int LoadsFrom)
+        {
+            public Dictionary<string, Texture>? Samples { get; init; }
+        }
         private ReturnStep[]? returnSteps;
+        private int presentationAfter = -1;
+        private Scene? presentationScene;
+        private PerspectiveCamera? presentationCamera;
+        private Dictionary<(ShaderMaterial Material, string Name), Texture>? versionedInputs;
+        private Dictionary<int, (string Group, bool Resume)>? attachmentGroups;
+
+        // Keep the last version under the author's original name. Earlier
+        // versions are immutable sampler destinations. Only their raster samples
+        // are shared, never the resolved images.
+        private bool PlanAttachments(int last)
+        {
+            var targets = new HashSet<WebGLRenderTarget>();
+            var previous = new Dictionary<WebGLRenderTarget, int>();
+            for (int i = 0; i <= last; i++)
+            {
+                var draw = commands[i];
+                if (draw.Scene is null || draw.Target is not { } target) continue;
+                if (draw.Clear is not null || target.textures.Count > 1 && (target.samples > 0 || i < last) ||
+                    previous.TryGetValue(target, out int prior) && (!draw.LoadsTarget || prior + 1 != i))
+                    targets.Add(target);
+                previous[target] = i;
+            }
+            if (targets.Count == 0) return false;
+
+            attachmentGroups = new();
+            versionedInputs = new();
+            returnSteps = commands.Select(draw => new ReturnStep(draw, null, null, null, null, -1)).ToArray();
+            var versions = new Dictionary<WebGLRenderTarget, WebGLRenderTarget>();
+            var first = new Dictionary<WebGLRenderTarget, string>();
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var draw = commands[i];
+                if (draw.Material is null && draw.Target is { } target && targets.Contains(target))
+                {
+                    first.TryAdd(target, draw.Id);
+                    attachmentGroups.Add(i, (first[target], draw.LoadsTarget));
+                    var version = target;
+                    if (previous[target] != i)
+                    {
+                        version = new(target.width, target.height, new()
+                        {
+                            count = target.textures.Count, samples = target.samples, type = target.type, format = target.format,
+                            generateMipmaps = target.texture.generateMipmaps, minFilter = target.texture.minFilter,
+                            magFilter = target.texture.magFilter, wrapS = target.texture.wrapS, wrapT = target.texture.wrapT,
+                            depthTexture = target.depthTexture is { } depth ? new DepthTexture(target.width, target.height, depth.type)
+                            {
+                                compareFunction = depth.compareFunction, minFilter = depth.minFilter, magFilter = depth.magFilter
+                            } : null
+                        });
+                        foreach (var color in version.textures) color.anisotropy = target.texture.anisotropy;
+                        createdResources?.Targets.Add(version);
+                        returnSteps[i] = returnSteps[i] with { Version = version };
+                    }
+                    versions[target] = version;
+                }
+
+                if (draw.Material is { } quad) Bind(quad);
+                else if (draw.Scene is { } scene)
+                    foreach (var mesh in scene.ForwardNodes().Meshes)
+                    {
+                        if (draw.Hidden?.Contains(mesh) == true) continue;
+                        var material = draw.Materials?.GetValueOrDefault(mesh, mesh.material) ?? mesh.material;
+                        if (material is not ShaderMaterial shader) continue;
+                        if (shader.OutputNames.Length > 1 && shader.OutputNames.Length != (draw.Target?.textures.Count ?? 1))
+                            throw OutputCount(draw.Id, draw.Target?.textures.Count ?? 1, shader);
+                        Bind(shader);
+                    }
+
+                void Bind(ShaderMaterial material)
+                {
+                    foreach (var name in material.SamplerNames)
+                    {
+                        var texture = draw.Material is null ? material.SamplerValue(name) : QuadSampler(draw, material, name);
+                        if (TextureTarget(texture) is not { } input || !targets.Contains(input)) continue;
+                        if (input == draw.Target)
+                            throw new RenderContractException("THREE_TARGET_FEEDBACK", $"{draw.Id}/{name} reads its active attachment.");
+                        if (!versions.TryGetValue(input, out var source)) throw ReturnError(i, $"draw the source of '{name}' before reading it");
+                        Texture selected = texture is RenderTargetTexture color ? source.textures[color.Location] : source.depthTexture!;
+                        if (draw.Material is not null)
+                        {
+                            var samples = returnSteps[i].Samples ?? new Dictionary<string, Texture>();
+                            samples[name] = selected;
+                            returnSteps[i] = returnSteps[i] with { Samples = samples };
+                        }
+                        else if (!versionedInputs.TryAdd((material, name), selected) && versionedInputs[(material, name)] != selected)
+                            throw ReturnError(i, $"use separate materials for distinct versions of '{name}'");
+                    }
+                }
+            }
+            // The last retained destination is still an offscreen image. Keep
+            // presentation separate so its guides never overwrite saved samples.
+            if (commands[last].Target is { } final && targets.Contains(final))
+            {
+                presentationAfter = last;
+                presentationScene = new Scene();
+            }
+            return true;
+        }
+
+        private void ApplyAttachments()
+        {
+            var resolved = new List<ThreeDraw>(commands.Count + 1);
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var draw = commands[i];
+                var step = returnSteps![i];
+                if (CanonTarget(draw.Target) != CanonTarget(step.Original.Target) || draw.Scene != step.Original.Scene ||
+                    draw.Material != step.Original.Material || draw.LoadsTarget != step.Original.LoadsTarget)
+                    throw ReturnError(i, "keep the recorded attachment order");
+                if (draw.Material is { } quad)
+                {
+                    foreach (var name in quad.SamplerNames)
+                    {
+                        var current = QuadSampler(draw, quad, name);
+                        if (draw.Target is not null && TextureTarget(current) == draw.Target)
+                            throw new RenderContractException("THREE_TARGET_FEEDBACK", $"{draw.Id}/{name} reads its active attachment.");
+                        if (step.Samples?.ContainsKey(name) == true && current != QuadSampler(step.Original, quad, name))
+                            throw ReturnError(i, $"keep the cooked version of '{name}'");
+                    }
+                }
+                if (attachmentGroups!.TryGetValue(i, out var group))
+                {
+                    var version = step.Version ?? draw.Target!;
+                    if (step.Version is not null) version.setSize(draw.Layout!.Value.Width, draw.Layout.Value.Height);
+                    draw = draw with { Target = version, Layout = TargetLayout.Capture(version), LoadsTarget = false,
+                        AttachmentGroup = group.Group, Resume = group.Resume };
+                }
+                resolved.Add(draw with { CookIndex = resolved.Count });
+                if (presentationAfter == i)
+                    resolved.Add(draw with { Id = "threePresentation", CookIndex = resolved.Count, Scene = presentationScene,
+                        Target = null, Layout = null, AttachmentGroup = null, Resume = false, Clear = null, Hidden = null, Materials = null });
+            }
+            commands = resolved;
+        }
+
+        internal Texture VersionedInput(ShaderMaterial shader, string name, Texture original) =>
+            versionedInputs?.GetValueOrDefault((shader, name), original) ?? original;
+
+        private Texture? VersionedQuad(ThreeDraw draw, string name)
+        {
+            if (attachmentGroups is null) return null;
+            int slot = draw.CookIndex;
+            if (presentationAfter >= 0 && slot > presentationAfter) slot--;
+            return returnSteps![slot].Samples?.GetValueOrDefault(name);
+        }
 
         private void ResolveTargetReturns()
         {
+            // Quad-only frames still use the renderer's normal presentation and
+            // capture path. All intermediate destinations precede that boundary.
+            if (commands.Count > 0 && commands[^1].Target is null && commands.All(draw => draw.Scene is null))
+            {
+                returnSteps ??= commands.Select(draw => new ReturnStep(draw, null, null, null, null, -1)).ToArray();
+                if (presentationScene is null)
+                {
+                    // Skeleton products require a named material. Register it on
+                    // a hidden mesh so no background fragments precede the quad.
+                    presentationScene = new Scene();
+                    var placeholder = new ShaderMaterial(new() { fragmentShader = "void main(){gl_FragColor=vec4(0.0);}" });
+                    createdResources?.Materials.Add(placeholder);
+                    presentationScene.add(new Mesh(new PlaneGeometry(2, 2), placeholder) { visible = false });
+                }
+                var camera = presentationCamera ??= new PerspectiveCamera(60, 1, .1, 10);
+                var view = camera.View();
+                var projection = camera.projectionMatrix.value;
+                commands.Insert(commands.Count - 1, new ThreeDraw("threePresentation", null, presentationScene, camera, null, null)
+                {
+                    CookIndex = commands.Count - 1, View = view, Projection = projection, RenderCamera = camera.Forward(view, projection),
+                    Hidden = HiddenMeshes(presentationScene, camera)
+                });
+                commands[^1] = commands[^1] with { CookIndex = commands.Count - 1 };
+                return;
+            }
             if (returnSteps is null)
             {
                 int first = commands.FindIndex(draw => draw.Scene != null);
                 int last = commands.FindLastIndex(draw => draw.Scene != null);
-                // Only resuming a partially drawn attachment needs the raster restore path.
-                // Interleaved numerical quads otherwise stay compute passes with their own ABI.
+                if (last >= 0 && PlanAttachments(last)) { ApplyAttachments(); return; }
+                // Only the default framebuffer has no author-owned target.
+                // Preserve its legacy screen restore for interrupted screen layers.
                 int i = first + 1;
                 while (i <= last && (!commands[i].LoadsTarget || commands[i - 1].Target == commands[i].Target)) i++;
                 if (i > last) return;
                 returnSteps = BuildReturnSteps(first, last);
             }
             if (returnSteps.Length != commands.Count) throw ReturnError(0, "keep the declared draw count");
+            if (attachmentGroups is not null) { ApplyAttachments(); return; }
             var resolved = new List<ThreeDraw>(commands.Count);
             for (int i = 0; i < commands.Count; i++)
             {
@@ -83,30 +258,20 @@ public static partial class THREE
                 var draw = commands[i];
                 if (!draw.LoadsTarget || commands[i - 1].Target == draw.Target) continue;
                 int from = commands.FindLastIndex(i - 1, other => other.Target == draw.Target);
-                if (draw.Target is { samples: > 0 })
-                    throw ReturnError(i, "keep multisample scene draws consecutive. A resolved texture cannot restore per-sample color and depth");
-                if (from < 0 || draw.Camera is null || draw.Target is { textures.Count: > 1 } ||
-                    draw.Target?.depthTexture?.compareFunction != null)
+                if (from < 0 || draw.Camera is null || draw.Target is not null)
                     throw ReturnError(i, "resume a single-color perspective scene with ordinary depth");
                 CheckLoad(commands, from, i);
-                var target = draw.Target;
-                var version = new WebGLRenderTarget(draw.Layout?.Width ?? viewport.innerWidth,
-                    draw.Layout?.Height ?? viewport.innerHeight, new()
+                var version = new WebGLRenderTarget(viewport.innerWidth, viewport.innerHeight, new()
                     {
-                        type = target?.type ?? FloatType,
-                        generateMipmaps = target?.texture.generateMipmaps ?? false,
-                        minFilter = target?.texture.minFilter ?? NearestFilter,
-                        magFilter = target?.texture.magFilter ?? NearestFilter,
-                        depthTexture = new DepthTexture(1, 1, target?.depthTexture?.type ?? FloatType)
+                        type = FloatType, minFilter = NearestFilter, magFilter = NearestFilter,
+                    depthTexture = new DepthTexture(1, 1, FloatType)
                     });
                 createdResources?.Targets.Add(version);
-                for (int j = from; j >= 0 && commands[j].Target == target; j--)
+                for (int j = from; j >= 0 && commands[j].Target is null; j--)
                 {
                     steps[j] = steps[j] with { Version = version };
                     if (!commands[j].LoadsTarget) break;
                 }
-                string sample = version.texture.generateMipmaps
-                    ? "textureLod(savedColor, vUv, 0.0)" : "texture(savedColor, vUv)";
                 var restore = FullscreenScene(new()
                 {
                     ["savedColor"] = new(version.texture),
@@ -115,7 +280,7 @@ public static partial class THREE
                     uniform sampler2D savedColor;
                     uniform sampler2D savedDepth;
                     void main() {
-                        gl_FragColor = {{sample}};
+                        gl_FragColor = texture(savedColor, vUv);
                         gl_FragDepth = texture(savedDepth, vUv).r;
                     }
                     """);

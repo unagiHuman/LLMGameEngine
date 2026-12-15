@@ -89,9 +89,9 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var attachments = new Dictionary<string, RenderImage>(StringComparer.Ordinal);
         foreach (var source in renderer.CaptureTextures())
             if (source.Texture is THREE.DataTexture data)
-                buffers.Add(source.Id, colors.DataTexture(source.Id, data.width, data.height, data.CopyPixels(),
+                buffers.Add(source.Id, colors.ThreeDataTexture(source.Id, data.width, data.height, data.UploadPixels(),
                     data.SamplingMip, data.SamplingFilter, data.SamplingAddress,
-                    data.IsHalf ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float));
+                    data.IsHalf ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float, data.mipmaps.Length != 0));
             else if (source.Texture is THREE.ImageTexture image)
             {
                 var (width, height, pixels) = image.CookPixels();
@@ -107,23 +107,30 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             foreach (var draw in Draws.Take(renderer.MainDrawIndex))
                 if (draw.Material is not null && draw.Target is { } target)
                 {
-                    var dest = NumericTarget(draw.Id, target);
-                    buffers.Add(draw.Id, dest);
-                    if (!previousWriters.Contains(draw.Id)) continue;
-                    var history = colors.NumericHistory(draw.Id + "-prev", dest.Extent);
-                    history.Format = dest.Format;
-                    // Like a WebGL texture, the swapped state survives uniform and material value changes (time,
-                    // camera, LOD counts). Explicit resets, run and render-identity changes still clear it.
-                    colors.HistoryResetScope(history, RenderHistoryResetScope.PreserveAppearance);
-                    histories.Add(draw.Id, history);
+                    foreach (var plane in target.textures)
+                    {
+                        string id = THREE.WebGLRenderer.AttachmentId(draw.Id, plane.Location);
+                        var dest = NumericTarget(id, target);
+                        buffers.Add(id, dest);
+                        if (!previousWriters.Contains(id)) continue;
+                        var history = colors.NumericHistory(id + "-prev", dest.Extent);
+                        history.Format = dest.Format;
+                        colors.HistoryResetScope(history, RenderHistoryResetScope.PreserveAppearance);
+                        histories.Add(id, history);
+                    }
                 }
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {
             if (draw.Scene is not null && !draw.LoadsTarget && draw.Target is { DepthOnly: false, texture.NeedsResolvedImage: true } view)
             {
-                var field = NumericTarget(draw.Id, view);
-                CopyResolved(draw.Id, field, ColorSampleBinding.RenderViewInput(RenderViewPlane.Color, TextureFilter.Nearest));
-                buffers.Add(draw.Id, field);
+                foreach (var plane in view.textures)
+                {
+                    if (!renderer.NeedsViewCopy(draw, plane)) continue;
+                    string id = THREE.WebGLRenderer.AttachmentId(draw.Id, plane.Location);
+                    var field = NumericTarget(id, view);
+                    CopyResolved(id, field, ColorSampleBinding.RenderViewInput(RenderViewPlane.Color, TextureFilter.Nearest));
+                    buffers.Add(id, field);
+                }
             }
             if (draw.Material is not { } material || draw.Target is not { } target) continue;
             var dest = previousWriters.Count != 0 ? buffers[draw.Id] : NumericTarget(draw.Id, target);
@@ -149,9 +156,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 for (int i = 1; i < outputs.Length; i++)
                 {
                     string id = THREE.WebGLRenderer.AttachmentId(draw.Id, i);
-                    var buffer = NumericTarget(id, target);
-                    buffers.Add(id, buffer);
-                    destinations[i] = buffer;
+                    if (previousWriters.Count == 0) buffers.Add(id, NumericTarget(id, target));
+                    destinations[i] = buffers[id];
                 }
                 for (int i = 0; i < outputs.Length; i++)
                     outputs[i] = new(material.OutputNames[i], convert
@@ -191,7 +197,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         foreach (var recipe in renderer.CapturePrograms())
             foreach (var (name, texture) in recipe.Material.Samplers)
             {
-                var source = renderer.TextureSource(texture);
+                var source = renderer.TextureSource(renderer.VersionedInput(recipe.Material, name, texture));
                 // sampler3D / sampler2DArray read raw texels of their backing DataTexture (filtered in the shader).
                 var sampled = texture is THREE.Data3DTexture or THREE.DataArrayTexture ? source.Texture : texture;
                 // A resolved mip view and its retained depth share an id, but only the
@@ -334,21 +340,18 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     {
         var material = draw.Material!;
         material.BindValues(graph, glsl);
-        bool readsView = !graph.ThreeAuthoredGlsl && material.SamplerNames.Any(name =>
-            renderer.TextureSource(renderer.PassTexture(draw, name), draw).Kind == THREE.SourceKind.View);
         foreach (var name in material.SamplerNames)
         {
             var texture = renderer.PassTexture(draw, name);
             var source = renderer.TextureSource(texture, draw);
-            if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
                 THREE.SourceKind.RasterAttachment when texture is THREE.RenderTargetTexture { NeedsResolvedImage: true } =>
                     graph.ThreeTargetImage(name, (THREE.RenderTargetTexture)texture),
                 THREE.SourceKind.RasterAttachment => graph.Texture2D(name, ShaderSemantic.None),
-                THREE.SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, texture),
-                THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
-                THREE.SourceKind.NumericTarget => graph.ThreeTargetImage(name, (THREE.RenderTargetTexture)texture),
+                THREE.SourceKind.Data => graph.ThreeUploadedImage(name, texture),
+                THREE.SourceKind.NumericTarget => graph.ThreeTargetImage(name, (THREE.RenderTargetTexture)texture,
+                    history: renderer.PreviousFrameWriter(draw, name) is not null),
                 THREE.SourceKind.ColorPass when texture is THREE.RenderTargetTexture color &&
                     (color.generateMipmaps || renderer.ColorTargetExtent(color.Target) is not null) =>
                     graph.ThreeTargetImage(name, color),
@@ -362,10 +365,6 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             sampler.ThreeTarget = source.Kind != THREE.SourceKind.Data;
             if (source.Kind == THREE.SourceKind.View && !graph.ThreeAuthoredGlsl && texture.SamplingFilter == TextureFilter.Nearest)
                 (graph.ThreeNearestViews ??= []).Add(name);
-            if (sampler.Binding.NumericTexture.MipFilter != TextureMipFilter.None &&
-                (readsView || source.Kind is THREE.SourceKind.Main or THREE.SourceKind.ColorPass or THREE.SourceKind.RasterAttachment ||
-                    Draws.Any(writer => writer.Id == source.Id && writer.Scene is not null)))
-                (graph.ThreeMipTargets ??= []).Add(name);
             sampler.CompareLessOrEqual = texture is THREE.DepthTexture { compareFunction: THREE.LessEqualCompare };
             sampler.ThreeLinearDepthCompare = texture is THREE.DepthTexture { UsesLinearComparison: true };
             if (texture is THREE.ImageTexture image) image.BindSampler(sampler);

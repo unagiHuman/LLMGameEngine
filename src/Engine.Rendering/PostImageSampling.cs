@@ -10,7 +10,9 @@ internal static class PostImageSampling
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in program.NodeData)
-            if (IsNative(node) || node.Operation == ShaderOperation.ThreeDepthCompare) used.Add(node.Name!);
+            if (IsNative(node) || node.Operation == ShaderOperation.ThreeDepthCompare ||
+                program.FullscreenFragment && node.Operation is ShaderOperation.SampleImageImplicit or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent &&
+                program.Resources.Any(resource => resource.Name == node.Name && resource.Kind == "texture2D")) used.Add(node.Name!);
         return program.Resources.Where(resource => used.Contains(resource.Name)).Select(resource => resource.Name).ToArray();
     }
     internal static int FirstSamplerBinding(ShaderProgram program)

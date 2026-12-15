@@ -119,13 +119,14 @@ public sealed unsafe partial class ForwardRenderer
         {
             Write(staging,bytes);Begin();Transition(image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
             fixed(BufferImageCopy* copy=copies)_vk.CmdCopyBufferToImage(_command,staging.Handle,image.Handle,ImageLayout.TransferDstOptimal,(uint)copies.Length,copy);
-            Transition(image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();
+            Transition(image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();
         }
         finally {Free(staging);}
     }
     private DescriptorSetLayout ColorDescriptorLayout(EffectStep step)
     {
-        if(step.Custom is null||step.Custom.Samples.Count==0&&step.Custom.ComputePair is null)return _effectDescriptorLayout;
+        if (step.Custom is null || step.Custom.Samples.Count == 0 && step.Custom.ComputePair is null &&
+            step.Custom.Shader?.Program.FullscreenFragment != true) return _effectDescriptorLayout;
         var program = step.Custom.Shader!.Program;
         var resources=program.Resources;
         Func<string>? threeInputs = program.UsesThreeNumericPolicy || resources.Any(resource => resource.ThreeSampler is not null)
@@ -152,13 +153,15 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = standard - (int)samplerCount; i < standard; i++)
             bindings[i] = new((uint)i, DescriptorType.Sampler, 1, ShaderStageFlags.ComputeBit);
         for(int extra=0;extra<extras;extra++)bindings[standard+extra]=new((uint)ComputeShaderAuthoring.AdditionalOutputBinding(extra),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
+        var stage = program.FullscreenFragment ? ShaderStageFlags.FragmentBit : ShaderStageFlags.ComputeBit;
+        for (int slot = 0; slot < count; slot++) bindings[slot].StageFlags = stage;
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
         Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl,threeInputs),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
         DescriptorSetLayout* sets = stackalloc DescriptorSetLayout[2];
         sets[0] = dsl;
         bool displayImage = step.Custom.Shader.HasDisplayImage;
         if (displayImage) sets[1] = DisplayLayout();
-        var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=displayImage?2u:1u,PSetLayouts=sets,PushConstantRangeCount=1,PPushConstantRanges=&range};
+        var range=new PushConstantRange(stage,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=displayImage?2u:1u,PSetLayouts=sets,PushConstantRangeCount=1,PPushConstantRanges=&range};
         Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout,threeInputs),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
     }
     private sealed record SampleLayout(string[] Images, bool Cube, int IdentityCount, int ShadowCount, int CubeSlot, int ImageSlot);

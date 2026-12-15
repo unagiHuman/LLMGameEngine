@@ -277,6 +277,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Projection, Vector2? OrthographicOffset = null, Vector2? PerspectiveOffset = null);
 internal sealed record ThreeRasterSequence(uint[] Masks, IReadOnlyDictionary<uint, uint> Layers)
 {
+    internal ThreeAttachmentClear?[]? Clears { get; init; }
     internal bool Includes(uint mask, ForwardInstance instance)
         => (mask & (Layers.Count == 0 ? 1u : Layers[instance.ObjectId])) != 0;
 }

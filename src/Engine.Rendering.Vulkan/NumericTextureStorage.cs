@@ -27,7 +27,7 @@ internal static class NumericTextureStorage
         return checked(texels * BytesPerTexel(format));
     }
 
-    internal static byte[] Encode(int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter, ReadOnlySpan<float> values)
+    internal static byte[] Encode(int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter, ReadOnlySpan<float> values, bool manualMips = false)
     {
         bool half = format == RenderBufferFormat.Rgba16Float;
         int stride = BytesPerTexel(format);
@@ -40,6 +40,7 @@ internal static class NumericTextureStorage
             for (int i = 0; i < values.Length; i++) packed[i] = (Half)values[i];
         }
 
+        if (manualMips) return bytes;
         int offset = 0;
         while (mipFilter != TextureMipFilter.None && (width > 1 || height > 1))
         {

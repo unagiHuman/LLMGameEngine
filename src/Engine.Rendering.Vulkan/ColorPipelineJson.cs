@@ -111,19 +111,20 @@ public static class ColorPipelineJson
                         ||format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||usage!=(RenderBufferUsage.StorageRead|RenderBufferUsage.TransferRead))
                         throw new RenderContractException("DATA_TEXTURE_LAYOUT");
                     string inlineField = half ? "initialRgba16F" : "initialRgba32F";
-                    Fields(texture,"filter","address","sha256",inlineField,"payloadParts");
+                    Fields(texture,"filter","address","sha256",inlineField,"payloadParts","manualMips");
+                    bool manualMips=texture.TryGetProperty("manualMips",out var manual)&&manual.GetBoolean();
                     if(!Enum.TryParse<TextureFilter>(texture.GetProperty("filter").GetString(),false,out var filter)||!Enum.IsDefined(filter)
                         ||!Enum.TryParse<TextureAddress>(texture.GetProperty("address").GetString(),false,out var address)||!Enum.IsDefined(address))
                         throw new RenderContractException("DATA_TEXTURE_SAMPLER");
                     string hash=texture.GetProperty("sha256").GetString()??"";
                     if(hash.Length!=64||hash.Any(c=>c is not (>='0' and <='9' or >='a' and <='f')))throw new RenderContractException("DATA_TEXTURE_HASH");
-                    long byteCount=checked((long)width*height*NumericTextureStorage.BytesPerTexel(format));
+                    long byteCount=NumericTextureStorage.Bytes(width,height,format,manualMips?mipFilter:TextureMipFilter.None);
                     bool inline=texture.TryGetProperty(inlineField,out var initial);
                     if(inline==texture.TryGetProperty("payloadParts",out var parts))throw new RenderContractException("DATA_TEXTURE_PAYLOAD");
                     if(width<1||height<1||byteCount>Array.MaxLength)throw new RenderContractException("RENDER_BUFFER_EXTENT");
                     float[] values=inline?DecodeDataTexture(initial.GetBytesFromBase64(),byteCount,half):
                         ReadDataTextureParts(hash,parts,byteCount,dataTextureResolver,half);
-                    var handle=builder.DataTexture(id,width,height,values,mipFilter,filter,address,format);
+                    var handle=builder.ThreeDataTexture(id,width,height,values,mipFilter,filter,address,format,manualMips);
                     if(handle.DataTexture!.ContentSha256!=hash)throw new RenderContractException("DATA_TEXTURE_HASH");
                     buffers.Add(id,handle);
                 }
@@ -447,6 +448,7 @@ public static class ColorPipelineJson
         Func<RenderDataTextureDefinition,string[]>? references)
     {
         writer.WriteStartObject("dataTexture");
+        if(texture.ManualMips)writer.WriteBoolean("manualMips",true);
         writer.WriteString("filter",texture.Filter.ToString());
         writer.WriteString("address",texture.Address.ToString());
         writer.WriteString("sha256",texture.ContentSha256);

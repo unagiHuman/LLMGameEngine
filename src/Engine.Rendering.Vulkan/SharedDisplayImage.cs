@@ -14,7 +14,7 @@ public sealed unsafe partial class ForwardRenderer
     private DescriptorSetLayout DisplayLayout()
     {
         if (_displayLayout.Handle != 0) return _displayLayout;
-        var binding = new DescriptorSetLayoutBinding(0, DescriptorType.StorageImage, 1, ShaderStageFlags.ComputeBit);
+        var binding = new DescriptorSetLayoutBinding(0, DescriptorType.StorageImage, 1, ShaderStageFlags.ComputeBit | ShaderStageFlags.FragmentBit);
         var layout = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 1, PBindings = &binding
@@ -46,7 +46,7 @@ public sealed unsafe partial class ForwardRenderer
         Wait();
         Begin();
         Transition(unused, ImageLayout.Undefined, ImageLayout.General, PipelineStageFlags.TopOfPipeBit,
-            PipelineStageFlags.ComputeShaderBit, 0, AccessFlags.ShaderWriteBit);
+            PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, 0, AccessFlags.ShaderWriteBit);
         Submit();
         WriteDisplaySet(0, unused.View);
         return _displayLayout;
@@ -75,26 +75,28 @@ public sealed unsafe partial class ForwardRenderer
         WriteDisplaySet(index + 1, slot.DisplayView);
     }
 
-    private void BindDisplayImage(PipelineLayout layout, SharedGpuPublication? publication)
+    private void BindDisplayImage(PipelineLayout layout, SharedGpuPublication? publication, PipelineBindPoint point = PipelineBindPoint.Compute)
     {
         var set = _displaySets[publication is { } target ? target.Index + 1 : 0];
-        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, layout, 1, 1, in set, 0, null);
+        _vk.CmdBindDescriptorSets(_command, point, layout, 1, 1, in set, 0, null);
     }
 
     private void DispatchSharedDisplay(SharedGpuPublication target, EffectStep step, uint uiCount)
     {
         ValidateSharedGpuPublication(target);
         var slot = target.Slot;
+        var stage = step.Custom!.Shader!.Program.FullscreenFragment
+            ? PipelineStageFlags.FragmentShaderBit : PipelineStageFlags.ComputeShaderBit;
         SharedGpuNative.Barrier(_vk, _command, slot.Image,
             slot.Initialized ? ImageLayout.General : ImageLayout.Undefined, ImageLayout.General,
             slot.Initialized ? SharedGpuNative.ExternalFamily : SharedGpuNative.IgnoredFamily,
             slot.Initialized ? DeviceInfo.QueueFamily : SharedGpuNative.IgnoredFamily,
-            0, AccessFlags.ShaderWriteBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit);
+            0, AccessFlags.ShaderWriteBit, PipelineStageFlags.TopOfPipeBit, stage);
         DispatchEffect(step, uiCount, display: target);
         MarkGpuInterval("presentation-copy-start");
         SharedGpuNative.Barrier(_vk, _command, slot.Image, ImageLayout.General, ImageLayout.General,
             DeviceInfo.QueueFamily, SharedGpuNative.ExternalFamily, AccessFlags.ShaderWriteBit, 0,
-            PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.BottomOfPipeBit);
+            stage, PipelineStageFlags.BottomOfPipeBit);
         MarkGpuInterval("presentation-copy-end");
     }
 

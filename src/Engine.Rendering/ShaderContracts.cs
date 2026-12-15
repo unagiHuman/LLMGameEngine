@@ -199,6 +199,8 @@ public sealed class ShaderProgram
     internal const int ThreeCutoutSchema = 58;
     internal const int ThreePbrFactorsSchema = 59;
     internal bool UsesUniformIndex { get; }
+    // Fullscreen fragments keep the Color/Compute resource ABI.
+    internal bool FullscreenFragment { get; }
     internal bool UsesThreeGpuMath => NumericChecks == ShaderNumericChecks.ThreeGpu;
     internal bool UsesThreeNumericPolicy => NumericChecks is ShaderNumericChecks.ThreeGpu or ShaderNumericChecks.ThreeDiagnostic;
     internal bool CanDiagnoseGlslResult => NumericChecks is ShaderNumericChecks.FinalOutput or ShaderNumericChecks.ThreeDiagnostic;
@@ -309,8 +311,11 @@ public sealed class ShaderProgram
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
         ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null,bool usesGlslPostView=false,NumericTextureLayout numericTarget=default,
-        ShaderProgram? threeShadowCoverage = null, bool automaticBudget = false)
+        ShaderProgram? threeShadowCoverage = null, bool automaticBudget = false, bool fullscreenFragment = false)
     {
+        if (fullscreenFragment && stage != ShaderStage.Compute)
+            throw new RenderContractException("SHADER_FULLSCREEN_STAGE");
+        FullscreenFragment = fullscreenFragment;
         if(glslTranslucentSource is not null&&(stage!=ShaderStage.Fragment||surfaceOutputs is null||surfaceOutputs.Temporal is not null||
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
             throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
@@ -447,14 +452,14 @@ public sealed class ShaderProgram
         => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
             resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
             outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
-            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget);
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget, fullscreenFragment: FullscreenFragment);
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi, encoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget, automaticBudget: CanExpand);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi, encoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget, automaticBudget: CanExpand, fullscreenFragment: FullscreenFragment);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks, string? developmentCheckedFunction = null)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget,
-            threeShadowCoverage: ThreeShadowCoverage?.WithNumericChecks(checks, developmentCheckedFunction), automaticBudget: CanExpand)
+            threeShadowCoverage: ThreeShadowCoverage?.WithNumericChecks(checks, developmentCheckedFunction), automaticBudget: CanExpand, fullscreenFragment: FullscreenFragment)
         { DevelopmentCheckedFunction = developmentCheckedFunction };
 
     internal ShaderProgram WithNumericTextures(ShaderResourceBinding[] bindings, NumericTextureLayout target)
@@ -463,12 +468,12 @@ public sealed class ShaderProgram
             HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget,
             UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions,
             VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound,
-            GlslTranslucentSource, GlslPassSource, UsesGlslPostView, target, automaticBudget: CanExpand);
+            GlslTranslucentSource, GlslPassSource, UsesGlslPostView, target, automaticBudget: CanExpand, fullscreenFragment: FullscreenFragment);
     internal ShaderProgram WithGlslPostView()
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null,
             Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks,
-            graphFunctions, usesGlslPostView: true);
+            graphFunctions, usesGlslPostView: true, fullscreenFragment: FullscreenFragment);
     internal ShaderProgram WithGlslPhysical(ShaderPhysicalSurfaceOutputs physical)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs! with { Physical = physical }, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity, InputBudgetBytes,
@@ -486,13 +491,13 @@ public sealed class ShaderProgram
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
             HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi,
             ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
-            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget, automaticBudget: CanExpand)
+            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget, automaticBudget: CanExpand, fullscreenFragment: FullscreenFragment)
         { DevelopmentCheckedFunction = DevelopmentCheckedFunction };
     internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
         => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,
             InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions,
-            VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, origin);
+            VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, origin, fullscreenFragment: FullscreenFragment);
 
     internal ShaderProgram WithGlslTranslucentMaterial(ShaderNode[] restoredNodes,ShaderSourceSpan origin,ShaderNumericChecks checks)
         =>new(EntryPoint,OutputNodeId,restoredNodes,nativeFunctions,Stage,resources,SurfaceOutputs,ComputePairOutputs,

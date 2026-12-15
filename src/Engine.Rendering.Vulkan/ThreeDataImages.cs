@@ -88,7 +88,7 @@ public sealed unsafe partial class ForwardRenderer
                 1u + (uint)System.Numerics.BitOperations.Log2((uint)Math.Max(width, height));
             // WebGL generates each byte mip from the preceding stored level.
             // The numeric buffer's float pyramid has not been rounded to that format.
-            bool generateMips = levels > 1 && layout.Storage is ThreeImageStorage.Rgba8 or ThreeImageStorage.Srgb8 or ThreeImageStorage.R8;
+            bool generateMips = !declaration.DataTexture!.ManualMips && levels > 1 && layout.Storage is ThreeImageStorage.Rgba8 or ThreeImageStorage.Srgb8 or ThreeImageStorage.R8;
             var usage = ThreeImageUsage(generateMips);
             var required = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
             if (layout.Sampler.UsesLinear) required |= FormatFeatureFlags.SampledImageFilterLinearBit;

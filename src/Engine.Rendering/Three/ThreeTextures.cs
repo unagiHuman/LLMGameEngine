@@ -48,10 +48,11 @@ public static partial class THREE
 
         public TextureFilter SamplingFilter => magFilter == NearestFilter ? TextureFilter.Nearest : TextureFilter.Linear;
         public TextureAddress SamplingAddress => wrapS == RepeatWrapping ? TextureAddress.Repeat : TextureAddress.Clamp;
-        public TextureMipFilter SamplingMip => !generateMipmaps ? TextureMipFilter.None
-            : this is RenderTargetTexture && minFilter is LinearMipmapNearestFilter or NearestMipmapNearestFilter
+        internal bool HasMipmaps => generateMipmaps || this is DataTexture { mipmaps.Length: > 0 };
+        public TextureMipFilter SamplingMip => !HasMipmaps ? TextureMipFilter.None
+            : this is RenderTargetTexture or DataTexture && minFilter is LinearMipmapNearestFilter or NearestMipmapNearestFilter
                 ? TextureMipFilter.Nearest : TextureMipFilter.Linear;
-        internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps,
+        internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, HasMipmaps,
             this is RenderTargetTexture ? anisotropy : 1);
 
         internal bool Disposed { get; private set; }
@@ -145,6 +146,38 @@ public static partial class THREE
                 (bytes, floats, halves, width, height, format, type);
             minFilter = magFilter = NearestFilter;
             resourceRegistration?.Textures.Add(this);
+        }
+
+        /// <summary>Complete mip chain in descending order, including level zero. Set needsUpdate on the owner after replacing pixels.</summary>
+        public DataTexture[] mipmaps { get; set; } = [];
+
+        internal float[] UploadPixels()
+        {
+            if (mipmaps.Length == 0) return CopyPixels();
+            int w = width, h = height;
+            if (generateMipmaps || minFilter is LinearFilter or NearestFilter ||
+                mipmaps.Length != 1 + System.Numerics.BitOperations.Log2((uint)Math.Max(w, h)))
+                throw new RenderContractException("THREE_MANUAL_MIPS", "Supply every level from base to 1x1, disable generation and select a mip filter.");
+            int length = 0;
+            for (int i = 0; i < mipmaps.Length; i++)
+            {
+                var level = mipmaps[i];
+                if (level is null || level.width != w || level.height != h || level.type != type || level.format != format)
+                    throw new RenderContractException("THREE_MANUAL_MIPS", $"Level {i} must be {w}x{h} with {type}/{format}.");
+                level.CheckAlive("DataTexture.mipmaps");
+                length = checked(length + w * h * 4);
+                w = Math.Max(1, w / 2);
+                h = Math.Max(1, h / 2);
+            }
+            var values = new float[length];
+            int offset = 0;
+            foreach (var level in mipmaps)
+            {
+                var pixels = level.CopyPixels();
+                pixels.CopyTo(values, offset);
+                offset += pixels.Length;
+            }
+            return values;
         }
 
         public float[] CopyPixels()
@@ -311,10 +344,10 @@ public static partial class THREE
             if (options.format is not (RGBAFormat or RedFormat) || options.type is not (UnsignedByteType or FloatType or HalfFloatType))
                 throw new RenderContractException("THREE_TARGET_FORMAT",
                     "WebGLRenderTarget requires RGBAFormat or RedFormat with UnsignedByteType, FloatType or HalfFloatType on Windows Forward.");
-            if (options.samples is not (0 or 2 or 4 or 8) || options.samples > 0 && options.count != 1)
+            if (options.samples is not (0 or 2 or 4 or 8))
                 throw new RenderContractException("THREE_TARGET_SAMPLES",
                     $"WebGLRenderTarget samples = {options.samples}, count = {options.count}, depthTexture = {options.depthTexture is not null}. " +
-                    "Use 2, 4 or 8 for a scene with one color output or depthOnly. MRT requires samples = 0.");
+                    "Use 0, 2, 4 or 8 samples.");
             samples = options.samples;
             DepthOnly = options.depthOnly;
             (type, format, depthBuffer) = (options.type, options.format, options.depthBuffer);
