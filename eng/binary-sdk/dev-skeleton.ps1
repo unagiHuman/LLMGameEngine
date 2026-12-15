@@ -140,6 +140,7 @@ function Get-DevScannedFiles([switch]$Ignored) {
             $relative=[IO.Path]::GetRelativePath($game,$entry.FullName).Replace('\','/')
             $attributes=$entry.Attributes
             $isDirectory=($attributes -band [IO.FileAttributes]::Directory) -ne 0
+            if($relative -ieq 'deliverables' -and $isDirectory -and (Test-GameDelivery $game)){continue}
             $isIgnored=$relative -match '^(work|reference)/' -or ($isDirectory -and $relative -match '^(work|reference)$')
             if($isIgnored -ne $Ignored.IsPresent){continue}
             if(-not $isIgnored -and $entry.Name -match '\A(bin|obj|\.git|\.build|\.runs|\.cache)\z'){continue}
@@ -201,7 +202,11 @@ if($env:ENGINE_BINARY_SDK_RECEIPT_NONCE -and $env:ENGINE_DEV_READYTORUN_DISABLE 
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64' -and [IO.File]::Exists((Join-Path $readyToRun 'inputs.json'))){
     $readyToRunInputs=Get-Content -LiteralPath (Join-Path $readyToRun 'inputs.json') -Raw | ConvertFrom-Json -AsHashtable
 }
-$preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and
+# Match Windows x64 NativeAOT vector arithmetic for deterministic delivery comparisons.
+# This JIT option has to be set before the child starts, including after a restart.
+$deliveryComparison=$FixedView -and $null -ne $FixedTick -and !$ProductPacing -and
+    $manifest.templateVariant -ceq 'game-three' -and [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'X64'
+$preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and !$deliveryComparison -and
     !$PresentMode -and
     !$SdkRoot -and !$DevToolsDirectory -and !$DevTemplateDirectory -and
     $env:ENGINE_DEV_HOST_TRACE -ne '1' -and !$env:DOTNET_STARTUP_HOOKS -and !$env:DOTNET_ADDITIONAL_DEPS -and !$env:CORECLR_ENABLE_PROFILING -and
@@ -443,6 +448,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['DOTNET_HOST_TRACE_VERBOSITY']='4'
     }
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=$pipelineCache
+    if($deliveryComparison){$start.Environment['DOTNET_EnableAVX']='0'}
     $null=$start.Environment.Remove('SKELETON_DEV_DATA_TEXTURE_CACHE')
     $null=$start.Environment.Remove('SKELETON_DEV_SDK_ID')
     if($FixedView){$start.Environment['SKELETON_DEV_FIXED_VIEW']=$FixedView}

@@ -422,6 +422,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-full.ps1') 'standard-release-full.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-package.ps1') 'standard-release-package.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/release-game.ps1') 'release-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-delivery.ps1') 'standard-delivery.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'
     Copy-SdkFile (Join-Path $taskRoot 'global.json') 'global.json'
