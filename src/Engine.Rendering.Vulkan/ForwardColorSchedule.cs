@@ -7,7 +7,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private sealed record ScheduledColorCopy(NativeBuffer Source, NativeBuffer Destination);
-    private sealed record ScheduledColorSample(DescriptorSet Set, uint Slot, NativeBuffer Original, NativeBuffer Selected);
+    private sealed record ScheduledColorSample(DescriptorSet Set, uint Slot, string Original, string Selected, ThreeImageSampler? Layout);
     private sealed record PreparedColorSchedule(CompiledRenderGraph Graph, Dictionary<string, ScheduledColorCopy> Copies,
         ScheduledColorSample[] Samples, HashSet<string> OmittedOutputs, Dictionary<string, HeldOutput[]> Held);
     private sealed record HeldOutput(NativeBuffer Buffer, bool Half, HeldColorPass Pass, NativeBuffer? Source);
@@ -29,9 +29,9 @@ public sealed unsafe partial class ForwardRenderer
         // Scheduling runs on the owner after the last submission is complete. No callback
         // can change a descriptor still in use by another frame.
         if (_activeColorSchedule is { } prior)
-            foreach (var sample in prior.Samples) WriteScheduledColorSample(sample.Set, sample.Slot, sample.Original);
+            foreach (var sample in prior.Samples) WriteScheduledColorSample(sample, sample.Original);
         if (next is not null)
-            foreach (var sample in next.Samples) WriteScheduledColorSample(sample.Set, sample.Slot, sample.Selected);
+            foreach (var sample in next.Samples) WriteScheduledColorSample(sample, sample.Selected);
         _activeColorSchedule = next;
         return next?.Graph ?? basis;
     }
@@ -108,7 +108,9 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("RENDER_COLOR_SCHEDULE_EXTENT", $"{route.Pass}/{route.Sampler}");
             int slot = Array.FindIndex(reader.Custom.Shader!.Program.Resources, value => value.Name == route.Sampler);
             if (slot < 0) throw new RenderContractException("RENDER_COLOR_SCHEDULE_SAMPLE", $"{route.Pass}/{route.Sampler}");
-            samples.Add(new(_effectSets[reader.Id], checked((uint)(5 + slot)), previous, selected));
+            var layout = reader.Custom.Shader.Program.Resources[slot].ThreeSampler;
+            if (layout is { IsTarget: true } target) EnsureTargetImage(resource, target);
+            samples.Add(new(_effectSets[reader.Id], checked((uint)(5 + slot)), EffectiveColorSample(reader, original), resource, layout));
             if (!reads.TryGetValue(reader.Id, out var resources)) reads.Add(reader.Id, resources = new(StringComparer.Ordinal));
             resources.Add(resource);
         }
@@ -144,8 +146,15 @@ public sealed unsafe partial class ForwardRenderer
         => step.Custom is { Kind: "shader", OutputSpace: ShaderSemantic.LinearColor } pass &&
             pass.Shader!.Program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear;
 
-    private void WriteScheduledColorSample(DescriptorSet set, uint slot, NativeBuffer buffer)
+    private void WriteScheduledColorSample(ScheduledColorSample sample, string resource)
     {
+        var (set, slot, _, _, layout) = sample;
+        if (layout is { IsTarget: true } target)
+        {
+            WriteTargetDescriptor(set, slot, resource, target);
+            return;
+        }
+        var buffer = _pipelineBuffers[resource];
         var descriptor = new DescriptorBufferInfo(buffer.Handle, 0, buffer.Bytes);
         var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = slot,
             DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &descriptor };

@@ -303,12 +303,9 @@ public static partial class THREE
                 if (draw.Scene is not null && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_RASTER",
                         $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
-                if (draw.Scene is not null && target.texture.wrapS != ClampToEdgeWrapping)
-                    throw new RenderContractException("THREE_TARGET_RASTER_SAMPLER",
-                        $"{draw.Label}: scene targets require clamp wrapping. Use a fullscreen numerical target for repeat.");
                 if (draw.Scene is not null && !draw.FullscreenCopy && !target.depthBuffer)
                     throw ThreeContract.Unsupported(draw.Label + " scene target options",
-                        "Scene targets require depthBuffer and clamp sampling.");
+                        "Scene targets require depthBuffer.");
                 if (i > main && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_COLOR_PASS",
                         $"{draw.Label}: RedFormat belongs to a fullscreen numerical target before the first scene render.");

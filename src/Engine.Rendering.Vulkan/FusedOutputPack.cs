@@ -11,6 +11,7 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline _fusedOutputPackPipeline;
     private string _fusedOutputPackHash = "";
     private string? _nativeSizeOutputPackInput;
+    private string? _displayPackPass;
 
     private bool SupportsStandardOutputPack(string effectsHash, bool allowDevelopmentMarkers = false)
         => !IsDeferred && _neuralModel is null && !UpscaleBeforeDisplay && _pipelinePaths!.PresentationUpscale is null
@@ -28,7 +29,13 @@ public sealed unsafe partial class ForwardRenderer
         var choice = Environment.GetEnvironmentVariable("ENGINE_RENDER_NATIVE_SIZE_OUTPUT_PACK");
         bool directScreen = _pipelinePaths!.ColorPipeline?.Passes.LastOrDefault()?.Shader?.Program is
             { EntryPoint: "threeScreenOutput" or "threeComposerOutput", ColorOutputEncoding: ColorOutputEncoding.DisplaySrgb };
-        if (choice is null ? !directScreen : choice != "1") return false;
+        var final = _pipelinePaths.ColorPipeline?.Passes.LastOrDefault();
+        // Preserve the existing filtered scale on chains whose primary color
+        // was produced by an earlier full-resolution color shader. Bypassing it
+        // changes quantization at pixel centers even at 1:1.
+        bool authored = final is { Kind: "shader", Input: "extracted", AuxiliaryInput: null, Shader: { } shader } &&
+            final.Output == input && ColorShaderAuthoring.CanPackDisplay(shader.Program);
+        if (choice is null ? !directScreen && !authored : choice != "1") return false;
 
         var settings = _pipelineSettings!;
         var extent = (settings.RenderWidth, settings.RenderHeight);

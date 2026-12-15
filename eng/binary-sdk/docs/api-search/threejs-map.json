@@ -759,7 +759,7 @@
       "category": "Texture",
       "name": "WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping",
       "engine": "Engine.Three.THREE.WebGLRenderTargetOptions",
-      "difference": "Windows Forward で RGBA 描画先の texture.generateMipmaps と mip 用の minFilter（段内補間は magFilter と同じ）を指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。シーンは clamp。MRT は出力ごとに mip を作る。追加ビューと mip 付き数値・後処理の setSize 後はそのフレームで再描画する。単一色・非 MSAA の途中再開では深度と色の原寸を復元し、合成後に mip を更新する。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。",
+      "difference": "Windows Forward では RGBA 描画先の texture.generateMipmaps と mip 用の minFilter を対で指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。GPU サンプラーで minFilter と magFilter、wrapS と wrapT を独立に指定できる（clamp、repeat、mirrored repeat）。MRT は出力ごとに mip を作る。追加ビューと mip 付き数値・後処理の setSize 後はそのフレームで再描画する。単一色・非 MSAA の途中再開では深度と色の原寸を復元し、合成後に mip を更新する。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。",
       "example": "var target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, generateMipmaps = true, minFilter = Engine.Three.THREE.LinearMipmapLinearFilter, wrapS = Engine.Three.THREE.RepeatWrapping, wrapT = Engine.Three.THREE.RepeatWrapping });",
       "refs": [
         "T:Engine.Three.THREE.WebGLRenderTargetOptions",

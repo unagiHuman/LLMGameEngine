@@ -96,6 +96,36 @@ public static partial class ColorShaderAuthoring
         }
     }
     private static bool Color(ShaderSemantic value) => value is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor;
+    // Target samplers identify newly cooked Three programs. Existing packages
+    // keep their exact original wrapper and read-only auxiliary binding.
+    internal static bool CanPackDisplay(ShaderProgram program) =>
+        program.UsesThreeGpuMath && program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb &&
+        !UsesView(program) && program.Resources.Any(r => r.ThreeSampler is { IsTarget: true }) &&
+        !program.Parameters.Any(p => p.Name is "color" or "auxColor");
+
+    internal const int DisplayPackMode = 16;
+    private const string DisplayPackSource = """
+            if (p.mode == 16u)
+            {
+                float3 rgb = result.xyz;
+                for (uint i = 0; i < p.uiCount; ++i)
+                {
+                    uint j = 8u*i;
+                    float4 rect = float4(inputValues[j],inputValues[j+1],inputValues[j+2],inputValues[j+3]);
+                    if (all(uv >= rect.xy) && all(uv < rect.xy+rect.zw))
+                    {
+                        float3 l = max(float3(inputValues[j+4],inputValues[j+5],inputValues[j+6]),0);
+                        rgb = float3(l.x<=.0031308?l.x*12.92:1.055*pow(l.x,1/2.4)-.055,
+                                     l.y<=.0031308?l.y*12.92:1.055*pow(l.y,1/2.4)-.055,
+                                     l.z<=.0031308?l.z*12.92:1.055*pow(l.z,1/2.4)-.055);
+                    }
+                }
+                uint3 b = uint3(floor(saturate(rgb)*255+.5));
+                auxValues[index/4] = b.x | (b.y<<8) | (b.z<<16) | (255u<<24);
+            }
+
+        """;
+
     public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
         =>Wrap(program,generated,LegacyScalarBufferSampling);
     internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false)
@@ -115,14 +145,15 @@ public static partial class ColorShaderAuthoring
             p.Name == ShaderProgram.GlslPassFragCoordinate ? ThreeFullscreenCoordinate : p.Name));
         bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
         if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth);
+        bool pack = CanPackDisplay(program);
         // The generated function remains first so its SourceMap lines keep their original positions.
         return generated.GeneratedSource + "\n" + """
         [[vk::binding(0,0)]] Texture2D<float> depthValues;
         [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
         """ + "\n" + (sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;") + "\n" + """
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
-        [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """ + "\n" + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
+        """ + "\n" + (pack ? "[[vk::binding(4,0)]] RWStructuredBuffer<uint> auxValues;" :
+            "[[vk::binding(4,0)]] StructuredBuffer<float> auxValues;") + "\n" + UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]
@@ -131,11 +162,13 @@ public static partial class ColorShaderAuthoring
         {
             if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
             uint index=(tid.y*p.outWidth+tid.x)*4;
+        """ + "\n" + (pack ? "" : """
             float4 color=float4(inputValues[index],inputValues[index+1],inputValues[index+2],inputValues[index+3]);
             float4 auxColor=float4(auxValues[index],auxValues[index+1],auxValues[index+2],auxValues[index+3]);
+        """ + "\n") + """
             float depth=depthValues.Load(int3(tid.xy,0));
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
-        """ + "\n" + (guarded?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" +
+        """ + "\n" + (guarded?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" + (pack ? DisplayPackSource : "") +
         (sampled?(program.UsesThreeGpuMath ? "    uint4 bits=asuint(result);" : "    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);")+"\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
         program.UsesThreeGpuMath ? "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n" :
         guarded?"    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";

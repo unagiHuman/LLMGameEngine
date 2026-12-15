@@ -34,6 +34,7 @@ public static class GlslInputs
     {
         var compiler = numerical ? PassCore(graph, null, uniforms) : PostCore(graph, false, false, uniforms);
         compiler.ThreeComputeUniforms = numerical;
+        graph.ThreeNumericalQuad = numerical;
         BindThreeFullscreenFragCoord(graph, compiler, depth);
         return compiler;
     }

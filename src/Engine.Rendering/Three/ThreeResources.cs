@@ -148,9 +148,9 @@ public static partial class THREE
                 }
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
                     : draw.Scene is null ? SourceKind.NumericTarget : SourceKind.View;
-                // A resolved view with mips is copied into a numerical field. Its
+                // A view with a custom sampler is copied into a numerical field. Its
                 // depth plane still uses the original view and its own sampler.
-                bool mipView = kind == SourceKind.View && !target.DepthOnly && target.texture.generateMipmaps;
+                bool sampledView = kind == SourceKind.View && !target.DepthOnly && target.texture.NeedsResolvedImage;
                 if (kind == SourceKind.ColorPass && (target.type == HalfFloatType || target.texture.generateMipmaps ||
                     (draw.Layout!.Value.Width, draw.Layout.Value.Height) != viewport))
                     postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
@@ -158,7 +158,7 @@ public static partial class THREE
                     foreach (var color in target.textures)
                         sources.Add(color, new(AttachmentId(draw.Id, color.Location),
                             color.Location != 0 && kind == SourceKind.Main ? SourceKind.RasterAttachment :
-                            mipView ? SourceKind.NumericTarget : kind, color, RenderViewPlane.Color));
+                            sampledView ? SourceKind.NumericTarget : kind, color, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
                     sources.Add(depth, new(draw.Id, kind, depth, RenderViewPlane.Depth));
             }
@@ -257,7 +257,7 @@ public static partial class THREE
             for (int i = 0; i < main; i++)
             {
                 var draw = draws[i];
-                if (draw.Scene is null || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.generateMipmaps: true }) continue;
+                if (draw.Scene is null || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.NeedsResolvedImage: true }) continue;
                 readers.Add(new(draw.Id, "resolvedColor", draw.Id) { Filter = TextureFilter.Nearest });
             }
         }
@@ -294,8 +294,8 @@ public static partial class THREE
             {
                 var target = draw.Target!;
                 string reason;
-                if (target.texture.generateMipmaps && !target.DepthOnly)
-                    reason = "kept (mip generation)";
+                if (target.texture.NeedsResolvedImage && !target.DepthOnly)
+                    reason = target.texture.generateMipmaps ? "kept (mip generation)" : "kept (view sampler)";
                 else if (target.DepthOnly)
                     reason = "omitted (explicit depthOnly)";
                 else if (direct.TryGetValue(target, out string? reader))
@@ -353,7 +353,7 @@ public static partial class THREE
                 if (target.textures.Count > 1)
                     throw new RenderContractException("THREE_TARGET_MRT_OUTPUT",
                         $"Sampler '{name}' needs a recorded MRT producer. Render all attachments before sampling textures[i].");
-                if (target.format == RedFormat || target.texture.generateMipmaps)
+                if (target.format == RedFormat || target.texture.NeedsResolvedImage)
                     throw new RenderContractException("THREE_TARGET_NUMERIC_NOT_COOKED",
                         "Record the producer during Cook. Use RedFormat on a numerical fullscreen draw before the main camera.");
                 if (texture is DepthTexture depth)
@@ -406,8 +406,7 @@ public static partial class THREE
             {
                 SourceKind.Data when graph.ThreeAuthoredGlsl || auxiliaryMap => graph.ThreeUploadedImage(name, source.Texture),
                 SourceKind.Data => graph.StorageBuffer(name, source.Texture.SamplingMip, source.Texture is DataTexture { IsHalf: true }),
-                SourceKind.NumericTarget => graph.StorageBuffer(name, source.Texture.SamplingMip,
-                    ((RenderTargetTexture)source.Texture).Target.type == HalfFloatType),
+                SourceKind.NumericTarget => graph.ThreeTargetImage(name, (RenderTargetTexture)source.Texture),
                 _ => graph.Texture2D(name, source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor)
             };
             sampler.ThreeTarget = source.Kind != SourceKind.Data;

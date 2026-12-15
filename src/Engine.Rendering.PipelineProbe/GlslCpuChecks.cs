@@ -634,6 +634,50 @@ internal static partial class Program
             });
             Check("glsl-cpu-aggregate-bindings", aggregateValues == new Vector4(3, 4, 0, 1) && ComputeShaderAuthoring.Generate(aggregatePass).Success,
                 "owned uniform expressions bind vectors and scalars in array/column order");
+            var targetTexture = new THREE.WebGLRenderTarget(32, 16, new()
+            {
+                minFilter = THREE.NearestFilter, magFilter = THREE.LinearFilter,
+                wrapS = THREE.RepeatWrapping, wrapT = THREE.MirroredRepeatWrapping
+            }).texture;
+            targetTexture.CheckSampler("target");
+            var targetSampler = ThreeImageSampler.For(targetTexture).Sampler;
+            Check("three-target-filter", targetSampler.MinFilter == TextureFilter.Nearest &&
+                targetSampler.MagFilter == TextureFilter.Linear && targetSampler.MipFilter == TextureMipFilter.None,
+                "Independent minification and magnification without mips.");
+            foreach (bool generate in new[] { false, true })
+            {
+                targetTexture.generateMipmaps = generate;
+                targetTexture.minFilter = generate ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+                try { targetTexture.CheckSampler("target"); throw new Exception("Inconsistent mip sampler accepted"); }
+                catch (RenderContractException e) { Check("three-target-invalid-mips-" + generate, e.Code == "THREE_UNSUPPORTED", e.Code); }
+            }
+            var indexedMaterial = new THREE.ShaderMaterial(new()
+            {
+                uniforms = new()
+                {
+                    ["slot"] = new(1f), ["weights"] = new(new float[] { 1, 2, 3 }),
+                    ["lights"] = new(new THREE.Vector3[] { new(), new(), new() }),
+                    ["poses"] = new(new THREE.Matrix4[] { new(), new(), new() })
+                },
+                fragmentShader = """
+                    uniform float slot, weights[3];
+                    uniform vec3 lights[3];
+                    uniform mat4 poses[3];
+                    void main() {
+                        int i = int(slot);
+                        gl_FragColor = poses[i] * vec4(lights[uint(slot)], weights[i]);
+                    }
+                    """
+            });
+            var indexedGraph = ThreeGlslMath.Graph();
+            var indexedCompiler = GlslInputs.ThreeQuad(indexedGraph, true, 0, indexedMaterial.uniforms);
+            indexedMaterial.BindValues(indexedGraph, indexedCompiler);
+            var indexedPass = indexedGraph.Build("indexedPass", indexedCompiler.CompilePass(indexedMaterial.FragmentSource()));
+            var indexedSource = ComputeShaderAuthoring.Wrap(indexedPass, ComputeShaderAuthoring.Generate(indexedPass));
+            Check("three-uniform-index", indexedPass.NodeData.ToArray().Count(n => n.Operation == ShaderOperation.UniformIndex) == 6 &&
+                indexedSource.Contains("i*16u", StringComparison.Ordinal) && indexedSource.Contains("i*3u", StringComparison.Ordinal) &&
+                indexedSource.Contains("uint(clamp(", StringComparison.Ordinal) && indexedSource.Contains("min(_engineN", StringComparison.Ordinal),
+                "Read four matrix columns, a light and a weight with bounded signed and unsigned indices.");
             var switchMaterial = new THREE.ShaderMaterial(new()
             {
                 uniforms = new() { ["enabled"] = new(true) },

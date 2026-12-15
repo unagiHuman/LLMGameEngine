@@ -16,6 +16,8 @@ public static partial class MaterialShaderAuthoring
             if(values.TryGetValue(p.Name,out var existing)&& (existing.Type!=p.Type||existing.Semantic!=p.Semantic))throw new RenderContractException("MATERIAL_VERTEX_PARAMETER",$"Uniform {p.Name} has different vertex and fragment types or semantics.");
             values[p.Name]=p;
         }
+        if (fragment.UsesUniformIndex || vertex.UsesUniformIndex)
+            return UniformIndexSource.MaterialLayout(fragment, vertex, values);
         return values.Values.OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
     }
     public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(program)||UserUniforms(program).Length>0);

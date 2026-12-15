@@ -88,8 +88,9 @@ public sealed unsafe partial class ForwardRenderer
                 ||field.LayerRows!=declared.LayerRows||field.SliceHeight!=declared.SliceHeight)
                 throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH: "+binding.ProgramId+"/"+resource.Name);
             var data=plan.Buffers.Single(b=>b.Resource==field.ResourceId);
+            var extent = TargetSize(data, _resizedTargets);
             bool matches = resource.ThreeSampler is { } sampler
-                ? HasThreeDataImage(field.ResourceId, sampler, field.Width, field.Height, data.MipFilter)
+                ? HasThreeDataImage(field.ResourceId, sampler, extent.Width, extent.Height, sampler.IsTarget ? sampler.Sampler.MipFilter : data.MipFilter)
                 : _pipelineBuffers.TryGetValue(field.ResourceId,out var buffer) && buffer.Bytes==TargetBytes(data, _resizedTargets);
             if(!matches)
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);

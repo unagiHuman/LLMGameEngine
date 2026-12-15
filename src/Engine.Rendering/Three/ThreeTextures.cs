@@ -51,7 +51,8 @@ public static partial class THREE
         public TextureMipFilter SamplingMip => !generateMipmaps ? TextureMipFilter.None
             : this is RenderTargetTexture && minFilter is LinearMipmapNearestFilter or NearestMipmapNearestFilter
                 ? TextureMipFilter.Nearest : TextureMipFilter.Linear;
-        internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps);
+        internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps,
+            this is RenderTargetTexture ? anisotropy : 1);
 
         internal bool Disposed { get; private set; }
 
@@ -68,13 +69,18 @@ public static partial class THREE
         internal void CheckSampler(string owner)
         {
             CheckAlive(owner);
+            if (this is RenderTargetTexture)
+            {
+                bool usesMips = minFilter is NearestMipmapNearestFilter or NearestMipmapLinearFilter
+                    or LinearMipmapNearestFilter or LinearMipmapLinearFilter;
+                if (generateMipmaps != usesMips)
+                    throw ThreeContract.Unsupported(owner + " sampler",
+                        "Use a mip minification filter exactly when generateMipmaps is enabled.");
+                _ = ThreeImageSampler.For(this);
+                return;
+            }
             bool validFilter = !generateMipmaps ? minFilter == magFilter :
-                this is RenderTargetTexture ? minFilter switch
-                {
-                    LinearMipmapNearestFilter or LinearMipmapLinearFilter => magFilter == LinearFilter,
-                    NearestMipmapNearestFilter or NearestMipmapLinearFilter => magFilter == NearestFilter,
-                    _ => false
-                } : minFilter == LinearMipmapLinearFilter && magFilter == LinearFilter;
+                minFilter == LinearMipmapLinearFilter && magFilter == LinearFilter;
             if (wrapS != wrapT || wrapS is not (ClampToEdgeWrapping or RepeatWrapping) ||
                 magFilter is not (LinearFilter or NearestFilter) || !validFilter)
                 throw ThreeContract.Unsupported(owner + " sampler",
@@ -83,7 +89,7 @@ public static partial class THREE
         }
     }
 
-    internal readonly record struct TextureLayout(Filter Min, Filter Mag, Wrapping S, Wrapping T, bool Mip);
+    internal readonly record struct TextureLayout(Filter Min, Filter Mag, Wrapping S, Wrapping T, bool Mip, double Anisotropy = 1);
 
     public sealed class DataTexture : Texture
     {
@@ -255,6 +261,11 @@ public static partial class THREE
     public sealed class RenderTargetTexture : Texture
     {
         public WebGLRenderTarget Target { get; }
+
+        // Ordinary view descriptors have one filter and clamp addressing. Route
+        // the remaining layouts through the same resolved image as mip views.
+        internal bool NeedsResolvedImage => generateMipmaps || minFilter != magFilter || anisotropy != 1 ||
+            wrapS != ClampToEdgeWrapping || wrapT != ClampToEdgeWrapping;
         internal int Location { get; }
         internal RenderTargetTexture(WebGLRenderTarget target, int location = 0) => (Target, Location) = (target, location);
     }
