@@ -845,6 +845,9 @@ public sealed unsafe partial class ForwardRenderer
         BeginDevelopmentNonfinite();
         BeginGpuIntervalPasses();
         ProfilePipelineDetail("graph-record-setup", commandSetup == 0 ? 0 : Stopwatch.GetTimestamp() - commandSetup);
+        int viewBoundary = 0;
+        var viewReaders = _pipelinePaths?.ColorPipeline?.ViewReaderPasses;
+        if (viewReaders is { Count: > 0 }) InitializeCubeReaders(input.Scene.Views?.CubeCapture);
         long barrierTicks = 0, drawTicks = 0, otherPassTicks = 0;
         for(int i=0;i<graph.Passes.Length;i++)
         {
@@ -858,10 +861,13 @@ public sealed unsafe partial class ForwardRenderer
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
             if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;
+            if (viewReaders is { Count: > 0 } && viewReaders.Contains(pass.Id) && !SkipComputeDispatch(pass.Id))
+                RecordViewProducers(input.Scene.Views!, graph, i, ref viewBoundary, ref draws, ref instanceDraws);
             if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass"){RecordShadow(input,shadow,instances);RecordLocalShadows(input,instances);}else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")
             {
-                InitializeCubeReaders(input.Scene.Views?.CubeCapture);
-                RecordRenderViews(ref draws, ref instanceDraws);
+                if (viewReaders is not { Count: > 0 }) InitializeCubeReaders(input.Scene.Views?.CubeCapture);
+                RecordRenderViews(ref viewBoundary, _renderViewTargets.Count, ref draws, ref instanceDraws);
+                RecordCubeAt(viewBoundary, ref draws, ref instanceDraws);
                 RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
                 int viewportWork = BeginGpuWork("output-viewports");
                 RecordOutputViewports(ref draws, ref instanceDraws);

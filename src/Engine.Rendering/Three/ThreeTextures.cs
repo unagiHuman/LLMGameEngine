@@ -48,7 +48,9 @@ public static partial class THREE
 
         public TextureFilter SamplingFilter => magFilter == NearestFilter ? TextureFilter.Nearest : TextureFilter.Linear;
         public TextureAddress SamplingAddress => wrapS == RepeatWrapping ? TextureAddress.Repeat : TextureAddress.Clamp;
-        public TextureMipFilter SamplingMip => generateMipmaps ? TextureMipFilter.Linear : TextureMipFilter.None;
+        public TextureMipFilter SamplingMip => !generateMipmaps ? TextureMipFilter.None
+            : this is RenderTargetTexture && minFilter is LinearMipmapNearestFilter or NearestMipmapNearestFilter
+                ? TextureMipFilter.Nearest : TextureMipFilter.Linear;
         internal TextureLayout Layout => new(minFilter, magFilter, wrapS, wrapT, generateMipmaps);
 
         internal bool Disposed { get; private set; }
@@ -66,11 +68,18 @@ public static partial class THREE
         internal void CheckSampler(string owner)
         {
             CheckAlive(owner);
+            bool validFilter = !generateMipmaps ? minFilter == magFilter :
+                this is RenderTargetTexture ? minFilter switch
+                {
+                    LinearMipmapNearestFilter or LinearMipmapLinearFilter => magFilter == LinearFilter,
+                    NearestMipmapNearestFilter or NearestMipmapLinearFilter => magFilter == NearestFilter,
+                    _ => false
+                } : minFilter == LinearMipmapLinearFilter && magFilter == LinearFilter;
             if (wrapS != wrapT || wrapS is not (ClampToEdgeWrapping or RepeatWrapping) ||
-                magFilter is not (LinearFilter or NearestFilter) ||
-                (generateMipmaps ? minFilter != LinearMipmapLinearFilter || magFilter != LinearFilter : minFilter != magFilter))
+                magFilter is not (LinearFilter or NearestFilter) || !validFilter)
                 throw ThreeContract.Unsupported(owner + " sampler",
-                    "Use matching minFilter and magFilter and matching clamp or repeat wrapping. For mipmaps use LinearMipmapLinearFilter and LinearFilter.");
+                    "Use matching minification and magnification within a level, and matching clamp or repeat wrapping. " +
+                    "For mipmaps use LinearMipmapLinearFilter and LinearFilter. Render targets also support nearest level selection and nearest texel filtering.");
         }
     }
 
