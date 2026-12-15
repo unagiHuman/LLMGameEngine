@@ -2,6 +2,10 @@
 
 ## Deliver
 
+1. Check the visuals in the development session as you edit. Skip product builds during iteration.
+2. When the visuals are ready, close the development window and run `-Deliver` once.
+3. Read the GPU times and FPS on the first line. If the game is too slow, return to development.
+
 From a Windows game folder with its pinned SDK, .NET SDK 10.0.403 and the Visual Studio C++ tools, run this in PowerShell 7.
 
 ~~~powershell
@@ -9,9 +13,9 @@ $sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-Double-click `deliverables/product/<game>.exe`. The command builds or reuses NativeAOT, checks the files and launches the product once to capture view 1 at zero seconds. It compares a matching development image when available. Read the three lines in `summary.txt`. Repeat after edits to replace the entire delivery.
+The command builds or reuses NativeAOT, checks every product file and runs the staged product once for 30 seconds of stats on view 1. That run also checks startup. Success replaces the delivery, including `product/<game>.exe`, `summary.txt` and `stats.txt`. A failed run leaves the previous delivery intact.
 
-Add `-Views '1..9'` for images from a fixed development session. Use `-ProductCaptures` with views for product images, `-Stats 1` for timing, `-FullCheck` for full validation or `-Zip` for a local archive. Formal distribution uses `-OutputDirectory <new-folder>` with full validation and ZIP checks. See [capture times and reuse](docs/fast-edit-and-delivery.md#deliver) and the [distribution checklist](docs/distribution-checklist.md).
+Use `-Stats 0` for a short launch capture only or `-LaunchCheck` to add that capture to timing. Add `-Views '1..9'` for development images, `-ProductCaptures` with views for product images, `-FullCheck` for full validation or `-Zip` for a local archive. Formal distribution uses `-OutputDirectory <new-folder>` with full validation and ZIP checks. See [capture times and reuse](docs/fast-edit-and-delivery.md#deliver) and the [distribution checklist](docs/distribution-checklist.md).
 
 ## Start with game-three
 

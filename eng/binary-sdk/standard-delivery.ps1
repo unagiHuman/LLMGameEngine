@@ -17,7 +17,7 @@ function Get-DeliveryShots {
         else{throw "Invalid -Views entry '$item'"}
         if($ids.Count -gt 256){throw 'At most 256 images per delivery'}
     }
-    if($Stats -and $Stats -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){throw '-Stats requires one view ID'}
+    if($Stats -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){throw '-Stats requires one view ID or 0 to skip measurement'}
     if($Frames -lt 0 -or $Frames -gt 38400){throw '-Frames must be in 0..38400'}
     $times=($CaptureSeconds -join ',') -split ','
     if($CheckView -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){throw 'Use one view ID for -CheckView'}
@@ -64,16 +64,24 @@ function Assert-DeliveryImage($File) {
     finally{$image.Dispose()}
 }
 
+function Get-ProductViewArguments([string]$View) {
+    # The plain skeleton has a single camera and rejects every named --view.
+    $rules=Join-Path $game 'GameRules.cs'
+    if($View -cne '1' -or $manifest.templateId -cne 'game-skeleton-v1' -or
+       ![IO.File]::Exists($rules) -or [IO.File]::ReadAllText($rules).Contains('ISkeletonProductOptions')){
+        '--view',$View
+    }
+}
+
+function Get-ProductPresentCount($Run) {
+    if($Run.stdout -notmatch '(?m)^GPU frames=\d+; Present=(\d+);' -or [long]$Matches[1] -lt 1){throw 'Missing product Present count'}
+    [long]$Matches[1]
+}
+
 function Invoke-ProductShot($Shot,$File) {
     $prefix=Join-Path $work "product-$($Shot.view)-$($Shot.seconds)"
     $ppm=$prefix+'.ppm'
-    $options=@('--capture',$Shot.seconds,'--frames',[string]$Frames,'--out',$ppm,'--width',$width,'--height',$height)
-    # The plain skeleton has a single camera and rejects every named --view.
-    $rules=Join-Path $game 'GameRules.cs'
-    if($Shot.view -cne '1' -or $manifest.templateId -cne 'game-skeleton-v1' -or
-       ![IO.File]::Exists($rules) -or [IO.File]::ReadAllText($rules).Contains('ISkeletonProductOptions')){
-        $options=@('--view',$Shot.view)+$options
-    }
+    $options=@(Get-ProductViewArguments $Shot.view)+@('--capture',$Shot.seconds,'--frames',[string]$Frames,'--out',$ppm,'--width',$width,'--height',$height)
     try{$run=Invoke-StandardRun $exe $product $options $prefix (Join-Path $product 'shaders') $decl.allowedWarnings}
     catch{throw "Product view $($Shot.view) at $($Shot.seconds)s +$Frames frames. $($_.Exception.Message)"}
     Assert-StandardImage $ppm 'ppm'
@@ -81,16 +89,33 @@ function Invoke-ProductShot($Shot,$File) {
     Assert-DeliveryImage $File
     # The fixed product presents tick 0 and one frame per subsequent tick.
     # Use the observed clock even when the game implements its own capture rate.
-    if($run.stdout -notmatch '(?m)^GPU frames=\d+; Present=(\d+);' -or [long]$Matches[1] -lt 1){throw 'Missing product Present count'}
-    $Shot | Add-Member -NotePropertyMembers @{tick=([long]$Matches[1]-1);sha256=Get-DeliveryHash $File;action='ran';origin='product';resources=$run.resources}
+    $Shot | Add-Member -NotePropertyMembers @{tick=((Get-ProductPresentCount $run)-1);sha256=Get-DeliveryHash $File;action='ran';origin='product';resources=$run.resources}
+}
+
+function Read-DeliveryStats($Run) {
+    $present=Get-ProductPresentCount $Run
+    $pattern='(?m)^GAME_STATS frames=(?<frames>\S+) .*?\bseconds=(?<seconds>\S+) .*?\bmeanMs=(?<mean>\S+) p95Ms=(?<p95>\S+)'
+    $record=Read-StandardStats $Run @{seconds=30;pattern=$pattern}
+    $record.present=$present
+    $record.fps=$record.frames/$record.seconds
+    # Submission intervals and GPU completion intervals are not GPU frame times.
+    $line=[regex]::Match($Run.stdout,'(?m)^GAME_STATS frames=.*').Value
+    foreach($field in 'gpuMeanMs','gpuP95Ms'){
+        $record[$field]=$null
+        if($line -notmatch "\b$field=(\S+)" -or $Matches[1] -ceq 'n/a'){continue}
+        $value=0.0
+        if(![double]::TryParse($Matches[1],[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$value) -or
+           ![double]::IsFinite($value) -or $value -lt 0){throw "Invalid GAME_STATS $field"}
+        $record[$field]=$value
+    }
+    return $record
 }
 
 function Set-DeliveryTicks {
     $rates=if($CaptureTicksPerSecond){@($CaptureTicksPerSecond)}else{1..64}
-    $possible=@($rates | Where-Object { [math]::Round([double]$check.seconds * $_)+$Frames -eq $check.tick })
-    if($possible.Count -gt 1 -and @($shots | Where-Object {[double]$_.seconds -ne [double]$check.seconds}).Count){
-        # A first shot at zero cannot distinguish 60 from 64 Hz. Recognize the
-        # skeleton default and a literal override without executing game code.
+    $possible=@($rates | Where-Object { !$check -or [math]::Round([double]$check.seconds * $_)+$Frames -eq $check.tick })
+    if($possible.Count -gt 1 -and @($shots | Where-Object {[double]$_.seconds -gt 0}).Count){
+        # Without a product shot use the skeleton default or a literal override.
         $rules=Join-Path $game 'GameRules.cs'
         if([IO.File]::Exists($rules)){
             $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($rules),$null,'',$null,[Threading.CancellationToken]::None)
@@ -106,7 +131,7 @@ function Set-DeliveryTicks {
     if(!$possible.Count){throw "Product capture at $($check.seconds)s reached tick $($check.tick). Check the game's CaptureTicksPerSecond and -Frames."}
     foreach($shot in $shots){
         $ticks=@($possible | ForEach-Object {[long][math]::Round([double]$shot.seconds * $_)+$Frames} | Sort-Object -Unique)
-        if($ticks.Count -ne 1){throw 'The first capture time does not identify the game clock. Supply -CaptureTicksPerSecond (default skeleton 64) for mixed times.'}
+        if($ticks.Count -ne 1){throw 'Ambiguous game clock. Supply -CaptureTicksPerSecond (default skeleton 64) or use -LaunchCheck.'}
         if($ticks[0] -gt 38400){throw "View $($shot.view) exceeds 38400 ticks"}
         $shot | Add-Member -NotePropertyName tick -NotePropertyValue $ticks[0]
     }
@@ -213,16 +238,18 @@ function Invoke-DevShots($Missing) {
 }
 
 function Invoke-DeliveryMedia {
-    $smoke=Join-Path $work 'launch.png'
-    Invoke-ProductShot $check $smoke
-    $reference=Join-Path $work 'reference.png'
-    $hasReference=Copy-DevReference $check $reference
+    if($check){
+        $smoke=Join-Path $work 'launch.png'
+        Invoke-ProductShot $check $smoke
+        $reference=Join-Path $work 'reference.png'
+        $hasReference=Copy-DevReference $check $reference
+    }
     if($shots.Count){$null=[IO.Directory]::CreateDirectory((Join-Path $stage 'images'))}
     $missing=@()
     if(!$ProductCaptures){Set-DeliveryTicks}
     foreach($shot in $shots){
         $file=Join-Path $stage "images/view-$($shot.view).png"
-        $same=$shot.view -ceq $check.view -and [double]$shot.seconds -eq [double]$check.seconds
+        $same=$check -and $shot.view -ceq $check.view -and [double]$shot.seconds -eq [double]$check.seconds
         if($ProductCaptures){
             if($same){
                 [IO.File]::Copy($smoke,$file)
@@ -232,7 +259,7 @@ function Invoke-DeliveryMedia {
             $shot | Add-Member -NotePropertyMembers @{origin='development';action='reused'}
             if($same -and $hasReference){[IO.File]::Copy($reference,$file)}
             elseif(!(Copy-DevReference $shot $file)){$missing+=$shot}
-            if($shot.view -ceq $check.view -and $shot.tick -eq $check.tick){$reference=$file;$hasReference=$true}
+            if($check -and $shot.view -ceq $check.view -and $shot.tick -eq $check.tick){$reference=$file;$hasReference=$true}
         }
     }
     if($missing.Count){Invoke-DevShots $missing}
@@ -241,6 +268,7 @@ function Invoke-DeliveryMedia {
             $shot | Add-Member -NotePropertyName sha256 -NotePropertyValue (Get-DeliveryHash (Join-Path $stage "images/view-$($shot.view).png"))
         }
     }
+    if(!$check){return}
     $comparison='no matching development image'
     if($hasReference){
         $hash=Get-DeliveryHash $reference
@@ -304,10 +332,10 @@ function Invoke-StandardDelivery {
         if(!$FullCheck -and ($Declaration -or $Hook)){throw 'Use -FullCheck for a validation declaration or hook.'}
         if($ProductCaptures -and !$Views){throw 'Specify -Views with -ProductCaptures'}
         $shots=@(Get-DeliveryShots)
-        $check=[pscustomobject]@{view=$CheckView;seconds=$shots[0].seconds;frames=$Frames;size=$Size}
+        $check=if($checkLaunch){[pscustomobject]@{view=$CheckView;seconds=$shots[0].seconds;frames=$Frames;size=$Size}}
         if(!$Views){$shots=@()}
         $index=Join-Path $runs 'dev-captures'
-        Assert-DeliveryPath $index
+        if($check -or $shots.Count){Assert-DeliveryPath $index}
         $null=[IO.Directory]::CreateDirectory($runs)
         $lease=[IO.File]::Open((Join-Path $runs 'delivery.lock'),'OpenOrCreate','ReadWrite','None')
         $previous=$null
@@ -370,7 +398,7 @@ function Invoke-StandardDelivery {
         $buildClock=[Diagnostics.Stopwatch]::StartNew()
         $package=$validation=$full=$context=$checks=$null
         $validationAction='skipped'
-        $scope='NativeAOT build inventory and one fixed-view launch. No distribution validation.'
+        $scope=if($Stats -ceq '0'){'NativeAOT inventory and fixed-view launch.'}else{'NativeAOT inventory and product stats launch.'}
         $timings=@{}
         $oldTiming=$env:ENGINE_BUILD_TIMING
         try{
@@ -423,27 +451,28 @@ function Invoke-StandardDelivery {
             $identity=Get-DistributionProductIdentity $product
             Assert-DeliveryInventory $product $identity
         }
-        $step='capture'
-        $hint="Check the game's declared views, capture clock and dimensions. See $work"
         $mediaClock=[Diagnostics.Stopwatch]::StartNew()
-        Invoke-DeliveryMedia
-        $timings.capture=$mediaClock.Elapsed.TotalSeconds
-        $mediaClock.Restart()
+        if($check -or $shots.Count){
+            $step='capture'
+            $hint="Check the game's declared views, capture clock and dimensions. See $work"
+            Invoke-DeliveryMedia
+            $timings.capture=$mediaClock.Elapsed.TotalSeconds
+            $mediaClock.Restart()
+        }
         $statsRecord=$null
-        if($Stats){
+        if($Stats -cne '0'){
             $step='stats'
             $hint="Check the stats view and GAME_STATS output in $work"
-            $exe=Join-Path $product ($manifest.gameName+'.exe')
-            $run=Invoke-StandardRun $exe $product @('--view',$Stats,'--width',$width,'--height',$height,'--stats') (Join-Path $work 'stats') (Join-Path $product 'shaders') $decl.allowedWarnings -Stats
-            $pattern='(?m)^GAME_STATS frames=(?<frames>\S+) .*?\bseconds=(?<seconds>\S+) .*?\bmeanMs=(?<mean>\S+) p95Ms=(?<p95>\S+)'
-            $statsRecord=Read-StandardStats $run @{seconds=30;pattern=$pattern}
+            $options=@(Get-ProductViewArguments $Stats)+@('--width',$width,'--height',$height,'--stats')
+            $run=Invoke-StandardRun $exe $product $options (Join-Path $work 'stats') (Join-Path $product 'shaders') $decl.allowedWarnings -Stats
+            $statsRecord=Read-DeliveryStats $run
             $statsRecord.view=$Stats
             $statsRecord.size=$Size
             $statsFile=Join-Path $stage 'stats.txt'
             [IO.File]::WriteAllText($statsFile,$run.stdout)
             $statsRecord.sha256=Get-DeliveryHash $statsFile
+            $timings.stats=$mediaClock.Elapsed.TotalSeconds
         }
-        if($Stats){$timings.stats=$mediaClock.Elapsed.TotalSeconds}
         $step='delivery'
         $hint='Close any running product, keep the project and destination stable and retry.'
         $stagedRuns=Join-Path $stage 'runs'
@@ -477,10 +506,18 @@ function Invoke-StandardDelivery {
         $warnings=@($warnings|Where-Object {$_})
         $seconds=[math]::Round($total.Elapsed.TotalSeconds,2)
         $media=if(!$shots.Count){'no images'}elseif($ProductCaptures){"$($shots.Count) product images"}else{"$($shots.Count) development images"}
-        $statistics=if($Stats){"view $Stats, mean $($statsRecord.meanMs) ms, p95 $($statsRecord.p95Ms) ms"}else{'skipped'}
+        $buildLabel=if($build -eq 'ran'){'built'}else{$build}
+        $launch=if($check){"launch view $CheckView at tick $($check.tick), $($check.comparison)"}
+        $primary=if($statsRecord){
+            $gpu=if($null -ne $statsRecord.gpuMeanMs -and $null -ne $statsRecord.gpuP95Ms){
+                '{0:F1} ms (p95 {1:F1})' -f $statsRecord.gpuMeanMs,$statsRecord.gpuP95Ms
+            }else{'n/a'}
+            'stats 30 s view {0}: GPU {1}, {2:F0} FPS' -f $Stats,$gpu,$statsRecord.fps
+        }else{"$launch | stats skipped"}
+        if($statsRecord -and $check){$media="$launch | $media"}
         $summary=@(
-            "PASS NativeAOT $build | $($identity.files.Count) files checked | launch view $CheckView at tick $($check.tick), $($check.comparison) | $seconds s"
-            "$media | stats $statistics | full validation $validationAction | ZIP $archiveAction | warnings $($warnings.Count)"
+            "PASS NativeAOT $buildLabel | $($identity.files.Count) files | $primary"
+            "$media | full validation $validationAction | ZIP $archiveAction | warnings $($warnings.Count) | $seconds s"
             "Launch $destination\product\$($manifest.gameName).exe"
         )
         $summary|Set-Content -LiteralPath (Join-Path $stage 'summary.txt') -Encoding utf8

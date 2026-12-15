@@ -4,9 +4,9 @@ param(
     [string]$Project='.',[string]$Declaration,[string]$ProductDirectory,[string]$OutputDirectory,
     [string]$Hook,[string]$Dotnet,[switch]$NoReuse,
     [string]$Deliver,[string[]]$Views,[string[]]$CaptureSeconds=@('0'),
-    [string]$Size='1920x1080',[string]$Stats,[int]$Frames=0,
+    [string]$Size='1920x1080',[string]$Stats='1',[int]$Frames=0,
     [switch]$Zip,[switch]$FullCheck,[switch]$ProductCaptures,[string]$CheckView='1',
-    [ValidateRange(1,64)][int]$CaptureTicksPerSecond
+    [ValidateRange(1,64)][int]$CaptureTicksPerSecond,[switch]$LaunchCheck
 )
 $ErrorActionPreference='Stop'
 function Invoke-StandardRelease([string]$OutputDirectory,[string]$ProductDirectory,[bool]$CreateArchive){
@@ -119,11 +119,12 @@ Write-Output "Standard distribution verification passed: $resultPath"
 
 $useDotnet=$PSBoundParameters.ContainsKey('Dotnet')
 if($PSBoundParameters.ContainsKey('Deliver')){
+    $checkLaunch=$LaunchCheck -or $Stats -ceq '0' -or $PSBoundParameters.ContainsKey('CheckView')
     . (Join-Path $PSScriptRoot 'standard-delivery.ps1')
     try{Invoke-StandardDelivery;exit 0}
     catch{[Console]::Error.WriteLine(($_.Exception.Message -replace '[\r\n]+',' '));exit 1}
 }
-if(!$OutputDirectory -or $Views -or $Stats -or $PSBoundParameters.ContainsKey('CaptureSeconds') -or
+if(!$OutputDirectory -or $Views -or $LaunchCheck -or $PSBoundParameters.ContainsKey('Stats') -or $PSBoundParameters.ContainsKey('CaptureSeconds') -or
     $PSBoundParameters.ContainsKey('Size') -or $PSBoundParameters.ContainsKey('Frames') -or
     $Zip -or $FullCheck -or $ProductCaptures -or $PSBoundParameters.ContainsKey('CheckView') -or $CaptureTicksPerSecond){
     throw 'Specify -Deliver <directory> for delivery options or -OutputDirectory <new-directory> for a standalone release.'

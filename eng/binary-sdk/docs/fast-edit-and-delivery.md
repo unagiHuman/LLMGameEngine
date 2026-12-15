@@ -2,11 +2,18 @@
 
 ## Deliver
 
+1. Review visuals in the development session only. Leave the product build until the visuals are ready.
+2. Close the development window and run `-Deliver` once.
+3. Check the first line of `summary.txt`. Return to development if performance falls short.
+
 ~~~powershell
+$sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-Open `deliverables/product/<game>.exe` directly. The command builds or reuses NativeAOT, stages a clean product, checks the file list and launches it once. The check captures view 1 at the first `-CaptureSeconds` value (default 0). Use `-CheckView side` to select another declared view. A matching fixed development image must agree byte for byte. If none exists, a successful capture suffices. The three lines in `summary.txt` list the checks, omissions and launch path.
+The command builds or reuses NativeAOT, stages a clean product, checks every file and launches the product once with `--stats`. The default is `-Stats 1` (30 seconds on view 1). Choose another view with `-Stats side`. The summary reports GPU frame time (mean and p95, or `n/a` when unavailable) and FPS from measured frames divided by elapsed seconds. See `stats.txt` for the raw output. A failed launch, missing Present or incomplete measurement stops replacement.
+
+Use `-Stats 0` to replace timing with one short product capture. Use `-LaunchCheck` to include the capture alongside timing. The capture uses view 1 at the first `-CaptureSeconds` value (default 0). Specifying `-CheckView side` also enables this check. A matching fixed development image must agree byte for byte. If none exists, a successful capture suffices.
 
 ### Include development images
 
@@ -14,10 +21,10 @@ Open `deliverables/product/<game>.exe` directly. The command builds or reuses Na
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables -Views '1..3,side' -CaptureSeconds '4,15.5,4,11'
 ~~~
 
-- Give one time for all views or one per expanded view in order. Use up to 256 distinct IDs. `-Frames` adds ticks after rounding seconds on the game's clock. The first product capture supplies the observed tick. If a short first time (such as zero) leaves the rate ambiguous for later times, specify `-CaptureTicksPerSecond 60` for a 60 Hz scene or `64` for the skeleton default.
+- Give one time for all views or one per expanded view in order. Use up to 256 distinct IDs. `-Frames` adds ticks after rounding seconds on the game's clock. Development images use the skeleton default of 64 Hz or a literal `CaptureTicksPerSecond` override in `GameRules.cs`. For a custom clock, set the rate explicitly, e.g. `-CaptureTicksPerSecond 60`. A launch check also verifies the observed tick.
 - For a reusable 4-second shot at 60 Hz, start `dev-game.ps1` with `-FixedTick 0 -FixedView 1`. Run `update -SessionDirectory $session -Views 1 -CaptureTicks 240 -CaptureFormat Png -Capture <new-folder>`. Keep the image in place. Fixed sessions record the latest path by view, absolute tick and size under `.runs/dev-captures`. The source fingerprint must match. PPMs use the same PNG encoder as the product check. A changed image or a byte difference stops replacement. Recapture from tick zero with matching scene inputs, size and view.
 - Delivery fills missing `images/view-<id>.png` files in the latest compatible fixed session. It advances that session by the requested ticks, grouping views at equal times. When no suitable session is available, it starts and stops a temporary one. A batch shares simulation and rendering history. On Windows x64 game-three, fixed sessions use a fresh CoreCLR host with AVX disabled in the child for parity. Real-time and `-ProductPacing` sessions keep normal CPU settings.
-- `-Size` defaults to `1920x1080`. For independent product shots from tick zero, add `-ProductCaptures` with `-Views`. To measure 30 seconds on view 1, close the development window and use `-Stats 1`. Results go to `stats.txt`.
+- `-Size` defaults to `1920x1080`. For independent product shots from tick zero, add `-ProductCaptures` with `-Views`. Only the requested views are captured unless you also request a launch check or skip timing.
 - `-Zip` adds a local ZIP checked against the product files. `-FullCheck` enables standard validation, including declared captures and short stats. Use both for validated packaging or use `-OutputDirectory <new-directory>` for formal distribution. See the [replacement and verification rules](distribution-checklist.md).
 
 ## Build a Windows product

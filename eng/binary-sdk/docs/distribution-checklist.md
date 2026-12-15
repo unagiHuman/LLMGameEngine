@@ -1,12 +1,17 @@
 # Distribution checklist
 
+1. Use the development session to check visuals while editing. Skip product builds.
+2. When the visuals are ready, close the development window and run `-Deliver` once.
+3. Review GPU mean, p95 and FPS in `summary.txt`. If performance is too slow, return to development.
+
 ~~~powershell
+$sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-1. Use a new destination outside the SDK and source, or the reserved `deliverables` child of the game. Relative paths start in your working directory.
-2. Read `summary.txt`. Double-click `product/<game>.exe`. The default builds or reuses NativeAOT, checks the product inventory and launches the staged product once. The capture uses view 1 at zero seconds unless you specify `-CheckView` or `-CaptureSeconds`. A matching development image must be byte-identical. Without a reference, the check confirms capture only. No ZIP, full validation, extra product views or measurements run by default.
-3. Repeat after edits. The SDK stages the replacement before moving the previous delivery aside. It refuses unrelated destinations and preserves modified trees at the printed backup path. Keep notes outside the generated tree. `delivery.json` records the launch, file hashes, timings and warnings. The game owns caches in `.cache` and receipts in `.runs`.
+The default builds or reuses NativeAOT, checks the complete product inventory and launches the staged product once for a 30-second measurement on view 1. This also checks startup. A failed launch, crash, missing Present or incomplete measurement leaves the previous delivery in place. A completed run replaces it regardless of speed. Read `stats.txt` for the raw results and `delivery.json` for timings, hashes and warnings.
+
+Use a new destination outside the SDK and source, or the reserved `deliverables` child of the game. Relative paths start in your working directory. The SDK refuses unrelated destinations and preserves modified trees at the printed backup path. Keep notes outside the generated tree. The game owns caches in `.cache` and receipts in `.runs`.
 
 Add only what you need.
 
@@ -14,7 +19,9 @@ Add only what you need.
 | --- | --- |
 | `-Views '1..9'` | Development PNGs in `images/`. Matching fixed captures are reused. Missing shots use a running or temporary session. See [times and reuse](fast-edit-and-delivery.md#deliver). |
 | `-ProductCaptures` with `-Views` | Individual NativeAOT captures. A matching launch shot counts once. |
-| `-Stats 1` | Fresh 30-second product measurement in `stats.txt`. |
+| `-Stats 1` (default) | Measure the product on view 1. Pass another view ID to switch views. |
+| `-Stats 0` | Skip the measurement and check startup with a single product capture. |
+| `-LaunchCheck` | Add a product capture on view 1 at the first `-CaptureSeconds` value (default 0). `-CheckView side` enables it on another view. A matching development image must be byte-identical. |
 | `-Zip` | Local ZIP with file hashes checked. |
 | `-FullCheck` | Standard full validation, including the declaration and optional hook. Add `-Zip` to run the distribution package checks as well. |
 
