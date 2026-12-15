@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void CheckThreeExhibitMaterials()
     {
+        CheckThreeAnisotropy();
         RectAreaLightUniformsLib.init();
         var renderer = new T.WebGLRenderer();
         renderer.shadowMap.enabled = true;
@@ -104,5 +105,74 @@ internal static partial class Program
             && shadow.Bias == -.00025f && shadow.NormalBias == .012f &&
             programs.All(p => !p.EntryPoint.Contains(MaterialShaderAuthoring.ThreeSoftSpotMarker, StringComparison.Ordinal)),
             "Spot depth bias and world-space normal offset reach the soft receiver independently.");
+    }
+
+    private static void CheckThreeAnisotropy()
+    {
+        var renderer = new T.WebGLRenderer();
+        var camera = new T.PerspectiveCamera();
+        camera.position.z = 5;
+        var scene = new T.Scene();
+        var geometry = new T.PlaneGeometry();
+        var map = new T.DataTexture(new byte[] { 128, 255, 128, 0 }, 1, 1);
+        var plain = new T.MeshPhysicalMaterial();
+        var brushed = new T.MeshPhysicalMaterial(new() { anisotropy = 1, anisotropyRotation = -.25 });
+        var fibre = new T.MeshPhysicalMaterial(new() { sheen = .6, anisotropyMap = map });
+        foreach (var material in new[] { plain, brushed, fibre }) scene.add(new T.Mesh(geometry, material));
+        renderer.setAnimationLoop(() => renderer.render(scene, camera));
+        var recipes = renderer.CapturePrograms();
+        var programs = recipes.Select(r => r.Cook()).ToArray();
+        Check("three-anisotropy-shapes", programs.Length == 3 &&
+            !programs[0].InitialUniforms.ContainsKey("threeMapFactors") &&
+            programs[1].InitialUniforms["threeCoat"][3] == 1 &&
+            programs[1].InitialUniforms["threeAnisotropyFactors"][3] == -.25f &&
+            programs[2].Fragment.Nodes.Any(n => n.Operation == nameof(ShaderOperation.Atan2)) &&
+            ShaderJson.Read(programs[2].Fragment.CanonicalJson).IrSha256 == programs[2].Fragment.IrSha256,
+            "Isotropic, uniform and mapped physical materials keep distinct shader shapes.");
+        var (lights, extras) = MaterialShaderAuthoring.ThreeAnisotropicLighting(
+            MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-bindings.slang") +
+            MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang"),
+            MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang"));
+        Check("three-anisotropy-visibility", lights.Contains("max(gv + gl, 1e-6)", StringComparison.Ordinal) &&
+            lights.Contains("any(extras.tangent", StringComparison.Ordinal) &&
+            extras.Contains("max(gv + gl, .5)", StringComparison.Ordinal),
+            "Only the anisotropic lobe caps grazing visibility. Zero blue still uses the material's tangent frame.");
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("view", renderer.Setup(builder));
+        var uniforms = new Dictionary<string, Vector4>();
+        void Update() => renderer.Update(builder, 0, (id, name, uniform) =>
+        {
+            if (id == recipes[2].Id) uniforms[name] = uniform.Value;
+        });
+        brushed.anisotropy = 0;
+        fibre.anisotropy = .75;
+        fibre.anisotropyRotation = Math.Tau + .5;
+        Update();
+        Check("three-anisotropy-values", renderer.lastDiagnostic is null &&
+            uniforms["threeCoat"].W == .75f && uniforms["threeAnisotropyFactors"].W == .5f,
+            renderer.lastDiagnostic ?? "Strength and rotation update without recooking.");
+        void Reject(string name, string code)
+        {
+            Update();
+            Check("three-anisotropy-" + name, renderer.lastDiagnostic?.Contains(code, StringComparison.Ordinal) == true,
+                renderer.lastDiagnostic ?? "No rejection");
+        }
+        brushed.anisotropy = -1;
+        Reject("negative", "THREE_MATERIAL_VALUE");
+        brushed.anisotropy = 1.01;
+        Reject("excess", "THREE_MATERIAL_VALUE");
+        brushed.anisotropy = double.NaN;
+        Reject("nan", "THREE_MATERIAL_VALUE");
+        brushed.anisotropy = 1;
+        brushed.anisotropyRotation = double.PositiveInfinity;
+        Reject("rotation", "THREE_MATERIAL_VALUE");
+        brushed.anisotropyRotation = 0;
+        fibre.anisotropyMap = null;
+        Reject("removed", "THREE_MATERIAL_VARIANT");
+        fibre.anisotropyMap = new T.DataTexture(new byte[4], 1, 1) { colorSpace = T.SRGBColorSpace };
+        Reject("srgb", "THREE_MATERIAL_MAP_COLOR_SPACE");
+        fibre.anisotropyMap = map;
+        plain.anisotropy = .25;
+        Reject("variant", "THREE_MATERIAL_VARIANT");
     }
 }

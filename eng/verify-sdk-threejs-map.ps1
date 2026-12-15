@@ -16,7 +16,7 @@ foreach($type in @('WaterCoastAuthoring','WaterFoamDetailAuthoring','WaterFilmAu
 }
 $foundWater=(& (Join-Path $sdk 'find-api.ps1') -ThreeJs Water -Json | Out-String | ConvertFrom-Json)
 if(-not @($foundWater.types | Where-Object type -CEQ 'Water / Water2').Count){throw 'Water / Water2 is not discoverable.'}
-foreach($term in 'AnimationMixer','WebGLRenderTarget','ShaderMaterial','Data3DTexture','Vector3.reflect','GLSL3','ping-pong'){
+foreach($term in 'AnimationMixer','WebGLRenderTarget','ShaderMaterial','Data3DTexture','Vector3.reflect','GLSL3','ping-pong','anisotropy','anisotropyRotation','anisotropyMap'){
     $found=& (Join-Path $sdk 'find-api.ps1') -ThreeJs $term -Json | Out-String | ConvertFrom-Json
     $first=$found.types[0]
     if($first.scope -cne 'game-three' -or $first.engine -cnotlike 'Engine.Three.*' -or !$first.example){

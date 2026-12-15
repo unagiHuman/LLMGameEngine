@@ -12,14 +12,15 @@ public static partial class THREE
     internal sealed partial class ThreeForwardMaterial
     {
         private const string SecondaryUv = "threeAoUv";
-        private const string MapFactors = "threeMapFactors", Coat = "threeCoat", Film = "threeFilm", SpecularFactors = "threeSpecular",
+        private string MapFactors => anisotropyVariant ? MaterialShaderAuthoring.ThreeAnisotropyFactors : "threeMapFactors";
+        private const string Coat = "threeCoat", Film = "threeFilm", SpecularFactors = "threeSpecular",
             Optics = "threeOptics", Sheen = "threeSheen";
         private static readonly ShaderSourceSpan MapSource = new(MaterialShaderAuthoring.ThreePbrMapSource, 1, 1);
         private static readonly ShaderGlslVarying AoVarying = new(SecondaryUv, ShaderValueType.Float2, null, MapSource);
         private static readonly string[] StandardMaps = ["roughnessMap", "metalnessMap", "normalMap", "emissiveMap", "aoMap"];
         private static readonly string[] PhysicalMaps = ["clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap", "sheenColorMap",
-            "sheenRoughnessMap", "transmissionMap", "specularIntensityMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap"];
-        private readonly bool alphaTestVariant, transmissionVariant, volumeVariant, aoUv1;
+            "sheenRoughnessMap", "transmissionMap", "specularIntensityMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap", "anisotropyMap"];
+        private readonly bool alphaTestVariant, transmissionVariant, volumeVariant, anisotropyVariant, aoUv1;
         private readonly string[] mapSlots;
         private Dictionary<string, ThreeImageLayout>? cookedDataLayouts;
         internal bool UsesSecondaryUv => aoUv1;
@@ -59,6 +60,7 @@ public static partial class THREE
                     case "specularColorMap": return physical.specularColorMap;
                     case "iridescenceMap": return physical.iridescenceMap;
                     case "iridescenceThicknessMap": return physical.iridescenceThicknessMap;
+                    case "anisotropyMap": return physical.anisotropyMap;
                 }
             }
             return slot switch
@@ -117,9 +119,13 @@ public static partial class THREE
                 Reject(p.thicknessMap is not null, "thicknessMap");
                 Reject(!double.IsPositiveInfinity(p.attenuationDistance), "attenuationDistance");
                 Reject(p.attenuationColor?.value != N.Vector3.One, "attenuationColor");
-                Reject(p.anisotropy != 0, "anisotropy");
-                Reject(p.anisotropyRotation != 0, "anisotropyRotation");
-                Reject(p.anisotropyMap is not null, "anisotropyMap");
+                if (!(p.anisotropy >= 0 && p.anisotropy <= 1))
+                    throw new RenderContractException("THREE_MATERIAL_VALUE", "MeshPhysicalMaterial.anisotropy must be finite and in [0, 1].");
+                if (!double.IsFinite(p.anisotropyRotation)) throw Invalid("anisotropyRotation");
+                if (!anisotropyVariant && p.anisotropy != 0)
+                    throw new RenderContractException("THREE_MATERIAL_VARIANT", "Set MeshPhysicalMaterial.anisotropy, anisotropyRotation or anisotropyMap before Cook to animate the strength.");
+                if (p.anisotropyMap is DataTexture { colorSpace: SRGBColorSpace })
+                    throw new RenderContractException("THREE_MATERIAL_MAP_COLOR_SPACE", "MeshPhysicalMaterial.anisotropyMap reads numeric RG direction and B strength. Use NoColorSpace.");
                 Reject(p.dispersion != 0, "dispersion");
             }
             if (Imported is not null)
@@ -183,7 +189,7 @@ public static partial class THREE
         {
             if (!UsesMaterialAdditions && !ExpandedMapProgram) return null;
             var baseLayout = map is DataTexture dataMap ? (dataMap.type, dataMap.format, DataMapLayout(dataMap)).ToString() : map?.colorSpace;
-            return $"{alphaTestVariant}/{transmissionVariant}/{volumeVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
+            return (anisotropyVariant ? "anisotropic/" : "") + $"{alphaTestVariant}/{transmissionVariant}/{volumeVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
             {
                 var texture = Map(slot)!;
                 return (slot, texture.GetType(), texture.colorSpace, texture.Layout,
@@ -200,7 +206,7 @@ public static partial class THREE
             if (p.iridescenceThicknessRange is not [double minimum, double maximum] || minimum < 0 || maximum < minimum)
                 throw Invalid("iridescenceThicknessRange");
             var coat = new N.Vector4(Range(p.clearcoat, "clearcoat", 1), Range(p.clearcoatRoughness, "clearcoatRoughness", 1),
-                volumeVariant ? Range(p.thickness, "thickness") : 0, 0);
+                volumeVariant ? Range(p.thickness, "thickness") : 0, Range(p.anisotropy, "anisotropy", 1));
             var film = new N.Vector4(Range(p.iridescence, "iridescence", 1), Ior(p.iridescenceIOR, "iridescenceIOR"),
                 Range(minimum, "iridescenceThicknessRange"), Range(maximum, "iridescenceThicknessRange"));
             var specular = new N.Vector4(CheckedColor(p.specularColor, "specularColor"), Range(p.specularIntensity, "specularIntensity", 1));
@@ -209,6 +215,8 @@ public static partial class THREE
             optics.Z = coatScale.X;
             optics.W = coatScale.Y;
             var sheen = new N.Vector4(CheckedColor(p.sheenColor, "sheenColor") * Range(p.sheen, "sheen", 1), Range(p.sheenRoughness, "sheenRoughness", 1));
+            // The two spare lanes keep the material uniform budget unchanged, including volume.
+            maps.W = Finite(Math.IEEERemainder(p.anisotropyRotation, Math.Tau), "anisotropyRotation");
             return new(maps, coat, film, specular, optics, sheen);
         }
 
@@ -218,7 +226,7 @@ public static partial class THREE
         private IEnumerable<(string Name, ThreeUniformValue Value)> PbrUniformValues(PbrValues? values)
         {
             if (values is null) yield break;
-            if (HasMap("normalMap") || HasMap("aoMap")) yield return (MapFactors, new(ShaderValueType.Float4, values.Maps));
+            if (UsesMapFactors) yield return (MapFactors, new(ShaderValueType.Float4, values.Maps));
             if (Material is not MeshPhysicalMaterial) yield break;
             yield return (Coat, new(ShaderValueType.Float4, values.Coat));
             yield return (Film, new(ShaderValueType.Float4, values.Film));
@@ -226,6 +234,8 @@ public static partial class THREE
             yield return (Optics, new(ShaderValueType.Float4, values.Optics));
             yield return (Sheen, new(ShaderValueType.Float4, values.Sheen));
         }
+
+        private bool UsesMapFactors => anisotropyVariant || HasMap("normalMap") || HasMap("aoMap");
 
         internal ShaderProgram CookVertex()
         {
@@ -240,7 +250,7 @@ public static partial class THREE
         private ShaderMaterialSurface ApplyPbr(ThreeMaterialRecipe recipe, ShaderGraphBuilder g, ShaderMaterialSurface surface, Vec3 geometricNormal)
         {
             Scalar Multiplier(string slot, int channel) => HasMap(slot) ? g.Component(SampleAuxiliary(recipe, g, slot).Texel, channel) : g.Constant(1f);
-            Rgba? maps = HasMap("normalMap") || HasMap("aoMap") ? g.Uniform<ShaderFloat4>(MapFactors) : null;
+            Rgba? maps = UsesMapFactors ? g.Uniform<ShaderFloat4>(MapFactors) : null;
             if (maps is { } factors && HasMap("normalMap"))
                 surface = surface with { Normal = MapNormal(recipe, g, "normalMap", geometricNormal, g.Component(factors, 0), g.Component(factors, 1)) };
             if (HasMap("roughnessMap") || HasMap("metalnessMap"))
@@ -272,14 +282,33 @@ public static partial class THREE
                 volumeSpecular = ModulateColor(specular, "specularColorMap", "specularIntensityMap");
                 surface = AddRefractedLight(g, surface, g.Component(optics, 0), g.Component(coat, 2), transmission, volumeSpecular.Value);
             }
+            Scalar? strength = null, rotation = null, frameStrength = null;
+            if (anisotropyVariant)
+            {
+                frameStrength = strength = g.Component(coat, 3);
+                rotation = g.Component(maps!.Value, 3);
+                if (HasMap("anisotropyMap"))
+                {
+                    // Forward expects a polar angle. A zero-length direction has no preferred axis.
+                    var texel = SampleAuxiliary(recipe, g, "anisotropyMap").Texel;
+                    var x = g.Subtract(g.Component(texel, 0), g.Constant(.5f));
+                    var y = g.Subtract(g.Component(texel, 1), g.Constant(.5f));
+                    var directed = g.Less(g.Constant(0f), g.Add(g.Multiply(x, x), g.Multiply(y, y)));
+                    frameStrength = g.Select(directed, strength.Value, g.Constant(0f));
+                    strength = g.Saturate(g.Multiply(frameStrength.Value, g.Component(texel, 2)));
+                    var angle = g.Add(rotation.Value, g.Atan2(y, g.Select(directed, x, g.Constant(1f))));
+                    // r180 keeps the tangent frame at zero blue, with direction along U.
+                    rotation = g.Select(g.Less(g.Constant(0f), strength.Value), angle, g.Constant(0f));
+                }
+            }
             return surface with
             {
                 ThreePbrFactors = HasMap("aoMap") || samplesTransmission ? g.Vector2(occlusion, transmission) : null,
                 GlslPhysical = new(
                     g.Vector4(g.Saturate(g.Multiply(g.Component(coat, 0), Multiplier("clearcoatMap", 0))),
-                        g.Saturate(g.Multiply(g.Component(coat, 1), Multiplier("clearcoatRoughnessMap", 1))), g.Constant(0f), g.Constant(0f)),
+                        g.Saturate(g.Multiply(g.Component(coat, 1), Multiplier("clearcoatRoughnessMap", 1))), strength ?? g.Constant(0f), rotation ?? g.Constant(0f)),
                     coatNormal,
-                    g.Vector4(g.Saturate(g.Multiply(g.Component(film, 0), Multiplier("iridescenceMap", 0))), g.Component(film, 1), thickness, g.Constant(0f)),
+                    g.Vector4(g.Saturate(g.Multiply(g.Component(film, 0), Multiplier("iridescenceMap", 0))), g.Component(film, 1), thickness, frameStrength ?? g.Constant(0f)),
                     volumeSpecular ?? ModulateColor(specular, "specularColorMap", "specularIntensityMap"), g.Component(optics, 0),
                     ModulateColor(sheen, "sheenColorMap", "sheenRoughnessMap"))
             };

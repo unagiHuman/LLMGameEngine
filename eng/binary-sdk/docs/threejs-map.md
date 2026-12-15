@@ -9,7 +9,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | Three.js | Engine entry | Difference | Example |
 | --- | --- | --- | --- |
 | **Material** | | | |
-| `MeshPhysicalMaterial` | `Engine.Three.THREE.MeshPhysicalMaterial` | Windows Forward の Three 材質。Standard の設定に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence を追加する。 | [C#](#example-3) |
+| `MeshPhysicalMaterial` | `Engine.Three.THREE.MeshPhysicalMaterial` | Windows Forward。Standard に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence、異方性 GGX を追加。anisotropy は 0〜1、anisotropyRotation は接線から反時計回りのラジアン。anisotropyMap は NoColorSpace で RG が方向（−1〜1）、B が強さの倍率。UV0 の微分で接線を求める。 | [C#](#example-3) |
 | **Geometry and mesh** | | | |
 | `InstancedBufferGeometry / instanceCount` | `Engine.Three.THREE.InstancedBufferGeometry` | Mesh と ShaderMaterial に接続。名前付き float 属性と instanceCount はフレームごとに更新できる。透過時はバッチを奥から描き、行の順序を保つ。加算・カスタムブレンドも使える。 | [C#](#example-21) |
 | `BufferAttribute.setUsage / DynamicDrawUsage / StaticDrawUsage` | `Engine.Three.THREE.Float32BufferAttribute.setUsage` | 静的・動的のヒントを保存する。通常の頂点属性、InstancedBufferAttribute、instanceMatrix で使用できる。 | [C#](#example-22) |
@@ -336,7 +336,8 @@ new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metalli
 
 ```csharp
 using Engine.Three;
-_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8 });
+var direction = new THREE.DataTexture(new byte[] { 255, 128, 255, 255 }, 1, 1);
+_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8, anisotropy = .7, anisotropyRotation = .4, anisotropyMap = direction });
 ```
 
 ## Example 4
