@@ -51,6 +51,7 @@ public static partial class THREE
             alphaTestVariant = Imported is null && material.alphaTest > 0;
             transmissionVariant = material is MeshPhysicalMaterial { transmission: > 0 };
             volumeVariant = transmissionVariant && material is MeshPhysicalMaterial { thickness: > 0 };
+            anisotropyVariant = material is MeshPhysicalMaterial p && (p.anisotropy != 0 || p.anisotropyRotation != 0 || p.anisotropyMap is not null);
             if (display is { BlendOnScreen: true } && (UsesNativeGltf || transmissionVariant))
                 throw new RenderContractException("THREE_ADDITIVE_LINEAR_MATERIAL",
                     "Screen blending of mapped additive billboards requires display-aware materials. Render transmission or glTF with extra maps to a linear target first.");

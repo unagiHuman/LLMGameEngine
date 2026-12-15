@@ -4,7 +4,7 @@ Use `find-api.ps1 -Code <code>` for the meaning, repair, related public API, and
 
 ## THREE_MATERIAL_PARAMETER
 
-The message identifies an unsupported material property. For `bumpMap` and `bumpScale`, author a tangent-space `normalMap`. For `displacementMap`, `displacementScale` and `displacementBias`, displace the geometry or use a cooked vertex shader. For Physical volume, anisotropy and dispersion controls, choose the corresponding native Forward options where available.
+The message identifies an unsupported material property. For `bumpMap` and `bumpScale`, author a tangent-space `normalMap`. For `displacementMap`, `displacementScale` and `displacementBias`, displace the geometry or use a cooked vertex shader. For unsupported Physical volume and dispersion controls, choose the corresponding native Forward options where available.
 
 API: `Engine.Three.THREE.MeshPhysicalMaterial`, `Engine.Three.THREE.MeshStandardMaterial`
 
@@ -16,9 +16,15 @@ API: `Engine.Three.THREE.MeshStandardMaterial`
 
 ## THREE_MATERIAL_VARIANT
 
-Cook each required set of map slots and each enabled/disabled `alphaTest` or `transmission` variant in `ThreeScene.Create()`. Change numeric values within the variant or assign a cooked material. `THREE_AO_UV1_NOT_COOKED` requires a first-frame mesh with that material and a two-component `uv1` stream.
+Cook each required set of map slots and each enabled/disabled `alphaTest` or `transmission` variant in `ThreeScene.Create()`. To animate `MeshPhysicalMaterial.anisotropy`, declare a nonzero strength or rotation or set `anisotropyMap` before Cook. Change numeric values within the variant or assign a cooked material. `THREE_AO_UV1_NOT_COOKED` requires a first-frame mesh with that material and a two-component `uv1` stream.
 
 API: `Engine.Three.THREE.MeshStandardMaterial`, `Engine.Three.THREE.BufferGeometry`
+
+## GPU_SKIN_MOTION_LAYOUT_REQUIRED
+
+Forward TAA cannot reproject GPU skinning or morph deformation. In `game-three`, leave `TemporalAntialiasing` unset and select FXAA with `antialias = true`. Previous deformed positions require a deferred layout with deformation motion and a compatible vertex program.
+
+API: `Engine.Three.THREE.SkinnedMesh`, `Engine.Three.THREE.WebGLRenderer`
 
 ## THREE_ENV_MAP
 

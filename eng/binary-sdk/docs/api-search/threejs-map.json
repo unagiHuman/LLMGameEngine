@@ -37,14 +37,17 @@
       "category": "Material",
       "name": "MeshPhysicalMaterial",
       "engine": "Engine.Three.THREE.MeshPhysicalMaterial",
-      "difference": "Windows Forward の Three 材質。Standard の設定に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence を追加する。",
-      "example": "using Engine.Three;\n_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8 });",
+      "difference": "Windows Forward。Standard に clearcoat、sheen、簡易 transmission、IOR、specular、iridescence、異方性 GGX を追加。anisotropy は 0〜1、anisotropyRotation は接線から反時計回りのラジアン。anisotropyMap は NoColorSpace で RG が方向（−1〜1）、B が強さの倍率。UV0 の微分で接線を求める。",
+      "example": "using Engine.Three;\nvar direction = new THREE.DataTexture(new byte[] { 255, 128, 255, 255 }, 1, 1);\n_ = new THREE.MeshPhysicalMaterial(new() { roughness = .45, clearcoat = .8, clearcoatRoughness = .12, ior = 1.7, specularIntensity = .8, anisotropy = .7, anisotropyRotation = .4, anisotropyMap = direction });",
       "refs": [
         "T:Engine.Three.THREE.MeshPhysicalMaterial",
+        "P:Engine.Three.THREE.MeshPhysicalMaterial.anisotropy",
+        "P:Engine.Three.THREE.MeshPhysicalMaterial.anisotropyRotation",
+        "P:Engine.Three.THREE.MeshPhysicalMaterial.anisotropyMap",
         "P:Engine.Rendering.ForwardPbrMaps.DielectricSpecular",
         "T:Engine.Rendering.ForwardDielectricSpecular"
       ],
-      "searchTerms": ["clearcoat", "clearcoatRoughness", "sheen", "transmission", "ior", "iridescence", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
+      "searchTerms": ["anisotropy", "anisotropyRotation", "anisotropyMap", "MeshPhysicalMaterial.anisotropy", "MeshPhysicalMaterial.anisotropyRotation", "MeshPhysicalMaterial.anisotropyMap", "clearcoat", "clearcoatRoughness", "sheen", "transmission", "ior", "iridescence", "specular", "specularIntensity", "specularColor", "specularIntensityMap", "specularColorMap", "KHR_materials_ior", "KHR_materials_specular"],
       "noEquivalent": false,
       "examplePath": "examples/standard-pbr-maps/README.md"
     },
