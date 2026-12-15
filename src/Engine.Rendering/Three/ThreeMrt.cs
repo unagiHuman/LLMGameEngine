@@ -79,10 +79,10 @@ public static partial class THREE
                 if (count == 1) continue;
                 var target = draw.Target!;
                 CheckAttachments(target);
-                if (target.format != RGBAFormat || target.texture.generateMipmaps ||
+                if (target.format != RGBAFormat ||
                     draw.Material != null && i >= mainDraw)
                     throw new RenderContractException("THREE_TARGET_MRT_FORMAT",
-                        $"{draw.Id}: use RGBAFormat without mipmaps. Draw FullScreenQuad MRT before scene draws, or render MRT in the main scene.");
+                        $"{draw.Id}: use RGBAFormat. Draw FullScreenQuad MRT before scene draws, or render MRT in the main scene.");
                 if (draw.Scene is not null && (i < mainDraw || usesOffscreenCameras || cookedCube != null))
                     throw new RenderContractException("THREE_TARGET_MRT_VIEW",
                         "Draw raster MRT in one opaque main scene without additional views or cube capture. Read its textures in a following FullScreenQuad.");

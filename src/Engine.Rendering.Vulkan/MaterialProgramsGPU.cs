@@ -568,6 +568,7 @@ public sealed unsafe partial class ForwardRenderer
         bool deviceAbi=MaterialShaderAuthoring.UsesDeviceAbi(program.Package.Fragment);
         if(data.Length!=uniformBytes)throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
         var uniformBuffer=Buffer((ulong)uniformBytes,BufferUsageFlags.UniformBufferBit);target.ProgramUniform=uniformBuffer;Write(uniformBuffer,data);target.UniformWrites++;
+        if (_resizedTargets is not null) RebindResizedFields(target, binding, program, _resizedTargets.Keys, false);
         var textures=binding.Textures;
         var imageSamplers = program.Package.ImageSamplers();
         foreach(var resource in MaterialShaderAuthoring.TextureResources(program.Package.Fragment))
@@ -703,19 +704,18 @@ public sealed unsafe partial class ForwardRenderer
 
     private void WriteMaterialUniforms(MaterialTarget target, byte[] uniforms)
     {
-        // A retained view can still override the fallback cube. Keep cached
-        // metadata pristine so restoring its descriptor restores its LOD limit.
-        if (target.CubeMipCounts is { Count: > 0 } cubeMips)
+        // Preserve the immutable binding data across cube and numerical target replacement.
+        if (target.SamplerMetadataOverrides is { Count: > 0 } metadata)
         {
             if (_recordingGpuFrame is { } frame)
             {
                 var buffer = target.ProgramUniform!;
-                frame.Uploads.Append(buffer, 0, buffer.Bytes, uniforms, cubeMips);
+                frame.Uploads.Append(buffer, 0, buffer.Bytes, uniforms, metadata);
                 target.UniformWrites++;
                 return;
             }
             uniforms = (byte[])uniforms.Clone();
-            foreach (var (offset, mipCount) in cubeMips)
+            foreach (var (offset, mipCount) in metadata)
                 BinaryPrimitives.WriteSingleLittleEndian(uniforms.AsSpan(offset, sizeof(float)), mipCount);
         }
         Write(target.ProgramUniform!, uniforms);

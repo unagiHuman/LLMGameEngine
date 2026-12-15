@@ -538,9 +538,8 @@ public sealed class RenderViews
         }
         if (CubeCapture is { } capture)
         {
-            int cubeMaximum = policy is null ? RenderCubeCapture.DefaultMaximumFaceSize : RenderCubeCapture.DeviceBudgetMaximumFaceSize;
-            if (capture.FaceSize > cubeMaximum)
-                throw new RenderContractException("RENDER_CUBE_FACE_SIZE", $"{capture.Id}: {capture.FaceSize}, maximum {cubeMaximum}");
+            if (policy is null && (capture.FaceSize > RenderCubeCapture.DefaultMaximumFaceSize || !System.Numerics.BitOperations.IsPow2(capture.FaceSize)))
+                throw new RenderContractException("RENDER_CUBE_FACE_SIZE", $"{capture.Id}: use a power of two up to {RenderCubeCapture.DefaultMaximumFaceSize} without a device budget.");
             long cubeBytes = capture.AttachmentBytes();
             if (cubeBytes > limit - bytes)
                 throw new RenderContractException("RENDER_CUBE_ATTACHMENT_BUDGET", $"{capture.Id}: {cubeBytes}, remaining {limit - bytes}");

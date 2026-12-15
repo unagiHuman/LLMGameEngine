@@ -20,6 +20,8 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph SelectColorSchedule(CompiledRenderGraph basis, RenderColorSchedule? schedule)
     {
         if (schedule is null && _activeColorSchedule is null) return basis;
+        if (!ReferenceEquals(schedule?.TargetExtents, _selectedTargetExtents))
+            ResizeColorTargets(schedule);
         var next = schedule is null ? null : _preparedColorSchedules.GetOrCreateValue(schedule)
             .GetValue(basis, graph => PrepareColorSchedule(graph, schedule));
         if (ReferenceEquals(next, _activeColorSchedule)) return next?.Graph ?? basis;
